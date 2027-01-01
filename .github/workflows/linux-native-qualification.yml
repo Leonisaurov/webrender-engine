@@ -79,6 +79,12 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-updater.py "$out/aurora-browser" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/update-tests" "$GITHUB_SHA" | tee "$out/update-results.log"
           test -s "$out/update-tests/update-results.json"
+      - name: Qualify real native independent tabs and immersive GTK chrome
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tabs.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tabs-tests" | tee "$out/tabs-results.log"
+          test -s "$out/tabs-tests/tabs-results.json"
       - name: Qualify actual managed download install restart rollback from exact L9
         run: |
           set -euxo pipefail
@@ -92,6 +98,19 @@ jobs:
           "$out/l9-reference/aurora-browser-update-test" --version | grep "versionCode=9.*source=$old"
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l9-reference/aurora-browser-update-test" "$out/l9-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
           test -s "$out/managed-tests/managed-results.json"
+      - name: Qualify direct managed L8 to L10 upgrade and rollback (skip L9)
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/aurora-linux"
+          old=e2bbc636915ae1607c594157855c43df7b7f3286
+          if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
+          oldtree="$RUNNER_TEMP/aurora-l8-direct-source"
+          git worktree add --detach "$oldtree" "$old"
+          ln -s "$PWD/node_modules" "$oldtree/node_modules"
+          AURORA_LINUX_OUT="$out/l8-direct-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/l8-direct-reference/aurora-browser-update-test" --version | grep "versionCode=8.*source=$old"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l10 | tee "$out/managed-direct-results.log"
+          test -s "$out/managed-direct-tests/managed-results.json"
       - name: Verify live Pages favicon and qualify authentic L7 to L8 desktop migration
         run: |
           set -euxo pipefail
@@ -133,12 +152,6 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-keyboard.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/keyboard-tests" | tee "$out/keyboard-results.log"
           test -s "$out/keyboard-tests/keyboard-results.json"
-      - name: Qualify real native independent tabs and immersive GTK chrome
-        run: |
-          set -euxo pipefail
-          out=artifacts/aurora-linux
-          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tabs.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tabs-tests" | tee "$out/tabs-results.log"
-          test -s "$out/tabs-tests/tabs-results.json"
       - name: Qualify native deferred focus and compact media image settlement
         run: |
           set -euxo pipefail
@@ -325,6 +338,9 @@ jobs:
             artifacts/aurora-linux/update-tests/*.png
             artifacts/aurora-linux/update-tests/*/browser.log
             artifacts/aurora-linux/update-tests/update-results.json
+            artifacts/aurora-linux/managed-direct-tests/*.png
+            artifacts/aurora-linux/managed-direct-tests/browser.log
+            artifacts/aurora-linux/managed-direct-tests/managed-results.json
             artifacts/aurora-linux/managed-tests/*.png
             artifacts/aurora-linux/managed-tests/browser.log
             artifacts/aurora-linux/managed-tests/managed-results.json

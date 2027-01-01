@@ -593,7 +593,7 @@ static void style_chrome(void){
     const char*css=
       "window.aurora-window { background: #101827; color: #e4edf9; }"
       "#aurora-toolbar { background: #172337; padding: 3px 5px; }"
-      "#aurora-toolbar button { min-width: 27px; min-height: 27px; padding: 1px 3px; border: 1px solid transparent; border-radius: 6px; color: #dce7f6; background: transparent; box-shadow: none; }"
+      "#aurora-toolbar button { min-width: 20px; min-height: 27px; padding: 1px 2px; border: 1px solid transparent; border-radius: 6px; color: #dce7f6; background: transparent; box-shadow: none; }"
       "#aurora-toolbar button:hover { background: #283a52; }"
       "#aurora-toolbar button:focus-visible { outline: 2px solid #7ee5c5; outline-offset: -2px; }"
       "#aurora-toolbar button:disabled { color: #687c96; background: transparent; }"
