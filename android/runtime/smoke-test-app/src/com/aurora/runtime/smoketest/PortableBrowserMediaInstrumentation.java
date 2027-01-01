@@ -40,7 +40,7 @@ public final class PortableBrowserMediaInstrumentation extends Instrumentation {
     private void controls(){if(lookup("Web address")==null)touch("Open browser controls");require(lookup("Web address")!=null,"actual browser controls visible");}
     private void navigate(String url)throws Exception{
         controls();EditText address=(EditText)lookup("Web address");runOnMainSync(()->address.setText(url));touch("Load the HTTP or HTTPS address with Aurora");
-        await(()->{View status=lookup("Aurora status");return status instanceof TextView&&((TextView)status).getText().toString().contains("Aurora rendered "+url);},"actual Aurora navigation "+url,15000);
+        await(()->{AtomicReference<String> observed=new AtomicReference<>("");runOnMainSync(()->{try{Object tab=NativeBrowserMediaHost.field(activity,"activeTab");observed.set(String.valueOf(NativeBrowserMediaHost.field(tab,"status")));}catch(Exception e){observed.set(e.toString());}});return observed.get().equals("Aurora rendered "+url);},"actual Aurora navigation "+url,15000);
     }
     private NativeBrowserMediaHost attach(String bridge,NativeBrowserMediaHost.OracleFactory oracles)throws Exception{
         AtomicReference<NativeBrowserMediaHost> host=new AtomicReference<>();AtomicReference<Throwable> error=new AtomicReference<>();runOnMainSync(()->{try{host.set(new NativeBrowserMediaHost(activity,bridge,oracles));}catch(Throwable e){error.set(e);}});

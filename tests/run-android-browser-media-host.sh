@@ -8,7 +8,7 @@ cp "$out/http-requests.jsonl" "$out/indexed-http-requests.jsonl"
 rm -f "$out/http-requests.jsonl"
 python3 tests/serve-android-http-media.py --browser > "$out/browser-http-server.log" 2>&1 &
 pid=$!
-trap 'adb logcat -d -s AuroraBrowserMedia:I AndroidRuntime:E MediaCodec:I AudioTrack:V | tee "$out/browser-host-logcat.txt" || true; adb reverse --remove tcp:4187 || true; kill "$pid" 2>/dev/null || true' EXIT
+trap 'adb logcat -d -s AuroraBrowserMedia:I AndroidRuntime:E MediaCodec:I AudioTrack:V | tee "$out/browser-host-logcat.txt" || true; adb reverse --remove tcp:4187 || true; kill "$pid" 2>/dev/null || true; tail -n 25 "$out/http-requests.jsonl" || true' EXIT
 for n in $(seq 1 30); do if (echo >/dev/tcp/127.0.0.1/4187) 2>/dev/null; then break; fi; sleep .1; done
 adb reverse tcp:4187 tcp:4187
 adb logcat -c
