@@ -106,11 +106,19 @@ def nav(mode,url,p):
     def area(w):
         g=xd('getwindowgeometry',w);m=re.search(r'Geometry: (\d+)x(\d+)',g);return int(m[1])*int(m[2]) if m else 0
     wid=max(windows,key=area)
-    xd('windowfocus','--sync',wid);xd('key','ctrl+l');time.sleep(.10)
+    xd('windowfocus','--sync',wid);xd('key','ctrl+l');time.sleep(.15)
+    xd('key','ctrl+a');xd('key','BackSpace');time.sleep(.10)
     # X11 selection transfers the full URL atomically rather than lossy zero-delay
     # synthetic keys. Both physical address bars receive the same clipboard paste.
     subprocess.run(['xclip','-selection','clipboard','-in'],input=url.encode(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=3)
-    xd('key','ctrl+v');time.sleep(.15)
+    xd('key','ctrl+v');time.sleep(.20)
+    # Verify the actual address selection against a distinct sentinel clipboard
+    # before Enter; this also prevents accidental search or append navigation.
+    subprocess.run(['xclip','-selection','clipboard','-in'],input=b'AURORA_BENCH_SENTINEL',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=3)
+    xd('key','ctrl+a');xd('key','ctrl+c');time.sleep(.12)
+    actual=subprocess.check_output(['xclip','-selection','clipboard','-out'],timeout=3).decode()
+    assert actual==url,('address input mismatch',mode,actual,url)
+    xd('key','End');time.sleep(.05)
     t=time.monotonic();xd('key','Return');return t
 rows=[];visual=[]
 def append(case,mode,state,i,ms,p,size):
