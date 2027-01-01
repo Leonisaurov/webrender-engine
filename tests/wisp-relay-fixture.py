@@ -79,6 +79,20 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.respond(302,extra={'Location':'https://127.0.0.1/blocked'});return
         if self.path=='/denied-redirect':
             self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
+        if self.path=='/lab-run':
+            self.respond(200,b'''<!doctype html><html><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="external">pending</p><p id="blocked">pending</p><button id="go">Click me</button><p id="event">pending</p><a id="next" href="/lab-next">Next</a>
+<script>
+document.getElementById('marker').textContent='QuickJS real';
+document.getElementById('go').addEventListener('click',()=>document.getElementById('event').textContent='event fired');
+setTimeout(()=>document.getElementById('timer').textContent='timer fired',80);
+fetch('https://127.0.0.1:8801/config.json').then(()=>document.getElementById('blocked').textContent='BAD').catch(()=>document.getElementById('blocked').textContent='guest network denied');
+</script><script src="/lab-code.js"></script><script type="text/lua">print("LUA_LAB_REAL")</script><script src="https://secondary-aurora.example.net/lab-cross.js"></script></body></html>''','text/html');return
+        if self.path=='/lab-code.js':
+            self.respond(200,b"document.getElementById('external').textContent='same origin script';",'text/javascript');return
+        if self.path=='/lab-next':
+            self.respond(200,b'<html><body><h1 id="marker">next static</h1><script>document.getElementById("marker").textContent="BAD"</script><script type="text/lua">print("BAD_NEXT")</script></body></html>','text/html');return
+        if self.path=='/lab-csp':
+            self.respond(200,b'<html><body><h1 id="marker">CSP static</h1><script>document.getElementById("marker").textContent="BAD"</script></body></html>','text/html',{'Content-Security-Policy':"script-src 'none'"});return
         if self.path=='/script-page':
             html=b'''<!doctype html><html><body><h1>Limited JS fixture</h1><p id="marker">static</p><p id="boundary">untested</p><p id="external">not loaded</p><p id="deferred">not run</p><p id="module">not run</p>
 <script>document.getElementById('marker').textContent='inline executed';

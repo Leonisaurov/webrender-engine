@@ -1,0 +1,80 @@
+name: Isolated Aurora WISP runtime lab
+on:
+  push:
+    branches: [preview/wisp-runtime-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wisp-runtime-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.0'
+          cache: false
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Build isolated operator package with original trust roots (not Pages)
+        run: |
+          node scripts/build-wisp-runtime-lab.mjs
+          test ! -e dist-wisp-runtime-lab/assets/wisp-licenses/TEST-FIXTURE.txt
+          mkdir -p lab-release/scripts
+          mv dist-wisp-runtime-lab lab-release/
+          cp scripts/serve-wisp-runtime-lab.py lab-release/scripts/
+          cp labs/wisp-runtime/README.md lab-release/
+          tar -czf aurora-wisp-runtime-lab.tar.gz -C lab-release .
+          sha256sum aurora-wisp-runtime-lab.tar.gz > aurora-wisp-runtime-lab.tar.gz.sha256
+      - name: Real isolated lab with controlled WSS and TLS
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libnss3-tools
+          tmp="$RUNNER_TEMP/wisp-runtime-lab"
+          mkdir -p "$tmp" artifacts/wisp-runtime-lab
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$tmp/ca.pem" -days 2 -subj /CN=AuroraLabTestCA -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
+          openssl req -new -newkey rsa:2048 -nodes -keyout "$tmp/site.key" -out "$tmp/site.csr" -subj /CN=origin-aurora.example.net
+          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:origin-aurora.example.net,DNS:secondary-aurora.example.net\n' > "$tmp/site.ext"
+          openssl x509 -req -in "$tmp/site.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial -out "$tmp/site.pem" -days 2 -extfile "$tmp/site.ext"
+          openssl verify -CAfile "$tmp/ca.pem" -verify_hostname origin-aurora.example.net "$tmp/site.pem"
+          cp -a lab-release/dist-wisp-runtime-lab dist-wisp-runtime-lab
+          cp -a transport/wisp "$tmp/wisp-source"
+          cp "$tmp/ca.pem" "$tmp/wisp-source/ca-bundle.pem"
+          AURORA_WISP_SOURCE="$tmp/wisp-source" bash scripts/build-wisp.sh "$PWD/dist-wisp-runtime-lab/assets"
+          test -s dist-wisp-runtime-lab/assets/wisp-licenses/TEST-FIXTURE.txt
+          export HOME="$tmp/home"
+          mkdir -p "$HOME/.pki/nssdb"
+          certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"
+          certutil -A -d "sql:$HOME/.pki/nssdb" -n AuroraLabTestCA -t 'C,,' -i "$tmp/ca.pem"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:8801/
+          export WISP_FIXTURE_EVENTS="$PWD/artifacts/wisp-runtime-lab/events.jsonl"
+          python3 tests/wisp-relay-fixture.py --cert "$tmp/site.pem" --key "$tmp/site.key" --origin http://127.0.0.1:8801 --record "$WISP_FIXTURE_EVENTS" --ready "$tmp/ready" > "$tmp/relay.log" 2>&1 &
+          relay_pid=$!
+          for i in $(seq 1 100); do test -s "$tmp/ready" && break; sleep 0.2; done
+          python3 scripts/serve-wisp-runtime-lab.py --relay "wss://localhost:$(cat "$tmp/ready")/wisp-general/" > "$tmp/http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$relay_pid" "$server_pid" || true; cp "$tmp/relay.log" artifacts/wisp-runtime-lab/relay.log; cp "$tmp/http.log" artifacts/wisp-runtime-lab/http.log' EXIT
+          for i in $(seq 1 100); do curl -fsS "$BASE_URL" >/dev/null 2>&1 && break; sleep 0.2; done
+          node tests/wisp-runtime-lab.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-wisp-runtime-lab
+          path: |
+            aurora-wisp-runtime-lab.tar.gz
+            aurora-wisp-runtime-lab.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-wisp-runtime-lab-evidence
+          path: artifacts/wisp-runtime-lab/

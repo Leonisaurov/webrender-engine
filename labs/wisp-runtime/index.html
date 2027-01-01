@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Aurora WISP · Laboratorio aislado</title><link rel="stylesheet" href="/assets/lab.css">
+<h1>Aurora · Laboratorio aislado de scripts WISP</h1>
+<p><strong>Experimental, no es la demo pública.</strong> Utiliza un perfil de navegador nuevo. No introduzcas contraseñas ni datos personales. La red de scripts y módulos externos no está habilitada; el motor nativo ejecuta las funciones ya existentes, con limitaciones de compatibilidad.</p>
+<p>Relay autorizado: <code id="relay"></code></p>
+<form id="navigation">
+<label>Hosts HTTPS permitidos (separados por comas) <input id="hosts" required value="" placeholder="example.com"></label>
+<label><input id="all-hosts" type="checkbox"> Todos los hosts públicos HTTPS, según la política del relay</label>
+<label><input id="transport-consent" type="checkbox" required> Autorizo el transporte configurado</label>
+<label>URL HTTPS <input type="url" id="address" required placeholder="https://example.com"></label>
+<button id="load" type="submit">Cargar estático</button>
+</form>
+<div class="actions"><label><input id="script-consent" type="checkbox"> Autorizo ejecutar JavaScript y Lua existentes solo tras recargar esta URL</label><button id="authorize" disabled>Autorizar y recargar</button><button id="disable">Volver a estático</button></div>
+<p id="status" role="status">Sin conexión. No se envían solicitudes automáticamente.</p><p id="output"></p>
+<canvas width="900" height="600" id="surface" tabindex="0" aria-label="Documento renderizado por Aurora"></canvas>
+<script type="module" src="/assets/lab.js"></script></html>
