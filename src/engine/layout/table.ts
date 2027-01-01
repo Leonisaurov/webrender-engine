@@ -1,7 +1,7 @@
 // Layout de tablas — display:table/row/cell con distribución automática de
 // anchos, modo fijo de primera fila, colspan y border-collapse/spacing.
 
-import { Element, ELEMENT_NODE } from '../dom/nodes';
+import { DomNode, Element, ELEMENT_NODE, TEXT_NODE } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { Box } from './box';
 import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, applyAutoMargins } from './layout';
@@ -49,6 +49,36 @@ export function createTableLayout(engine: LayoutEngine) {
     paddedStyle._source = style._source;
     paddedStyle._blockified = style._blockified;
     return layout(paddedStyle);
+  };
+  // CSS2 §17.2.1 and CSS Display 3 require anonymous table boxes to inherit
+  // inherited properties from their parent while keeping non-inherited box
+  // styling at its initial value. Reuse the computed values so generated
+  // wrappers do not run through the cascade or become observable DOM nodes.
+  const anonymousInherited = new Set([
+    'color', 'color-scheme', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
+    'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
+    'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'clip-rule',
+    'paint-order', 'marker-start', 'marker-mid', 'marker-end',
+    'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch',
+    'font-kerning', 'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
+    'letter-spacing', 'word-spacing', 'text-align', 'text-align-last', 'text-justify', 'text-transform',
+    'text-indent', 'white-space', 'white-space-collapse', 'text-wrap-mode', 'text-wrap-style', 'word-break',
+    'overflow-wrap', 'word-wrap', 'line-break', 'quotes', 'visibility', 'pointer-events', 'list-style-type',
+    'list-style-position', 'list-style-image', 'cursor', 'direction', 'border-collapse', 'border-spacing',
+    'empty-cells', 'caption-side', 'user-select', 'text-decoration-skip-ink', 'accent-color', 'writing-mode',
+    'text-orientation', 'image-rendering',
+  ]);
+  const anonymousStyle = (element: Element, parent: ComputedStyle, display: string): ComputedStyle => {
+    const longhands = new Map<string, string>();
+    for (const property of anonymousInherited) {
+      const value = parent.get(property);
+      if (value !== '') longhands.set(property, value);
+    }
+    longhands.set('display', display);
+    const style = new ComputedStyle(element, longhands, new Map(parent.customProps), new Map(parent.registeredCustomProps));
+    style._rulesUsed = parent._rulesUsed;
+    style._source = parent._source;
+    return style;
   };
   const cellHasVisibleContent = (root: Box): boolean => {
     const replacedOrVisibleElement = new Set(['br', 'canvas', 'embed', 'iframe', 'img', 'input', 'object', 'select', 'svg', 'textarea', 'video']);
@@ -104,54 +134,138 @@ export function createTableLayout(engine: LayoutEngine) {
     const collapse = cs.get('border-collapse') === 'collapse';
     const spacingRaw = cs.get('border-spacing');
     const spacing = collapse ? 0 : (parseFloat(spacingRaw) || 0);
-    const captions = el.children.flatMap(child => {
-      const style = child._computedStyle as ComputedStyle | undefined;
-      return style?.display === 'table-caption' ? [{ el: child, style }] : [];
+    const flattenContents = (container: Element): DomNode[] => {
+      const nodes: DomNode[] = [];
+      for (const child of container.childNodes) {
+        if (child.nodeType === TEXT_NODE) { nodes.push(child); continue; }
+        if (child.nodeType !== ELEMENT_NODE) continue;
+        const childElement = child as Element;
+        const childStyle = childElement._computedStyle as ComputedStyle | undefined;
+        if (!childStyle || childStyle.display === 'none') continue;
+        if (childStyle.display === 'contents') nodes.push(...flattenContents(childElement));
+        else nodes.push(childElement);
+      }
+      return nodes;
+    };
+    const tableChildren = flattenContents(el);
+    const nodeStyle = (node: DomNode, parent: ComputedStyle): ComputedStyle | null =>
+      node.nodeType === ELEMENT_NODE ? (node as Element)._computedStyle as ComputedStyle | undefined ?? null
+        : node.nodeType === TEXT_NODE ? parent : null;
+    const role = (node: DomNode, parent: ComputedStyle): string => nodeStyle(node, parent)?.display ?? '';
+    const captions = tableChildren.flatMap(child => {
+      if (child.nodeType !== ELEMENT_NODE) return [];
+      const childElement = child as Element;
+      const style = childElement._computedStyle as ComputedStyle | undefined;
+      return style?.display === 'table-caption' ? [{ el: childElement, style }] : [];
     });
-    const captionMaxWidth = captions.reduce((max, caption) => Math.max(max, engine.measureIntrinsicWidth(caption.el)), 0);
     const captionMinWidth = captions.reduce((max, caption) => Math.max(max, engine.measureMinContentWidth(caption.el)), 0);
 
     // Recopilar filas: tr directos, secciones (tbody/thead/tfoot), celdas huérfanas
-    interface CellDef { el: Element; style: ComputedStyle; colspan: number; rowspan: number; column: number; row: number }
+    interface CellDef { el: Element; style: ComputedStyle; colspan: number; rowspan: number; column: number; row: number; anonymous: boolean }
     interface RowDef {
       cells: CellDef[];
       element: Element | null;
       group: Element | null;
+      style: ComputedStyle;
+      anonymous: boolean;
     }
     const rows: RowDef[] = [];
-    const collectRows = (container: Element, group: Element | null = null) => {
-      for (const child of container.children) {
-        const st = child._computedStyle as ComputedStyle | undefined;
-        if (!st || st.display === 'none') continue;
-        if (st.display === 'contents') { collectRows(child, group); continue; }
-        if (child.tagName === 'tr') {
-          const cells = collectCells(child);
-          rows.push({ cells, element: child, group });
-        } else if (['tbody', 'thead', 'tfoot'].includes(child.tagName)) {
-          collectRows(child, child);
-        } else if (['td', 'th'].includes(child.tagName)) {
-          // celda huérfana: fila anónima
-          const cells = [{ el: child, style: st, colspan: 1, rowspan: 1, column: 0, row: rows.length }];
-          rows.push({ cells, element: null, group });
-        }
-      }
+    const makeCell = (cell: Element, style: ComputedStyle, anonymous = false): CellDef => {
+      const rawColspan = Number.parseInt(cell.getAttribute('colspan') ?? '1', 10);
+      const colspan = Number.isFinite(rawColspan) ? Math.min(1000, Math.max(1, rawColspan)) : 1;
+      const rawRowspan = Number.parseInt(cell.getAttribute('rowspan') ?? '1', 10);
+      const rowspan = Number.isFinite(rawRowspan) && rawRowspan >= 0 ? Math.min(65534, rawRowspan) : 1;
+      return { el: cell, style, colspan, rowspan, column: 0, row: 0, anonymous };
     };
-    const collectCells = (tr: Element) => {
+    const makeAnonymousCell = (nodes: DomNode[], parent: Element, parentStyle: ComputedStyle): CellDef => {
+      const wrapper = new Element('div');
+      wrapper.ownerDocument = el.ownerDocument;
+      wrapper._engine = engine;
+      wrapper.parentNode = parent;
+      // Keep the author's nodes in place. This detached, private layout owner
+      // only presents the original sequence to the existing block/inline flow.
+      wrapper.childNodes = nodes.slice();
+      wrapper._elChildren = null;
+      const style = anonymousStyle(wrapper, parentStyle, 'table-cell');
+      wrapper._computedStyle = style;
+      return makeCell(wrapper, style, true);
+    };
+    const collectCells = (row: Element, rowStyle: ComputedStyle): CellDef[] => {
       const cells: RowDef['cells'] = [];
-      for (const cell of tr.children) {
-        const st = cell._computedStyle as ComputedStyle | undefined;
-        if (!st || st.display === 'none') continue;
-        if (st.display === 'contents') { cells.push(...collectCells(cell)); continue; }
-        if (!['td', 'th'].includes(cell.tagName)) continue;
-        const rawColspan = parseInt(cell.getAttribute('colspan') ?? '1', 10);
-        const colspan = Number.isFinite(rawColspan) ? Math.min(1000, Math.max(1, rawColspan)) : 1;
-        const rawRowspan = parseInt(cell.getAttribute('rowspan') ?? '1', 10);
-        const rowspan = Number.isFinite(rawRowspan) && rawRowspan >= 0 ? Math.min(65534, rawRowspan) : 1;
-        cells.push({ el: cell, style: st, colspan, rowspan, column: 0, row: 0 });
+      const nodes = flattenContents(row);
+      for (let index = 0; index < nodes.length;) {
+        const child = nodes[index];
+        const childStyle = nodeStyle(child, rowStyle);
+        if (child.nodeType === ELEMENT_NODE && childStyle?.display === 'table-cell') {
+          cells.push(makeCell(child as Element, childStyle));
+          index++;
+          continue;
+        }
+        const run: DomNode[] = [];
+        while (index < nodes.length) {
+          const candidate = nodes[index];
+          if (candidate.nodeType === ELEMENT_NODE && role(candidate, rowStyle) === 'table-cell') break;
+          run.push(candidate);
+          index++;
+        }
+        cells.push(makeAnonymousCell(run, row, rowStyle));
       }
       return cells;
     };
-    collectRows(el);
+    const properTableChild = (node: DomNode): boolean => {
+      if (node.nodeType !== ELEMENT_NODE) return false;
+      return ['table-row', 'table-row-group', 'table-header-group', 'table-footer-group',
+        'table-column', 'table-column-group', 'table-caption'].includes(role(node, cs));
+    };
+    const collectRows = (container: Element, group: Element | null = null, parentStyle: ComputedStyle = cs,
+      inputNodes: DomNode[] = flattenContents(container)) => {
+      for (let index = 0; index < inputNodes.length;) {
+        const child = inputNodes[index];
+        const childStyle = nodeStyle(child, parentStyle);
+        const childRole = childStyle?.display ?? '';
+        if (child.nodeType === ELEMENT_NODE && ['table-row-group', 'table-header-group', 'table-footer-group'].includes(childRole)) {
+          collectRows(child as Element, child as Element, childStyle!);
+          index++;
+          continue;
+        }
+        if (child.nodeType === ELEMENT_NODE && childRole === 'table-row') {
+          const row = child as Element;
+          rows.push({ cells: collectCells(row, childStyle!), element: row, group, style: childStyle!, anonymous: false });
+          index++;
+          continue;
+        }
+        if (container === el && properTableChild(child)) { index++; continue; }
+
+        // CSS2 §17.2.1 groups consecutive non-proper table children into one
+        // anonymous row. Inside that row, adjacent real cells remain separate
+        // columns while ordinary flow content shares one anonymous cell.
+        const run: DomNode[] = [];
+        while (index < inputNodes.length && !(container === el && properTableChild(inputNodes[index])) &&
+               !(inputNodes[index].nodeType === ELEMENT_NODE && role(inputNodes[index], parentStyle) === 'table-row')) {
+          run.push(inputNodes[index]);
+          index++;
+        }
+        const cells: CellDef[] = [];
+        for (let cursor = 0; cursor < run.length;) {
+          const item = run[cursor];
+          const itemStyle = nodeStyle(item, parentStyle);
+          if (item.nodeType === ELEMENT_NODE && itemStyle?.display === 'table-cell') {
+            cells.push(makeCell(item as Element, itemStyle));
+            cursor++;
+            continue;
+          }
+          const content: DomNode[] = [];
+          while (cursor < run.length && !(run[cursor].nodeType === ELEMENT_NODE && role(run[cursor], parentStyle) === 'table-cell')) {
+            content.push(run[cursor]);
+            cursor++;
+          }
+          cells.push(makeAnonymousCell(content, container, parentStyle));
+        }
+        const rowStyle = anonymousStyle(container, parentStyle, 'table-row');
+        rows.push({ cells, element: null, group, style: rowStyle, anonymous: true });
+      }
+    };
+    collectRows(el, null, cs, tableChildren);
 
     // Construir la cuadrícula de celdas respetando las columnas ocupadas por
     // rowspans previos. rowspan=0 abarca el resto de su grupo de filas.
@@ -190,13 +304,16 @@ export function createTableLayout(engine: LayoutEngine) {
       for (let column = start; column < start + span; column++) columnOwners[column] = { element, group };
     };
     let ownerColumn = 0;
-    for (const child of el.children) {
-      if (child.tagName === 'col') {
+    for (const node of tableChildren) {
+      if (node.nodeType !== ELEMENT_NODE) continue;
+      const child = node as Element;
+      const childStyle = child._computedStyle as ComputedStyle | undefined;
+      if (childStyle?.display === 'table-column') {
         const span = columnSpan(child);
         assignColumnOwners(ownerColumn, span, child, null);
         ownerColumn += span;
-      } else if (child.tagName === 'colgroup') {
-        const columns = child.children.filter(column => column.tagName === 'col');
+      } else if (childStyle?.display === 'table-column-group') {
+        const columns = child.children.filter(column => (column._computedStyle as ComputedStyle | undefined)?.display === 'table-column');
         if (columns.length) {
           for (const column of columns) {
             const span = columnSpan(column);
@@ -455,7 +572,10 @@ export function createTableLayout(engine: LayoutEngine) {
     if (autoWidth && containerW < INTRINSIC_SENTINEL - 1) {
       const available = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
       const minWidth = Math.max(totalMin, captionMinWidth);
-      const maxWidth = Math.max(totalIntrinsic, captionMaxWidth);
+      // Caption max-content width belongs to its own block inside the table
+      // wrapper; it must not inflate the table grid. CAPMIN still constrains
+      // the grid through minWidth, matching the table sizing input.
+      const maxWidth = totalIntrinsic;
       tableW = Math.max(minWidth, Math.min(maxWidth, available));
     }
     const colWidths: number[] = [];
@@ -556,6 +676,7 @@ export function createTableLayout(engine: LayoutEngine) {
           width: cellW, height: null, x: 0, y: 0, box: null, isInitial: false,
         }, 0, 0));
         const cellBox = probe;
+        cellBox.isAnonymous = cell.anonymous;
         // restaurar el box model real de la celda (layoutElement pudo re-calculado con width=innerW)
         const laidOutPaddingH = cellBox.paddingTop + cellBox.paddingBottom;
         const actualPaddingH = cellPads[0] + cellPads[2];
@@ -665,9 +786,10 @@ export function createTableLayout(engine: LayoutEngine) {
     // Filas y grupos de filas también generan cajas CSSOM, además de las
     // celdas que se pintan en ellas.
     const rowBoxes: Array<Box | null> = rows.map((row, rowIdx) => {
-      if (!row.element) return null;
-      const rowStyle = row.element._computedStyle as ComputedStyle;
-      const rowBox = new Box(row.element, rowStyle);
+      if (!row.element && !row.anonymous) return null;
+      const rowStyle = row.element ? row.element._computedStyle as ComputedStyle : row.style;
+      const rowBox = new Box(row.element ?? el, rowStyle);
+      rowBox.isAnonymous = row.anonymous;
       rowBox.x = box.contentX;
       rowBox.y = box.contentY + topCaptionH + (cellOffsetsY[rowIdx] ?? 0);
       rowBox.width = tableContentW;
@@ -677,7 +799,7 @@ export function createTableLayout(engine: LayoutEngine) {
       rowBox.display = 'table-row';
       rowBox.positioned = rowStyle.position;
       rowBox.resolveTransform();
-      (row.element as any)._primaryBox = rowBox;
+      if (row.element) (row.element as any)._primaryBox = rowBox;
       return rowBox;
     });
     const groupBoxes = new Map<Element, Box>();
@@ -743,7 +865,7 @@ export function createTableLayout(engine: LayoutEngine) {
     box.contentH = topCaptionH + tableH + bottomCaptionH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
-    (box as any)._tableRows = rows;
+    (box as any)._tableRows = rows.map(row => ({ ...row, cells: row.cells.map(cell => ({ ...cell })) }));
     (box as any)._tableCells = placedCells;
     (box as any)._tableCollapse = collapse;
     (box as any)._tableSpacing = spacing;
