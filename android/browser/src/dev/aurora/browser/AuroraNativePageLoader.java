@@ -96,7 +96,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
         probe.put("hostEvalSerial",hostEvalPageSerial);
         addNavigationHintProfile(probe);
         java.util.Iterator<String> textKeys=textProbe.keys();while(textKeys.hasNext()){String key=textKeys.next();probe.put(key,textProbe.get(key));}
-        probe.put("payloadBytes",commands.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        byte[] exactCommandBytes=commands.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        probe.put("payloadBytes",exactCommandBytes.length);
+        if("load".equals(probe.optString("kind"))){
+            try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(exactCommandBytes);StringBuilder hex=new StringBuilder(64);for(byte b:hash)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));probe.put("commandDigest",hex.toString());}
+            catch(java.security.NoSuchAlgorithmException error){throw new IllegalStateException(error);}
+        }
         probe.put("commands",list.commands().size());probe.put("reachedCanvas",false);
         list.probe=probe;
         android.util.Log.i("AuroraNebulaProbe",probe.toString());
