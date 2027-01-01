@@ -19,6 +19,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.FrameLayout;
+import java.util.ArrayList;
 
 /** Small native browser shell with HTTP(S) navigation through Aurora's renderer. */
 public final class MainActivity extends Activity {
@@ -29,6 +31,11 @@ public final class MainActivity extends Activity {
     private static final int ACCENT = AuroraTheme.ACCENT;
 
     private EditText addressField;
+    private LinearLayout chromePanel;
+    private Button chromeToggle, historyBack, historyForward;
+    private final ArrayList<String> history = new ArrayList<>();
+    private int historyIndex = -1;
+    private boolean historyTraversal;
     private ListPopupWindow screenMenu;
     private TextView statusView;
     private TextView surfaceCaption;
@@ -58,7 +65,17 @@ public final class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(SURFACE);
-        root.setPadding(dp(12), dp(8), dp(12), dp(8));
+        root.setPadding(0, 0, 0, 0);
+        FrameLayout shell = new FrameLayout(this);
+        shell.setBackgroundColor(SURFACE);
+        shell.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        chromePanel = new LinearLayout(this);
+        chromePanel.setOrientation(LinearLayout.VERTICAL);
+        chromePanel.setBackgroundColor(AuroraTheme.PANEL);
+        chromePanel.setPadding(dp(8),dp(4),dp(8),dp(4));
+        chromePanel.setElevation(dp(16));
+        chromePanel.setClickable(true);
+        chromePanel.setContentDescription("Browser navigation panel");
 
         LinearLayout addressRow = new LinearLayout(this);
         addressRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -91,7 +108,7 @@ public final class MainActivity extends Activity {
         overflow.setPadding(0, 0, 0, 0);
         overflow.setOnClickListener(view -> showScreenMenu(overflow));
         addressRow.addView(overflow, new LinearLayout.LayoutParams(dp(44), dp(48)));
-        root.addView(addressRow, new LinearLayout.LayoutParams(
+        chromePanel.addView(addressRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         statusView = new TextView(this);
@@ -105,7 +122,7 @@ public final class MainActivity extends Activity {
         Log.i(LOG_TAG, "SURFACE_FIXTURE_TEST " + surfaceFixtureResult);
         AuroraErrorDetails.status(statusView,surfaceFixtureResult
                 + " · loading the bundled Aurora fixture");
-        root.addView(statusView, new LinearLayout.LayoutParams(
+        chromePanel.addView(statusView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         surfaceView = new AuroraSurfaceView(this);
@@ -117,7 +134,7 @@ public final class MainActivity extends Activity {
         }
         LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-        surfaceParams.topMargin = dp(4);
+
         viewportFrame = new AuroraViewportFrame(this,surfaceView);
         root.addView(viewportFrame,surfaceParams);
 
@@ -127,11 +144,29 @@ public final class MainActivity extends Activity {
         surfaceCaption.setTextSize(12);
         surfaceCaption.setGravity(Gravity.CENTER);
         surfaceCaption.setPadding(dp(4), dp(8), dp(4), dp(4));
-        root.addView(surfaceCaption, new LinearLayout.LayoutParams(
+        chromePanel.addView(surfaceCaption, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        AuroraTheme.installSafeInsets(this,root);
-        setContentView(root);
+        LinearLayout navigation = new LinearLayout(this);
+        historyBack = chromeButton("‹","Back in page history",v->traverseHistory(-1));
+        historyForward = chromeButton("›","Forward in page history",v->traverseHistory(1));
+        Button reload = chromeButton("↻","Reload page",v->reloadPage());
+        navigation.addView(historyBack,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        navigation.addView(historyForward,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        navigation.addView(reload,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        chromePanel.addView(navigation,0);
+        refreshHistoryControls();
+        FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        panelParams.bottomMargin=dp(60);
+        shell.addView(chromePanel,panelParams);
+        chromeToggle=chromeButton("☰","Open browser controls",v->setChromeVisible(chromePanel.getVisibility()!=View.VISIBLE));
+        chromeToggle.setElevation(dp(18));
+        FrameLayout.LayoutParams toggleParams=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.BOTTOM|Gravity.START);
+        toggleParams.leftMargin=dp(8);toggleParams.bottomMargin=dp(8);
+        shell.addView(chromeToggle,toggleParams);
+        setChromeVisible(false);
+        AuroraTheme.installSafeInsets(this,shell);
+        setContentView(shell);
         loadButton.setOnClickListener(view -> requestNavigation());
         addressField.setOnEditorActionListener((textView, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_GO) {
@@ -214,6 +249,40 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private Button chromeButton(String text,String description,View.OnClickListener action) {
+        Button button=new Button(this);
+        button.setText(text); button.setAllCaps(false); button.setTextColor(INK);
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(AuroraTheme.PANEL_2));
+        button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
+        button.setContentDescription(description);button.setOnClickListener(action);
+        return button;
+    }
+    private void setChromeVisible(boolean visible) {
+        if(!visible && chromePanel.hasFocus())hideKeyboard();
+        chromePanel.setVisibility(visible?View.VISIBLE:View.GONE);
+        chromeToggle.setContentDescription(visible?"Close browser controls":"Open browser controls");
+        chromeToggle.setText(visible?"×":"☰");
+    }
+    private void refreshHistoryControls() {
+        historyBack.setEnabled(historyIndex>0);
+        historyForward.setEnabled(historyIndex>=0&&historyIndex<history.size()-1);
+    }
+    private void traverseHistory(int delta) {
+        int target=historyIndex+delta;
+        if(target<0||target>=history.size())return;
+        historyIndex=target;historyTraversal=true;
+        loadAddress(history.get(target));refreshHistoryControls();
+    }
+    private void reloadPage(){
+        if(historyIndex<0)loadBundledAuroraFixture();
+        else {historyTraversal=true;loadAddress(history.get(historyIndex));}
+    }
+    @Override public void onBackPressed(){
+        if(chromePanel!=null&&chromePanel.isShown()){setChromeVisible(false);return;}
+        if(devTools!=null&&devTools.isVisible()){devTools.hide();return;}
+        if(historyIndex>0){traverseHistory(-1);return;}
+        super.onBackPressed();
+    }
     /** Anchored, keyboard-accessible native list behind the three-dot overflow. */
     private void showScreenMenu(View anchor) {
         if (screenMenu != null) screenMenu.dismiss();
@@ -225,7 +294,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Buscar actualizaciones"}));
+                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -234,11 +303,17 @@ public final class MainActivity extends Activity {
             // Menu entries are fixed public labels, not document content.
             Log.i(LOG_TAG, "AURORA_SCREEN_MENU_SELECTED " + position + " " + parent.getItemAtPosition(position));
             menu.dismiss();
-            if (position == 0) startActivity(new Intent(this, ComparisonActivity.class));
-            else if (position == 1) startActivity(new Intent(this, LabActivity.class));
-            else if (position == 2 && devTools != null) devTools.toggle();
+            if (position == 0) { setChromeVisible(false);startActivity(new Intent(this, ComparisonActivity.class)); }
+            else if (position == 1) {setChromeVisible(false); startActivity(new Intent(this, LabActivity.class));}
+            else if (position == 2 && devTools != null) {setChromeVisible(false);devTools.toggle();}
             else if (position == 3 && viewportFrame != null) viewportFrame.toggleBubbleEnabled();
-            else if (position == 4 && updates != null) updates.check(true);
+            else if (position == 4 && updates != null) {
+                String version="Aurora";
+                try {version+=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+                new android.app.AlertDialog.Builder(this).setTitle("Versiones").setMessage(version)
+                    .setPositiveButton("Buscar actualizaciones",(dialog,which)->updates.check(true))
+                    .setNegativeButton("Cerrar",null).show();
+            }
         });
         menu.show();
         if (menu.getListView() != null) {
@@ -307,6 +382,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showStatusError(String label,String message) {
+        setChromeVisible(true);
         AuroraErrorDetails.error(this,statusView,label,message);
         if(devTools!=null)devTools.recordPageError(message);
     }
@@ -344,6 +420,7 @@ public final class MainActivity extends Activity {
 
         String normalized = uri.normalizeScheme().toString();
         hideKeyboard();
+        setChromeVisible(false);
         loadAddress(normalized);
     }
 
@@ -364,6 +441,14 @@ public final class MainActivity extends Activity {
             AuroraErrorDetails.status(statusView,"Aurora navigation is not ready yet.");
             return;
         }
+        if(!historyTraversal){
+            while(history.size()>historyIndex+1)history.remove(history.size()-1);
+            if(historyIndex<0||!normalized.equals(history.get(historyIndex))){
+                history.add(normalized);historyIndex=history.size()-1;
+                if(history.size()>64){history.remove(0);historyIndex--;}
+            }
+        }
+        historyTraversal=false;refreshHistoryControls();
         showKeyboardAfterTap = false;
         hideKeyboard();
         try {

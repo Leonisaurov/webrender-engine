@@ -64,8 +64,19 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require("AURORA_ANDROID_UPDATE_FIXTURES_OK".equals(updateResult),"Updater security fixture failed");
             result.putString("updater",updateResult);
             phase("update-fixtures-ok");
+            final Activity zenOwner=main;
+            final View zenSurface=view(main,"Aurora native renderer",View.class);
+            require(zenSurface!=null,"Missing native browser viewport");
+            final int zenWidth=zenSurface.getWidth(),zenHeight=zenSurface.getHeight();
+            require(zenWidth>0&&zenHeight>0,"Full browser viewport measured");
+            tapView(view(main,"Open browser controls",Button.class));
+            waitForUi("Browser chrome visible",()->view(zenOwner,"Browser navigation panel",View.class).isShown());
+            require(zenSurface.getWidth()==zenWidth&&zenSurface.getHeight()==zenHeight,"Chrome overlay changed browser viewport");
+            checkDarkAppearance(main,null,"main-navigation");
             require(view(main, "Web address", EditText.class) != null, "Missing existing address input");
             require(view(main, "Load the HTTP or HTTPS address with Aurora", Button.class) != null, "Missing existing Load");
+            tapView(view(main,"Close browser controls",Button.class));
+            require(zenSurface.getWidth()==zenWidth&&zenSurface.getHeight()==zenHeight,"Closing chrome changed browser viewport");
             phase("devtools-main-open");
             tapOverflow(main,"DevTools",PACKAGE+".DevTools");
             checkDevToolsEntry(main);
@@ -535,6 +546,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private void tapOverflow(Activity main,String label,String className) throws Exception {
+        Button reveal=view(main,"Open browser controls",Button.class);
+        if(reveal!=null&&reveal.isShown())tapView(reveal);
         tapAnchoredMenu(main,main,"screenMenu","Aurora screens",label,className);
     }
     private void tapAnchoredMenu(Activity activity,Object owner,String field,String anchorDescription,String label,String className)throws Exception {
@@ -1026,7 +1039,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 android.view.ViewGroup content=owner.findViewById(android.R.id.content);
                 View root=content.getChildAt(0);
                 float density=owner.getResources().getDisplayMetrics().density;
-                int baseTop=Math.round((owner.getClass().getSimpleName().equals("MainActivity")?8:4)*density);
+                int baseTop=Math.round((owner.getClass().getSimpleName().equals("MainActivity")?0:4)*density);
                 require(root.getPaddingTop()==baseTop+safe.top,"Safe top inset exactly once: "+name+" root="+root.getPaddingTop()+" safe="+safe.top);
             }
             if(panel!=null){
