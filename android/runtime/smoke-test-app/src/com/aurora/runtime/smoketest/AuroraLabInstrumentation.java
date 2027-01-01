@@ -1668,6 +1668,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(bubble!=null&&!bubble.isShown(),"Bubble must default off");
         tapOverflow(main,"Mostrar burbuja DevTools",PACKAGE+".BubbleMain");
         waitForUi("Main bubble enabled from menu",bubble::isShown);
+        verifyFreshEnabledBubbleTab(main,bubble);
         View frame=viewport(main);
         final float[] points=new float[4];
         onMainBounded(()->{
@@ -1697,6 +1698,58 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapOverflow(main,"Mostrar burbuja DevTools",PACKAGE+".BubbleMain");
         waitForUi("Bubble recoverable from overflow",bubble::isShown);
     }
+
+    /** Construct a genuinely new BrowserTab while the shared preference is
+     * already enabled. It must lay out the button on its first traversal,
+     * without a second settings toggle, panel open or manual requestLayout. */
+    private void verifyFreshEnabledBubbleTab(Activity main,Button firstBubble)throws Exception {
+        View firstSurface=view(main,"Native Android Canvas surface",View.class);
+        int width=firstSurface.getWidth(),height=firstSurface.getHeight();
+        tapView(view(main,"Open browser controls",Button.class));
+        tapView(view(main,"Open browser tabs",Button.class));
+        tapView(view(main,"New browser tab",Button.class));
+        waitForUi("Fresh tab native frame attached",()->{
+            View surface=view(main,"Native Android Canvas surface",View.class);
+            return surface!=null&&surface!=firstSurface&&surface.getWidth()>0&&surface.getHeight()>0;
+        });
+        Button fresh=view(main,"Floating Aurora DevTools",Button.class);
+        require(fresh!=null&&fresh!=firstBubble,"Fresh tab must own a separate bubble view");
+        final String[] geometry={null};
+        final boolean[] laidOut={false};
+        onMainBounded(()->{
+            Rect bounds=new Rect();setScreenBounds(fresh,bounds);
+            geometry[0]="visibility="+fresh.getVisibility()+", shown="+fresh.isShown()
+                    +", measured="+fresh.getMeasuredWidth()+"x"+fresh.getMeasuredHeight()
+                    +", layout="+fresh.getWidth()+"x"+fresh.getHeight()+", visible="+bounds;
+            laidOut[0]=fresh.isShown()&&fresh.getMeasuredWidth()>0&&fresh.getMeasuredHeight()>0&&
+                    fresh.getWidth()>0&&fresh.getHeight()>0&&!bounds.isEmpty();
+        });
+        phase("fresh-enabled-tab-first-layout "+geometry[0]);
+        require(laidOut[0],"Fresh enabled bubble failed first actual layout: "+geometry[0]);
+        View freshSurface=view(main,"Native Android Canvas surface",View.class);
+        require(freshSurface.getWidth()==width&&freshSurface.getHeight()==height,"Bubble changed immersive page viewport");
+        // Actual physical click uses the fresh, measured button's visible bounds.
+        bubbleAction(main,"Abrir DevTools","BubbleFreshTab");
+        View panel=waitDevTools(main);
+        waitForUi("Fresh restored bubble opens its native panel",()->panel.isShown());
+        bubbleAction(main,"Minimizar","BubbleFreshTab");
+        waitForUi("Fresh tab minimized back to actual bubble",()->!panel.isShown()&&fresh.isShown());
+        Object tab=reflectedField(main,"activeTab");
+        long freshId=((Number)reflectedField(tab,"id")).longValue();
+        tapView(view(main,"Open browser controls",Button.class));
+        tapView(view(main,"Open browser tabs",Button.class));
+        tapView(view(main,"Select browser tab 1",Button.class));
+        waitForUi("Original bubble reattached",()->view(main,"Floating Aurora DevTools",Button.class)==firstBubble&&firstBubble.isShown()&&firstBubble.getWidth()>0);
+        tapView(view(main,"Open browser controls",Button.class));
+        tapView(view(main,"Open browser tabs",Button.class));
+        tapView(view(main,"Close browser tab "+freshId,Button.class));
+        waitForUi("Fresh test tab closed",()->view(main,"Close browser tab "+freshId,Button.class)==null);
+        tapView(view(main,"Close browser tabs",Button.class));
+        require(view(main,"Native Android Canvas surface",View.class)==firstSurface&&firstSurface.getWidth()==width&&firstSurface.getHeight()==height,
+                "Bubble test changed original viewport or surface identity");
+        phase("AURORA_ANDROID_BUBBLE_FRESH_TAB_LAYOUT_OK");
+    }
+
     private void verifyBubbleEntry(Activity owner,String tag)throws Exception {
         Button bubble=view(owner,"Floating Aurora DevTools",Button.class);
         require(bubble!=null,"Missing in-app bubble control");

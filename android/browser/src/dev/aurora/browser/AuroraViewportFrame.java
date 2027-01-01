@@ -159,7 +159,13 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
     }
 
     @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow();preferences.registerOnSharedPreferenceChangeListener(this);refreshBubble();
+        super.onAttachedToWindow();
+        preferences.registerOnSharedPreferenceChangeListener(this);
+        // This frame may have been detached while another tab moved the
+        // shared bubble. Read the actual persisted docking state on attach.
+        dockRight=preferences.getBoolean(RIGHT,true);
+        vertical=preferences.getFloat(VERTICAL,0f);
+        refreshBubble();
     }
     @Override protected void onDetachedFromWindow() {
         dismissBubbleMenu();preferences.unregisterOnSharedPreferenceChangeListener(this);super.onDetachedFromWindow();
@@ -193,7 +199,13 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
     private float clamp(float value,float low,float high) { return Math.max(low,Math.min(high,value)); }
     private void refreshBubble() {
         boolean canFit=allowedWidth()>=diameter+margin*2&&getHeight()>=diameter+margin*2;
-        bubble.setVisibility(isBubbleEnabled()&&canFit?View.VISIBLE:View.GONE);
+        // The initial constructor/attach refresh runs at 0x0, before the
+        // first FrameLayout measurement. GONE excludes the child from that
+        // measurement; turning it VISIBLE from onSizeChanged can leave a
+        // persisted bubble zero-sized until an unrelated later layout.
+        // INVISIBLE keeps its fixed dimensions measured without drawing,
+        // accepting touch, or exposing an off/occluded control.
+        bubble.setVisibility(isBubbleEnabled()&&canFit?View.VISIBLE:View.INVISIBLE);
         keepBubbleAbovePanel();
         if(!canFit||dragging)return;
         bubble.setTranslationX(dockRight?maxX():margin);
