@@ -76,6 +76,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 checkDarkAppearance(comparison,null,"text-profile-"+fixture+"-"+repeat);
                 phase("text-profile-done:"+fixture+":"+repeat);
             }
+            // Explicitly close the measured document epoch via the same native navigation path.
+            onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
+            waitForUi("Final profile reset has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
+            tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
             float d=comparison.getResources().getDisplayMetrics().density;
             result.putString("profileMetadata",new org.json.JSONObject().put("device",android.os.Build.FINGERPRINT)
                 .put("widthCssPx",canvas.getWidth()/d).put("heightCssPx",canvas.getHeight()/d)
