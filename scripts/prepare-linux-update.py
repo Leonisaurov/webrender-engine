@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Selector CSS optimizado: menos trabajo repetido al localizar hermanos y calcular posiciones estructurales. Mejoras medidas en pruebas controladas, sin cambiar límites ni semántica. Mantiene DevTools, diagnósticos y bytecode local; el sitio GitHub.com todavía puede superar el plazo del motor.')
+    p.add_argument('--notes',default='Selector CSS optimizado: menos trabajo repetido al localizar hermanos y calcular posiciones estructurales. Mejoras medidas en pruebas controladas, sin cambiar límites ni semántica. Corrige el cursor nativo (mano para enlaces y botones, texto y estados de CSS). Mantiene DevTools, diagnósticos y bytecode local; el sitio GitHub.com todavía puede superar el plazo del motor.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')

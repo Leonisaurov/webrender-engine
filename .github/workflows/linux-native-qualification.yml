@@ -86,6 +86,14 @@ jobs:
           grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/fixture.log"
           grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/renderer.log"
           ! grep -q DO_NOT_LEAK_TEST_TOKEN "$out/github-errors/renderer.log"
+      - name: Qualify real native GDK cursor hover states
+        if: github.ref_name == 'preview/linux-v16-selector-qualification'
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-cursor.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/cursor"
+          grep -q 'BUNDLE_EVAL mode=trusted-bytecode' "$out/cursor/browser.log"
+          test -s "$out/cursor/report.json"
       - name: Qualify actual Linux updater GTK startup and trusted manifest boundary
         run: |
           set -euxo pipefail
@@ -401,6 +409,9 @@ jobs:
         with:
           name: aurora-linux-native
           path: |
+            artifacts/aurora-linux/cursor/*.png
+            artifacts/aurora-linux/cursor/*.log
+            artifacts/aurora-linux/cursor/report.json
             artifacts/aurora-linux/devtools/*.png
             artifacts/aurora-linux/devtools/browser.log
             artifacts/aurora-linux/devtools/report.json

@@ -109,6 +109,37 @@ const hostAction=(action:string,payload=''):string=>{
     return JSON.stringify(inspector.snapshot(generation || inspector.currentGeneration(), Number(request[2]), Number(request[3]), request[4]==='1'));
   }
   if(!engine)return JSON.stringify({ok:false});
+  if(action==='cursor') {
+    const point = /^([0-9]{1,4}),([0-9]{1,4})$/.exec(payload);
+    if (!point) return 'default';
+    const x=Number(point[1]),y=Number(point[2]);
+    if(x>=engine.viewport.width||y>=engine.viewport.height)return 'default';
+    // Read the same existing hit-test and computed cursor as dispatch uses.
+    // No event dispatch, style invalidation, layout flush or resource request.
+    const hit=engine.input?.hit({clientX:x,clientY:y,docX:x+engine.rootScroll.x,docY:y+engine.rootScroll.y});
+    const el=hit?.element;
+    if(!el)return 'default';
+    const raw=String(el._computedStyle?.get('cursor')??'auto').trim().toLowerCase();
+    const value=raw.includes(',')?raw.slice(raw.lastIndexOf(',')+1).trim():raw;
+    const allowed = new Set(['default','none','context-menu','help','pointer','progress','wait','cell','crosshair','text','vertical-text','alias','copy','move','no-drop','not-allowed','grab','grabbing','all-scroll','col-resize','row-resize','n-resize','e-resize','s-resize','w-resize','ne-resize','nw-resize','se-resize','sw-resize','ew-resize','ns-resize','nesw-resize','nwse-resize','zoom-in','zoom-out']);
+    if(allowed.has(value))return value;
+    if(value==='auto') {
+      if(el.tagName==='textarea'||(el.tagName==='input'&&['text','search','url','tel','email','number','password'].includes(el.type)))return 'text';
+      // Only actual fragment geometry can imply an auto text cursor, not the
+      // entire enclosing block. Respect the hit's transformed local point.
+      const px=hit?.localX,py=hit?.localY;
+      if(Number.isFinite(px)&&Number.isFinite(py)){
+        const box=hit!.box;
+        for(const frag of box?.fragments??[]){
+          if(frag.element!==el)continue;
+          let fx=frag.x,fy=frag.y-box.style.fontSizePx;
+          if(box.positioned==='fixed'&&!box._topLayerModal){fx+=engine.rootScroll.x;fy+=engine.rootScroll.y;}
+          if(px!>=fx&&px!<=fx+frag.width&&py!>=fy&&py!<=fy+box.style.fontSizePx*1.4)return 'text';
+        }
+      }
+    }
+    return 'default';
+  }
   if(action==='partial')return engine.paintEngine?.stats.partial===true?'1':'0';
   if(action==='caret'){
     const id=(engine as any).caretBlinkTimer;
