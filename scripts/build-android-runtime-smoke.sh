@@ -263,8 +263,9 @@ if [[ "$paired_qualification" == 1 ]]; then
   cp "$temporary_artifacts/aurora-browser-legacy.apk" "$output_root/"
   cp "$temporary_artifacts/aurora-engine-shared.js" "$output_root/"
   cp "$temporary_artifacts/aurora-engine-legacy.js" "$output_root/"
-  printf '{"schemaVersion":1,"checkoutSha":"%s","quickjsNgSha":"%s","abi":"x86_64","routes":{"shared":{"apk":"aurora-browser-shared.apk","engineBundleSha256":"%s"},"legacy":{"apk":"aurora-browser-legacy.apk","engineBundleSha256":"%s"}},"sameNativeLibraryBuild":true}\n' \
-    "$qualification_source_sha" "$QUICKJS_NG_COMMIT" "$shared_sha" "$legacy_sha" \
+  printf '{"schemaVersion":1,"checkoutSha":"%s","quickjsNgSha":"%s","abi":"x86_64","routes":{"shared":{"sourceSha":"%s","apk":"aurora-browser-shared.apk","engineBundleSha256":"%s"},"legacy":{"sourceSha":"%s","apk":"aurora-browser-legacy.apk","engineBundleSha256":"%s"}},"sameNativeLibraryBuild":true}\n' \
+    "$qualification_source_sha" "$QUICKJS_NG_COMMIT" "$qualification_source_sha" "$shared_sha" \
+    "$qualification_source_sha" "$legacy_sha" \
     > "$output_root/js1d-native-build-identities.json"
 fi
 cp "$temporary_artifacts/aurora-runtime-smoke-test.apk" "$output_root/"
