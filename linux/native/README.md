@@ -139,7 +139,7 @@ Page scripts remain disabled. Tab labels have actual document titles.
 ### L11: bounded native tab metadata and local suggestions
 
 The native engine reads declared rel=icon links from the already-parsed head,
-including its existing head compatibility path and relative base resolution.
+including its existing head compatibility path. Raw references and the first declared base are resolved by native GLib URI handling (including trailing slash), not a page-script URL API.
 At most two same-origin HTTP(S) candidates, 512 KiB each, are requested only
 following real navigation. No implicit favicon.ico probes, cross-origin
 redirects, cookies or popular-site prefetch. A two-worker bounded I/O pool

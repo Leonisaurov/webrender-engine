@@ -37,13 +37,14 @@ import { RenderEngine } from '../../src/engine/engine';
 import type { NativeFormPostRequest } from '../../src/engine/events/input';
 let pendingNativePost: NativeFormPostRequest | null = null;
 let pageTitle = '';
-let pageIconUrls:string[]=[];
+let pageIconHrefs:string[]=[];
+let pageIconBase:string|null=null;
 let activeLinuxEngine: RenderEngine|null=null;
 let pendingCut:{token:string,target:Element,value:string,start:number,end:number}|null=null;
 let cutSequence=0;
 const loadDocument = RenderEngine.prototype.loadDocument;
 RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
-  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;pageIconUrls=[];
+  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;pageIconHrefs=[];pageIconBase=null;
   await loadDocument.apply(this, args);
   activeLinuxEngine=this;
   // The carrier exists only in this script-disabled Linux host. It is drained
@@ -64,21 +65,22 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
   const head=doc?.head ?? (misplacedHead?.tagName==='head'?misplacedHead:undefined);
   if(head){
     const declaredBase=head.children.find(el=>el.tagName==='base'&&el.getAttribute('href'));
-    let base=this.baseUrl||this.currentUrl;
-    if(declaredBase){try{base=this.resources.resolveUrl(declaredBase.getAttribute('href')!,base);}catch{/* retain document base */}}
+    const rawBase=declaredBase?.getAttribute('href')?.trim();
+    if(rawBase&&rawBase.length<=4096)pageIconBase=rawBase;
     const seen=new Set<string>();
-    // Prefer later declarations, with a strictly bounded fallback.
-    for(let i=head.children.length-1;i>=0&&pageIconUrls.length<2;i--){
+    // Preserve raw references: Linux's privileged native URI resolver handles
+    // trailing-slash bases; the Android bridge's generic resolver does not.
+    for(let i=head.children.length-1;i>=0&&pageIconHrefs.length<2;i--){
       const el=head.children[i];if(el.tagName!=='link'||!el.getAttribute('rel')?.toLowerCase().split(/\s+/).includes('icon'))continue;
       const href=el.getAttribute('href')?.trim(),type=el.getAttribute('type')?.trim().toLowerCase();
-      if(!href||href.length>4096||(type&&!['image/png','image/svg+xml','image/x-icon','image/vnd.microsoft.icon','image/ico'].includes(type)))continue;
-      try{const url=this.resources.resolveUrl(href,base);if(/^https?:\/\//i.test(url)&&!seen.has(url)){seen.add(url);pageIconUrls.push(url);}}catch{/* malformed URL ignored */}
+      if(!href||href.length>4096||seen.has(href)||(type&&!['image/png','image/svg+xml','image/x-icon','image/vnd.microsoft.icon','image/ico'].includes(type)))continue;
+      seen.add(href);pageIconHrefs.push(href);
     }
   }
   pageTitle = documentTitle.replace(/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, 160);
 };
 Object.defineProperty(globalThis, '__auroraLinuxPageTitle', {value: () => pageTitle, configurable: true});
-Object.defineProperty(globalThis, '__auroraLinuxPageIcons', {value: () => JSON.stringify(pageIconUrls), configurable: true});
+Object.defineProperty(globalThis, '__auroraLinuxPageIcons', {value: () => JSON.stringify({base:pageIconBase,hrefs:pageIconHrefs}), configurable: true});
 
 Object.defineProperty(globalThis, '__auroraLinuxTakeFormPost', {value: () => {
   const request = pendingNativePost;

@@ -111,9 +111,13 @@ try:
     off=len(read());key('ctrl+a');xd('type','wiki');key('ctrl+a');xd('type','zzzz-no-match');wait(r'^LOCAL_SUGGESTIONS id=2 count=0$',off)
     after_zero=len(read());time.sleep(.25);assert not re.search(r'^LOCAL_SUGGESTIONS id=2 count=[1-9]',read()[after_zero:],re.M),'stale debounce rendered superseded suggestions'
     key('ctrl+a');xd('type','? private draft');time.sleep(.3);assert hits==before and not foreign_hits
+    off=len(read());key('ctrl+a');xd('type','No declared');wait(r'^LOCAL_SUGGESTIONS id=2 count=1$',off)
+    m=wait(r'^LOCAL_SUGGESTION_BOUNDS id=2 index=0 (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
+    wait(r'^LOCAL_SUGGESTION_ACCEPT id=2 index=0 navigate=1$',off);assert frame(2,'navigate',off)[1]==origin+'/none';report['historyMouseNavigation']=True
     report.update(svgBaseResolved=True,boundedIconFallback=True,foreignRejected=True,noImplicitFavicon=True,privateQueryNotRemembered=True,staleSuggestionsSuppressed=True,typedTextNetworkRequests=0,serverHits=hits,foreignHits=foreign_hits)
     (out/'tab-metadata-results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_TAB_METADATA_LOCAL_SUGGESTIONS_PASS',json.dumps(report),flush=True)
 finally:
+    print('TAB_METADATA_SERVER_HITS',json.dumps({'local':hits,'foreign':foreign_hits}),flush=True)
     slow_release.set()
     if proc.poll() is None:proc.terminate()
     try:proc.wait(timeout=5)
