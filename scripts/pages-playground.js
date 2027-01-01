@@ -466,6 +466,29 @@ function setValues(data,preferredTab){
 let running=false;
 let importing=false;
 let boundAssetSignature='[]';
+let staticPreview=null,staticPreviewEngine=null,staticPreviewDetach=null;
+function clearStaticPreview(){staticPreview=null;}
+function observeStaticPreviewEngine(engine){
+  if(staticPreviewEngine===engine)return;
+  staticPreviewDetach?.();staticPreview=null;staticPreviewEngine=engine;
+  const off=engine?.on?.('dom-changed',clearStaticPreview);
+  const surface=engine?.canvas,events=['pointerdown','mousedown','keydown','wheel','touchstart'];
+  for(const type of events)surface?.addEventListener(type,clearStaticPreview,{passive:true});
+  staticPreviewDetach=()=>{if(typeof off==='function')off();for(const type of events)surface?.removeEventListener(type,clearStaticPreview);};
+}
+function inertPreviewSource(source){
+  // Do not reuse stateful media/plugin/canvas documents: an explicit fresh
+  // render owns those surfaces. This optimization is only the unchanged,
+  // script-disabled static HTML/CSS preview of a conversion.
+  return !/<(?:video|audio|canvas|iframe|object|embed)\b/i.test(source);
+}
+function canReuseStaticPreview(engine,source,code,signature){
+  return !!staticPreview&&staticPreview.engine===engine&&staticPreview.document===engine?.document&&
+    staticPreview.source===source&&staticPreview.comparison===code.comparison&&staticPreview.signature===signature&&
+    staticPreview.styleVersion===engine.styleVersion&&engine.ready&&!engine.loadError&&!engine.dirtyStyle&&!engine.dirtyLayout&&
+    !engine.pageScripting.javascript&&!engine.pageScripting.lua&&!engine.scriptRuntime&&!engine.luaRuntime&&
+    !engine.focusedElement&&!engine.inspectMode&&!engine.highlightElement&&engine.rootScroll.x===0&&engine.rootScroll.y===0;
+}
 const asset=name=>{const url=new URL(name,import.meta.url);url.search=new URL(import.meta.url).search;return url;};
 const converterClient=createConverterClient(()=>new Worker(asset('pages-converter-worker.js'),{type:'module'}));
 // Give the host a real paint opportunity before main-thread draft/editor
@@ -489,7 +512,7 @@ function cancelConversion(message='Conversión cancelada. Original intacto.'){
   return true;
 }
 cancelConvertButton.addEventListener('click',()=>{if(cancelConversion())convertButton.focus();});
-window.addEventListener('pagehide',()=>{cancelConversion();converterClient.dispose();});
+window.addEventListener('pagehide',()=>{cancelConversion();converterClient.dispose();clearStaticPreview();});
 async function compose(execute=true,code=values()) {
   const {html,css,language,runtime}=code,script=code[language];
   if(/<\/style\b/i.test(css)||/<\/script\b/i.test(script))throw new Error('No incluyas etiquetas de cierre </style> o </script> en CSS o scripts.');
@@ -534,12 +557,13 @@ async function compose(execute=true,code=values()) {
 async function render(execute,prepared=null){
   if(running||importing||converting||typeof window.__auroraRunPlayground!=='function')return;
   running=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();
+  state.dataset.previewReused='false';if(execute)clearStaticPreview();
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=prepared?prepared.persisted:save(),code=prepared?prepared.code:values();
   try{
     const signature=JSON.stringify(code.assets??[]);
     // Retire the preceding guest before binding a different project's bytes.
     // Otherwise a late fetch callback in the old document could see the new manifest.
-    if(signature!==boundAssetSignature)await window.__auroraRunPlayground('<!doctype html><html><head></head><body></body></html>','static');
+    if(signature!==boundAssetSignature){clearStaticPreview();await window.__auroraRunPlayground('<!doctype html><html><head></head><body></body></html>','static');}
     await bindAssets(code.assets??[]);boundAssetSignature=signature;
     if(execute&&isAudioBundle(code.bundle)){
       const fixture=await fetch(new URL(code.bundle[0].path,new URL(code.comparison,location.href)),{cache:'no-cache'});
@@ -548,8 +572,16 @@ async function render(execute,prepared=null){
     const source=await compose(execute,code);
     const overrides=execute&&code.bundle&&code.language==='lua'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
     const jsOverrides=execute&&code.bundle&&code.language==='javascript'&&!isAudioBundle(code.bundle)?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;
-    await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides,jsOverrides);
-    const errors=window.__ENGINE__?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
+    const engine=window.__ENGINE__;observeStaticPreviewEngine(engine);
+    const reused=!!prepared&&!execute&&inertPreviewSource(source)&&canReuseStaticPreview(engine,source,code,signature);
+    if(!reused)await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides,jsOverrides);
+    state.dataset.previewReused=String(reused);
+    const currentEngine=window.__ENGINE__;
+    const errors=currentEngine?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
+    if(!execute&&!errors&&currentEngine?.ready&&!currentEngine.pageScripting.javascript&&!currentEngine.pageScripting.lua&&inertPreviewSource(source)){
+      observeStaticPreviewEngine(currentEngine);
+      staticPreview={engine:currentEngine,document:currentEngine.document,source,comparison:code.comparison,signature,styleVersion:currentEngine.styleVersion};
+    }else clearStaticPreview();
     state.textContent=errors?'Consulta la consola':!execute?('Vista sin scripts · pulsa Ejecutar'+(persisted?'':' · borrador en memoria')):persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
   }catch(error){state.textContent=error.message||'Error';}
   finally{running=false;runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();}

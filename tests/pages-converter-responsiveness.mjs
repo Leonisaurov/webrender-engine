@@ -42,7 +42,7 @@ const wait=(fn,arg=null,ms=30000)=>page.waitForFunction(fn,arg,{timeout:ms});
 const click=id=>page.evaluate(id=>document.getElementById(id).click(),id);
 const choose=(id,value)=>page.evaluate(({id,value})=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));},{id,value});
 const ready=()=>wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled&&!/Convirtiendo|Preparando|Ejecutando/.test(document.getElementById('play-state').textContent));
-const state=()=>page.evaluate(()=>({status:document.getElementById('play-state').textContent,selection:document.getElementById('play-example').value,language:document.getElementById('play-script-language').value,lua:document.getElementById('play-lua').value,javascript:document.getElementById('play-javascript').value,mode:document.getElementById('play-convert-strategy').value,drafts:JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')||'{"drafts":[]}').drafts.length,ready:window.__ENGINE__?.ready,scripting:window.__ENGINE__?.pageScripting}));
+const state=()=>page.evaluate(()=>({status:document.getElementById('play-state').textContent,selection:document.getElementById('play-example').value,language:document.getElementById('play-script-language').value,lua:document.getElementById('play-lua').value,javascript:document.getElementById('play-javascript').value,mode:document.getElementById('play-convert-strategy').value,drafts:JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')||'{"drafts":[]}').drafts.length,ready:window.__ENGINE__?.ready,previewReused:document.getElementById('play-state').dataset.previewReused,scripting:window.__ENGINE__?.pageScripting}));
 const go=async url=>{await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});await ready();await page.evaluate(()=>window.__converterProfile.wrapPreview());};
 const load=async id=>{await choose('play-example',id);await click('play-load-example');await ready();};
 function summarize(raw){
@@ -60,7 +60,7 @@ const profile=async(name,mode)=>{
  assert.ok(summary.result,'conversion did not enter real worker: '+name);
  if(summary.result.ok){assert.equal(after.language,before.language==='lua'?'javascript':'lua');assert.equal(hash(after[after.language]),summary.result.hash);assert.equal(after.scripting.javascript,false);assert.equal(after.scripting.lua,false);}
  else{assert.equal(after.language,before.language);assert.equal(after[before.language],before[before.language]);assert.equal(after.drafts,before.drafts);}
- const row={name,mode,direction:before.language+'→'+(before.language==='lua'?'javascript':'lua'),sourceLength:before[before.language].length,sourceHash:hash(before[before.language]),beforeDrafts:before.drafts,afterDrafts:after.drafts,status:after.status,...summary};
+ const row={name,mode,direction:before.language+'→'+(before.language==='lua'?'javascript':'lua'),sourceLength:before[before.language].length,sourceHash:hash(before[before.language]),beforeDrafts:before.drafts,afterDrafts:after.drafts,status:after.status,previewReused:after.previewReused,...summary};
  report.cases.push(row);console.log('PROFILE',JSON.stringify({...row,workerEvents:row.workerEvents.map(({message,...x})=>x)}));return {before,after,result:summary.result};
 };
 const direct=async(name,source,from,mode)=>{
@@ -92,6 +92,16 @@ try{
    assert.ok(report.cases[0].workerIds.length===1);
    assert.equal(report.cases[1].workerIds.length,0,'warm UI created a new worker');
    assert.equal(report.cases[2].workerIds.length,0,'changing strategy recreated worker');
+   const preserved=report.cases.find(x=>x.name==='comparison-fidelity');
+   assert.equal(preserved.previewReused,'true','unchanged script-disabled comparison must reuse exact existing preview');
+   assert.equal(preserved.times.preview.length,0,'redundant static render');
+   // A real guest DOM change invalidates the reuse shortcut and is discarded
+   // by the conventional clean static render, without duplicating conversion.
+   await page.evaluate(()=>{const e=window.__ENGINE__;e.document.documentElement.setAttribute('data-conversion-probe','changed');e.invalidate('dom');});
+   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   const dirty=await profile('comparison-mutated-fidelity','fidelity');assert.equal(dirty.result.hash,comp.result.hash);
+   assert.equal(dirty.after.previewReused,'false');
+   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.documentElement.getAttribute('data-conversion-probe')),null);
  }
  console.log('CONVERTER_RESPONSIVENESS_PROFILE_OK',phase);
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});await rm('dist/assets/converter-profile-probe-worker.js',{force:true});await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');}
