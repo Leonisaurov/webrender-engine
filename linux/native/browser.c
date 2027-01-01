@@ -16,7 +16,7 @@ typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
 static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g_ptr_array_index(history,at);if(e->requires_repost){*err=g_strdup("Form result cannot be reloaded or restored without a new explicit submission");return NULL;}return g_strdup(e->url);}
-typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,QUIT } Kind;
+typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,CURSOR_QUERY,QUIT } Kind;
 typedef enum { ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_STOP,ICON_GO,ICON_SEARCH,ICON_COUNT } ChromeIcon;
 static const char*icon_names[]={"Back","Forward","Home","Reload","Stop","Go","Search"};
 typedef struct { Kind type; gint epoch; guint64 document_id,focus_serial; int w,h; double x,y,dx,dy; char *text; NetResponse*icon_response; guint icon_index; } Command;
@@ -25,7 +25,7 @@ typedef struct Shell Shell;
 typedef struct {char*title,*url;} LocalSuggestion;
 static void local_suggestion_free(gpointer opaque){LocalSuggestion*s=opaque;g_free(s->title);g_free(s->url);g_free(s);}
 typedef struct {
-    App*app; gint epoch; guint64 document_id; gboolean navigated,noop,loading; Kind action; cairo_surface_t *surface; char *url,*title,*error,*input,*display,*diagnostics; const char *error_stage; int history_index,history_count,w,h; unsigned commands,requests,images; gint64 elapsed_ms; gboolean clipboard_reply,clipboard_allowed; char *clipboard,*clipboard_token; guint64 focus_serial; gboolean holds_app,icon_reply,history_private; cairo_surface_t*icon_surface; char*devtools;
+    App*app; gint epoch; guint64 document_id; gboolean navigated,noop,loading; Kind action; cairo_surface_t *surface; char *url,*title,*error,*input,*display,*diagnostics; const char *error_stage; int history_index,history_count,w,h; unsigned commands,requests,images; gint64 elapsed_ms; gboolean clipboard_reply,clipboard_allowed; char *clipboard,*clipboard_token; guint64 focus_serial; gboolean holds_app,icon_reply,history_private; cairo_surface_t*icon_surface; char*devtools; char*cursor;
 } Result;
 struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
@@ -34,6 +34,7 @@ struct App {
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     Shell*shell; GtkWidget*root,*bar,*bar_box,*footer,*toast,*toast_button,*error_popover,*error_detail,*tab_row,*tab_label,*tab_open,*tab_icon,*suggestion_popup,*suggestion_list,*suggestion_scroll; GPtrArray*suggestion_urls; guint suggestion_source,suggestion_probe_source,suggestion_probe_attempts; gboolean blank,suppress_suggestions; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
     GtkWidget *devtools_window,*devtools_list,*devtools_selected,*devtools_styles,*devtools_console,*devtools_up,*devtools_prev,*devtools_next; guint devtools_generation,devtools_target,devtools_parent,devtools_offset; guint64 devtools_serial; char*devtools_error;
+    guint64 cursor_serial,cursor_inflight; gboolean cursor_inside; char cursor_name[32];
     gint epoch,color_dark,scheme_queued; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
 };
 struct Shell {
@@ -56,7 +57,7 @@ static void shell_title(App*a){
     if(a->tab_label){gtk_label_set_text(GTK_LABEL(a->tab_label),title);gtk_widget_set_tooltip_text(a->tab_label,a->committed_url?a->committed_url:title);}
     if(a->shell->active==a){char*name=g_strdup_printf("Aurora — %s",title);gtk_window_set_title(GTK_WINDOW(a->window),name);g_free(name);}
 }
-static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","devtools","quit"};return names[type];}
+static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","devtools","cursor-query","quit"};return names[type];}
 /* Exceptions may include author-controlled strings. Retain only recognized
  * error class/cause and locations in the trusted bundled engine. */
 static char* safe_engine_error(JSContext*ctx,JSValueConst e){
@@ -294,7 +295,7 @@ static cairo_surface_t *raster(Page*p,const char*display,unsigned*commands){
 done:g_object_unref(parser);return image;
 }
 static void free_command(Command*c){if(!c)return;net_free(c->icon_response);g_free(c->text);g_free(c);}
-static void free_result(Result*r){if(r->surface)cairo_surface_destroy(r->surface);if(r->icon_surface)cairo_surface_destroy(r->icon_surface);g_free(r->url);g_free(r->title);g_free(r->error);g_free(r->input);g_free(r->display);g_free(r->diagnostics);g_free(r->clipboard);g_free(r->clipboard_token);g_free(r->devtools);if(r->holds_app)app_unref(r->app);g_free(r);}
+static void free_result(Result*r){if(r->surface)cairo_surface_destroy(r->surface);if(r->icon_surface)cairo_surface_destroy(r->icon_surface);g_free(r->url);g_free(r->title);g_free(r->error);g_free(r->input);g_free(r->display);g_free(r->diagnostics);g_free(r->clipboard);g_free(r->clipboard_token);g_free(r->devtools);g_free(r->cursor);if(r->holds_app)app_unref(r->app);g_free(r);}
 
 /* Favicon network I/O is never performed on the page's engine owner. The
  * job holds an independent queue reference and App epoch lifetime; only the
@@ -447,7 +448,9 @@ static void suggestions_init(App*a){
 }
 static void updater_suggestions_hide(GtkWidget*w,gpointer opaque){(void)w;Shell*s=opaque;if(s->active)suggestions_hide(s->active);}
 static void show_error_detail(GtkButton*b,gpointer opaque){(void)b; App*a=opaque; if(a->error_popover){gtk_popover_popup(GTK_POPOVER(a->error_popover));if(a->evidence){g_print("ERROR_DETAIL_OPENED\n");fflush(stdout);}}}
+#include "cursor_ui.h"
 static void chrome_status(App*a,const char*state,const char*message,const char*details){
+    if(!strcmp(state,"loading")||!strcmp(state,"stopped")||!strcmp(state,"error"))cursor_reset(a);
     a->busy=!strcmp(state,"loading");gtk_widget_set_sensitive(a->stop,a->busy);
     gtk_widget_set_opacity(a->spinner,a->busy?1.0:0.0);
     if(a->busy)gtk_spinner_start(GTK_SPINNER(a->spinner));else gtk_spinner_stop(GTK_SPINNER(a->spinner));
@@ -463,6 +466,7 @@ static void shell_show_chrome(Shell*s,gboolean show);
 #include "devtools_ui.h"
 static gboolean publish_main(gpointer opaque){
     Result*r=opaque;App*a=r->app;
+    if(r->action==CURSOR_QUERY){cursor_publish(a,r);free_result(r);return G_SOURCE_REMOVE;}
     if(a->closing||r->epoch!=g_atomic_int_get(&a->epoch)){if(a->evidence&&!a->closing){g_print("STALE_RESULT_DISCARDED action=%s\n",kind_name(r->action));fflush(stdout);}free_result(r);return G_SOURCE_REMOVE;}
     if(r->action==DEVTOOLS){devtools_publish(a,r);free_result(r);return G_SOURCE_REMOVE;}
     if(r->icon_reply){tab_icon_publish(a,r);free_result(r);return G_SOURCE_REMOVE;}
@@ -487,6 +491,7 @@ static gboolean publish_main(gpointer opaque){
         if(a->evidence){g_print("ADDRESS %s\n",gtk_editable_get_text(GTK_EDITABLE(a->address)));g_print("PAGE_TITLE %s\n",gtk_label_get_text(GTK_LABEL(a->page_title)));}
     }
     char*status=g_strdup_printf("Ready · %ux%u · %lld ms",(unsigned)r->w,(unsigned)r->h,(long long)r->elapsed_ms);char*detail=g_strdup_printf("%s | %u commands | %u requests",status,r->commands,r->requests);chrome_status(a,"ready",status,detail);g_free(status);g_free(detail);
+    if(r->surface&&(r->navigated||r->action==SCROLL||r->action==RESIZE||r->action==SETTLE||r->action==COLOR_SCHEME))cursor_refresh(a);
     if(a->evidence&&r->surface){
         g_print("TAB_FRAME id=%u frame=%u action=%s url=%s history=%d/%d input=%s\n",a->tab_id,a->frames,kind_name(r->action),r->url?r->url:"",r->history_index+1,r->history_count,r->input?r->input:"{}");
         char*path=g_strdup_printf("%s/frame-%03u.png",a->evidence,a->frames);cairo_surface_write_to_png(r->surface,path);g_free(path);
@@ -602,6 +607,7 @@ static gpointer worker(gpointer data){
          * command fields. GTK may still be updating a pending resize. */
         g_mutex_lock(&a->resize_lock);if(a->queued_resize==c)a->queued_resize=NULL;g_mutex_unlock(&a->resize_lock);
         if(c->type==QUIT){free_command(c);break;}
+        if(c->type==CURSOR_QUERY){Result*r=g_new0(Result,1);r->app=a;r->action=CURSOR_QUERY;r->epoch=c->epoch;r->document_id=document_id;r->focus_serial=c->focus_serial;if(p&&c->epoch==g_atomic_int_get(&a->epoch)&&c->document_id==document_id){p->host.deadline=g_get_monotonic_time()+200000;p->host.epoch=c->epoch;p->host.calls=0;r->cursor=linux_action(p,"cursor",c->text,NULL);}send_result(r);free_command(c);continue;}
         if(c->type==COLOR_SCHEME)g_atomic_int_set(&a->scheme_queued,0);
         if(c->epoch!=g_atomic_int_get(&a->epoch)){if(c->type==SETTLE&&p&&c->document_id==document_id&&p->settle_epoch==c->epoch)p->settle_queued=FALSE;free_command(c);continue;}
         if(c->type==ICON_DECODE){
@@ -759,7 +765,8 @@ static void reload(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(a->docum
 static void hard_reload(App*a){if(a->document_id)enqueue(a,HARD_RELOAD,NULL,0,0,0,0);}
 static void stop(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;g_atomic_int_inc(&a->epoch);chrome_status(a,"stopped","Stopped",NULL);if(a->evidence){g_print("STOP_REQUESTED\n");fflush(stdout);}}
 static void click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){(void)g;(void)count;App*a=opaque;gtk_widget_grab_focus(a->area);enqueue(a,TAP,NULL,x,y,0,0);}
-static void motion(GtkEventControllerMotion*c,double x,double y,gpointer opaque){(void)c;App*a=opaque;a->mx=x;a->my=y;}
+static void motion(GtkEventControllerMotion*c,double x,double y,gpointer opaque){(void)c;App*a=opaque;a->mx=x;a->my=y;a->cursor_inside=TRUE;cursor_refresh(a);}
+static void cursor_leave(GtkEventControllerMotion*c,gpointer opaque){(void)c;App*a=opaque;a->cursor_inside=FALSE;cursor_reset(a);}
 static gboolean scroll(GtkEventControllerScroll*c,double dx,double dy,gpointer opaque){(void)c;App*a=opaque;enqueue(a,SCROLL,NULL,a->mx,a->my,dx*80,dy*80);return TRUE;}
 static gboolean key(GtkEventControllerKey*c,guint val,guint code,GdkModifierType mods,gpointer opaque){
     (void)c;(void)code;App*a=opaque;if(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK))return FALSE;
@@ -1028,8 +1035,8 @@ static void shell_move_updater(Shell*s,App*a){
 }
 static void shell_activate(Shell*s,App*a){
     if(!a||a->closing||s->active==a)return;
-    if(s->active){devtools_close(s->active);suggestions_hide(s->active);enqueue(s->active,BLUR,NULL,0,0,0,0);gtk_widget_remove_css_class(s->active->tab_row,"selected");gtk_revealer_set_reveal_child(GTK_REVEALER(s->active->bar),FALSE);}
-    s->active=a;gtk_stack_set_visible_child(GTK_STACK(s->stack),a->root);gtk_widget_add_css_class(a->tab_row,"selected");shell_move_updater(s,a);
+    if(s->active){s->active->cursor_inside=FALSE;cursor_reset(s->active);devtools_close(s->active);suggestions_hide(s->active);enqueue(s->active,BLUR,NULL,0,0,0,0);gtk_widget_remove_css_class(s->active->tab_row,"selected");gtk_revealer_set_reveal_child(GTK_REVEALER(s->active->bar),FALSE);}
+    s->active=a;cursor_reset(a);gtk_stack_set_visible_child(GTK_STACK(s->stack),a->root);gtk_widget_add_css_class(a->tab_row,"selected");shell_move_updater(s,a);
     shell_show_chrome(s,s->chrome_revealed||a->blank);shell_title(a);
     if(a->blank)shell_address_focus(s,a,TRUE);else gtk_widget_grab_focus(a->area);
     if(s->evidence){g_print("TAB_ACTIVATED id=%u count=%u url=%s title=%s\n",a->tab_id,s->tabs->len,a->committed_url?a->committed_url:"",gtk_label_get_text(GTK_LABEL(a->page_title)));fflush(stdout);}
@@ -1091,7 +1098,7 @@ static void shell_new_tab(Shell*s,const char*initial){
     GtkEventController*focus=gtk_event_controller_focus_new();g_signal_connect(focus,"enter",G_CALLBACK(page_focus_enter),a);g_signal_connect(focus,"leave",G_CALLBACK(page_focus_leave),a);gtk_widget_add_controller(a->area,focus);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a->area),draw_browser,a,NULL);g_signal_connect(a->area,"resize",G_CALLBACK(resize),a);
     GtkGesture*gesture=gtk_gesture_click_new();g_signal_connect(gesture,"released",G_CALLBACK(click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(gesture));
-    GtkEventController*m=gtk_event_controller_motion_new();g_signal_connect(m,"motion",G_CALLBACK(motion),a);gtk_widget_add_controller(a->area,m);
+    GtkEventController*m=gtk_event_controller_motion_new();g_signal_connect(m,"motion",G_CALLBACK(motion),a);g_signal_connect(m,"enter",G_CALLBACK(motion),a);g_signal_connect(m,"leave",G_CALLBACK(cursor_leave),a);gtk_widget_add_controller(a->area,m);
     GtkEventController*scroll_event=gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES|GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);g_signal_connect(scroll_event,"scroll",G_CALLBACK(scroll),a);gtk_widget_add_controller(a->area,scroll_event);
     GtkEventController*k=gtk_event_controller_key_new();g_signal_connect(k,"key-pressed",G_CALLBACK(key),a);gtk_widget_add_controller(a->area,k);
     gtk_overlay_set_child(GTK_OVERLAY(root),a->area);gtk_overlay_add_overlay(GTK_OVERLAY(root),a->bar);gtk_overlay_set_measure_overlay(GTK_OVERLAY(root),a->bar,FALSE);
