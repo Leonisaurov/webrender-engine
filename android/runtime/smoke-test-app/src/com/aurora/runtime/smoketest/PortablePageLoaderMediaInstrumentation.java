@@ -17,6 +17,7 @@ import android.widget.EditText;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Actual MainActivity/BrowserTab/PageLoader path in CI-only overlay. The
