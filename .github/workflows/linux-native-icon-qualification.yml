@@ -23,6 +23,7 @@ jobs:
         with:
           bun-version: "1.4.5"
       - name: Build exact L7 baseline and scoped candidate
+        id: build
         run: |
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -60,8 +61,11 @@ jobs:
           trap 'kill "$compositor" 2>/dev/null || true' EXIT
           for i in $(seq 1 100); do test -S "$XDG_RUNTIME_DIR/aurora-icon-test" && break; sleep .1; done
           test -S "$XDG_RUNTIME_DIR/aurora-icon-test"
-          GDK_BACKEND=wayland WAYLAND_DISPLAY=aurora-icon-test /usr/bin/python3 tests/linux-native-favicons.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/wayland" candidate
+          # Use GTK's real CPU Cairo renderer in hosted headless Wayland;
+          # auto Vulkan/Zink may lack a driver and fail widget capture.
+          GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=wayland WAYLAND_DISPLAY=aurora-icon-test /usr/bin/python3 tests/linux-native-favicons.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/wayland" candidate
       - name: Requalify existing native paint, input, transport and adaptive lifecycle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -euxo pipefail
           out=artifacts/native-icons
