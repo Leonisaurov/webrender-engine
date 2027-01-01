@@ -54,7 +54,7 @@ public final class NativeMediaLabOwner {
     void invalidate(String why){
         active=-1;activatedReady=false;partialPending=false;closedReason=why;NativeMediaLabAssetTransport h=http;if(h!=null){h.close();canceled=h.canceled;}
         main.removeCallbacks(tickRequest);NativeMediaLabFrameRegistry r=registry;registry=null;
-        if(r!=null){Runnable close=()->{nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());r.close();held=0;if(registry==null)view.setNativeMediaLabRegistry(null);};if(Looper.myLooper()==Looper.getMainLooper())close.run();else main.post(close);}
+        if(r!=null){Runnable close=()->{if(active==-1&&registry==null){nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());held=0;}r.close();if(registry==null)view.setNativeMediaLabRegistry(null);};if(Looper.myLooper()==Looper.getMainLooper())close.run();else main.post(close);}
     }
     void cleanup(){
         java.util.concurrent.ThreadPoolExecutor w=worker;
@@ -84,6 +84,9 @@ public final class NativeMediaLabOwner {
         if(WORKER){worker=new java.util.concurrent.ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,"AuroraMediaDocumentWorker");mediaThread=t;workerStarts++;return t;});}
         active=generation;everActivated=true;activatedReady=false;released=false;seek=1;state="idle";closedReason="";error="";
         positionUs=0;frameHandle=null;frameId="";framePts=0;frameColor=0;frameAgeUs=0;maxFrameAgeUs=0;partialPending=false;gestureCommand=false;
+        // All frame/decoder/buffer/event metrics belong to this document.
+        // Only workerStarts/workerStops are lifetime counters for leak checks.
+        framesPublished=0;nativeResolved=0;nativeRejected=0;registryPeak=0;held=0;decoderGenerations=0;canceled=0;peakFrames=0;peakPcm=0;decodedVideoFrames=0;decodedAudioSamples=0;batches=0;queuePeak=0;replyPeak=0;workerMaxMs=0;supersededSnapshots=0;domEvents="[]";staleRejected=false;assetReaderTerminated=true;
         JSONObject info=new JSONObject(evaluate(render,"__auroraNativeMediaLabEnsure()"));require(info.getString("tag").equals("video")&&info.getInt("sessions")==1,"normal PageLoader actual video");
         doc=new JSONObject(evaluate(render,"__auroraNativeMediaLab.state()")).getLong("document");
         String console=evaluate(render,"JSON.stringify(AuroraAndroid.getPageConsole())");

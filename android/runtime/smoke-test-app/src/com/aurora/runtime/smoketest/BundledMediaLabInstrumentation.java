@@ -119,6 +119,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             // Real new load in same browser tab; a partial transfer is pending
             // when a physical New Tab action deactivates this owner.
             openLab();await(()->status(first).getBoolean("activatedReady")&&status(first).getString("state").equals("idle")&&!status(first).getBoolean("released"),"new PageLoader media owner",5000);
+            JSONObject fresh=status(first);require(fresh.getLong("positionUs")==0&&fresh.getString("frameId").isEmpty()&&fresh.getInt("decodedVideoFrames")==0&&fresh.getLong("decodedAudioSamples")==0&&fresh.getInt("nativeResolved")==0&&fresh.getInt("held")==0&&fresh.getInt("decoderGenerations")==0,"fresh document must not inherit old media metrics");
             videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("decodedAudioSamples")>0&&!token(mediaCommand(display(firstSurface))).isEmpty(),"actual bundled decoder playback and current visible tagged frame",12000);
             Object foreignDisplay=display(firstSurface),foreignCmd=mediaCommand(foreignDisplay);require(foreignCmd!=null,"old tab actual native frame");int foreignExpected=pixel(firstSurface,foreignCmd);long firstId=((Number)field(firstTab,"id")).longValue();
             controls();touch("Open browser tabs");touch("New browser tab");Object secondTab=tab();require(secondTab!=firstTab,"actual tab switch");
