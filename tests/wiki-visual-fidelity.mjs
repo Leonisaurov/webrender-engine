@@ -45,7 +45,9 @@ try {
       return { docW, docH, viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio}, unexpectedOverflow:docW>innerWidth, elements, checkpoints:positions.map(p=>({...p,y:Math.round(Math.min(p.y,Math.max(0,docH-innerHeight)))})), resourceCount:performance.getEntriesByType('resource').length, images:[...document.images].map(i=>({src:i.currentSrc,complete:i.complete,naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight})) };
     }, SELECTORS);
     const refShots=[];
-    for (let i=0;i<refInfo.checkpoints.length;i++) { const checkpoint=refInfo.checkpoints[i],y=checkpoint.y; await reference.evaluate(y=>scrollTo(0,y),y); await reference.waitForTimeout(50); refShots.push({kind:checkpoint.kind,y:Math.round(await reference.evaluate(()=>scrollY)), png:await reference.screenshot()}); }
+    for (let i=0;i<refInfo.checkpoints.length;i++) { const checkpoint=refInfo.checkpoints[i],y=checkpoint.y; await reference.evaluate(y=>scrollTo(0,y),y); await reference.waitForTimeout(250); refShots.push({kind:checkpoint.kind,y:Math.round(await reference.evaluate(()=>scrollY)), png:await reference.screenshot()}); }
+    const referenceResources=await reference.evaluate(()=>[...document.images].map(i=>({src:i.currentSrc||i.src,complete:i.complete,available:i.complete&&i.naturalWidth>0,naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight})))
+    refInfo.resourcesAfterScroll=referenceResources;
     await reference.close();
 
     const enginePage = await browser.newPage({ viewport: { width: vp.width + 420, height: vp.height + 120 }, deviceScaleFactor: 1 });
@@ -65,7 +67,8 @@ try {
       return {docW,docH,viewport:{width:e.viewport.width,height:e.viewport.height,dpr:1},unexpectedOverflow:docW>e.viewport.width,elements};
     }, SELECTORS);
     const engShots=[];
-    for(let i=0;i<refInfo.checkpoints.length;i++){const checkpoint=refInfo.checkpoints[i];const y=checkpoint.kind==='bottom-aligned'?Math.max(0,engineInfo.docH-vp.height):Math.min(checkpoint.y,Math.max(0,engineInfo.docH-vp.height));await enginePage.evaluate(y=>{const e=window.__ENGINE__;e.setRootScroll(0,y);e.requestPaint()},y);await enginePage.waitForTimeout(60);const data=await enginePage.evaluate(()=>window.__ENGINE__.canvas.toDataURL('image/png'));engShots.push({kind:checkpoint.kind,y:Math.round(await enginePage.evaluate(()=>window.__ENGINE__.rootScroll.y)),png:Buffer.from(data.split(',')[1],'base64')});}
+    for(let i=0;i<refInfo.checkpoints.length;i++){const checkpoint=refInfo.checkpoints[i];const y=checkpoint.kind==='bottom-aligned'?Math.max(0,engineInfo.docH-vp.height):Math.min(checkpoint.y,Math.max(0,engineInfo.docH-vp.height));await enginePage.evaluate(y=>{const e=window.__ENGINE__;e.setRootScroll(0,y);e.requestPaint()},y);await enginePage.waitForTimeout(250);const data=await enginePage.evaluate(()=>window.__ENGINE__.canvas.toDataURL('image/png'));engShots.push({kind:checkpoint.kind,y:Math.round(await enginePage.evaluate(()=>window.__ENGINE__.rootScroll.y)),png:Buffer.from(data.split(',')[1],'base64')});}
+    resources.images=await enginePage.evaluate(()=>{const e=window.__ENGINE__;return e.document.querySelectorAll('img').map(i=>{const src=i.getAttribute('src')||'',url=e.resources.resolveUrl(src,e.currentUrl),cached=e.resources.getCachedImage(url);return {src,url,available:!!cached&&cached.complete&&cached.naturalWidth>0,naturalWidth:cached?.naturalWidth??0,naturalHeight:cached?.naturalHeight??0}})});
     await enginePage.close();
 
     const comparisons=[];
@@ -78,7 +81,8 @@ try {
       comparisons.push({kind:refInfo.checkpoints[i].kind,referenceY:refShots[i].y,engineY:engShots[i].y,diffPixels:bad,diffPercent:+(100*bad/(w*h)).toFixed(2),alignment:refInfo.checkpoints[i].kind==='bottom-aligned'?'bottom of each document':'same requested document offset'});
     }
     results.push({viewport:vp.name,reference:refInfo,aurora:{...engineInfo,resources},comparisons});
-    console.log(`WIKI_VISUAL_SUMMARY ${JSON.stringify({viewport:vp.name,referenceDoc:{width:refInfo.docW,height:refInfo.docH},auroraDoc:{width:engineInfo.docW,height:engineInfo.docH},horizontalOverflow:{reference:refInfo.unexpectedOverflow,aurora:engineInfo.unexpectedOverflow},resources,comparisons})}`);
+    const resourceSummary={referenceAvailable:referenceResources.filter(i=>i.available).length,referenceUnavailable:referenceResources.filter(i=>!i.available).length,auroraAvailable:resources.images.filter(i=>i.available).length,auroraUnavailable:resources.images.filter(i=>!i.available).length,pendingImages:resources.pendingImages,errors:resources.errors};
+    console.log(`WIKI_VISUAL_SUMMARY ${JSON.stringify({viewport:vp.name,referenceDoc:{width:refInfo.docW,height:refInfo.docH},auroraDoc:{width:engineInfo.docW,height:engineInfo.docH},horizontalOverflow:{reference:refInfo.unexpectedOverflow,aurora:engineInfo.unexpectedOverflow},resources:resourceSummary,comparisons})}`);
   }
 } finally { await browser.close(); }
 const report={createdAt:new Date().toISOString(),fixture:'public/target-sites/wiki.html and its checked-in local assets; simplified historical article snapshot, not a full/current Wikipedia site',stylesheet:'public/target-sites/wiki.css (same checked-in bytes explicitly applied to each renderer)',stylesheetSha256:WIKI_CSS_SHA256,reference:'independent Chromium',renderer:'Aurora production renderer',deviceScaleFactor:1,threshold:0.12,results};
