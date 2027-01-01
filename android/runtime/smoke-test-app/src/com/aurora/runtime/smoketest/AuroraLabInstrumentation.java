@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("navigation-baseline".equals(suite)||"navigation".equals(suite)){runNavigationSuite("navigation-baseline".equals(suite));return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
         final boolean comparisonOnly="comparison".equals(suite);
         if(!"regular".equals(suite)&&!comparisonOnly){
@@ -601,6 +602,127 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         memoryPhase("native-tabs-retained-and-closed");
         phase("AURORA_ANDROID_ZEN_TABS_OK independent native DOM, attached surface identity, close");
     }
+    /** Loopback original scriptless search site. No external traffic or challenge bypass. */
+    private static final class NavigationLoopback implements AutoCloseable {
+        final java.net.ServerSocket server;
+        final Thread thread;
+        final byte[] raster=ZenLoopback.png(0xff33bb66);
+        final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.atomic.AtomicInteger> paths=new java.util.concurrent.ConcurrentHashMap<>();
+        volatile boolean closed;
+        NavigationLoopback()throws Exception{
+            server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
+            thread=new Thread(()->{while(!closed){try(java.net.Socket socket=server.accept()){
+                socket.setSoTimeout(3000);
+                java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
+                String request=reader.readLine();if(request==null)continue;
+                String line;int headers=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++headers<64){}
+                String path=request.split(" ")[1];
+                paths.computeIfAbsent(path,key->new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+                byte[] body;String type="text/html; charset=ISO-8859-1",extra="";int status=200;
+                String html="";
+                if("/start".equals(path)){status=302;extra="Location: /html/\r\n";}
+                else if("/html/".equals(path)){
+                    status=202;
+                    html="<!doctype html><html><head><title>Native Search</title><link rel='stylesheet' href='site.css'></head><body><h1>HTTP 202 SEARCH CAFÉ</h1><img src='green.png' width='32' height='32'><form action='search/entry' method='get'><input id='query' aria-label='Query' type='search' name='q' value='seed'><button type='submit'>Search now</button></form></body></html>";
+                }else if("/html/site.css".equals(path)){type="text/css";html="html,body{margin:8px;background:#fff;color:#16304f}h1{font:20px sans-serif}input,button{display:block;width:180px;height:38px;font:16px sans-serif}";}
+                else if("/html/green.png".equals(path)){type="image/png";}
+                else if("/html/search/entry?q=aurora".equals(path)){status=302;extra="Location: ?q=aurora&next=1\r\n";}
+                else if("/html/search/entry?q=aurora&next=1".equals(path)){
+                    html="<!doctype html><h1>Native search results</h1><a href='?q=aurora&page=2'>Next page</a>";
+                }else if("/html/search/entry?q=aurora&page=2".equals(path)){html="<!doctype html><h1>Native next results</h1>";}
+                else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
+                else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
+                else if("/limited".equals(path)){status=429;html="<h1>Server limited</h1>";}
+                else {status=404;html="<h1>Wrong server route</h1>";}
+                body="/html/green.png".equals(path)?raster:html.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+                java.io.OutputStream out=socket.getOutputStream();
+                out.write(("HTTP/1.1 "+status+" Fixture\r\n"+extra+"Content-Type: "+type+"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(body);out.flush();
+            }catch(Exception error){if(!closed)android.util.Log.w("AuroraLabSmoke","Native navigation fixture",error);}}},"aurora-navigation-loopback");
+            thread.setDaemon(true);thread.start();
+        }
+        String url(String path){return "http://127.0.0.1:"+server.getLocalPort()+path;}
+        int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
+        @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
+    }
+    private void submitNativeAddress(Activity owner,String url){
+        openBrowserControls(owner);
+        EditText address=view(owner,"Web address",EditText.class);
+        onMainBounded(()->address.setText(url));
+        tapView(view(owner,"Load the HTTP or HTTPS address with Aurora",Button.class));
+    }
+    private void requireNativeHttpError(Activity owner,int status){
+        waitForUi("Native visible HTTP "+status,()->{
+            TextView v=view(owner,"Aurora status",TextView.class);
+            return v!=null&&v.isShown()&&v.getText().toString().contains("HTTP "+status);
+        });
+    }
+    private void runNavigationSuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser surface only");
+            waitForSurface(surface,"Local HTML fixture",15);
+            navigateNative(owner,fixture.url("/start"),"HTTP 202 SEARCH CAFÉ");
+            require(fixture.count("/start")==1&&fixture.count("/html/")==1,"Actual redirect to HTTP 202 directory document");
+            waitForUi("Relative stylesheet and PNG fetched from final document location",()->fixture.count("/html/site.css")>0&&fixture.count("/html/green.png")>0);
+            checkDarkAppearance(owner,null,"navigation-home");
+            // Use actual engine input and actual native IME connection; no guest script or synthetic DOM mutation.
+            tapRenderedText(surface,"seed");
+            waitForUi("Actual native text input focused",()->{
+                Object state=reflectedField(activity,"lastTextInputState");
+                return state instanceof String&&((String)state).contains("\"editable\":true");
+            });
+            onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null,"Native Aurora InputConnection");
+                require(input.setSelection(0,4),"Select existing search text");
+                require(input.commitText("aurora",1),"Native commitText");
+            });
+            waitForSurface(surface,"aurora",8);
+            // Dismiss IME to return to full layout, then actual rendered submit click.
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            tapRenderedText(surface,"Search now");
+            if(baseline){
+                requireNativeHttpError(owner,404);
+                require(fixture.count("/html/search/entry?q=aurora")==1&&fixture.count("/html/search/?q=aurora&next=1")==1&&fixture.count("/html/search/entry?q=aurora&next=1")==0,"Exact Java query-only redirect negative control "+fixture.paths);
+                phase("NAVIGATION_QUERY_REDIRECT_BASELINE_WRONG_PATH");
+            }else{
+                waitForSurface(surface,"Native search results",15);
+                require(fixture.count("/html/search/entry?q=aurora")==1&&fixture.count("/html/search/entry?q=aurora&next=1")==1&&fixture.count("/html/search/?q=aurora&next=1")==0,"GET query and redirect preserve path "+fixture.paths);
+                checkDarkAppearance(owner,null,"navigation-results");
+                tapRenderedText(surface,"Next page");
+                waitForSurface(surface,"Native next results",15);
+                require(fixture.count("/html/search/entry?q=aurora&page=2")==1,"Actual next link retains path");
+                checkDarkAppearance(owner,null,"navigation-next");
+            }
+            submitNativeAddress(owner,fixture.url("/double//route"));
+            if(baseline){
+                requireNativeHttpError(owner,404);
+                require(fixture.count("/double/route")==1&&fixture.count("/double//route")==0,"Exact Java normalization negative control "+fixture.paths);
+                phase("NAVIGATION_DOUBLE_SLASH_BASELINE_WRONG_PATH");
+            }else{
+                waitForSurface(surface,"Exact double slash route",15);
+                require(fixture.count("/double//route")==1&&fixture.count("/double/route")==0,"Server-significant repeated slash retained");
+            }
+            submitNativeAddress(owner,fixture.url("/blocked"));requireNativeHttpError(owner,403);
+            checkDarkAppearance(owner,null,"navigation-403");
+            submitNativeAddress(owner,fixture.url("/limited"));requireNativeHttpError(owner,429);
+            checkDarkAppearance(owner,null,"navigation-429");
+            phase("AURORA_ANDROID_NAVIGATION_"+(baseline?"BASELINE":"FIXED")+"_OK "+fixture.paths.toString());
+            result.putString("navigation","Actual native 202, ISO-8859-1, relative CSS+PNG, physical form and redirect, error classification");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){
+            phase("navigation-failure:"+error.getMessage());
+            result.putString("failure",android.util.Log.getStackTraceString(error));
+        }finally{
+            if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}
+            finish(resultCode,result);
+        }
+    }
+
     private static final class ZenLoopback implements AutoCloseable {
         final java.net.ServerSocket server;
         final Thread thread;
