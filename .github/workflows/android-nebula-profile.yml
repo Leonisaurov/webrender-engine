@@ -7,6 +7,7 @@ on:
       - diagnostic/android-text-boundary
       - diagnostic/android-host-evaluation
       - diagnostic/android-navigation-hint
+      - diagnostic/android-navigation-hint-v2
 
 permissions:
   contents: read
