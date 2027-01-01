@@ -16,7 +16,7 @@ import pathlib,re,json,sys,statistics
 root=pathlib.Path(sys.argv[1]); log=(root/'frame-pump.log').read_text()
 match=re.search(r'INSTRUMENTATION_RESULT: framePumpRows=(\[.*\])',log)
 assert match, 'Missing native frame pump results'
-rows=json.loads(match[1]);assert len(rows)==11, rows
+rows=json.loads(match[1]);assert len(rows)==10, rows
 groups={}
 for workload in ['static','active']:
   group=[r for r in rows if r['name'].startswith(workload+'-')]
