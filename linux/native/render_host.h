@@ -213,6 +213,7 @@ static gboolean transform(cairo_t*cr,JsonObject*o){
 /* Repeated CSS image backgrounds arrive as a rect with a CanvasPattern
  * source (often another bounded renderer display list). Preserve transform
  * and repeat axes; no fallback that silently omits the image. */
+#include "image_blur.h"
 static gboolean replay_level(cairo_t*,JsonArray*,Host*,unsigned,unsigned*,uint64_t*);
 static gboolean matrix_field(JsonObject*o,const char*name,cairo_matrix_t*m){
     JsonNode*n=json_object_get_member(o,name);if(!n||!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
@@ -272,7 +273,11 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
         if(!strcmp(op,"restore")){if(!depth){fprintf(stderr,"Replay restore underflow level=%u index=%u\n",level,i);return FALSE;}depth--;cairo_restore(cr);continue;}
         if(!strcmp(op,"clip")){if(axis_clip_sentinel(cr,o))continue;if(!path(cr,o)){fprintf(stderr,"Replay invalid clip level=%u index=%u\n",level,i);return FALSE;}cairo_set_fill_rule(cr,!strcmp(str(o,"fillRule",""),"evenodd")?CAIRO_FILL_RULE_EVEN_ODD:CAIRO_FILL_RULE_WINDING);cairo_clip(cr);continue;}
         cairo_save(cr);gboolean ok=transform(cr,o);
-        if(json_object_has_member(o,"canvasFilter")||num(o,"shadowBlur",0)!=0||num(o,"shadowOffsetX",0)!=0||num(o,"shadowOffsetY",0)!=0)ok=FALSE;
+        gboolean filtered=json_object_has_member(o,"canvasFilter");double sigma=0;
+        if(filtered&&(!ok||strcmp(op,"image")||!blur_sigma(o,&sigma)||!blur_geometry(cr,o))){
+            fprintf(stderr,"Native blur refused: requires single bounded blur(px), source-over full nested image and integer unit geometry\n");ok=FALSE;
+        }
+        if(num(o,"shadowBlur",0)!=0||num(o,"shadowOffsetX",0)!=0||num(o,"shadowOffsetY",0)!=0)ok=FALSE;
         if(strcmp(str(o,"compositeOperation","source-over"),"source-over")&&strcmp(str(o,"compositeOperation","source-over"),""))ok=FALSE;
         if(ok&&!strcmp(op,"clear")){
             cairo_set_operator(cr,CAIRO_OPERATOR_CLEAR);rectangle(cr,o);cairo_fill(cr);
@@ -309,7 +314,20 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                         cairo_destroy(offscreen);if(ok)img=owned;}
                 }else if(child)ok=FALSE;
                 if(!img||w<=0||h<=0||sw<=0||sh<=0)ok=FALSE;
-                if(ok){cairo_rectangle(cr,x,y,w,h);cairo_clip(cr);cairo_translate(cr,x,y);cairo_scale(cr,w/sw,h/sh);cairo_set_source_surface(cr,img,-sx,-sy);
+                if(ok&&filtered&&sigma>0){
+                    int pad=0;cairo_surface_t*blurred=blur_surface(img,sigma,pixels,&pad);
+                    if(!blurred)ok=FALSE;
+                    else{
+                        /* Blur expands outside the image; honor the enclosing
+                         * canvas clip, not an artificial destination-rect clip.
+                         * Unit scale + integer translation was checked before
+                         * nested replay. Apply global alpha after convolution. */
+                        cairo_set_source_surface(cr,blurred,x-pad,y-pad);
+                        cairo_pattern_set_filter(cairo_get_source(cr),CAIRO_FILTER_NEAREST);
+                        cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));
+                        cairo_surface_destroy(blurred);
+                    }
+                }else if(ok){cairo_rectangle(cr,x,y,w,h);cairo_clip(cr);cairo_translate(cr,x,y);cairo_scale(cr,w/sw,h/sh);cairo_set_source_surface(cr,img,-sx,-sy);
                     cairo_pattern_set_filter(cairo_get_source(cr),json_object_has_member(o,"imageSmoothingEnabled")&&!boolean(o,"imageSmoothingEnabled")?CAIRO_FILTER_NEAREST:CAIRO_FILTER_BILINEAR);
                     cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));}
                 if(owned)cairo_surface_destroy(owned);
