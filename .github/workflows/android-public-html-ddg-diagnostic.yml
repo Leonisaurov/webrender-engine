@@ -34,12 +34,11 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set -euxo pipefail
-            adb install "$RUNNER_TEMP/aurora-5.apk"
-            adb shell dumpsys package dev.aurora.browser | grep -E 'versionCode=5 |versionName=0.1.4'
-            adb shell input keyevent 82
-            timeout --foreground 180s python3 tests/android-public-html-ddg-observe.py
+          script: >-
+            bash -euxo pipefail -c 'adb install "$RUNNER_TEMP/aurora-5.apk";
+            adb shell dumpsys package dev.aurora.browser | grep -E "versionCode=5 |versionName=0.1.4";
+            adb shell input keyevent 82;
+            timeout --foreground 180s python3 tests/android-public-html-ddg-observe.py'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
