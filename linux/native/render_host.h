@@ -23,6 +23,7 @@ typedef struct {
     cairo_surface_t *surface;
     GMainLoop *loop; gboolean drawn,hard_refresh;
     GHashTable *images; gpointer browser; gint *cancel_epoch; gint epoch;
+    uint64_t blur_work_remaining;
 } Host;
 
 static int interrupted(JSContext *ctx, void *opaque) {
@@ -319,18 +320,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                 if(!img||w<=0||h<=0||sw<=0||sh<=0)ok=FALSE;
                 if(ok&&destination_in){ok=draw_destination_in(cr,o,img,pixels);}
                 else if(ok&&filtered&&sigma>0){
-                    int pad=0;cairo_surface_t*blurred=blur_surface(img,sigma,pixels,&pad);
-                    if(!blurred)ok=FALSE;
-                    else{
-                        /* Blur expands outside the image; honor the enclosing
-                         * canvas clip, not an artificial destination-rect clip.
-                         * Unit scale + integer translation was checked before
-                         * nested replay. Apply global alpha after convolution. */
-                        cairo_set_source_surface(cr,blurred,x-pad,y-pad);
-                        cairo_pattern_set_filter(cairo_get_source(cr),CAIRO_FILTER_NEAREST);
-                        cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));
-                        cairo_surface_destroy(blurred);
-                    }
+                    ok=draw_blurred_image(cr,img,x,y,sigma,CLAMP(num(o,"alpha",1),0,1),pixels,&host->blur_work_remaining);
                 }else if(ok){cairo_rectangle(cr,x,y,w,h);cairo_clip(cr);cairo_translate(cr,x,y);cairo_scale(cr,w/sw,h/sh);cairo_set_source_surface(cr,img,-sx,-sy);
                     cairo_pattern_set_filter(cairo_get_source(cr),json_object_has_member(o,"imageSmoothingEnabled")&&!boolean(o,"imageSmoothingEnabled")?CAIRO_FILTER_NEAREST:CAIRO_FILTER_BILINEAR);
                     cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));}
@@ -344,7 +334,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
     if(depth)fprintf(stderr,"Replay unbalanced save depth level=%u depth=%u\n",level,depth);
     return depth==0;
 }
-static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;return replay_level(cr,a,host,0,&commands,&pixels);}
+static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;host->blur_work_remaining=16u*1024u*1024u;return replay_level(cr,a,host,0,&commands,&pixels);}
 static gboolean read_bounded(const char*name,char**data,gsize*len,gsize max){
     GStatBuf st;if(g_stat(name,&st)||st.st_size<0||(gsize)st.st_size>max||!g_file_get_contents(name,data,len,NULL)||*len>max){fprintf(stderr,"Cannot read bounded input %s\n",name);return FALSE;}return TRUE;
 }
