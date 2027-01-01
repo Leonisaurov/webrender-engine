@@ -14,6 +14,8 @@ printf '%s\n' '<!doctype html><html><body>PROFILE_RESET_READY</body></html>' > "
 python3 -m http.server 4174 --bind 127.0.0.1 --directory "$fixture" > "$out/nebula-server.log" 2>&1 &
 server=$!
 adb wait-for-device
+timeout 5s adb shell input keyevent KEYCODE_WAKEUP || true
+timeout 5s adb shell wm dismiss-keyguard || true
 adb reverse tcp:4174 tcp:4174
 adb install "$out/aurora-browser-smoke.apk"
 adb install "$out/aurora-runtime-smoke-test.apk"

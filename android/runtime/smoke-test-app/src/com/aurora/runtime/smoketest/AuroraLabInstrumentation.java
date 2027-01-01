@@ -46,22 +46,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             EditText address=view(comparison,"Comparison web address",EditText.class);
             Button load=view(comparison,"Compare address",Button.class);
             require(canvas!=null&&address!=null&&load!=null,"Missing actual native comparison controls");
+            final Activity profileOwner=comparison;
             waitForSurface(canvas,"Aurora vs WebView",30);
+            waitForUi("Native profile Activity owns focused window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
             waitForUi("Native canvas visible",()->canvas.isHardwareAccelerated()&&canvas.getWidth()>0&&canvas.getHeight()>0);
             long pssBefore=Debug.getPss();
             for(int repeat=0;repeat<3;repeat++){
                 phase("nebula-repeat:"+repeat);
                 if(repeat>0){
                     onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
+                    waitForUi("Reset button has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
                     tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
                 }
                 onMainBounded(()->address.setText("http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1"));
+                waitForUi("Load button has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
                 tapView(load);
                 waitForSurface(canvas,"Nebula",75);
                 SystemClock.sleep(1800);
                 long before=geometryHash(canvas);
                 boolean changed=false;
                 for(int swipe=0;swipe<6;swipe++){
+                    waitForUi("Scroll targets active native Activity",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&canvas.isShown());
                     swipeViewport(canvas,0.55f,swipe%2==0?0.8f:0.25f,swipe%2==0?0.25f:0.8f);
                     SystemClock.sleep(900);
                     if(geometryHash(canvas)!=before)changed=true;
