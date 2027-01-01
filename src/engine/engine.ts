@@ -20,8 +20,10 @@ import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
 import { PaintEngine } from './paint/painter';
 import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
 import { InputController } from './events/input';
+import { caretUsable, collapsedCaret } from './text/control-caret';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
+import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
@@ -549,6 +551,8 @@ export class RenderEngine {
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
+  private caretBlinkTimer: number | null = null;
+  private caretBlinkTarget: Element | null = null;
   inspectMode = false;
   highlightElement: Element | null = null;
   currentUrl = 'about:blank';
@@ -961,6 +965,7 @@ export class RenderEngine {
     this.rootLastScrollDirection = 'none';
     this.lastScrollStateQuerySignature = null;
     this.consoleEntries = [];
+    this.stopCaretBlink();
     this.focusedElement = null;
     this.selectionPaintRange = null;
     this.animationEngine.clearAll();
@@ -1261,6 +1266,7 @@ export class RenderEngine {
   computeAllStyles(onStyleBatch = this.styleBatchBoundary) {
     const doc = this.document;
     if (!doc?.documentElement) return;
+    const adaptiveBackgrounds = this.ready ? new Set<string>() : null;
     this.styleElementsVisited = 0;
     this.styleElementsComputed = 0;
     this.styleVersion++;
@@ -1332,6 +1338,7 @@ export class RenderEngine {
       } else {
         selfCs = cs;
       }
+      if (adaptiveBackgrounds) collectAdaptiveBackgroundUrls(selfCs, adaptiveBackgrounds);
       for (const child of el.children) {
         computeWalk(child, selfCs, changedForChildren);
       }
@@ -1348,6 +1355,7 @@ export class RenderEngine {
     (htmlEl as any)._styleVersion = this.styleVersion;
     (htmlEl as any)._cascadeDirty = false;
     this.applyPseudoElements(htmlEl, htmlCs);
+    if (adaptiveBackgrounds) collectAdaptiveBackgroundUrls(htmlCs, adaptiveBackgrounds);
     if (this.styleElementsComputed % 16 === 0) {
       onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
     }
@@ -1385,6 +1393,12 @@ export class RenderEngine {
     }
     this.animationEngine.setKeyframes(kfLookup);
     (htmlEl as any)._styleVersion = this.styleVersion;
+    if (adaptiveBackgrounds) {
+      const generation = this.documentGeneration;
+      reconcileAdaptiveBackgrounds(this.resources, doc, generation, this.baseUrl || this.currentUrl,
+        adaptiveBackgrounds, () => this.ready && this.document === doc && this.documentGeneration === generation,
+        () => this.invalidate('paint'));
+    }
     void INITIAL_VALUES;
   }
 
@@ -3059,7 +3073,8 @@ export class RenderEngine {
   // Foco
   // -----------------------------------------------------------------------
   requestFocus(el: Element | null) {
-    if (this.focusedElement === el) return;
+    if (this.focusedElement === el) {this.resetCaretBlink();return;}
+    this.stopCaretBlink();
     const old = this.focusedElement;
     if (old) {
       old._state.focus = false;
@@ -3095,6 +3110,40 @@ export class RenderEngine {
     this.dirtyLayout = true;
     this.ensureLoop();
     this.requestPaint();
+    this.resetCaretBlink();
+  }
+
+  /** Paint only the clipped control content at the blink cadence where damage
+   * clipping is safe. Existing complex scenes retain their full-paint fallback. */
+  stopCaretBlink() {
+    if(this.caretBlinkTimer!==null)this.clearTimer(this.caretBlinkTimer);
+    this.caretBlinkTimer=null;
+    const target=this.caretBlinkTarget;
+    this.caretBlinkTarget=null;
+    if(target&&(target as any)._caretVisible){
+      (target as any)._caretVisible=false;
+      if(target.ownerDocument===this.document&&target.isConnected)this.requestCanvasPaint(target);
+    }
+  }
+  resetCaretBlink() {
+    this.stopCaretBlink();
+    const target=this.focusedElement;
+    if(!caretUsable(target)||!collapsedCaret(target)||!target.isConnected||target.ownerDocument!==this.document)return;
+    const generation=this.documentGeneration;
+    this.caretBlinkTarget=target;
+    (target as any)._caretVisible=true;
+    this.requestCanvasPaint(target);
+    const blink=()=>{
+      this.caretBlinkTimer=null;
+      if(this.caretBlinkTarget!==target||generation!==this.documentGeneration||this.focusedElement!==target||
+        !caretUsable(target)||!collapsedCaret(target)||!target.isConnected||target.ownerDocument!==this.document){
+        this.stopCaretBlink();return;
+      }
+      (target as any)._caretVisible=!(target as any)._caretVisible;
+      this.requestCanvasPaint(target);
+      this.caretBlinkTimer=this.scheduleTimeout(blink,500);
+    };
+    this.caretBlinkTimer=this.scheduleTimeout(blink,500);
   }
 
   // -----------------------------------------------------------------------
@@ -3281,6 +3330,7 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.stopCaretBlink();
     this.documentGeneration++;
     this.scriptRuntimeInitialization = null;
     this.media.clear();

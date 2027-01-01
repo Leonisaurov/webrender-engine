@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -146,7 +146,14 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == magnifier-origin || "$suite" == magnifier-origin-baseline ]]; then
+if [[ "$suite" == focused-search || "$suite" == focused-search-baseline ]]; then
+  names="search-unfocused search-focused-empty search-focused-typed search-blurred"
+  if [[ "$suite" == focused-search ]]; then marker=AURORA_FOCUSED_SEARCH_FIXED; names="$names search-focused-middle"; else marker=AURORA_FOCUSED_SEARCH_BASELINE_REPRODUCED; fi
+  grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
+  for name in $names; do
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
+  done
+elif [[ "$suite" == magnifier-origin || "$suite" == magnifier-origin-baseline ]]; then
   if [[ "$suite" == magnifier-origin ]]; then marker=AURORA_NATIVE_MAGNIFIER_ORIGIN_FIXED_OK; names="magnifier-origin-fixed magnifier-origin-click-result magnifier-origin-enter-result"; else marker=AURORA_NATIVE_MAGNIFIER_ORIGIN_BASELINE_MISSING; names="magnifier-origin-baseline"; fi
   grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
   for name in $names; do
