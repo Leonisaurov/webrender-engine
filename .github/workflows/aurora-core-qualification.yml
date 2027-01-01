@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - main
+      - preview/linux-v16-selector-qualification
   workflow_dispatch:
 
 permissions:
@@ -131,6 +132,10 @@ jobs:
             command: node tests/css-3d-flattened-geometry.mjs
           - suite: css-3d-transforms
             command: node tests/css-3d-transforms.mjs
+          - suite: css-scope-complex
+            command: node tests/css-scope-complex.mjs
+          - suite: css-lang-dir
+            command: node tests/css-lang-dir.mjs
           - suite: css-position-validation
             command: node tests/css-position-validation.mjs
           - suite: overflow-clip-margin

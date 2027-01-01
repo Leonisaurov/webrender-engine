@@ -12,7 +12,7 @@ def version(p):
     m=re.fullmatch(r'Aurora Linux ([\d.]+) versionCode=(\d+) arch=x86_64 source=([a-f0-9]{40})',s)
     assert m,s
     return int(m[2]),m[1],m[3]
-code,name,actualold=version(old);new,newname,actualnew=version(nextbin);assert (new==code+1 or (sys.argv[8:]==['--l8-direct-to-l11'] and (code,new)==(8,11)) or (sys.argv[8:]==['--l8-direct-to-l12'] and (code,new)==(8,12)) or (sys.argv[8:]==['--l8-direct-to-l13'] and (code,new)==(8,13)) or (sys.argv[8:]==['--l8-direct-to-l14'] and (code,new)==(8,14)) or (sys.argv[8:]==['--l8-direct-to-l15'] and (code,new)==(8,15))) and actualold==oldsource and actualnew==source and oldsource!=source
+code,name,actualold=version(old);new,newname,actualnew=version(nextbin);assert (new==code+1 or (sys.argv[8:]==['--l8-direct-to-l11'] and (code,new)==(8,11)) or (sys.argv[8:]==['--l8-direct-to-l12'] and (code,new)==(8,12)) or (sys.argv[8:]==['--l8-direct-to-l13'] and (code,new)==(8,13)) or (sys.argv[8:]==['--l8-direct-to-l14'] and (code,new)==(8,14)) or (sys.argv[8:]==['--l8-direct-to-l15'] and (code,new)==(8,15)) or (sys.argv[8:]==['--l8-direct-to-l16'] and (code,new)==(8,16))) and actualold==oldsource and actualnew==source and oldsource!=source
 def package(binary):
     files={'aurora-browser':binary.read_bytes(),'aurora-engine.js':(oldbundle if binary==old else bundle).read_bytes(),'SOURCE_SHA':(version(binary)[2]+'\n').encode(),'README.txt':b'Local managed fixture\n','run.sh':b'#!/bin/sh\nexit 99\n'}
     files['SHA256SUMS']=''.join(f'{sha(v)}  {k}\n' for k,v in sorted(files.items())).encode()
