@@ -1,4 +1,5 @@
 import type { RenderEngine } from '../../src/engine/engine';
+import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import type { DomNode, Element } from '../../src/engine/dom/nodes';
 import { parseStylesheet, type StyleRule } from '../../src/engine/css/parser';
 import { supportsEngineDeclaration } from '../../src/engine/css/supports';
@@ -94,7 +95,7 @@ export class AndroidInspector {
       for (const child of head.childNodes.slice(0, 128)) {
         if (child.nodeType !== 1 || (child as Element).tagName.toLowerCase() !== 'base') continue;
         const href = (child as Element).getAttribute('href');
-        if (href && href.length <= 2048) { try { base = new URL(href, base).href; } catch {} }
+        if (href && href.length <= 2048) { const resolved = resolveAndroidResourceUrl(href, base); if (androidHttpOrigin(resolved)) base = resolved; }
         break;
       }
       for (const child of head.childNodes.slice(0, 128)) {
@@ -104,9 +105,9 @@ export class AndroidInspector {
         const href = link.getAttribute('href');
         if (!href || href.length > 2048) continue;
         try {
-          const url = new URL(href, base);
-          if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password && url.href.length <= 2048 && !icons.includes(url.href)) {
-            icons.push(url.href);
+          const url = resolveAndroidResourceUrl(href, base);
+          if (androidHttpOrigin(url) && url.length <= 2048 && !icons.includes(url)) {
+            icons.push(url);
             if (icons.length >= 3) break;
           }
         } catch {}

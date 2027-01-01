@@ -606,7 +606,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         final Thread thread;
         final byte[] red,blue;
         volatile boolean closed;
-        final java.util.concurrent.atomic.AtomicInteger missing=new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger missing=new java.util.concurrent.atomic.AtomicInteger(),redCount=new java.util.concurrent.atomic.AtomicInteger(),blueCount=new java.util.concurrent.atomic.AtomicInteger();
         ZenLoopback()throws Exception{
             server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
             red=png(0xffff3333);blue=png(0xff3355ff);
@@ -617,8 +617,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 String line;int count=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++count<64){}
                 String path=request.split(" ")[1];
                 byte[] body;String type;int status=200;
-                if("/red.png".equals(path)){body=red;type="image/png";}
-                else if("/blue.png".equals(path)){body=blue;type="image/png";}
+                if("/red.png".equals(path)){redCount.incrementAndGet();body=red;type="image/png";}
+                else if("/blue.png".equals(path)){blueCount.incrementAndGet();body=blue;type="image/png";}
                 else if("/one".equals(path)||"/two".equals(path)||"/fallback".equals(path)){
                     String label="/one".equals(path)?"Zen One":"/two".equals(path)?"Zen Two":"Zen Fallback";
                     String icon="/one".equals(path)?"red.png":"/two".equals(path)?"blue.png":"missing.png";
@@ -684,12 +684,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             navigateNative(owner,fixture.url("/one"),"Zen One");
             evalBrowserState(owner,"(function(){document.getElementById(\'kept\').value=\'retained\';window.scrollTo(0,250);return \'before:\'+document.getElementById(\'kept\').value+\':\'+window.scrollY;})()","before:retained:250");
             openTabs(owner);
-            waitForUi("Real declared red PNG and actual document title",()->faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen One",0xffff3333));
+            try{waitForUi("Real declared red PNG and actual document title",()->fixture.redCount.get()>0&&faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen One",0xffff3333));}
+            catch(AssertionError error){Button v=view(owner,"Select browser tab 1",Button.class);phase("favicon-red-failure requests="+fixture.redCount.get()+" text="+(v==null?"absent":v.getText())+" drawable="+(v==null?"absent":v.getCompoundDrawablesRelative()[0]));checkDarkAppearance(owner,null,"main-tab-favicons");throw error;}
             tapView(view(owner,"New browser tab",Button.class));
             navigateNative(owner,fixture.url("/two"),"Zen Two");
             openTabs(owner);
             // IDs are monotonic: prior native tab qualification created/closed #2.
-            waitForUi("Real independent favicon and title #3",()->faviconMatches(view(owner,"Select browser tab 3",Button.class),"Zen Two",0xff3355ff));
+            waitForUi("Real independent favicon and title #3",()->fixture.blueCount.get()>0&&faviconMatches(view(owner,"Select browser tab 3",Button.class),"Zen Two",0xff3355ff));
             require(faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen One",0xffff3333),"Red favicon not retained across tab switch");
             checkDarkAppearance(owner,null,"main-tab-favicons");
             tapView(view(owner,"Select browser tab 1",Button.class));
