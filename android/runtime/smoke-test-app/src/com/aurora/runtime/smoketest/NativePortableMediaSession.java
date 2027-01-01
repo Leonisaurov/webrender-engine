@@ -39,6 +39,7 @@ final class NativePortableMediaSession implements AutoCloseable {
     private int pendingOffset,pendingBytes;
     private boolean wanted,playing,waiting,closed,finalAdmitted,videoEos,audioEos;
     int decodedFrames,highFrames,highPcmTicks,evictedFrames,waits,resumes,admissions;
+    String debug(){return "position="+positionUs+" head="+lastHead+" written="+writtenTicks+" pending="+pendingBytes+" playing="+playing+" waiting="+waiting+" frames="+frames.size();}
     private long lastDisplayed=-1;
     String videoName,audioName;
     NativePortableMediaSession(NativeQuickJsRuntime runtime,JSONObject first,long targetTick,long durationUs,Observer observer)throws Exception{
@@ -53,6 +54,12 @@ final class NativePortableMediaSession implements AutoCloseable {
             audio=MediaCodec.createDecoderByType("audio/mp4a-latm");audioName=audio.getName();audio.configure(audioFormat(a),null,null,0);audio.start();
             track=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(Math.max(BUFFER_BYTES,AudioTrack.getMinBufferSize(RATE,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT))).build();
             require(track.getState()==AudioTrack.STATE_INITIALIZED,"native streaming AudioTrack");
+            // A streaming AudioTrack normally waits for its start threshold,
+            // often the entire configured buffer. A one-second fragment may
+            // fall just short due to AAC decoder latency; use an explicit
+            // bounded startup threshold on the qualified platform.
+            if(android.os.Build.VERSION.SDK_INT>=31){int actual=track.setStartThresholdInFrames(4096);require(actual>0&&actual<=4096,"AudioTrack startup threshold "+actual);}
+            android.util.Log.i("AuroraRollingMedia","AUDIO_TRACK_BUFFER frames="+track.getBufferSizeInFrames()+" capacity="+track.getBufferCapacityInFrames()+" threshold="+(android.os.Build.VERSION.SDK_INT>=31?track.getStartThresholdInFrames():-1));
             eval("nativeMediaClock("+durationUs+")");clock("seek",0,us(targetTick));positionUs=us(targetTick);
         }catch(Throwable e){close();throw e;}
     }

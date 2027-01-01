@@ -63,7 +63,7 @@ public final class PortableRollingMediaInstrumentation extends Instrumentation {
     private Screen screen;
     private void render(NativePortableMediaSession player){Bitmap b=player.frame();if(b!=null)runOnMainSync(()->screen.replace(b));}
     private void awaitPlay(NativePortableMediaSession player,long target)throws Exception{
-        long until=SystemClock.elapsedRealtime()+7000;while(player.positionUs()<target&&SystemClock.elapsedRealtime()<until){player.pump();render(player);SystemClock.sleep(10);}require(player.positionUs()>=target,"actual audio-clock progress "+player.positionUs()+" target "+target);
+        long until=SystemClock.elapsedRealtime()+7000;while(player.positionUs()<target&&SystemClock.elapsedRealtime()<until){player.pump();render(player);SystemClock.sleep(10);}require(player.positionUs()>=target,"actual audio-clock progress "+player.debug()+" target "+target);
     }
     private void awaitWaiting(NativePortableMediaSession player)throws Exception{
         long until=SystemClock.elapsedRealtime()+5000;while(!player.waiting()&&SystemClock.elapsedRealtime()<until){player.pump();render(player);SystemClock.sleep(10);}require(player.waiting(),"actual rebuffer wait");
