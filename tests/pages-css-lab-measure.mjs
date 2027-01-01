@@ -39,6 +39,7 @@ try{
  // Actual samples at the top of each section on both same-viewport surfaces.
  // Pixel mismatches are observations, not broad conformance assertions.
  for(const id of ['font','line-height','position','sizing','box','control']){
+  console.log('CSS_LAB_VISUAL_SECTION',id);
   await page.send('Page.bringToFront');
   const image=await page.evaluate(id=>{const e=window.cssLabEngine;e.flushLayout();const box=e.document.getElementById(id)._primaryBox;e.rootScroll.y=Math.max(0,box.y-8);e.paint();return e.canvas.toDataURL('image/png').split(',')[1]},id);
   const aurora=PNG.sync.read(Buffer.from(image,'base64'));
@@ -60,6 +61,13 @@ try{
   const a=report.aurora.values[id],r=report.reference.values[id];selected[id]={aurora:Object.fromEntries(properties.map(p=>[p,a.style[p]])),reference:Object.fromEntries(properties.map(p=>[p,r.style[p]])),geometry:{aurora:[a.rect.width,a.rect.height],reference:[r.rect.width,r.rect.height]}};
  }
  report.selected=selected;
+ // Isolate the original repeating-gradient paint exception rather than
+ // allowing the diagnostic decoration to prevent unrelated cases rendering.
+ report.gradientProbe=await page.evaluate(async({base,filename,size})=>{
+  const c=document.createElement('canvas'),e=new window.__ENGINE__.constructor({canvas:c,viewport:size,dpr:1,pageScripting:{javascript:false,lua:false},showScrollbars:false});
+  const source=(await(await fetch(base+filename)).text()).replace('</head>','<style>.lines{background:repeating-linear-gradient(0deg,#fff 0,#fff 29px,#cbd5e1 29px,#cbd5e1 30px)}</style></head>');
+  let section='load';try{await e.loadDocument(source,base+filename);e.flushLayout();for(section of ['font','line-height','position']){e.rootScroll.y=Math.max(0,e.document.getElementById(section)._primaryBox.y-8);e.paint();}return {observed:false};}catch(error){return {observed:true,section,error:String(error)};}finally{e.destroy();}
+ },{base,filename,size});
  report.supportDifferences=Object.keys(report.aurora.support).filter(k=>report.aurora.support[k]!==report.reference.support[k]).map(k=>({case:k,aurora:report.aurora.support[k],reference:report.reference.support[k]}));
- console.log('CSS_LAB_MEASURE',JSON.stringify({executedCheckout:report.executedCheckout,fontControls:report.fontControls,visual:report.visual,selected:report.selected,supportDifferences:report.supportDifferences,support:{aurora:report.aurora.support,reference:report.reference.support}}));
+ console.log('CSS_LAB_MEASURE',JSON.stringify({executedCheckout:report.executedCheckout,fontControls:report.fontControls,gradientProbe:report.gradientProbe,visual:report.visual,selected:report.selected,supportDifferences:report.supportDifferences,support:{aurora:report.aurora.support,reference:report.reference.support}}));
 }finally{writeFileSync(out+'/measurements.json',JSON.stringify(report,null,2)+'\n');await browser.close();}
