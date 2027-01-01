@@ -68,11 +68,18 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private long lastRootReadMs;
     private boolean nebulaMeasurement;
     private int hostEvalPageSerial,hostEvalFixture;
+    private boolean navigationFastProbe;
+    private long navigationHintChecks,navigationHintSkipped,navigationHintPending,navigationHintUnknown;
+    private void addNavigationHintProfile(JSONObject target)throws org.json.JSONException{
+        target.put("navigationFast",navigationFastProbe?1:0).put("navigationHintChecks",navigationHintChecks)
+            .put("navigationHintSkipped",navigationHintSkipped).put("navigationHintPending",navigationHintPending).put("navigationHintUnknown",navigationHintUnknown);
+    }
     private void finishMeasuredHostProfile(){
         if(!nebulaMeasurement||runtime==null)return;
         try{
             JSONObject summary=new JSONObject(runtime.textMeasurementProfileForTesting());
             summary.put("hostEvalSerial",hostEvalPageSerial).put("textFixture",hostEvalFixture);
+            addNavigationHintProfile(summary);
             android.util.Log.i("AuroraHostEvalFinal",summary.toString());
         }catch(Exception error){android.util.Log.e("AuroraHostEvalFinal","profile summary failed",error);}
     }
@@ -87,6 +94,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         probe.put("bridgeNs",returned-started);probe.put("parseNs",System.nanoTime()-returned);
         JSONObject textProbe=new JSONObject(runtime.textMeasurementProfileForTesting());
         probe.put("hostEvalSerial",hostEvalPageSerial);
+        addNavigationHintProfile(probe);
         java.util.Iterator<String> textKeys=textProbe.keys();while(textKeys.hasNext()){String key=textKeys.next();probe.put(key,textProbe.get(key));}
         probe.put("payloadBytes",commands.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
         probe.put("commands",list.commands().size());probe.put("reachedCanvas",false);
@@ -249,7 +257,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
             try {
                 ensureRuntimeLoaded();
                 finishMeasuredHostProfile();
-                nebulaMeasurement="http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1".equals(url)||"http://127.0.0.1:4174/font-rich.html?__aurora_nebula_measure=1".equals(url);
+                nebulaMeasurement=url.matches("http://127[.]0[.]0[.]1:4174/(?:nebula/index[.]html|font-rich[.]html)[?]__aurora_nebula_measure=(?:1|fast)");
+                navigationFastProbe=(nebulaMeasurement&&url.endsWith("=fast"))||url.matches("http://127[.]0[.]0[.]1:4174/nav/(?:index[.]html|click[.]html|timer[.]html|microtask[.]html|overwrite[.]html|cancel[.]html|redirect/|redirect)[?]mode=fast");
+                navigationHintChecks=navigationHintSkipped=navigationHintPending=navigationHintUnknown=0;
                 if(nebulaMeasurement){hostEvalPageSerial++;hostEvalFixture=url.contains("/nebula/")?1:2;}
                 runtime.setTextMeasurementProfileForTesting(nebulaMeasurement);
                 applyPageVisibility();
@@ -836,6 +846,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
 
     private boolean dispatchPendingNavigation(Callback callback) {
         if (runtime == null || callback == null) return false;
+        if(navigationFastProbe){
+            navigationHintChecks++;
+            int hint=runtime.navigationHintStateForTesting();
+            if(hint==0){navigationHintSkipped++;return false;}
+            if(hint==1)navigationHintPending++;else navigationHintUnknown++;
+        }
         String address = runtime.evaluate("AuroraAndroid.consumeNavigation()",
                 "android-consume-navigation.js", EVALUATION_BUDGET_MS);
         if (address == null || address.isEmpty() || "null".equals(address)) return false;
