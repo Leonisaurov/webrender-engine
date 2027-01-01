@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  navigation|navigation-baseline|clip-boundary|clip-boundary-baseline) prefix="$suite" ;;
+  navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -146,7 +146,13 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == clip-boundary || "$suite" == clip-boundary-baseline ]]; then
+if [[ "$suite" == hidden-input || "$suite" == hidden-input-baseline ]]; then
+  if [[ "$suite" == hidden-input ]]; then marker=AURORA_NATIVE_HIDDEN_INPUT_FIXED_OK; name=hidden-input-fixed; else marker=AURORA_NATIVE_HIDDEN_INPUT_BASELINE_OK; name=hidden-input-baseline; fi
+  grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
+  target="${artifact_prefix}-native.png"
+  timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+  python3 scripts/verify-android-theme-png.py "$target"
+elif [[ "$suite" == clip-boundary || "$suite" == clip-boundary-baseline ]]; then
   if [[ "$suite" == clip-boundary ]]; then marker=AURORA_NATIVE_CLIP_BOUNDARY_FIXED_OK; name=clip-boundary-fixed; else marker=AURORA_NATIVE_CLIP_BOUNDARY_BASELINE_EXACT_PATH_COORDINATE_FAILURE; name=clip-boundary-baseline; fi
   grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
   target="${artifact_prefix}-native.png"
