@@ -1083,6 +1083,42 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 deferredFailures.add(failure);
                 result.putString("pageHttpPreflight", failure);
             } else result.putString("pageHttpPreflight", "AURORA_HTTP_PREFLIGHT_OK");
+            String corsHeadersHtml = "<!doctype html><html><body><p id=header-cors>pending</p><script>"
+                    + "async function run(){const checks=[];const root='http://127.0.0.1:4174/http-method/';"
+                    + "for(const [path,opts] of [['deny',{method:'POST',headers:{Accept:'text/plain:unsafe'},body:'unsafe-accept'}],"
+                    + "['deny',{method:'POST',headers:{'Accept-Language':'en_US'},body:'unsafe-language'}],"
+                    + "['auth-wildcard',{method:'PATCH',headers:{Authorization:'fixture-only'},body:'wildcard'}],"
+                    + "['lowercase-method',{method:'PATCH',body:'wrong-case'}],"
+                    + "['nocors-unsafe',{method:'PATCH',mode:'no-cors',body:'unsafe-no-cors'}]]){try{await fetch(root+path,opts);checks.push(false)}catch(e){checks.push(true)}}"
+                    + "const sameOrigin='http://127.0.0.1:4175/http-method/nocors-unsafe';"
+                    + "try{await fetch(sameOrigin,{method:'POST',mode:'no-cors',headers:{Accept:'text/plain:unsafe'},body:'unsafe-same-origin-no-cors'});checks.push(false)}catch(e){checks.push(true)}"
+                    + "const r=await fetch(root+'auth-explicit',{method:'PATCH',headers:{Authorization:'fixture-only'},body:'authorized'});"
+                    + "checks.push(r.status===202&&await r.text()==='PATCH:authorized');"
+                    + "document.getElementById('header-cors').textContent=checks.every(Boolean)?'AURORA_CORS_HEADERS_OK':'AURORA_CORS_HEADERS_FAIL:'+checks.join(',');}"
+                    + "run().catch(e=>document.getElementById('header-cors').textContent='HEADER_CORS_ERROR:'+e.message);</script></body></html>";
+            String corsHeadersPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(corsHeadersHtml)
+                            + ",320,600,'http://127.0.0.1:4175/network.html')", "load-http-cors-headers.js", 20_000);
+            driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_CORS_HEADERS_OK", corsHeadersPage);
+            if (!lastScheduledPageText.contains("AURORA_CORS_HEADERS_OK")) {
+                String failure = guestPageFailureDetails(runtime, "HTTP CORS unsafe headers, authorization wildcard and no-cors refusal failed",
+                        "read-page-http-cors-headers", lastScheduledPageText);
+                deferredFailures.add(failure);result.putString("pageCorsHeaders",failure);
+            } else result.putString("pageCorsHeaders","AURORA_CORS_HEADERS_OK");
+
+            String opaqueCorsHtml = "<!doctype html><html><body><p id=opaque-cors>pending</p><script>"
+                    + "async function run(){const root='http://127.0.0.1:4174/http-method/';let denied=false;"
+                    + "try{await fetch(root+'deny',{method:'PATCH',body:'opaque-denied'})}catch(e){denied=true}"
+                    + "const r=await fetch(root+'opaque-allow',{method:'PATCH',body:'opaque-allowed'});"
+                    + "document.getElementById('opaque-cors').textContent=denied&&r.status===202&&await r.text()==='PATCH:opaque-allowed'?'AURORA_OPAQUE_CORS_OK':'AURORA_OPAQUE_CORS_FAIL';}"
+                    + "run().catch(e=>document.getElementById('opaque-cors').textContent='OPAQUE_CORS_ERROR:'+e.message);</script></body></html>";
+            String opaqueCorsPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(opaqueCorsHtml)
+                            + ",320,600,'about:blank')", "load-http-opaque-cors.js", 20_000);
+            driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_OPAQUE_CORS_OK", opaqueCorsPage);
+            if (!lastScheduledPageText.contains("AURORA_OPAQUE_CORS_OK")) {
+                String failure = guestPageFailureDetails(runtime, "Opaque origin CORS preflight and literal null origin failed",
+                        "read-page-http-opaque-cors", lastScheduledPageText);
+                deferredFailures.add(failure);result.putString("pageOpaqueCors",failure);
+            } else result.putString("pageOpaqueCors","AURORA_OPAQUE_CORS_OK");
             phase("page-network-complete");
             runtime.evaluate("AuroraAndroid.close()", "close-network-page.js", 2_000);
 

@@ -1150,8 +1150,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
         long deadlineNanos = System.nanoTime() + boundedTotalTimeoutMs * 1_000_000L;
         if ("fetch".equals(requestDestination) && requestOrigin != null &&
-                !requestOrigin.equals(originOf(initialUri)) && requiresCorsPreflight(currentMethod, currentHeaders)) {
-            performCorsPreflight(initialUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
+                requiresCorsPreflight(currentMethod, currentHeaders)) {
+            if ("no-cors".equals(fetchMode)) throw new IOException("Non-safelisted no-cors request refused");
+            if (!requestOrigin.equals(originOf(initialUri))) performCorsPreflight(initialUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
         }
 
         for (int redirectCount = 0; ; redirectCount++) {
@@ -1171,7 +1172,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 connection.setRequestProperty(header.getKey(), header.getValue());
             }
             if (requestOrigin != null && (!"GET".equals(currentMethod) && !"HEAD".equals(currentMethod)
-                    || !originOf(requestOrigin).equals(originOf(currentUri)))) {
+                    || !requestOrigin.equals(originOf(currentUri)))) {
                 connection.setRequestProperty("Origin", requestOrigin);
             }
             if (currentBody != null) {
@@ -1359,21 +1360,43 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + (defaultPort ? "" : ":" + port);
     }
 
-    private static boolean requiresCorsPreflight(String method, Map<String, String> headers) {
-        if (!("GET".equals(method) || "HEAD".equals(method) || "POST".equals(method))) return true;
+    // Fetch safelisted request headers are bounded by bytes, not just Java
+    // characters. A conservative subset (no Range optimization) avoids
+    // treating an unsafe value as an authorization to skip preflight.
+    private static boolean corsSafelistedHeader(String name, String value) {
+        if (value == null || value.getBytes(StandardCharsets.UTF_8).length > 128) return false;
+        if ("accept-language".equals(name) || "content-language".equals(name))
+            return value.matches("[0-9A-Za-z *,.;=\\-]*");
+        if (!"accept".equals(name) && !"content-type".equals(name)) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c < 32 && c != 9) || c == 127 || "\\\"():<>?@[\\\\]{}".indexOf(c) >= 0) return false;
+        }
+        if ("accept".equals(name)) return true;
+        String mediaType = value.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        return "application/x-www-form-urlencoded".equals(mediaType) ||
+                "multipart/form-data".equals(mediaType) || "text/plain".equals(mediaType);
+    }
+
+    private static java.util.ArrayList<String> corsUnsafeRequestHeaders(Map<String, String> headers) {
+        java.util.ArrayList<String> unsafe = new java.util.ArrayList<>();
+        java.util.ArrayList<String> safe = new java.util.ArrayList<>();
+        int safeBytes = 0;
         for (Map.Entry<String, String> header : headers.entrySet()) {
             String name = header.getKey().toLowerCase(Locale.ROOT);
             String value = header.getValue();
-            if (value == null || value.length() > 128) return true;
-            if ("accept".equals(name) || "accept-language".equals(name) || "content-language".equals(name)) continue;
-            if ("content-type".equals(name)) {
-                String mediaType = value.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
-                if ("application/x-www-form-urlencoded".equals(mediaType) ||
-                        "multipart/form-data".equals(mediaType) || "text/plain".equals(mediaType)) continue;
-            }
-            return true;
+            if (corsSafelistedHeader(name, value)) {
+                safe.add(name);
+                safeBytes += value.getBytes(StandardCharsets.UTF_8).length;
+            } else unsafe.add(name);
         }
-        return false;
+        if (safeBytes > 1024) unsafe.addAll(safe);
+        java.util.Collections.sort(unsafe);
+        return unsafe;
+    }
+    private static boolean requiresCorsPreflight(String method, Map<String, String> headers) {
+        return !("GET".equals(method) || "HEAD".equals(method) || "POST".equals(method)) ||
+                !corsUnsafeRequestHeaders(headers).isEmpty();
     }
 
     private static void performCorsPreflight(URI uri, String origin, String method,
@@ -1391,15 +1414,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         connection.setRequestProperty("Accept-Encoding", "identity");
         connection.setRequestProperty("Cookie", "");
         connection.setRequestProperty("Cookie2", "");
-        java.util.ArrayList<String> requestedHeaders = new java.util.ArrayList<>();
-        for (Map.Entry<String, String> header : headers.entrySet()) {
-            String name = header.getKey().toLowerCase(Locale.ROOT);
-            if (!("accept".equals(name) || "accept-language".equals(name) || "content-language".equals(name) ||
-                    ("content-type".equals(name) && !requiresCorsPreflight("POST", java.util.Collections.singletonMap(name, header.getValue()))))) {
-                requestedHeaders.add(name);
-            }
-        }
-        java.util.Collections.sort(requestedHeaders);
+        java.util.ArrayList<String> requestedHeaders = corsUnsafeRequestHeaders(headers);
         if (!requestedHeaders.isEmpty()) connection.setRequestProperty("Access-Control-Request-Headers", String.join(", ", requestedHeaders));
         try {
             int status = connection.getResponseCode();
@@ -1410,18 +1425,24 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 throw new IOException("CORS preflight did not allow the page origin");
             }
             String allowedMethods = responseHeaders.optString("access-control-allow-methods", "");
-            if (!containsHeaderToken(allowedMethods, method) && !containsHeaderToken(allowedMethods, "*")) {
+            if (!containsExactHeaderToken(allowedMethods, method) && !containsExactHeaderToken(allowedMethods, "*")) {
                 throw new IOException("CORS preflight did not allow the request method");
             }
             String allowedHeaders = responseHeaders.optString("access-control-allow-headers", "");
             for (String requested : requestedHeaders) {
-                if (!containsHeaderToken(allowedHeaders, requested) && !containsHeaderToken(allowedHeaders, "*")) {
+                if (!containsHeaderToken(allowedHeaders, requested) &&
+                        ("authorization".equals(requested) || !containsHeaderToken(allowedHeaders, "*"))) {
                     throw new IOException("CORS preflight did not allow a request header");
                 }
             }
         } finally {
             connection.disconnect();
         }
+    }
+
+    private static boolean containsExactHeaderToken(String commaSeparated, String token) {
+        for (String value : commaSeparated.split(",")) if (token.equals(value.trim())) return true;
+        return false;
     }
 
     private static boolean containsHeaderToken(String commaSeparated, String token) {
@@ -1498,8 +1519,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (!("cors".equals(fetchMode) || "no-cors".equals(fetchMode) || "same-origin".equals(fetchMode)))
             throw new IOException("Unsupported Android page fetch mode");
         String providedOrigin = options.optString("origin", "");
-        final String requestOrigin = !providedOrigin.isEmpty() && !"null".equals(providedOrigin)
-                ? originOf(providedOrigin) : null;
+        final String requestOrigin = providedOrigin.isEmpty() ? null :
+                ("null".equals(providedOrigin) ? "null" : originOf(providedOrigin));
+        if ("fetch".equals(destination) && requestOrigin == null) throw new IOException("Page fetch origin required");
         final String requestMethod = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
         if (!("GET".equals(requestMethod) || "HEAD".equals(requestMethod) || "POST".equals(requestMethod) ||
                 "PUT".equals(requestMethod) || "PATCH".equals(requestMethod) || "DELETE".equals(requestMethod) || "OPTIONS".equals(requestMethod))) {

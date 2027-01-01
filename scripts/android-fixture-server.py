@@ -20,7 +20,7 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
             return True
         body = self.rfile.read(length)
         print("method-probe", self.command, route, body.decode("ascii", errors="replace"),
-              self.headers.get("Access-Control-Request-Method", "-"), flush=True)
+              self.headers.get("Access-Control-Request-Method", "-"), self.headers.get("Origin", "-"), flush=True)
         if route.endswith("/deny"):
             self.send_error(403)
             return True
@@ -41,10 +41,11 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
         self.send_response(204 if preflight else 202)
         self.send_header("X-Method", self.command)
         self.send_header("Content-Type", "text/plain")
-        if route.endswith("/allow"):
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "PATCH")
-            self.send_header("Access-Control-Allow-Headers", "content-type")
+        if route.endswith(("/allow", "/opaque-allow", "/auth-wildcard", "/auth-explicit", "/lowercase-method")):
+            self.send_header("Access-Control-Allow-Origin", "null" if route.endswith("/opaque-allow") else "*")
+            self.send_header("Access-Control-Allow-Methods", "patch" if route.endswith("/lowercase-method") else "PATCH")
+            allowed_headers = "*" if route.endswith("/auth-wildcard") else "authorization, content-type" if route.endswith("/auth-explicit") else "content-type"
+            self.send_header("Access-Control-Allow-Headers", allowed_headers)
             self.send_header("Access-Control-Expose-Headers", "X-Method")
         self.send_header("Content-Length", str(0 if preflight else len(payload)))
         self.end_headers()

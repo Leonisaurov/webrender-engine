@@ -53,6 +53,7 @@ on:
     branches:
       - main
       - preview/native-http-method-qualification
+      - preview/native-http-cors-hardening
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"

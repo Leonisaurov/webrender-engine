@@ -4019,12 +4019,23 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const origin = this.originFor(url);
     if (this.origin.startsWith('https:') && origin.startsWith('http:')) throw new Error('HTTPS page fetch cannot load cleartext HTTP');
     if (mode === 'same-origin' && origin !== this.origin) throw new Error('Fetch mode same-origin blocked a cross-origin request');
-    if (origin !== this.origin && mode === 'no-cors') {
-      const contentType = (headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+    if (mode === 'no-cors') {
       const simpleMethod = method === 'GET' || method === 'HEAD' || method === 'POST';
+      let headerBytes = 0;
       const simpleHeaders = Object.entries(headers).every(([name, value]) => {
-        if (['accept', 'accept-language', 'content-language'].includes(name)) return value.length <= 128;
-        return name === 'content-type' && ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'].includes(contentType) && value.length <= 128;
+        let bytes = 0;
+        for (const character of value) {
+          const cp = character.codePointAt(0)!;
+          bytes += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+        }
+        headerBytes += bytes;
+        if (bytes > 128 || headerBytes > 1024) return false;
+        if (name === 'accept-language' || name === 'content-language') return /^[0-9A-Za-z *,.;=\-]*$/.test(value);
+        if (name !== 'accept' && name !== 'content-type') return false;
+        if (/[\x00-\x08\x0a-\x1f\x7f"():<>?@[\\\]{}]/.test(value)) return false;
+        if (name === 'accept') return true;
+        const contentType = value.split(';', 1)[0].trim().toLowerCase();
+        return ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'].includes(contentType);
       });
       if (!simpleMethod || !simpleHeaders) throw new Error('no-cors fetch requires a CORS-safelisted method and headers');
     }
