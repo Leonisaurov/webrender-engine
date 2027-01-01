@@ -10,6 +10,10 @@ diagnostic=hit(diagnostic,'mediaBackendFactory: null,','mediaBackendFactory: url
 diagnostic=hit(diagnostic,'    clearActivePage();\n    // The JNI evaluation-entry GC','    clearActivePage();\n    probeChannel.document(url);\n    // The JNI evaluation-entry GC');
 diagnostic+=`
 const probeDomEvents:string[]=[];
+// Android entry supplies window.location but not the host global location
+// referenced by the existing MediaSession origin check. Diagnostic alias only.
+host.__auroraMediaProbeLocationBefore=typeof host.location;
+if(typeof host.location==='undefined')host.location=host.window.location;
 host.__auroraMediaProbe=probeChannel;
 host.__auroraMediaProbePaint=()=>{if(!activeRecorder)throw Error('No probe page');activeRecorder.resetCommands();return repaintActivePage('private media probe');};
 host.__auroraMediaProbeEnsure=()=>{
