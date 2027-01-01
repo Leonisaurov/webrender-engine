@@ -24,7 +24,7 @@ typedef struct {
     cairo_surface_t *surface;
     GMainLoop *loop; gboolean drawn,hard_refresh;
     GHashTable *images; gpointer browser; gint *cancel_epoch; gint epoch;
-    uint64_t blur_work_remaining; ReplayMemo *replay_memo;
+    uint64_t blur_work_remaining,crop_saved_pixels; unsigned crop_count; ReplayMemo *replay_memo;
 } Host;
 
 static int interrupted(JSContext *ctx, void *opaque) {
@@ -218,6 +218,21 @@ static gboolean transform(cairo_t*cr,JsonObject*o){
 #include "image_blur.h"
 #include "image_mask.h"
 #include "image_memo.h"
+/* Restrict source replay to an exact integer contained crop, plus one
+ * source pixel of bilinear sampling halo on every available edge. The
+ * original canvas coordinate system is retained by the offscreen CTM.
+ * Never store a cropped raster as a complete immutable source. */
+typedef struct{int x,y,w,h;} NativeSourceCrop;
+static NativeSourceCrop native_source_crop(int cw,int ch,double sx,double sy,double sw,double sh,gboolean filtered,gboolean masked){
+    NativeSourceCrop whole={0,0,cw,ch};
+    if(filtered||masked||sx<0||sy<0||sw<1||sh<1||floor(sx)!=sx||floor(sy)!=sy||floor(sw)!=sw||floor(sh)!=sh||
+       sx+sw>cw||sy+sh>ch)return whole;
+    int x=MAX(0,(int)sx-1),y=MAX(0,(int)sy-1);
+    int right=MIN(cw,(int)(sx+sw)+1),bottom=MIN(ch,(int)(sy+sh)+1);
+    NativeSourceCrop crop={x,y,right-x,bottom-y};
+    if((uint64_t)crop.w*crop.h*4>(uint64_t)cw*ch)return whole;
+    return crop;
+}
 static gboolean replay_level(cairo_t*,JsonArray*,Host*,unsigned,unsigned*,uint64_t*);
 static gboolean matrix_field(JsonObject*o,const char*name,cairo_matrix_t*m){
     JsonNode*n=json_object_get_member(o,name);if(!n||!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
@@ -309,7 +324,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
             }else if(!strcmp(op,"image")){
                 const char*id=str(o,"imageId","");cairo_surface_t*img=host->images?g_hash_table_lookup(host->images,id):NULL;
                 double x=num(o,"x",0),y=num(o,"y",0),w=num(o,"width",0),h=num(o,"height",0),sx=num(o,"sourceX",0),sy=num(o,"sourceY",0),sw=num(o,"sourceWidth",0),sh=num(o,"sourceHeight",0);
-                cairo_surface_t*owned=NULL;JsonNode*child=json_object_get_member(o,"commands");
+                cairo_surface_t*owned=NULL;NativeSourceCrop crop={0};JsonNode*child=json_object_get_member(o,"commands");
                 if(child&&JSON_NODE_HOLDS_ARRAY(child)&&!*id){
                     double cw=num(o,"canvasWidth",0),ch=num(o,"canvasHeight",0);
                     uint64_t area=0;
@@ -319,11 +334,21 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                         ReplayMemo*m=host->replay_memo;RasterMemoEntry*e=memo_source(m,child,(int)cw,(int)ch);
                         owned=memo_take(m,e,level,commands,&ok);
                         if(owned)img=owned;
-                        else if(ok&&area<=*pixels){
-                            *pixels-=area;unsigned before=*commands;
-                            owned=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)cw,(int)ch);
-                            cairo_t*offscreen=cairo_create(owned);ok=replay_level(offscreen,json_node_get_array(child),host,level+1,commands,pixels)&&cairo_surface_status(owned)==CAIRO_STATUS_SUCCESS;
-                            cairo_destroy(offscreen);if(ok){img=owned;if(e&&before-*commands==e->commands)memo_store(m,e,owned);}
+                        else if(ok){
+                            crop=native_source_crop((int)cw,(int)ch,sx,sy,sw,sh,filtered,destination_in);
+                            uint64_t actual=(uint64_t)crop.w*crop.h;
+                            if(actual>*pixels)ok=FALSE;
+                            else{
+                                *pixels-=actual;unsigned before=*commands;
+                                owned=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,crop.w,crop.h);
+                                cairo_t*offscreen=cairo_create(owned);cairo_translate(offscreen,-crop.x,-crop.y);
+                                ok=replay_level(offscreen,json_node_get_array(child),host,level+1,commands,pixels)&&cairo_surface_status(owned)==CAIRO_STATUS_SUCCESS;
+                                cairo_destroy(offscreen);
+                                if(ok){img=owned;
+                                    if(actual==area){if(e&&before-*commands==e->commands)memo_store(m,e,owned);}
+                                    else{host->crop_saved_pixels+=area-actual;host->crop_count++;}
+                                }
+                            }
                         }else ok=FALSE;
                     }
                     if(!ok)fprintf(stderr,"Native nested image admission refused level=%u area=%llu pixelsRemaining=%llu depthBudget=%d\n",level,(unsigned long long)area,(unsigned long long)*pixels,level>=6);
@@ -332,7 +357,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                 if(ok&&destination_in){ok=draw_destination_in(cr,o,img,pixels);}
                 else if(ok&&filtered&&sigma>0){
                     ok=draw_blurred_image(cr,img,x,y,sigma,CLAMP(num(o,"alpha",1),0,1),pixels,&host->blur_work_remaining);
-                }else if(ok){cairo_rectangle(cr,x,y,w,h);cairo_clip(cr);cairo_translate(cr,x,y);cairo_scale(cr,w/sw,h/sh);cairo_set_source_surface(cr,img,-sx,-sy);
+                }else if(ok){cairo_rectangle(cr,x,y,w,h);cairo_clip(cr);cairo_translate(cr,x,y);cairo_scale(cr,w/sw,h/sh);cairo_set_source_surface(cr,img,crop.x-sx,crop.y-sy);
                     cairo_pattern_set_filter(cairo_get_source(cr),json_object_has_member(o,"imageSmoothingEnabled")&&!boolean(o,"imageSmoothingEnabled")?CAIRO_FILTER_NEAREST:CAIRO_FILTER_BILINEAR);
                     cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));}
                 if(owned)cairo_surface_destroy(owned);
@@ -346,10 +371,10 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
     return depth==0;
 }
 static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){
-    unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;host->blur_work_remaining=16u*1024u*1024u;
+    unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;host->blur_work_remaining=16u*1024u*1024u;host->crop_count=0;host->crop_saved_pixels=0;
     ReplayMemo memo={0};memo_prepare(&memo,a);host->replay_memo=&memo;
     gboolean ok=replay_level(cr,a,host,0,&commands,&pixels);host->replay_memo=NULL;
-    if(g_getenv("AURORA_NATIVE_REPLAY_DIAGNOSTICS"))fprintf(stderr,"NATIVE_REPLAY_MEMO hits=%u savedPixels=%llu peakRetainedPixels=%llu evictions=%u logicalCharged=%u pixelsRemaining=%llu blurWorkRemaining=%llu success=%d\n",memo.hits,(unsigned long long)memo.saved_pixels,(unsigned long long)memo.peak,memo.evictions,memo.logical_charged,(unsigned long long)pixels,(unsigned long long)host->blur_work_remaining,ok);
+    if(g_getenv("AURORA_NATIVE_REPLAY_DIAGNOSTICS"))fprintf(stderr,"NATIVE_REPLAY_MEMO hits=%u savedPixels=%llu peakRetainedPixels=%llu evictions=%u logicalCharged=%u cropCount=%u cropSavedPixels=%llu pixelsRemaining=%llu blurWorkRemaining=%llu success=%d\n",memo.hits,(unsigned long long)memo.saved_pixels,(unsigned long long)memo.peak,memo.evictions,memo.logical_charged,host->crop_count,(unsigned long long)host->crop_saved_pixels,(unsigned long long)pixels,(unsigned long long)host->blur_work_remaining,ok);
     if(memo.entries)g_hash_table_unref(memo.entries);return ok;
 }
 static gboolean read_bounded(const char*name,char**data,gsize*len,gsize max){
