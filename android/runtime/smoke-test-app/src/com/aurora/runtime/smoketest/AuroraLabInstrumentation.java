@@ -734,31 +734,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi("Native tab mutation completed",execute::isEnabled);
         tapView(view(owner,"Close Aurora DevTools",Button.class));
         waitForSurface(first,"Tab one retained",10);
-        tapView(view(owner,"Open browser controls",Button.class));
-        tapView(view(owner,"Open browser tabs",Button.class));
+        openTabs(owner);
         require(first.getWidth()==w&&first.getHeight()==h,"Sidebar changed page viewport");
         checkDarkAppearance(owner,null,"main-tabs");
         sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
         waitForUi("System Back closes browser tabs first",()->view(owner,"Browser tabs panel",View.class)==null);
         require(first.getWidth()==w&&first.getHeight()==h,"System Back changed viewport");
-        tapView(view(owner,"Open browser controls",Button.class));
-        tapView(view(owner,"Open browser tabs",Button.class));
-        tapView(view(owner,"New browser tab",Button.class));
+        openTabs(owner);
+        tapMeasuredTabAction(owner,"New browser tab");
         waitForUi("Independent native tab surface attached",()->{View v=view(owner,"Native Android Canvas surface",View.class);return v!=null&&v!=first&&v.getHeight()>0;});
         View second=view(owner,"Native Android Canvas surface",View.class);
         require(first!=second,"Tab reused first surface");
         waitForSurface(second,"Local HTML fixture",15);
         require(!surfaceText(second).contains("Tab one retained"),"Tab state leaked into fresh document");
-        tapView(view(owner,"Open browser controls",Button.class));
-        tapView(view(owner,"Open browser tabs",Button.class));
-        tapView(view(owner,"Select browser tab 1",Button.class));
+        openTabs(owner);
+        tapMeasuredTabAction(owner,"Select browser tab 1");
         waitForUi("Original native surface reattached",()->view(owner,"Native Android Canvas surface",View.class)==first);
         waitForSurface(first,"Tab one retained",10);
-        tapView(view(owner,"Open browser controls",Button.class));
-        tapView(view(owner,"Open browser tabs",Button.class));
-        tapView(view(owner,"Close browser tab 2",Button.class));
+        openTabs(owner);
+        tapMeasuredTabAction(owner,"Close browser tab 2");
         waitForUi("Closed tab removed from actual sidebar",()->view(owner,"Close browser tab 2",Button.class)==null);
-        tapView(view(owner,"Close browser tabs",Button.class));
+        tapMeasuredTabAction(owner,"Close browser tabs");
         require(view(owner,"Native Android Canvas surface",View.class)==first,"Closing background tab replaced active view");
         memoryPhase("native-tabs-retained-and-closed");
         phase("AURORA_ANDROID_ZEN_TABS_OK independent native DOM, attached surface identity, close");
@@ -1145,6 +1141,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         openBrowserControls(owner);
         tapView(view(owner,"Open browser tabs",Button.class));
         waitForUi("Actual left tab sidebar laid out",()->{View p=view(owner,"Browser tabs panel",View.class);return p!=null&&p.isShown()&&p.getWidth()>0;});
+    }
+    private void tapMeasuredTabAction(Activity owner,String description){
+        waitForUi("Real tab action measured: "+description,()->{
+            Button action=view(owner,description,Button.class);
+            return action!=null&&action.isShown()&&action.getWidth()>0&&action.getHeight()>0;
+        });
+        tapView(view(owner,description,Button.class));
     }
     private boolean faviconMatches(Button button,String title,int color){
         if(button==null||!button.getText().toString().contains(title))return false;
@@ -1705,9 +1708,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void verifyFreshEnabledBubbleTab(Activity main,Button firstBubble)throws Exception {
         View firstSurface=view(main,"Native Android Canvas surface",View.class);
         int width=firstSurface.getWidth(),height=firstSurface.getHeight();
-        tapView(view(main,"Open browser controls",Button.class));
-        tapView(view(main,"Open browser tabs",Button.class));
-        tapView(view(main,"New browser tab",Button.class));
+        openTabs(main);
+        tapMeasuredTabAction(main,"New browser tab");
         waitForUi("Fresh tab native frame attached",()->{
             View surface=view(main,"Native Android Canvas surface",View.class);
             return surface!=null&&surface!=firstSurface&&surface.getWidth()>0&&surface.getHeight()>0;
@@ -1736,15 +1738,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi("Fresh tab minimized back to actual bubble",()->!panel.isShown()&&fresh.isShown());
         Object tab=reflectedField(main,"activeTab");
         long freshId=((Number)reflectedField(tab,"id")).longValue();
-        tapView(view(main,"Open browser controls",Button.class));
-        tapView(view(main,"Open browser tabs",Button.class));
-        tapView(view(main,"Select browser tab 1",Button.class));
+        openTabs(main);
+        tapMeasuredTabAction(main,"Select browser tab 1");
         waitForUi("Original bubble reattached",()->view(main,"Floating Aurora DevTools",Button.class)==firstBubble&&firstBubble.isShown()&&firstBubble.getWidth()>0);
-        tapView(view(main,"Open browser controls",Button.class));
-        tapView(view(main,"Open browser tabs",Button.class));
-        tapView(view(main,"Close browser tab "+freshId,Button.class));
+        openTabs(main);
+        tapMeasuredTabAction(main,"Close browser tab "+freshId);
         waitForUi("Fresh test tab closed",()->view(main,"Close browser tab "+freshId,Button.class)==null);
-        tapView(view(main,"Close browser tabs",Button.class));
+        tapMeasuredTabAction(main,"Close browser tabs");
         require(view(main,"Native Android Canvas surface",View.class)==firstSurface&&firstSurface.getWidth()==width&&firstSurface.getHeight()==height,
                 "Bubble test changed original viewport or surface identity");
         phase("AURORA_ANDROID_BUBBLE_FRESH_TAB_LAYOUT_OK");
