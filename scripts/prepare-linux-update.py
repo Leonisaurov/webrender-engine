@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Compatibilidad gráfica nativa: desenfoque por mosaicos, máscaras y capturas de fondo verificadas; Nébula ya permite desplazarse de principio a fin. Tema de páginas Auto/Claro/Oscuro persistente. Si una capa backdrop excede el límite de serialización, conserva el fondo translúcido y el estado correcto. JavaScript de página sigue deshabilitado.')
+    p.add_argument('--notes',default='Arranque nativo optimizado: bytecode QuickJS precompilado del motor local, con validación SHA-256 y evaluación de fuente alternativa. Conserva contextos separados por página; JavaScript de página continúa deshabilitado.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')
@@ -56,6 +56,11 @@ def main():
         raise SystemExit('Browser is not little-endian ELF64 x86_64')
     identity=f'AURORA-LINUX-ID-V1|{CODE}|{NAME}|x86_64|{source}|END'.encode()+b'\x00'
     if identity not in browser:raise SystemExit('Missing embedded release identity')
+    bundle_identity=None
+    if CODE==14:
+        matches=re.findall(rb'AURORA-LINUX-BUNDLE-V1\|quickjs-ng-6ec23107805f2bec02cd06d70eceee037c6095b9\|bytecode\+strip-source\|([0-9a-f]{64})\|([0-9a-f]{64})\|END\x00',browser)
+        if len(matches)!=1 or matches[0][0].decode()!=sha(verified['aurora-engine.js']):raise SystemExit('Release embedded bundle does not identify the exact packaged source')
+        bundle_identity=f'QuickJS pinned source SHA-256: {matches[0][0].decode()}\nEmbedded bytecode SHA-256: {matches[0][1].decode()}\nFlags: JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE (debug retained).\n'
     root=f'aurora-linux-x86_64-{CODE}'
     launcher=b'#!/bin/sh\nset -eu\nhere=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nif [ "$#" -eq 1 ] && [ "$1" = --version ]; then exec "$here/aurora-browser" --version; fi\nexec "$here/aurora-browser" "$here/aurora-engine.js" "$@"\n'
     readme=(f'Aurora Linux {NAME} (versionCode={CODE})\nSource: {source}\nArchitecture: x86_64, glibc Linux\n'
@@ -64,6 +69,7 @@ def main():
         'Use ./run.sh --no-update-check to disable the automatic version check for this launch.\n'
         'Open Versiones and explicitly activate the managed installation once, then restart. Use ~/.local/share/aurora-linux/run.sh (or XDG_DATA_HOME) for subsequent launches. Updates require explicit Download/install and Restart. Use managed run.sh --rollback to restore the previous verified version. Optional desktop menu and terminal integration are offered after starting the managed version.\n'
         'The public feed includes the archive SHA-256. No separate release signature is claimed.\n').encode()
+    if bundle_identity:readme+=(bundle_identity+'Bundled engine bytecode is default. Use AURORA_NATIVE_BUNDLE_MODE=source ./run.sh for diagnostic source evaluation. Source mismatch or deserialization refusal uses source; page scripting remains disabled.\n').encode()
     files={'aurora-browser':(browser,0o755),'aurora-engine.js':(verified['aurora-engine.js'],0o644),
            'SOURCE_SHA':((source+'\n').encode(),0o644),'run.sh':(launcher,0o755),'README.txt':(readme,0o644)}
     sums=''.join(f'{sha(files[n][0])}  {n}\n' for n in sorted(files)).encode()

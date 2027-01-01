@@ -204,7 +204,8 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
 #endif
     JSValue eval;
 #ifdef AURORA_EMBEDDED_BUNDLE
-    if(g_strcmp0(g_getenv("AURORA_NATIVE_BUNDLE_MODE"),"bytecode")==0){
+    const char*requested_bundle_mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");
+    if(!requested_bundle_mode||!*requested_bundle_mode||!strcmp(requested_bundle_mode,"auto")||!strcmp(requested_bundle_mode,"bytecode")){
         gboolean valid=aurora_embedded_matches(a->bundle,strlen(a->bundle),aurora_embedded_bundle,sizeof aurora_embedded_bundle,aurora_embedded_source_sha,aurora_embedded_bytecode_sha);
         if(valid){
             JSValue obj=JS_ReadObject(c,aurora_embedded_bundle,sizeof aurora_embedded_bundle,JS_READ_OBJ_BYTECODE);
@@ -219,6 +220,9 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     }else
 #endif
         eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
+#ifdef AURORA_EMBEDDED_BUNDLE
+    if(a->evidence)g_print("BUNDLE_IDENTITY %s\n",aurora_embedded_identity);
+#endif
     if(a->evidence){g_print("BUNDLE_EVAL mode=%s stage_us=%"G_GINT64_FORMAT" cache_compile_us=0 source_bytes=%zu bytecode_bytes=%zu\n",bundle_mode,g_get_monotonic_time()-bundle_start,strlen(a->bundle),embedded_size);g_print("BUNDLE_PAGE_CONTEXT create=fresh\n");fflush(stdout);}
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
     p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");p->host_action=JS_GetPropertyStr(c,global,"__auroraLinuxHostAction");JSAtom host_atom=JS_NewAtom(c,"__auroraLinuxHostAction");JS_DeleteProperty(c,global,host_atom,0);JS_FreeAtom(c,host_atom);p->svg_decoder=JS_GetPropertyStr(c,global,"__auroraLinuxDecodeSvg");JSAtom svg_atom=JS_NewAtom(c,"__auroraLinuxDecodeSvg");JS_DeleteProperty(c,global,svg_atom,0);JS_FreeAtom(c,svg_atom);JS_FreeValue(c,global);

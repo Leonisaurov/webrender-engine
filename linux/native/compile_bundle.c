@@ -17,7 +17,7 @@ int main(int argc,char **argv){
     FILE*f=fopen(argv[2],"w");if(!f)return 2;
     fprintf(f,"static const char aurora_embedded_source_sha[] = \"%s\";\nstatic const char aurora_embedded_bytecode_sha[] = \"%s\";\nstatic const uint8_t aurora_embedded_bundle[] = {\n",src_hash,byte_hash);
     for(size_t i=0;i<bytes;i++)fprintf(f,"%u,%s",data[i],i%24==23?"\n":"");
-    fprintf(f,"};\n");int rc=fclose(f);
+    fprintf(f,"};\nstatic const char aurora_embedded_identity[] = \"AURORA-LINUX-BUNDLE-V1|quickjs-ng-6ec23107805f2bec02cd06d70eceee037c6095b9|bytecode+strip-source|%s|%s|END\";\n",src_hash,byte_hash);int rc=fclose(f);
     g_free(src_hash);g_free(byte_hash);g_free(source);js_free(c,data);JS_FreeValue(c,v);JS_FreeContext(c);JS_FreeRuntime(rt);
     return rc!=0;
 }
