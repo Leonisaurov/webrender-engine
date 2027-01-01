@@ -81,6 +81,8 @@ struct AuroraRuntime {
     jmethodID schedule_timer_method;
     jmethodID cancel_timer_method;
     unsigned int text_measure_calls;
+    int text_profile_enabled;
+    int64_t text_profile[6]; /* calls,total ns,Java calls,Java ns,request bytes,response bytes */
     unsigned int canvas_read_calls;
     pthread_t owner_thread;
     int64_t deadline_ns;
@@ -497,7 +499,7 @@ static JSValue native_resource_cancel(JSContext *context, JSValueConst this_valu
 }
 
 /* One bounded, synchronous measurement from the QuickJS owner thread. */
-static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
+static JSValue native_text_measure_impl(JSContext *context, JSValueConst this_value,
                                    int argc, JSValueConst *argv) {
     (void)this_value;
     AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
@@ -520,13 +522,16 @@ static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
         return JS_NewString(context, "null");
     }
     state->text_measure_calls++;
+    if(state->text_profile_enabled)state->text_profile[4]+=(int64_t)request_length;
     JNIEnv *env = state->current_env;
     jstring java_request = utf8_to_java_string(env, request, request_length);
     JS_FreeCString(context, request);
     if (java_request == NULL) return JS_NewString(context, "null");
 
+    int64_t java_start=state->text_profile_enabled?monotonic_now_ns():0;
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->text_measure_method, java_request);
+    if(state->text_profile_enabled){state->text_profile[2]++;state->text_profile[3]+=monotonic_now_ns()-java_start;}
     (*env)->DeleteLocalRef(env, java_request);
     if ((*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
@@ -543,8 +548,21 @@ static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
         free(response);
         return JS_NewString(context, "null");
     }
+    if(state->text_profile_enabled)state->text_profile[5]+=(int64_t)response_length;
     JSValue result = JS_NewStringLen(context, response, response_length);
     free(response);
+    return result;
+}
+
+static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
+                                   int argc, JSValueConst *argv) {
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || !state->text_profile_enabled)
+        return native_text_measure_impl(context,this_value,argc,argv);
+    const int64_t start=monotonic_now_ns();
+    JSValue result=native_text_measure_impl(context,this_value,argc,argv);
+    state->text_profile[0]++;
+    state->text_profile[1]+=monotonic_now_ns()-start;
     return result;
 }
 
@@ -1754,6 +1772,27 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
     if (length < 0) return JS_NULL;
     return JS_NewStringLen(context, summary, (size_t)length < sizeof(summary)
         ? (size_t)length : sizeof(summary) - 1);
+}
+
+JNIEXPORT void JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeSetTextProfile(JNIEnv *env,jclass type,jlong handle,jboolean enabled){
+    (void)type;
+    AuroraRuntime *state=runtime_for_owner_thread(env,handle);
+    if(state==NULL)return;
+    state->text_profile_enabled=enabled?1:0;
+    memset(state->text_profile,0,sizeof(state->text_profile));
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeReadTextProfile(JNIEnv *env,jclass type,jlong handle){
+    (void)type;
+    AuroraRuntime *state=runtime_for_owner_thread(env,handle);
+    if(state==NULL)return NULL;
+    jlong values[6];
+    for(int i=0;i<6;i++)values[i]=(jlong)state->text_profile[i];
+    jlongArray array=(*env)->NewLongArray(env,6);
+    if(array!=NULL)(*env)->SetLongArrayRegion(env,array,0,6,values);
+    return array;
 }
 
 JNIEXPORT jstring JNICALL
