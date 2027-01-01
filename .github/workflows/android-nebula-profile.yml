@@ -1,4 +1,4 @@
-name: Native Android host evaluation profile
+name: Native Android navigation hint A/B
 on:
   push:
     branches:
@@ -6,6 +6,7 @@ on:
       - preview/android-nebula-profile-candidate
       - diagnostic/android-text-boundary
       - diagnostic/android-host-evaluation
+      - diagnostic/android-navigation-hint
 
 permissions:
   contents: read
@@ -168,11 +169,11 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 600s bash scripts/run-android-nebula-profile.sh
+          script: timeout --foreground 780s bash scripts/run-android-nebula-profile.sh
       - name: Upload measured profile and diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: aurora-host-eval-native-profile
+          name: aurora-navigation-hint-native-ab
           path: android/runtime/build/runtime-smoke/nebula-*
           if-no-files-found: error
