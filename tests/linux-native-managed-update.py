@@ -68,7 +68,7 @@ http=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=http.s
 loose=out/'loose';loose.mkdir();oldfiles=package(old)
 for k,v in oldfiles.items():
     (loose/k).write_bytes(v);(loose/k).chmod(0o755 if k=='aurora-browser' else 0o644)
-root=out/'data'/'aurora-linux';env=dict(os.environ,XDG_DATA_HOME=str(out/'data'))
+root=out/'data'/'aurora-linux';env=dict(os.environ,XDG_DATA_HOME=str(out/'data'),AURORA_DESKTOP_TEST_DISABLE_PROMPT='1')
 log=out/'browser.log';ev=out/'evidence';ev.mkdir();processes=[]
 def read():return log.read_text(errors='replace')
 def wait(pattern,offset=0,timeout=25):

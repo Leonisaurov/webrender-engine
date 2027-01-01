@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Actualizaciones administradas de Aurora Linux. Conserva las correcciones de navegación, formularios y renderizado L4.')
+    p.add_argument('--notes',default='Integración opcional de escritorio y terminal de Aurora Linux. Conserva las correcciones de navegación, formularios y renderizado L4.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')
@@ -62,7 +62,7 @@ def main():
         'Extract this archive, verify sha256sum -c SHA256SUMS inside the directory, then run ./run.sh.\n'
         'Requires system GTK4, Cairo/Pango, JSON-GLib, libcurl, libarchive, util-linux and glibc; no Chromium/WebView/JVM.\n'
         'Use ./run.sh --no-update-check to disable the automatic version check for this launch.\n'
-        'Open Versiones and explicitly activate the managed installation once, then restart. Use ~/.local/share/aurora-linux/run.sh (or XDG_DATA_HOME) for subsequent launches. Updates require explicit Download/install and Restart. Use managed run.sh --rollback to restore the previous verified version.\n'
+        'Open Versiones and explicitly activate the managed installation once, then restart. Use ~/.local/share/aurora-linux/run.sh (or XDG_DATA_HOME) for subsequent launches. Updates require explicit Download/install and Restart. Use managed run.sh --rollback to restore the previous verified version. Optional desktop menu and terminal integration are offered after starting the managed version.\n'
         'The public feed includes the archive SHA-256. No separate release signature is claimed.\n').encode()
     files={'aurora-browser':(browser,0o755),'aurora-engine.js':(verified['aurora-engine.js'],0o644),
            'SOURCE_SHA':((source+'\n').encode(),0o644),'run.sh':(launcher,0o755),'README.txt':(readme,0o644)}

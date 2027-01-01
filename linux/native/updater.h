@@ -11,9 +11,11 @@ typedef struct {
     gint64 code,size;
     char *name,*url,*sha256,*source,*notes;
 } UpdateManifest;
+typedef struct DesktopIntegration DesktopIntegration;
 typedef enum { OP_CHECK, OP_BOOTSTRAP, OP_INSTALL, OP_ROLLBACK } UpdateOperation;
 typedef struct {
-    GtkWidget *button,*popover,*summary,*details,*digest,*link,*check,*cancel,*manage,*install,*restart,*rollback,*progress,*managed_label;
+    GtkWidget *button,*popover,*summary,*details,*digest,*link,*check,*cancel,*manage,*install,*restart,*rollback,*progress,*managed_label,*desktop_button;
+    DesktopIntegration*desktop;
     GThread *worker;
     guint auto_source,popup_source,progress_source;
     gint cancelled,progress_value;
@@ -69,6 +71,7 @@ static gboolean update_version_name(const char*s){
     return digit&&dots==2;
 }
 #include "managed_update.h"
+#include "desktop_integration.h"
 static gboolean update_popup_bounds(gpointer opaque);
 /* Strict, flat schema lexical gate. Older JSON-GLib versions accept comments
  * or duplicate keys; scan this deliberately tiny format before asking the
@@ -199,6 +202,7 @@ static void update_render(LinuxUpdater*u){
     gtk_widget_set_visible(u->install,running&&!u->busy&&u->state==UPDATE_NEW&&!pending);
     gtk_widget_set_visible(u->restart,pending&&!u->busy);
     gtk_widget_set_visible(u->rollback,running&&previous>0&&previous!=current&&!u->busy&&!pending);
+    gtk_widget_set_visible(u->desktop_button,running&&!u->busy&&!pending);
     gtk_widget_set_visible(u->progress,u->busy&&(u->state==UPDATE_MANAGING||u->state==UPDATE_INSTALLING));
     gtk_label_set_text(GTK_LABEL(u->managed_label),running?"Instalación administrada (sin sudo).":pending?"Versión preparada. Reinicia para usarla.":"Activa la instalación personal una sola vez para actualizar desde Aurora.");
     const char*summary="Comprobar si hay una versión nueva.";
@@ -349,6 +353,7 @@ static gboolean update_popup_bounds(gpointer opaque){
     if(gtk_widget_get_visible(u->install))update_widget_bounds(u,u->install,"UPDATE_INSTALL_BOUNDS");
     if(gtk_widget_get_visible(u->restart))update_widget_bounds(u,u->restart,"UPDATE_RESTART_BOUNDS");
     if(gtk_widget_get_visible(u->rollback))update_widget_bounds(u,u->rollback,"UPDATE_ROLLBACK_BOUNDS");
+    if(gtk_widget_get_visible(u->desktop_button))update_widget_bounds(u,u->desktop_button,"UPDATE_DESKTOP_BOUNDS");
     fflush(stdout);return G_SOURCE_REMOVE;
 }
 static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;if(u->evidence){
@@ -386,17 +391,19 @@ static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gbool
     for(gsize i=0;i<G_N_ELEMENTS(managed_controls);i++)gtk_box_append(GTK_BOX(box),managed_controls[i]);
     g_signal_connect(u->manage,"clicked",G_CALLBACK(update_manage_clicked),u);g_signal_connect(u->install,"clicked",G_CALLBACK(update_install_clicked),u);g_signal_connect(u->restart,"clicked",G_CALLBACK(update_restart_clicked),u);g_signal_connect(u->rollback,"clicked",G_CALLBACK(update_rollback_clicked),u);
     u->progress=gtk_progress_bar_new();gtk_box_append(GTK_BOX(box),u->progress);
+    u->desktop_button=gtk_button_new_with_label("Integración de escritorio");gtk_box_append(GTK_BOX(box),u->desktop_button);
     GtkWidget*actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
     u->check=gtk_button_new_with_label("Buscar ahora");u->cancel=gtk_button_new_with_label("Cancelar");GtkWidget*close=gtk_button_new_with_label("Cerrar");
     g_signal_connect(u->check,"clicked",G_CALLBACK(update_check_clicked),u);g_signal_connect(u->cancel,"clicked",G_CALLBACK(update_cancel_clicked),u);g_signal_connect(close,"clicked",G_CALLBACK(update_close_clicked),u);
     gtk_box_append(GTK_BOX(actions),u->check);gtk_box_append(GTK_BOX(actions),u->cancel);gtk_box_append(GTK_BOX(actions),close);gtk_box_append(GTK_BOX(outer),actions);
-    gtk_box_reorder_child_after(GTK_BOX(box),u->managed_label,u->summary);GtkWidget*prior=u->managed_label;for(gsize i=0;i<G_N_ELEMENTS(managed_controls);i++){gtk_box_reorder_child_after(GTK_BOX(box),managed_controls[i],prior);prior=managed_controls[i];}gtk_box_reorder_child_after(GTK_BOX(box),u->progress,prior);
+    gtk_box_reorder_child_after(GTK_BOX(box),u->managed_label,u->summary);GtkWidget*prior=u->managed_label;for(gsize i=0;i<G_N_ELEMENTS(managed_controls);i++){gtk_box_reorder_child_after(GTK_BOX(box),managed_controls[i],prior);prior=managed_controls[i];}gtk_box_reorder_child_after(GTK_BOX(box),u->desktop_button,prior);gtk_box_reorder_child_after(GTK_BOX(box),u->progress,u->desktop_button);
     gtk_popover_set_child(GTK_POPOVER(u->popover),outer);g_signal_connect(u->popover,"map",G_CALLBACK(update_popup_mapped),u);gtk_box_append(GTK_BOX(footer),u->button);
+    u->desktop=g_new0(DesktopIntegration,1);desktop_init(u->desktop,u->button,u->desktop_button,u->root,u->bundle,u->evidence);
     update_render(u);
     if(automatic)u->auto_source=g_timeout_add(350,update_auto,u);
 }
 static void update_shutdown(LinuxUpdater*u){
-    u->closing=TRUE;g_atomic_int_set(&u->cancelled,1);
+    u->closing=TRUE;g_atomic_int_set(&u->cancelled,1);if(u->desktop){desktop_shutdown(u->desktop);g_free(u->desktop);u->desktop=NULL;}
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
     if(u->popup_source){g_source_remove(u->popup_source);u->popup_source=0;}
     if(u->worker){g_thread_join(u->worker);u->worker=NULL;}

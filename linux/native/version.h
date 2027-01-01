@@ -1,12 +1,12 @@
 #pragma once
 /* Linux's update release sequence is independent from Android's APK. */
-#define AURORA_LINUX_VERSION_CODE 6
-#define AURORA_LINUX_VERSION_NAME "0.1.6"
+#define AURORA_LINUX_VERSION_CODE 7
+#define AURORA_LINUX_VERSION_NAME "0.1.7"
 #if defined(AURORA_UPDATE_TESTING) && defined(AURORA_TEST_NEXT_VERSION)
 #undef AURORA_LINUX_VERSION_CODE
 #undef AURORA_LINUX_VERSION_NAME
-#define AURORA_LINUX_VERSION_CODE 7
-#define AURORA_LINUX_VERSION_NAME "0.1.7"
+#define AURORA_LINUX_VERSION_CODE 8
+#define AURORA_LINUX_VERSION_NAME "0.1.8"
 #endif
 #if defined(__x86_64__)
 #define AURORA_LINUX_ARCH "x86_64"
