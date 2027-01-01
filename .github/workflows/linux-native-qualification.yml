@@ -91,20 +91,20 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tab-metadata.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tab-metadata-tests" | tee "$out/tab-metadata-results.log"
           test -s "$out/tab-metadata-tests/tab-metadata-results.json"
-      - name: Qualify actual managed download install restart rollback from exact L10
+      - name: Qualify actual managed download install restart rollback from exact L11
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
-          old=006c7a5dd8154c7ff2a162000528deba66490c6a
+          old=9af888c3b3e2ada1d3121799cd1a55ea4ee53e1b
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
-          oldtree="$RUNNER_TEMP/aurora-l10-source"
+          oldtree="$RUNNER_TEMP/aurora-l11-source"
           git worktree add --detach "$oldtree" "$old"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
-          AURORA_LINUX_OUT="$out/l10-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
-          "$out/l10-reference/aurora-browser-update-test" --version | grep "versionCode=10.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l10-reference/aurora-browser-update-test" "$out/l10-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
+          AURORA_LINUX_OUT="$out/l11-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/l11-reference/aurora-browser-update-test" --version | grep "versionCode=11.*source=$old"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l11-reference/aurora-browser-update-test" "$out/l11-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
           test -s "$out/managed-tests/managed-results.json"
-      - name: Qualify direct managed L8 to L11 upgrade and rollback (skip L9/L10)
+      - name: Qualify direct managed L8 to L12 upgrade and rollback (skip L9/L10/L11)
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
@@ -115,7 +115,7 @@ jobs:
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
           AURORA_LINUX_OUT="$out/l8-direct-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
           "$out/l8-direct-reference/aurora-browser-update-test" --version | grep "versionCode=8.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l11 | tee "$out/managed-direct-results.log"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l12 | tee "$out/managed-direct-results.log"
           test -s "$out/managed-direct-tests/managed-results.json"
       - name: Verify live Pages favicon and qualify authentic L7 to L8 desktop migration
         run: |

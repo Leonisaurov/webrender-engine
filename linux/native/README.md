@@ -155,3 +155,19 @@ requests. Up/Down select, Enter navigates, Tab completes only, Escape dismisses;
 mouse row activation is explicit. Remote DuckDuckGo autocomplete is not enabled
 because the third-party endpoint/terms were not established. Persistent
 sessions/bookmarks, remote suggestions and broader icon formats remain separate.
+
+### L12: native viewport queue
+
+Each tab keeps at most one adjacent pending resize; subsequent GTK allocations
+replace its dimensions under a mutex until the worker takes ownership. Input
+and navigation commands remain ordering barriers. One final geometry command
+is admitted even when input is saturated, without increasing the queue for
+later adjacent geometry updates. All layout and paint semantics are unchanged.
+
+Matched native X11 hosted qualification sent a 76-event WM resize burst to exact
+L11 and the candidate. L11 drew 41 resize frames with 36 queue-busy warnings;
+the candidate drew 7 with 69 coalesced and no warnings. The same post-burst idle
+observation was included in 14.25s and 4.41s drain measurements respectively.
+Final 910x570 pixels matched the independent single-resize L11 control exactly;
+an actual resize/tap/resize ordering and real Wayland resource-window parity
+also passed. This is resize stress evidence, not general page-loading speed.
