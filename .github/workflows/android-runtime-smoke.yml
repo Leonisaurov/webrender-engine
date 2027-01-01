@@ -221,6 +221,7 @@ jobs:
             grep -Fxq "lib/arm64-v8a/libaurora_qjs_jni.so" <<< "$entries"
             grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
           done
+          cat android/runtime/build/runtime-smoke/js1d-native-build-identities.json
           node -e 'const fs=require("node:fs");const x=JSON.parse(fs.readFileSync("android/runtime/build/runtime-smoke/js1d-native-build-identities.json"));if(x.routes.legacy.engineBundleSha256===x.routes.shared.engineBundleSha256)throw Error("legacy/shared bundles unexpectedly identical");if(x.routes.legacy.sourceSha!==x.checkoutSha||x.routes.shared.sourceSha!==x.checkoutSha)throw Error("route source identity mismatch");console.log("JS1D_NATIVE_ROUTE_APKS_OK same-source shared and legacy, common native library")'
           browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
           entries="$(unzip -Z1 "$browser_apk")"

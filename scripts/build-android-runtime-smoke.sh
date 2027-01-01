@@ -109,6 +109,7 @@ engine_bundle="${temporary_root}/aurora-engine.js"
 [[ -d "${repo_root}/node_modules/esbuild" ]] || fail 'install the pinned JavaScript dependencies (bun install --frozen-lockfile) before building the Android engine'
 paired_qualification="${AURORA_JS1D_BUILD_PAIRED:-0}"
 [[ "$paired_qualification" == 0 || "$paired_qualification" == 1 ]] || fail 'AURORA_JS1D_BUILD_PAIRED must be 0 or 1'
+qualification_source_sha="$(git -C "$repo_root" rev-parse HEAD)"
 if [[ "$paired_qualification" == 1 ]]; then
   AURORA_JS1D_QUALIFICATION_BUILD=1 AURORA_JS1D_QUALIFICATION_ROUTE=shared npm run build:android-engine -- "$engine_bundle"
 else
@@ -183,7 +184,7 @@ if [[ "$paired_qualification" == 1 ]]; then
   cp "$engine_bundle" "${temporary_artifacts}/aurora-engine-shared.js"
   cp "$engine_bundle" "${stage_root}/browser/assets/aurora-engine.js"
   printf '{"schemaVersion":1,"route":"shared","sourceSha":"%s","engineBundleSha256":"%s","nativeRoute":"same-source shared binding"}\n' \
-    "$(git -C "$repo_root" rev-parse HEAD)" "$shared_sha" \
+    "$qualification_source_sha" "$shared_sha" \
     > "${stage_root}/browser/assets/js1d-qualification-route.json"
   build_apk browser aurora-browser-shared.apk
   AURORA_JS1D_QUALIFICATION_BUILD=1 AURORA_JS1D_QUALIFICATION_ROUTE=legacy npm run build:android-engine -- "$engine_bundle"
@@ -192,7 +193,7 @@ if [[ "$paired_qualification" == 1 ]]; then
   cp "$engine_bundle" "${temporary_artifacts}/aurora-engine-legacy.js"
   cp "$engine_bundle" "${stage_root}/browser/assets/aurora-engine.js"
   printf '{"schemaVersion":1,"route":"legacy","sourceSha":"%s","engineBundleSha256":"%s","nativeRoute":"same-source legacy guest Proxy"}\n' \
-    "$(git -C "$repo_root" rev-parse HEAD)" "$legacy_sha" \
+    "$qualification_source_sha" "$legacy_sha" \
     > "${stage_root}/browser/assets/js1d-qualification-route.json"
   build_apk browser aurora-browser-legacy.apk
   cp "${temporary_artifacts}/aurora-browser-shared.apk" "${temporary_artifacts}/aurora-browser-smoke.apk"
@@ -263,7 +264,7 @@ if [[ "$paired_qualification" == 1 ]]; then
   cp "$temporary_artifacts/aurora-engine-shared.js" "$output_root/"
   cp "$temporary_artifacts/aurora-engine-legacy.js" "$output_root/"
   printf '{"schemaVersion":1,"checkoutSha":"%s","quickjsNgSha":"%s","abi":"x86_64","routes":{"shared":{"apk":"aurora-browser-shared.apk","engineBundleSha256":"%s"},"legacy":{"apk":"aurora-browser-legacy.apk","engineBundleSha256":"%s"}},"sameNativeLibraryBuild":true}\n' \
-    "$(git -C "$repo_root" rev-parse HEAD)" "$QUICKJS_NG_COMMIT" "$shared_sha" "$legacy_sha" \
+    "$qualification_source_sha" "$QUICKJS_NG_COMMIT" "$shared_sha" "$legacy_sha" \
     > "$output_root/js1d-native-build-identities.json"
 fi
 cp "$temporary_artifacts/aurora-runtime-smoke-test.apk" "$output_root/"
