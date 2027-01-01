@@ -1,7 +1,7 @@
 name: JS-1C web document generation isolation
 on:
   push:
-    branches: [preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification]
+    branches: [preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative]
   workflow_dispatch:
 permissions:
   contents: read

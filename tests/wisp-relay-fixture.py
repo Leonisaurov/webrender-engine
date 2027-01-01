@@ -37,7 +37,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.command!='HEAD':self.wfile.write(body)
         self.close_connection=True
     def do_GET(self):
-        log('target',method='GET',path=self.path,host=self.headers.get('Host'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'))
+        log('target',method='GET',path=self.path,host=self.headers.get('Host'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'),origin=self.headers.get('Origin'))
         if self.path=='/start':
             self.respond(302,extra={'Location':'/actual/index.html'});return
         if self.path=='/actual/index.html':
@@ -54,6 +54,14 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.respond(302,extra={'Location':'https://127.0.0.1/blocked'});return
         if self.path=='/denied-redirect':
             self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
+        if self.path=='/form-search':
+            self.respond(200,b'<!doctype html><html><head><style>body{font:16px sans-serif;margin:20px} form{margin:8px 0}button,input{padding:5px;margin:3px}</style></head><body><h1>Search form fixture</h1><form id="search" method="post" action="/form-result"><input id="q" name="q" type="search" required><input type="hidden" name="s" value="0"><input type="checkbox" name="flag" checked value="yes"><input name="ignored" disabled value="no"><button id="send" type="submit" name="submit" value="go"><span>Search</span></button><button id="cross" type="submit" formaction="https://secondary-aurora.example.net/form-result">Cross</button><button id="private" type="submit" formaction="https://127.0.0.1/form-result">Private</button><button id="redirect302" type="submit" formaction="/form-redirect302">Redirect GET</button><button id="redirect307" type="submit" formaction="/form-redirect307">Redirect POST</button><button id="cross307" type="submit" formaction="/form-cross307">Cross POST</button><button id="slowform" type="submit" formaction="/form-slow">Slow</button></form></body></html>','text/html');return
+        if self.path=='/form-get-result':
+            self.respond(200,b'<h1 id="get-result">Redirect GET result</h1>','text/html');return
+        if self.path=='/ua-variant':
+            ua=self.headers.get('User-Agent','')
+            variant='firefox-compatible' if 'Firefox/128.0' in ua and 'Aurora/0.3' in ua else 'aurora' if ua=='Aurora/0.3 (WISP experimental transport)' else 'unexpected'
+            self.respond(200,variant.encode('ascii'),'text/plain',{'X-Fixture-UA':variant});return
         if self.path=='/status':
             self.respond(429,b'busy','text/plain',{'Retry-After':'30','X-Fixture':'status'});return
         if self.path=='/slow':
@@ -67,7 +75,24 @@ class Page(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n=int(self.headers.get('Content-Length','0'))
         body=self.rfile.read(n)
-        log('target',method='POST',path=self.path,body=body.decode('utf8'),content_type=self.headers.get('Content-Type'))
+        log('target',method='POST',path=self.path,host=self.headers.get('Host'),body=body.decode('utf8'),content_type=self.headers.get('Content-Type'),origin=self.headers.get('Origin'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'))
+        if self.path=='/form-result':
+            if b's=2' in body:
+                self.respond(200,b'<h1 id="next-result">Second result</h1>','text/html');return
+            self.respond(200,b'<h1 id="result">Explicit POST result</h1><form method="post" action="/form-result"><input type="hidden" name="q" value="alpha"><input type="hidden" name="s" value="2"><button id="next" type="submit" name="submit" value="next">Next</button></form>','text/html');return
+        if self.path=='/form-redirect302':
+            self.respond(302,extra={'Location':'/form-get-result'});return
+        if self.path=='/form-redirect307':
+            self.respond(307,extra={'Location':'/form-final'});return
+        if self.path=='/form-cross307':
+            self.respond(307,extra={'Location':'https://secondary-aurora.example.net/form-final'});return
+        if self.path=='/form-final':
+            self.respond(200,b'<h1 id="final-result">Redirect POST result</h1>','text/html');return
+        if self.path=='/form-slow':
+            time.sleep(10)
+            try:self.respond(200,b'<h1 id="stale">Stale</h1>','text/html')
+            except (BrokenPipeError,ssl.SSLError,ConnectionResetError):pass
+            return
         self.respond(201,body,'application/octet-stream',{'X-Fixture':'post'})
     def log_message(self,*_):pass
 target=http.server.ThreadingHTTPServer(('127.0.0.1',0),Page)

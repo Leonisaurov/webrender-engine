@@ -1,7 +1,7 @@
 name: Qualified CSS background slice integration
 on:
   push:
-    branches: [preview/css-background-integration-baseline, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification]
+    branches: [preview/css-background-integration-baseline, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative]
 permissions:
   contents: read
 jobs:

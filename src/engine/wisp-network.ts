@@ -1,7 +1,8 @@
 import { browserFetchNetworkBackend, type NetworkBackend, type NetworkRequest, type NetworkResponse } from './network';
 
 export type WispHostMode = 'exact' | 'public';
-export interface WispSettings { relay: string; hosts: string[]; mode: WispHostMode; }
+export type WispUserAgent = 'aurora' | 'firefox-compatible';
+export interface WispSettings { relay: string; hosts: string[]; mode: WispHostMode; userAgent: WispUserAgent; }
 const maxHosts=16, maxConcurrent=2, maxQueued=32, maxPost=64*1024, maxBody=8*1024*1024;
 const timeoutMs=45000;
 const allowedDestinations=new Set(['document','stylesheet','svg','image']);
@@ -38,8 +39,10 @@ export function normalizeWispHost(raw:string):string {
     throw new Error('Solo HTTPS en el puerto 443, sin credenciales');
   return canonicalHost(url.hostname);
 }
-export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:WispHostMode}):WispSettings {
+export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:WispHostMode;userAgent?:WispUserAgent}):WispSettings {
   const mode=raw?.mode===undefined?'exact':raw.mode;
+  const userAgent=raw?.userAgent===undefined?'aurora':raw.userAgent;
+  if(userAgent!=='aurora'&&userAgent!=='firefox-compatible')throw new Error('Perfil User-Agent no válido');
   if(mode!=='exact'&&mode!=='public')throw new Error('Modo WISP no válido');
   if(typeof raw?.relay!=='string'||!Array.isArray(raw.hosts)||raw.hosts.length>maxHosts||
     (mode==='exact'&&raw.hosts.length<1))
@@ -48,11 +51,11 @@ export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:Wisp
   if(relay.protocol!=='wss:'||relay.username||relay.password||relay.search||relay.hash||relay.pathname!=='/wisp-general/'||raw.relay.includes('?')||raw.relay.includes('#'))
     throw new Error('El relay debe ser WSS /wisp-general/ sin credenciales ni parámetros');
   const hosts=[...new Set(raw.hosts.map(normalizeWispHost))];
-  return {relay:relay.href,hosts,mode};
+  return {relay:relay.href,hosts,mode,userAgent};
 }
 
 interface WorkerReply {status:number;statusText:string;headers:Record<string,string>;body:Uint8Array;url:string;}
-function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array, signal?:AbortSignal):Promise<WorkerReply> {
+function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array, signal?:AbortSignal,formOrigin=''):Promise<WorkerReply> {
   return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(new DOMException('Carga cancelada','AbortError'));return;}
     // A worker isolates the Go bridge, callbacks, socket, certificate store and
@@ -83,7 +86,7 @@ function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array
       }
       settle(undefined,result);
     };
-    worker.postMessage({relay:settings.relay,url:url.href,method,body,mode:settings.mode,hosts:settings.hosts});
+    worker.postMessage({relay:settings.relay,url:url.href,method,body,mode:settings.mode,hosts:settings.hosts,userAgent:settings.userAgent,formOrigin});
   });
 }
 
@@ -131,7 +134,16 @@ export class WispNetworkBackend implements NetworkBackend {
       if(next)next();else this.active--;
     }
   }
-  async request(request:NetworkRequest):Promise<NetworkResponse>{
+  request(request:NetworkRequest):Promise<NetworkResponse>{return this.requestInternal(request);}
+  /** Only the privileged host's real-input form sink calls this API. */
+  requestFormPost(request:{url:string;body:string;sourceUrl:string;signal?:AbortSignal}):Promise<NetworkResponse>{
+    const source=this.admitted(new URL(request.sourceUrl));
+    const target=this.admitted(new URL(request.url));
+    if(source.origin!==target.origin||source.origin===location.origin)throw new Error('WISP: POST solo al origen HTTPS del documento');
+    if(request.body.length>maxPost||!/^(?:[a-z0-9*_.+&=\-]|%[0-9a-f]{2})*$/i.test(request.body))throw new Error('WISP: formulario URL-encoded máximo 64 KiB');
+    return this.requestInternal({url:target.href,destination:'document',method:'POST',body:request.body,signal:request.signal},source.origin);
+  }
+  private async requestInternal(request:NetworkRequest,formOrigin=''):Promise<NetworkResponse>{
     // Requests explicitly marked as guest Fetch/CORS never take this path.
     // Their existing browser adapter and virtual origin policy are unmodified.
     if(request.destination==='document'&&request.mode===undefined){
@@ -148,6 +160,7 @@ export class WispNetworkBackend implements NetworkBackend {
     let url=this.admitted(new URL(request.url,location.href));
     const originalUrl=url.href;
     let method=(request.method??'GET').toUpperCase();
+    if(method==='POST'&&!formOrigin)throw new Error('WISP: POST requiere envío explícito de formulario');
     if(!['GET','HEAD','POST'].includes(method))throw new Error('WISP: método HTTP no admitido');
     if(request.destination!=='document'&&method!=='GET'&&method!=='HEAD')throw new Error('WISP: solo lectura para recursos');
     let body=typeof request.body==='string'?new TextEncoder().encode(request.body):request.body??new Uint8Array();
@@ -162,10 +175,10 @@ export class WispNetworkBackend implements NetworkBackend {
     try{
       for(let i=0;i<=5;i++){
         const signal=combined?.signal;
-        const response=await this.slot(signal,()=>transfer(this.settings,url,method,body,signal));
+        const response=await this.slot(signal,()=>transfer(this.settings,url,method,body,signal,method==='POST'?formOrigin:''));
         const redirect = [301,302,303,307,308].includes(response.status)&&response.headers.location;
         if(!redirect||request.redirect==='manual'){
-          return {...response,redirected:url.href!==originalUrl,type:'basic'};
+          return {...response,redirected:url.href!==originalUrl,type:'basic',responsePost:method==='POST'};
         }
         if(request.redirect==='error'||i===5)throw new Error('WISP: redirección rechazada');
         url=this.admitted(new URL(response.headers.location,url));

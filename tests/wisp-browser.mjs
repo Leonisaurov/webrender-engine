@@ -71,7 +71,7 @@ try{
   const settings=document.querySelector('#wisp-settings');
   settings.click();
   const form=document.querySelector('#wisp-enable').form;
-  const prefill={button:settings.textContent,publicMode:document.querySelector('#wisp-public-hosts').checked,hostsDisabled:document.querySelector('#wisp-hosts').disabled,
+  const prefill={button:settings.textContent,publicMode:document.querySelector('#wisp-public-hosts').checked,userAgent:document.querySelector('#wisp-user-agent').value,hostsDisabled:document.querySelector('#wisp-hosts').disabled,
    relay:document.querySelector('#wisp-relay').value,
    hosts:document.querySelector('#wisp-hosts').value,
    consent:document.querySelector('#wisp-consent').checked,
@@ -83,7 +83,7 @@ try{
   return prefill;
  });
  assert.deepEqual(suggestion,{button:'Red WISP…',relay:liveRelay,hosts:'',consent:false,publicMode:false,hostsDisabled:false,
-  valid:false,session:null,stillOpen:true},'suggestion is not an activation');
+  valid:false,session:null,stillOpen:true,userAgent:'aurora'},'suggestion is not an activation');
  assert.equal(await page.evaluate(()=>sessionStorage.getItem('aurora/experimental-wisp-session-v1')),null);
  assert.equal(createdSockets.length,0,'opening/cancelling settings cannot start a relay');
  const normalization=await page.evaluate(()=>{
@@ -165,7 +165,7 @@ try{
   const backend=window.__ENGINE__.networkBackend;
   const req=(path,extra={})=>backend.request({url:'https://origin-aurora.example.net'+path,destination:'document',...extra});
   const deny=async(fn)=>{try{await fn();return 'unexpected-success';}catch(e){return String(e.message??e);}};
-  const post=await req('/post',{method:'POST',body:'name=aurora'});
+  const post=await backend.requestFormPost({url:'https://origin-aurora.example.net/post',sourceUrl:'https://origin-aurora.example.net/actual/index.html',body:'name=aurora'});
   const status=await req('/status');
   const manual=await req('/start',{redirect:'manual'});
   const cross=await deny(()=>req('/denied-redirect'));
@@ -177,7 +177,8 @@ try{
   const wrong=await deny(()=>backend.request({url:'https://wrong-aurora.example.net/status',destination:'document'}));
   const oversized=await deny(()=>req('/large'));
   const headers=await deny(()=>req('/status',{headers:{authorization:'test-not-a-secret'}}));
-  const bodyLimit=await deny(()=>req('/post',{method:'POST',body:'x'.repeat(65537)}));
+  const bodyLimit=await deny(()=>backend.requestFormPost({url:'https://origin-aurora.example.net/post',sourceUrl:'https://origin-aurora.example.net/actual/index.html',body:'x'.repeat(65537)}));
+  const unsolicitedPost=await deny(()=>req('/post',{method:'POST',body:'name=aurora'}));
   // A guest request retains the existing browser adapter, not WISP. Stub the
   // host Fetch here only to ensure the test never contacts an external domain.
   const saved=globalThis.fetch;let directCalls=0;globalThis.fetch=async()=>{directCalls++;throw new Error('direct fixture refusal');};
@@ -186,11 +187,11 @@ try{
   finally{globalThis.fetch=saved;}
   return {post:[post.status,new TextDecoder().decode(post.body),post.headers['x-fixture']],
    status:[status.status,status.headers['retry-after']],manual:[manual.status,manual.redirected],
-   cross,blocked,local,wrong,oversized,headers,bodyLimit,unsupported,font,unsupportedMode,guest,directCalls};
+   cross,blocked,local,wrong,oversized,headers,bodyLimit,unsolicitedPost,unsupported,font,unsupportedMode,guest,directCalls};
  });
  assert.deepEqual(httpResult.post,[201,'name=aurora','post']);
  assert.deepEqual(httpResult.status,[429,'30']);assert.deepEqual(httpResult.manual,[302,false]);
- for(const key of ['cross','blocked','local','wrong','oversized','headers','bodyLimit','unsupported','font','unsupportedMode'])assert.notEqual(httpResult[key],'unexpected-success',key);
+ for(const key of ['cross','blocked','local','wrong','oversized','headers','bodyLimit','unsolicitedPost','unsupported','font','unsupportedMode'])assert.notEqual(httpResult[key],'unexpected-success',key);
  assert.match(httpResult.wrong,/certificate|handshake/i);
  assert.equal(httpResult.directCalls,1);assert.match(httpResult.guest,/direct fixture refusal/);
  logs=await events();
@@ -210,6 +211,8 @@ try{
  assert.equal(aborted.result,'AbortError');assert.ok(Date.now()-now<2500,'actual abort latency');
  await waitFor(async()=>(await events()).filter(x=>x.event==='wss-close').length>beforeClosed);
  // In exact mode, even a controlled, otherwise-public cross-host redirect is refused.
+ const defaultUA=await page.evaluate(async()=>{const r=await window.__ENGINE__.networkBackend.request({url:'https://origin-aurora.example.net/ua-variant',destination:'document'});return [new TextDecoder().decode(r.body),r.headers['x-fixture-ua']];});
+ assert.deepEqual(defaultUA,['aurora','aurora']);
  const exactCross=await page.evaluate(async()=>{
   try{await window.__ENGINE__.networkBackend.request({url:'https://origin-aurora.example.net/cross-start',destination:'document'});return 'unexpected-success';}
   catch(e){return e.message;}
@@ -231,6 +234,7 @@ try{
   document.querySelector('#wisp-settings').click();
   const input=document.querySelector('#wisp-hosts'),mode=document.querySelector('#wisp-public-hosts'),consent=document.querySelector('#wisp-consent');
   document.querySelector('#wisp-relay').value=relay;
+  document.querySelector('#wisp-user-agent').value='firefox-compatible';
   input.value='https://ORIGIN-AURORA.EXAMPLE.NET./retained';input.dispatchEvent(new Event('input'));input.dispatchEvent(new Event('change'));
   mode.click();
   document.querySelector('#wisp-enable').click();
@@ -244,7 +248,7 @@ try{
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true&&JSON.parse(sessionStorage.getItem('aurora/experimental-wisp-session-v1')??'null')?.mode==='public',null,{timeout:30000});
  assert.equal((await events()).filter(x=>x.event==='wss-open').length,beforePublic,'public activation alone cannot connect');
  const savedPublic=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aurora/experimental-wisp-session-v1')));
- assert.deepEqual(savedPublic,{relay,hosts:['origin-aurora.example.net'],mode:'public'});
+ assert.deepEqual(savedPublic,{relay,hosts:['origin-aurora.example.net'],mode:'public',userAgent:'firefox-compatible'});
  await page.evaluate(()=>{
   document.querySelector('#document-url').value='https://origin-aurora.example.net/cross-start';
   document.querySelector('#load-form').requestSubmit();
@@ -265,6 +269,8 @@ try{
  assert.deepEqual(publicTargets.map(x=>x.host+x.path).sort(),['origin-aurora.example.net/actual/patch.png','origin-aurora.example.net/actual/styles.css','origin-aurora.example.net/cross-start','secondary-aurora.example.net/cross/index.html']);
  assert.ok(publicTargets.every(x=>x.authorization===null&&x.cookie===null));
  await page.screenshot({path:dir+'/wisp-public-cross-host.png'});
+ const compatibilityUA=await page.evaluate(async()=>{const r=await window.__ENGINE__.networkBackend.request({url:'https://origin-aurora.example.net/ua-variant',destination:'document'});return [new TextDecoder().decode(r.body),r.headers['x-fixture-ua']];});
+ assert.deepEqual(compatibilityUA,['firefox-compatible','firefox-compatible']);
  const beforeDenied=(await events()).filter(x=>x.event==='wss-open').length;
  const publicDenials=await page.evaluate(async(relay)=>{
   const backend=window.__ENGINE__.networkBackend;
@@ -278,10 +284,10 @@ try{
    const timeout=setTimeout(()=>{worker.terminate();reject(new Error('bridge timeout'));},10000);
    worker.onmessage=({data})=>{clearTimeout(timeout);worker.terminate();resolve(data.error??'unexpected-success');};
    worker.onerror=()=>{clearTimeout(timeout);worker.terminate();reject(new Error('bridge error'));};
-   worker.postMessage({relay,url:'https://origin-aurora.example.net/status',method:'GET',body:new Uint8Array(),hosts:[],mode:'public',...request});
+   worker.postMessage({relay,url:'https://origin-aurora.example.net/status',method:'GET',body:new Uint8Array(),hosts:[],mode:'public',userAgent:'aurora',formOrigin:'',...request});
   });
   const workerErrors=[];
-  for(const request of [{url:'https://127.0.0.1/'},{url:'https://a.local/'},{url:'http://origin-aurora.example.net/'},{url:'https://origin-aurora.example.net:444/'},{mode:'exact',hosts:['wrong-aurora.example.net']},{mode:'bogus'},{hosts:['a.test']}])workerErrors.push(await bridge(request));
+  for(const request of [{url:'https://127.0.0.1/'},{url:'https://a.local/'},{url:'http://origin-aurora.example.net/'},{url:'https://origin-aurora.example.net:444/'},{mode:'exact',hosts:['wrong-aurora.example.net']},{mode:'bogus'},{hosts:['a.test']},{userAgent:'arbitrary-header'}])workerErrors.push(await bridge(request));
   return {denied,errors,workerErrors};
  },relay);
  assert.ok(publicDenials.errors.every(x=>/destino HTTPS no autorizado/.test(x)),JSON.stringify(publicDenials));
@@ -306,14 +312,14 @@ try{
   document.querySelector('#wisp-enable').click();
  },relay);
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true&&JSON.parse(sessionStorage.getItem('aurora/experimental-wisp-session-v1')??'null')?.mode==='public',null,{timeout:30000});
- assert.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aurora/experimental-wisp-session-v1'))),{relay,mode:'public',hosts:[]});
+ assert.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('aurora/experimental-wisp-session-v1'))),{relay,mode:'public',hosts:[],userAgent:'aurora'});
  assert.equal((await events()).filter(x=>x.event==='wss-open').length,beforeBlank,'blank public mode still waits for a navigation');
  await page.evaluate(()=>{document.querySelector('#wisp-settings').click();document.querySelector('#wisp-disable').click();});
  await page.waitForFunction(()=>document.querySelector('#wisp-settings')?.textContent==='Red WISP…'&&window.__ENGINE__?.ready===true,null,{timeout:30000});
  assert.equal(await page.evaluate(()=>sessionStorage.getItem('aurora/experimental-wisp-session-v1')),null);
  assert.ok(createdSockets.every(url=>url===relay),'only the controlled fixture relay may be contacted');
- console.log('WISP_PUBLIC_HOST_MODE_OK',JSON.stringify({normalization,publicPreparation,publicRender,publicDenials,privateRedirect,exactCross}));
- await writeFile(dir+'/measurement.json',JSON.stringify({contrast,suggestion,createdSockets,initialGreen,paintWaitMs,render,httpResult,aborted,normalization,publicPreparation,publicRender,publicDenials,privateRedirect,exactCross,events:await events()},null,2));
+ console.log('WISP_PUBLIC_HOST_MODE_OK',JSON.stringify({normalization,publicPreparation,publicRender,publicDenials,privateRedirect,exactCross,defaultUA,compatibilityUA}));
+ await writeFile(dir+'/measurement.json',JSON.stringify({contrast,suggestion,createdSockets,initialGreen,paintWaitMs,render,httpResult,aborted,normalization,publicPreparation,publicRender,publicDenials,privateRedirect,exactCross,defaultUA,compatibilityUA,events:await events()},null,2));
  console.log('WISP_TLS_ACTUAL_UI_OK',JSON.stringify({render,httpResult,aborted}));
 }catch(e){console.error(await events());throw e;}
 finally{await browser.close();}

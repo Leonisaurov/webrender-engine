@@ -7,8 +7,8 @@ self.onmessage=async ({data})=>{
     const bytes=await (await fetch('wisp.wasm',{credentials:'same-origin'})).arrayBuffer();
     const {instance}=await WebAssembly.instantiate(bytes,go.importObject);
     go.run(instance).catch(()=>self.postMessage({error:'WISP: ejecución interrumpida'}));
-    if(self.auroraWispVersion!==2||typeof self.auroraWispRequest!=='function')throw new Error('bridge unavailable');
-    self.auroraWispRequest(data.relay,data.url,data.method,data.body,data.mode,data.hosts,(error,result)=>{
+    if(self.auroraWispVersion!==4||typeof self.auroraWispRequest!=='function')throw new Error('bridge unavailable');
+    self.auroraWispRequest(data.relay,data.url,data.method,data.body,data.mode,data.hosts,data.userAgent,data.formOrigin,(error,result)=>{
       if(error)self.postMessage({error:String(error)});
       else self.postMessage({result},[result.body.buffer]);
     });
