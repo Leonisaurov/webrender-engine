@@ -60,11 +60,11 @@ export function setupCodeEditor({mount,fields,onChange,onRun}){
   const states={}; let active='html',view;
   function extensions(lang){return [basicSetup,theme,syntaxHighlighting(palette),EditorView.lineWrapping,languages[lang],...(lang==='lua'?[autocompletion({override:[luaComplete]})]:[]),EditorView.contentAttributes.of({'aria-label':`Editor ${lang.toUpperCase()}`,'spellcheck':'false'}),Prec.highest(keymap.of([{key:'Mod-Enter',run:()=>{onRun();return true;}},{key:'Tab',run:v=>completionStatus(v.state)==='active'?acceptCompletion(v):indentWithTab.run(v)}, {key:'Shift-Tab',run:indentWithTab.shift}])),EditorView.updateListener.of(update=>{if(update.docChanged){fields[lang].value=update.state.doc.toString();onChange();}})];}
   function make(lang){return EditorState.create({doc:fields[lang].value,extensions:extensions(lang)});}
-  for(const lang of Object.keys(fields)){states[lang]=make(lang);fields[lang].hidden=true;}
-  view=new EditorView({state:states.html,parent:mount});
-  function select(lang,focus=false){if(lang!==active){states[active]=view.state;active=lang;view.setState(states[lang]);}mount.setAttribute('aria-labelledby',`play-tab-${lang}`);if(focus)view.focus();}
-  function replaceAll(){for(const lang of Object.keys(fields))states[lang]=make(lang);view.setState(states[active]);}
-  function syncField(lang){const value=fields[lang].value;if(lang===active){if(view.state.doc.toString()!==value)view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}});}else if(states[lang].doc.toString()!==value){states[lang]=make(lang);}}
+  for(const lang of Object.keys(fields))fields[lang].hidden=true;
+  states.html=make('html');view=new EditorView({state:states.html,parent:mount});
+  function select(lang,focus=false){if(lang!==active){states[active]=view.state;active=lang;view.setState(states[lang]??(states[lang]=make(lang)));}mount.setAttribute('aria-labelledby',`play-tab-${lang}`);if(focus)view.focus();}
+  function replaceAll(preferred=active){for(const lang of Object.keys(fields))delete states[lang];if(fields[preferred])active=preferred;states[active]=make(active);view.setState(states[active]);}
+  function syncField(lang){const value=fields[lang].value;if(lang===active){if(view.state.doc.toString()!==value){view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}});return true;}}else if(states[lang]&&states[lang].doc.toString()!==value){delete states[lang];}return false;}
   function gotoLine(number){const line=view.state.doc.line(Math.max(1,Math.min(view.state.doc.lines,Math.round(number)||1)));view.dispatch({selection:{anchor:line.from},effects:EditorView.scrollIntoView(line.from,{y:'center'})});view.focus();}
   return {select,replaceAll,syncField,gotoLine};
 }

@@ -1,5 +1,6 @@
 import {LUA_FIDELITY_RESULT_LIMIT} from './converter/game-host-profile.ts';
 import { setupCodeEditor } from './pages-editor.js';
+import { createConverterClient } from './pages-converter-client.js';
 import { importPlaygroundFiles } from './pages-import.js';
 import {addAssets,bindAssets,collectAssets,cloneAssets,validAssets,assetReference,withAssetWorkspaceLock} from './pages-assets.js';
 import { clavopolis } from './pages-clavopolis.js';
@@ -27,7 +28,8 @@ function currentBundle(){const entries=cloneBundle(projectBundle);if(entries&&(!
 function refreshBundleFiles(){bundleWrap.hidden=!projectBundle;bundleFile.setAttribute('aria-label',projectLanguage==='javascript'?'Archivo JavaScript':'Archivo Lua');bundleFile.replaceChildren();if(projectBundle)projectBundle.forEach((e,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=e.path||'Script inline '+(i+1);if(isAudioBundle(projectBundle)&&i===0){option.disabled=true;option.textContent+=' (datos de solo lectura)';}bundleFile.append(option);});bundleFile.value=String(bundleIndex);}
 function singleSlotHtml(code){if(!code.bundle)return code.html;let html=code.html;if(code.language==='javascript'){for(let i=0;i<code.bundle.length;i++){const e=code.bundle[i];if(html.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');html=html.replace(e.slot,i===code.bundle.length-1?comparisonSlot:'');}return html;}for(const e of code.bundle){if(html.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');html=html.replace(e.slot,'');}const end=html.toLowerCase().lastIndexOf('</body>');if(end<0)throw new Error('La página de varios scripts requiere body.');return html.slice(0,end)+comparisonSlot+html.slice(end);}
 const strategySelect=document.getElementById('play-convert-strategy');
-const languageSelect=document.getElementById('play-script-language'),convertButton=document.getElementById('play-convert'),convertNote=document.getElementById('play-convert-note');
+const languageSelect=document.getElementById('play-script-language'),convertButton=document.getElementById('play-convert'),convertNote=document.getElementById('play-convert-note'),cancelConvertButton=document.getElementById('play-convert-cancel');
+let conversionJob=null,projectRevision=0;
 const examples={
 clavopolis,
 pollito,
@@ -250,7 +252,12 @@ async function updateAssets(next){
 function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,externalScript:data.externalScript??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null,...(validAssets(data.assets??[])&&data.assets?.length?{assets:cloneAssets(data.assets)}:{})};}
 function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{[projectLanguage]:bundle[isAudioBundle(bundle)?1:0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle,...(projectAssets.length?{assets:cloneAssets(projectAssets)}:{})};}
 const validCode=data=>{if(!data||!validAssets(data.assets??[]))return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.externalScript===null||((n.externalScript==='graphics-demo.js'&&n.comparison==='target/graphics-demo.html')||(n.externalScript==='graphics-webgl.js'&&n.comparison==='target/graphics-webgl.html')||(n.externalScript==='graphics-webgpu.js'&&n.comparison==='target/graphics-webgpu.html')||(n.externalScript==='app.js'&&n.comparison==='target/index.html')||(n.externalScript==='adaptive-player.js'&&['target/media-test/adaptive-dash.html','target/media-test/adaptive-hls.html'].includes(n.comparison)))&&n.language==='javascript'&&n.runtime==='plain'&&n.strategy==='original')&&validBundle(n.bundle)&&(n.bundle===null||n.runtime==='plain'&&n.strategy==='original'&&n[n.language]===n.bundle[isAudioBundle(n.bundle)?1:0].source&&(n.language==='lua'&&n.comparison==='target/lua-polyglot.html'&&n.javascript===''&&n.bundle[0].kind==='lua-inline'||n.language==='javascript'&&((n.comparison==='target/media-test/mse.html'&&!isAudioBundle(n.bundle))||(n.comparison==='target/media-test/audio.html'&&isAudioBundle(n.bundle)))&&n.lua===''&&n.bundle[0].kind==='js-external'))&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async','jsrt-binary','jsrt-async-binary'].includes(n.runtime):n.runtime==='luahost')));};
-const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle)&&JSON.stringify(normalized(a).assets)===JSON.stringify(normalized(b).assets);
+const sameCode=(a,b)=>{
+  if(!a||!b)return false;
+  const x=normalized(a),y=normalized(b);
+  return [...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>x[k]===y[k])&&
+    JSON.stringify(x.bundle)===JSON.stringify(y.bundle)&&JSON.stringify(x.assets)===JSON.stringify(y.assets);
+};
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
 // Last state observed/committed by this tab. Never overwrite a newer workspace
@@ -279,14 +286,17 @@ function duplicateDraftIds(){
     return ids.filter(id=>id!==keep);
   });
 }
+let duplicateCount=0;
 function updateDraftActions(){
   const busy=running||importing||converting;
-  const selected=drafts.find(d=>d.id===selection.value),duplicates=duplicateDraftIds();
+  const selected=drafts.find(d=>d.id===selection.value);
+  // No need to serialize generated drafts while all removal actions are disabled.
+  if(!busy)duplicateCount=duplicateDraftIds().length;
   deleteDraftButton.disabled=busy||!selected;
-  cleanDraftsButton.disabled=busy||!duplicates.length;
-  cleanDraftsButton.textContent='Limpiar duplicados'+(duplicates.length?' ('+duplicates.length+')':'');
+  cleanDraftsButton.disabled=busy||!duplicateCount;
+  cleanDraftsButton.textContent='Limpiar duplicados'+(duplicateCount?' ('+duplicateCount+')':'');
   const deleteReason=busy?'Espera a que termine la operación actual.':!selected?'Selecciona un borrador; los ejemplos originales no se pueden borrar.':'Eliminar únicamente el borrador seleccionado.';
-  const cleanReason=busy?'Espera a que termine la operación actual.':!duplicates.length?'No hay copias convertidas idénticas.':'Conserva una copia de cada resultado idéntico y todas las versiones diferentes.';
+  const cleanReason=busy?'Espera a que termine la operación actual.':!duplicateCount?'No hay copias convertidas idénticas.':'Conserva una copia de cada resultado idéntico y todas las versiones diferentes.';
   for(const [button,reason] of [[deleteDraftButton,deleteReason],[cleanDraftsButton,cleanReason]]){
     button.title=reason;button.parentElement.title=reason;
   }
@@ -413,7 +423,7 @@ function save(){
   }
   try{
     if(localStorage.getItem(workspaceKey)!==workspaceSnapshot){draftNotice('El espacio de borradores cambió en otra pestaña. Recarga para conservar esos cambios; tus ediciones actuales siguen en memoria.');return false;}
-    const next=JSON.stringify({active,drafts});localStorage.setItem(workspaceKey,next);workspaceSnapshot=next;return true;
+    const next=JSON.stringify({active,drafts});if(next!==workspaceSnapshot){localStorage.setItem(workspaceKey,next);workspaceSnapshot=next;}return true;
   }catch{return false;}
 }
 function updateProjectControls(){
@@ -425,6 +435,11 @@ function updateProjectControls(){
   const disabledReason=busy?'Espera a que termine la operación actual.':wrapped&&!origin?'Esta copia de Fidelidad depende de un adaptador y no conserva una fuente original verificable. Selecciona y carga el proyecto original para elegir otro modo.':'';
   convertButton.textContent=(wrapped?'Convertir original a ':'Convertir a ')+targetLanguage;
   if(wrapped&&!origin)convertButton.textContent='Convertir original';
+  if(converting)convertButton.textContent=conversionJob?.committed?'Copia lista…':conversionJob?.phase==='commit'?'Preparando copia…':'Convirtiendo…';
+  convertButton.dataset.converting=String(converting);
+  convertButton.setAttribute('aria-busy',String(converting));
+  cancelConvertButton.hidden=!converting||!!conversionJob?.committed;
+  cancelConvertButton.disabled=!converting||!!conversionJob?.committed;
   convertButton.disabled=!!disabledReason;
   strategySelect.disabled=!!disabledReason;bundleFile.disabled=busy;
   // Disabled controls may not receive pointer events, so expose the reason on
@@ -438,20 +453,43 @@ function updateProjectControls(){
   const note=explicitHelpers?'Copia legible · programa editable primero; ayudas semánticas explícitas de Lua al final, sin adaptador oculto.':projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async-binary'?'JSRT Lua async/binario':projectRuntime==='jsrt-binary'?'JSRT Lua binario':projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
   const explanation=wrapped?(origin?' Esta copia contiene código generado; elige un modo y convierte su fuente original guardada. Los cambios en la copia actual se conservan.':' '+(disabledReason||'Selecciona y carga el proyecto original para elegir otro modo.')):'';
   refreshAssets();
-  const controlsNote=note+explanation+(busy?' Espera a que termine la operación actual.':'');
+  const controlsNote=note+explanation+(converting?(conversionJob?.committed?' Copia lista; preparando vista sin scripts.':' Conversión en segundo plano; puedes cancelar o editar el original.'):busy?' Espera a que termine la operación actual.':'');
   if(convertNote.textContent!==controlsNote)convertNote.textContent=controlsNote;
   if(document.querySelector('.play-tabs [aria-selected="true"][hidden]'))setTab(projectLanguage);
 }
-function setValues(data){
-  const n=normalized(data);
+function setValues(data,preferredTab){
+  const n=normalized(data);projectRevision++;
   switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectExternal=n.externalScript;projectBundle=cloneBundle(n.bundle);projectAssets=cloneAssets(n.assets??[]);bundleIndex=isAudioBundle(projectBundle)?1:0;
-  try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields[projectLanguage].value=projectBundle[bundleIndex].source;refreshBundleFiles();codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
+  try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields[projectLanguage].value=projectBundle[bundleIndex].source;refreshBundleFiles();codeEditor?.replaceAll(preferredTab);if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
 let running=false;
 let importing=false;
 let boundAssetSignature='[]';
 const asset=name=>{const url=new URL(name,import.meta.url);url.search=new URL(import.meta.url).search;return url;};
+const converterClient=createConverterClient(()=>new Worker(asset('pages-converter-worker.js'),{type:'module'}));
+// Give the host a real paint opportunity before main-thread draft/editor
+// admission. Conversion CPU is still in the dedicated worker.
+function paintOpportunity(){
+  return new Promise(resolve=>{
+    let done=false;const finish=()=>{if(done)return;done=true;clearTimeout(timer);resolve();};
+    const timer=setTimeout(finish,100);
+    requestAnimationFrame(()=>requestAnimationFrame(finish));
+  });
+}
+function workspaceChanged(){
+  try{return localStorage.getItem(workspaceKey)!==workspaceSnapshot;}catch{return false;}
+}
+function cancelConversion(message='Conversión cancelada. Original intacto.'){
+  if(!conversionJob||conversionJob.committed)return false;
+  conversionJob=null;converting=false;
+  converterClient.cancel(message);
+  runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();
+  state.textContent=message;
+  return true;
+}
+cancelConvertButton.addEventListener('click',()=>{if(cancelConversion())convertButton.focus();});
+window.addEventListener('pagehide',()=>{cancelConversion();converterClient.dispose();});
 async function compose(execute=true,code=values()) {
   const {html,css,language,runtime}=code,script=code[language];
   if(/<\/style\b/i.test(css)||/<\/script\b/i.test(script))throw new Error('No incluyas etiquetas de cierre </style> o </script> en CSS o scripts.');
@@ -493,10 +531,10 @@ async function compose(execute=true,code=values()) {
   }
   return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>\n'+css+'\n</style></head><body>\n'+html+scripts+'</body></html>';
 }
-async function render(execute){
+async function render(execute,prepared=null){
   if(running||importing||converting||typeof window.__auroraRunPlayground!=='function')return;
   running=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();
-  state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=save(),code=values();
+  state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=prepared?prepared.persisted:save(),code=prepared?prepared.code:values();
   try{
     const signature=JSON.stringify(code.assets??[]);
     // Retire the preceding guest before binding a different project's bytes.
@@ -512,7 +550,7 @@ async function render(execute){
     const jsOverrides=execute&&code.bundle&&code.language==='javascript'&&!isAudioBundle(code.bundle)?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;
     await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides,jsOverrides);
     const errors=window.__ENGINE__?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
-    state.textContent=errors?'Consulta la consola':!execute?'Vista sin scripts · pulsa Ejecutar':persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
+    state.textContent=errors?'Consulta la consola':!execute?('Vista sin scripts · pulsa Ejecutar'+(persisted?'':' · borrador en memoria')):persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
   }catch(error){state.textContent=error.message||'Error';}
   finally{running=false;runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();}
 }
@@ -522,33 +560,59 @@ async function convertProject(){
   if(running||importing||converting)return;
   const origin=projectRuntime!=='plain'?fidelityOrigin():null;
   if(projectRuntime!=='plain'&&!origin){state.textContent='Selecciona y carga el proyecto original para elegir otro modo. La copia de Fidelidad se conserva.';return;}
-  save();const current=values(),source=origin?{...origin.code,assets:current.assets}:current,slot=active,requestedStrategy=strategySelect.value;
-  const sourceLabel=conversionLabel(origin?.label||selection.selectedOptions[0]?.textContent);
-  if(source.bundle&&requestedStrategy!=='fidelity'){state.textContent=source.language==='javascript'?'Los objetos multimedia y bytes exactos aún requieren Fidelidad. Original intacto.':'El módulo y task.wait aún requieren Fidelidad. Original intacto.';return;}
-  // Converter translates only the explicit script editor, never hidden HTML scripts.
-  if(/<script\b|\bon[a-z]+\s*=/i.test(source.html)){state.textContent='La conversión requiere HTML sin scripts ni atributos de eventos.';return;}
-  converting=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();state.textContent='Convirtiendo…';
-  let worker,timer,converted=false;
+  const job={revision:projectRevision,strategy:strategySelect.value,phase:'worker',committed:false};
+  conversionJob=job;converting=true;
+  const owns=()=>conversionJob===job;
+  const currentRevision=()=>owns()&&projectRevision===job.revision;
+  runButton.disabled=true;languageSelect.disabled=true;state.textContent='Convirtiendo…';updateProjectControls();
+  let prepared=null;
   try{
-    const result=await new Promise((resolve,reject)=>{
-      worker=new Worker(asset('pages-converter-worker.js'),{type:'module'});
-      timer=setTimeout(()=>reject(new Error('Tiempo de conversión agotado.')),5000);
-      worker.onmessage=event=>resolve(event.data);worker.onerror=()=>reject(new Error('No se pudo iniciar el conversor.'));
-      worker.postMessage({...(source.bundle?{[source.language==='javascript'?'jsBundle':'luaBundle']:source.bundle.map(({slot,...entry})=>entry)}:{source:source[source.language]}),from:source.language,strategy:requestedStrategy});
-    });
+    await paintOpportunity();
+    if(!currentRevision())return;
+    save();
+    if(workspaceChanged())throw new Error('El espacio de borradores cambió en otra pestaña; original intacto.');
+    const current=values(),source=origin?{...origin.code,assets:current.assets}:current,slot=active,requestedStrategy=job.strategy;
+    const sourceLabel=conversionLabel(origin?.label||Array.from(selection.options).find(o=>o.value===slot)?.textContent);
+    if(source.bundle&&requestedStrategy!=='fidelity')throw new Error(source.language==='javascript'?'Los objetos multimedia y bytes exactos aún requieren Fidelidad. Original intacto.':'El módulo y task.wait aún requieren Fidelidad. Original intacto.');
+    // Translate only the explicit editor/bundle; never hidden HTML scripts.
+    if(/<script\b|\bon[a-z]+\s*=/i.test(source.html))throw new Error('La conversión requiere HTML sin scripts ni atributos de eventos.');
+    const result=await converterClient.request({...(source.bundle?{[source.language==='javascript'?'jsBundle':'luaBundle']:source.bundle.map(({slot,...entry})=>entry)}:{source:source[source.language]}),from:source.language,strategy:requestedStrategy});
+    if(!currentRevision())return;
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');
     if(active!==slot||!sameCode(values(),current))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
+    if(workspaceChanged())throw new Error('El espacio de borradores cambió en otra pestaña; original intacto.');
     const language=source.language==='lua'?'javascript':'lua';
     const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?(source.bundle&&source.language==='javascript'?['seis-js-lua-binary-v1','seis-js-lua-async-binary-v1']:['seis-js-lua-v1','seis-js-lua-async-v1','seis-js-lua-binary-v1','seis-js-lua-async-binary-v1']):['seis-lua-js-v1'];
     if(result.strategy!==requestedStrategy||result.language!==language||!expectedRuntimes.includes(result.runtime)||typeof result.code!=='string')throw new Error('Respuesta inesperada del conversor; original intacto.');
     const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-binary-v1'?'jsrt-async-binary':result.runtime==='seis-js-lua-binary-v1'?'jsrt-binary':result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
     const code={html:singleSlotHtml(source),css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,assets:source.assets,[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
+    job.phase='commit';state.textContent='Preparando copia…';updateProjectControls();
+    await paintOpportunity();
+    if(!currentRevision())return;
+    if(active!==slot||!sameCode(values(),current)||workspaceChanged())throw new Error('El proyecto o los borradores cambiaron durante la conversión; original intacto.');
+    // A saved source and result are distinct slots. A cross-tab conflict after
+    // the final comparison rolls back the tentative in-memory admission.
+    const previousDrafts=drafts.map(d=>({...d}));
     active=saveConvertedDraft(code,sourceLabel,source).id;
-    setValues(code);refreshPicker();save();setTab(language,true);
-    converted=true;state.textContent='Copia convertida · pulsa Ejecutar';
-  }catch(error){state.textContent=error.message||'Error de conversión';}
-  finally{clearTimeout(timer);worker?.terminate();converting=false;runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();if(converted)await render(false);}
+    setValues(code,language);refreshPicker();const persisted=save();
+    if(!persisted&&workspaceChanged()){
+      drafts=previousDrafts;active=slot;setValues(current,current.language);refreshPicker();setTab(current.language,true);
+      throw new Error('El espacio de borradores cambió en otra pestaña; original intacto.');
+    }
+    job.committed=true;job.committedRevision=projectRevision;setTab(language,true);updateProjectControls();
+    prepared={code:normalized(code),persisted};
+    state.textContent=(persisted?'Copia convertida':'Copia convertida en memoria')+' · pulsa Ejecutar';
+    // Let the committed editor/status paint before the script-disabled preview.
+    await paintOpportunity();
+  }catch(error){if(owns())state.textContent=error.message||'Error de conversión';}
+  finally{
+    if(owns()){
+      conversionJob=null;converting=false;
+      if(prepared&&typeof window.__auroraRunPlayground==='function')await render(false,projectRevision===job.committedRevision?prepared:null);
+      else {runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();}
+    }
+  }
 }
 languageSelect.addEventListener('change',()=>{
   if(running||importing||converting){languageSelect.value=projectLanguage;return;}
@@ -572,8 +636,14 @@ function setTab(lang,focus=false){
 }
 const tabs=[...document.querySelectorAll('.play-tabs [data-language]')];
 for(const button of tabs){button.addEventListener('click',()=>setTab(button.dataset.language,true));button.addEventListener('keydown',event=>{const visible=tabs.filter(t=>!t.hidden),index=visible.indexOf(button),next=event.key==='ArrowLeft'?(index+visible.length-1)%visible.length:event.key==='ArrowRight'?(index+1)%visible.length:event.key==='Home'?0:event.key==='End'?visible.length-1:-1;if(next>=0){event.preventDefault();setTab(visible[next].dataset.language);visible[next].focus();}});}
-const changed=()=>{if(!switching)state.textContent=save()?'Borrador guardado':'Borrador en memoria';};
-for(const [lang,field] of Object.entries(fields))field.addEventListener('input',()=>{codeEditor?.syncField(lang);changed();});
+const changed=()=>{
+  if(switching)return;
+  projectRevision++;
+  const cancelled=cancelConversion('Conversión cancelada por cambios en el proyecto.');
+  const persisted=save();
+  state.textContent=(cancelled?'Conversión cancelada · ':'')+(persisted?'Borrador guardado':'Borrador en memoria');
+};
+for(const [lang,field] of Object.entries(fields))field.addEventListener('input',()=>{if(!codeEditor?.syncField(lang))changed();});
 document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();void run();}});
 runButton.addEventListener('click',run);
 selection.addEventListener('change',updateDraftActions);
@@ -601,9 +671,10 @@ draftDialog.addEventListener('cancel',()=>{pendingDraftRemoval=null;});
 draftDialog.addEventListener('close',()=>{
   if(!draftDialog.open){pendingDraftRemoval=null;draftDialog.returnValue='';}
 });
-window.addEventListener('storage',event=>{if(event.storageArea===localStorage&&(event.key===workspaceKey||event.key===null)&&event.newValue!==workspaceSnapshot)draftNotice('El espacio de borradores cambió en otra pestaña. Recarga antes de guardar; tus ediciones actuales siguen en memoria.');});
+window.addEventListener('storage',event=>{if(event.storageArea===localStorage&&(event.key===workspaceKey||event.key===null)&&event.newValue!==workspaceSnapshot){cancelConversion('Conversión cancelada: los borradores cambiaron en otra pestaña.');draftNotice('El espacio de borradores cambió en otra pestaña. Recarga antes de guardar; tus ediciones actuales siguen en memoria.');}});
 document.getElementById('play-load-example').addEventListener('click',()=>{
-  if(running||importing||converting)return;
+  if(running||importing||conversionJob?.committed)return;
+  cancelConversion('Conversión cancelada al cambiar de proyecto.');
   const requested=selection.value;
   // Save the active slot before opening another. Failed persistent storage
   // never discards the in-memory draft.
