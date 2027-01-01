@@ -38,7 +38,7 @@ async function physicalClick(page,selector){
 }
 try{
  for(const row of native.native){
-  const [w,h]=row.size;if(!row.states.length)continue;
+  const [w,h]=row.size;
   const dir=path.join(out,row.label);const page=await browser.newPage({viewport:{width:w,height:h},deviceScaleFactor:1});
   await page.send('Network.enable');await page.send('Network.setBlockedURLs',{urls:[base+'/target/app.js*']});
   // Native host reports coarse pointer and no hover; emulate touch for parity
@@ -47,6 +47,7 @@ try{
   await page.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
   await page.goto(base+'/target/'+(row.mode==='light'?'index.html':'dark-diagnostic.html'),{waitUntil:'load',timeout:30000});
   await page.evaluate(async()=>{await document.fonts.ready;});
+  if(!row.states.length){const current=await state(page),file=path.join(dir,'top-reference-only-native-failed.png');await page.screenshot({path:file});report.matches.push({label:row.label,state:'top-reference-only-native-failed',matched:false,reference:current,referencePNG:path.relative(out,file),nativeFailure:row.error});}
   for(const ev of row.states){
    const desired=ev.scroll.y;
    await page.evaluate(y=>window.scrollTo({top:y,left:0,behavior:'instant'}),desired);await delay(100);
@@ -57,6 +58,17 @@ try{
    let differences=null;
    if(matched)differences=pixelDiff(path.join(out,ev.nativePNG),pngPath,dir,name);
    report.matches.push({label:row.label,state:name,nativeScroll:ev.scroll,referenceScroll:current.scrollY,matched,reference:current,nativeVisibleText:ev.visibleText,differences,referencePNG:path.relative(out,pngPath)});
+  }
+  // Reference-only lower content is still useful when the native renderer
+  // stops. These are explicitly unmatched, never used to compute a diff.
+  const height=(await state(page)).documentHeight;
+  const positions=[800,1600,2800,4400,6000,8000,Math.max(0,height-h)];
+  const done=new Set();
+  for(const target of positions){
+   await page.evaluate(y=>window.scrollTo({top:y,left:0,behavior:'instant'}),target);await delay(80);
+   const current=await state(page);if(done.has(current.scrollY))continue;done.add(current.scrollY);
+   const name='reference-only-scroll-'+Math.round(current.scrollY),file=path.join(dir,name+'.png');
+   await page.screenshot({path:file});report.matches.push({label:row.label,state:name,matched:false,reference:current,referencePNG:path.relative(out,file),reason:'native failure prevents corresponding physical state'});
   }
   await page.close();
  }
@@ -90,4 +102,4 @@ try{
   await page.close();
  }
 }finally{fs.writeFileSync(path.join(out,'reference-report.json'),JSON.stringify(report,null,2)+'\n');await browser.close();}
-console.log('NEBULA_REFERENCE_STATES',JSON.stringify({matches:report.matches.map(x=>({label:x.label,state:x.state,nativeY:x.nativeScroll.y,refY:x.referenceScroll,matched:x.matched,diff:x.differences?.percentOver16})),controls:report.scriptEnabledControls.map(x=>({size:x.size,steps:x.steps.map(s=>({label:s.label,clicked:s.clicked,values:s.values}))}))}));
+console.log('NEBULA_REFERENCE_STATES',JSON.stringify({matches:report.matches.map(x=>({label:x.label,state:x.state,nativeY:x.nativeScroll?.y??null,refY:x.referenceScroll,matched:x.matched,diff:x.differences?.percentOver16})),controls:report.scriptEnabledControls.map(x=>({size:x.size,steps:x.steps.map(s=>({label:s.label,clicked:s.clicked,values:s.values}))}))}));

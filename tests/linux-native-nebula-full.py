@@ -124,51 +124,39 @@ class Native:
   for p in self.d.glob('frame-*'):
    if p.name not in self.keep:p.unlink()
 try:
- for theme in ['Adwaita','Adwaita:dark']:
+ for theme in ([] if '--diagnostic-only' in sys.argv else ['Adwaita','Adwaita:dark']):
   n=None
   try:
    n=Native('media-'+theme.replace(':','-'),base+'/target/media-diagnostic.html',640,400,theme);n.start()
    ev=n.capture('media-top',True);report['mediaProbe'].append({'gtkThemeEnv':theme,'evidence':ev})
   finally:
    if n:n.close()
- for mode in ['light','dark-diagnostic']:
+ for mode in (['light'] if '--diagnostic-only' in sys.argv else ['light','dark-diagnostic']):
   for w,h in [(640,400),(1100,700)]:
    n=None;label=f'{mode}-{w}x{h}';states=[];interactions=[];error=None
    try:
     url=base+'/target/'+('index.html' if mode=='light' else 'dark-diagnostic.html')
     n=Native(label,url,w,h);n.start()
     top=n.capture('top',True);states.append(top)
-    # Near top, multiple midpoints and below-fold. Exact physical checkpoints
-    # are chosen by observed root matrices, not reference document estimates.
-    for index,target in enumerate([800,1600,2800,4400,6000,8000]):
-     n.move_to(target);ev=n.capture(f'scroll-{index+1:02}')
-     if states[-1]['scroll']['y']==ev['scroll']['y']:
-      ev['reachedBottomByNoProgress']=True;states.append(ev);break
-     states.append(ev)
-    # Continue physical wheel batches until actual native offset clamps, bounded.
-    for attempt in range(30):
-     before=n.scroll_offset(n.latest())['y'];n.wheel(1,6);after=n.scroll_offset(n.latest())['y']
-     if after==before:
-      ev=n.capture('bottom');ev['reachedBottomByNoProgress']=True;states.append(ev);break
-    else:states.append(n.capture('lower-bounded-not-bottom'))
-    n.move_to(0);back=n.capture('back-top');back['returnedTopObserved']=back['scroll']['y']==0
-    back['sameAsTopPNG']=hashlib.sha256((out/back['nativePNG']).read_bytes()).digest()==hashlib.sha256((out/top['nativePNG']).read_bytes()).digest()
-    states.append(back)
-    # Real website control taps after uncontaminated visual screenshots.
-    if mode=='light':
+    # Capture actual native site controls before testing scroll (the original
+    # site JS remains disabled). Never claim a changed state without evidence.
+    if mode=='light' and '--diagnostic-only' not in sys.argv:
      point=n.locate_text('Claro')
      if point:interactions.append(n.click_at(*point,'theme-toggle'))
      if w<900:interactions.append(n.click_at(w-42,32,'mobile-menu'))
      point=n.locate_text('Ver demo')
      if point:interactions.append(n.click_at(*point,'demo-modal'))
-     point=n.locate_text('Empezar gratis')
-     if point:interactions.append(n.click_at(*point,'local-contact-anchor'))
-     for marker,name in [('Herramientas','tabs-tools'),('¿Cuánto tarda','faq-first'),('Anual','pricing-yearly')]:
-      state=next((st for st in states if any(marker in text for text in st['visibleText'])),None)
-      if state:
-       n.move_to(state['scroll']['y']);point=n.locate_text(marker)
-       if point:interactions.append(n.click_at(*point,name))
-   except Exception as e:error=str(e)[:2500]
+    # Individual real wheel ticks, preserve every admitted frame up to the
+    # first unsupported command. Never skip or substitute the failed page.
+    for index in range(1,13):
+     n.wheel(1,1);states.append(n.capture(f'wheel-{index:02}'))
+   except Exception as e:
+    error=str(e)[:2500]
+    if n and getattr(n,'wid',None):
+     try:
+      failure=n.capture('failure-retained-frame');failure['failureRetainedPriorFrame']=True
+      interactions.append(failure)
+     except Exception:pass
    finally:
     if n:
      row={'label':label,'mode':mode,'size':[w,h],'states':states,'interactions':interactions,'error':error,'requests':hits[n.startHits:],'nativePageScripts':'disabled (source host policy)','actualErrors':re.findall(r'^ERROR action=.*$',n.logs(),re.M),'unsupported':re.findall(r'^Unsupported or malformed paint command.*$',n.logs(),re.M),'pageDiagnostics':[json.loads(x) for x in re.findall(r'^PAGE_DIAGNOSTICS (.*)$',n.logs(),re.M)]}
@@ -176,7 +164,7 @@ try:
     else:report['native'].append({'label':label,'mode':mode,'size':[w,h],'states':states,'interactions':interactions,'error':error})
     (out/'native-report.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
  # Keep the same loopback fixture alive for independent Chromium comparison.
- subprocess.run(['node','tests/linux-native-nebula-full-reference.mjs',str(out),base],check=True,timeout=180)
+ if '--diagnostic-only' not in sys.argv:subprocess.run(['node','tests/linux-native-nebula-full-reference.mjs',str(out),base],check=True,timeout=180)
 finally:
  server.shutdown();(out/'native-report.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
 print('NATIVE_NEBULA_FULL_OBSERVATION',json.dumps({'states':[(r['label'],len(r['states']),r['error']) for r in report['native']]}),flush=True)

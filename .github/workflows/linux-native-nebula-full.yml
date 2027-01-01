@@ -26,6 +26,7 @@ jobs:
         with:
           node-version: '22'
       - name: Build exact L13 production source and preserve unchanged original assets
+        id: build
         run: |
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -40,6 +41,16 @@ jobs:
           out="$PWD/artifacts/native-nebula-full"
           mkdir -p "$out"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1360x960x24' /usr/bin/python3 tests/linux-native-nebula-full.py "$PWD/artifacts/native-nebula-build/aurora-browser" "$PWD/artifacts/native-nebula-build/aurora-engine.js" "$out" | tee "$out/run.log"
+      - name: Diagnostic-only read-only native failure telemetry (same local fixture)
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          set -euxo pipefail
+          python3 tests/linux-native-nebula-failure-overlay.py
+          git diff --name-only -- linux/native
+          AURORA_LINUX_OUT="$PWD/artifacts/native-nebula-diagnostic-build" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          out="$PWD/artifacts/native-nebula-full/diagnostic-only"
+          mkdir -p "$out"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1360x960x24' /usr/bin/python3 tests/linux-native-nebula-full.py "$PWD/artifacts/native-nebula-diagnostic-build/aurora-browser" "$PWD/artifacts/native-nebula-diagnostic-build/aurora-engine.js" "$out" --diagnostic-only | tee "$out/run.log"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
