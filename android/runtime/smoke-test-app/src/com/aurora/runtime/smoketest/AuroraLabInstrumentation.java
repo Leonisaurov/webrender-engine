@@ -901,7 +901,19 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                         String desc=String.valueOf(n.getContentDescription()),txt=String.valueOf(n.getText());
                         if(n.isVisibleToUser()&&(desc.matches("(?i)done|enter|go|search")||txt.matches("(?i)done|enter|go|search"))){
                             Rect bounds=new Rect();n.getBoundsInScreen(bounds);
-                            if(!bounds.isEmpty()){touchScreen(bounds.centerX(),bounds.centerY());return true;}
+                            if(!bounds.isEmpty()){
+                                // Instrumentation.sendPointerSync is target-UID
+                                // confined and cannot tap the separate IME app.
+                                // UiAutomation uses the emulator's authorized
+                                // system input route for this physical screen event.
+                                long time=SystemClock.uptimeMillis();
+                                MotionEvent down=MotionEvent.obtain(time,time,MotionEvent.ACTION_DOWN,bounds.centerX(),bounds.centerY(),0);
+                                try{down.setSource(InputDevice.SOURCE_TOUCHSCREEN);require(automation.injectInputEvent(down,true),"IME key down injected");}finally{down.recycle();}
+                                SystemClock.sleep(40);
+                                MotionEvent up=MotionEvent.obtain(time,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,bounds.centerX(),bounds.centerY(),0);
+                                try{up.setSource(InputDevice.SOURCE_TOUCHSCREEN);require(automation.injectInputEvent(up,true),"IME key up injected");}finally{up.recycle();}
+                                return true;
+                            }
                         }
                         for(int i=0;i<n.getChildCount();i++){android.view.accessibility.AccessibilityNodeInfo child=n.getChild(i);if(child!=null)pending.add(child);}
                     }
