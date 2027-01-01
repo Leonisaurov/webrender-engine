@@ -209,7 +209,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 for (String[] pair : new String[][] {
                         {"Contador interactivo", "Contador Lua"},
                         {"Tarjetas CSS Grid", "Constelaciones"},
-                        {"Horizontes", "Horizontes"},
+
                         {"Clavópolis", "Clavópolis"},
                         {"Pollito al rescate", "Pollito al rescate"},
                         {"Buscaminas", "Buscaminas"},
@@ -220,7 +220,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     waitForSurface(surface, pair[1], 40);
                     memoryPhase("catalog-rendered:" + pair[0]);
                 }
-                result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 7 regular native examples; Sunny separately required");
+                choose(examples,"Horizontes");
+                waitForSurface(surface,"Horizontes",40);
+                final Activity horizonLab=lab;
+                waitForUi("Honest native Lua Canvas limitation",()->view(horizonLab,"Playground status",TextView.class).getText().toString().contains("Canvas 2D de Lua"));
+                phase("catalog-horizontes-native-api-unavailable");
+                result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 6 regular native examples; Horizons source/explicit unavailable API; Sunny separately required");
             }else{
                 // Independent cold hardware qualification of the remaining UI.
                 // The full catalog remains required in the regular suite.

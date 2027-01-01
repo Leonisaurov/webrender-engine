@@ -30,6 +30,9 @@ test('Android catalog is generated from the current pinned Pages examples', () =
   assert(catalog.demos.find(d=>d.path==='target/graphics-webgpu.html').notice);
   assert(catalog.demos.find(d=>d.path==='target/media-test/mse.html').notice);
   assert.match(catalog.examples.find(e=>e.id==='canvasLab').html,/Horizontes/);
+  assert.match(catalog.examples.find(e=>e.id==='canvasLab').notice,/Canvas 2D de Lua, aún no disponible/);
+  assert.match(catalog.demos.find(d=>d.path==='target/graphics-webgpu.html').notice,/no disponibles/);
+  assert.match(catalog.demos.find(d=>d.path==='target/media-test/mse.html').notice,/no disponible/);
   assert(catalog.demos.some(d => d.path === 'target/index.html'));
   assert(catalog.demos.some(d => d.path === 'target-sites/wiki.html'));
 });

@@ -97,7 +97,8 @@ export function buildCatalog(read, listPaths, sourceCommit = SOURCE_COMMIT) {
     if (sourceKeys !== 'css,html,lua' || ['html','css','lua'].some(k => typeof item[k] !== 'string' || item[k].length > maxSource) ||
         item.html.length + item.css.length + item.lua.length > 250_000) throw new Error('Invalid example code ' + id);
     if (!label.trim()) throw new Error('Missing example label ' + id);
-    return { id, label, html: item.html, css: item.css, lua: item.lua };
+    return { id, label, html: item.html, css: item.css, lua: item.lua,
+      notice: id === 'canvasLab' ? 'El ejemplo original requiere Canvas 2D de Lua, aún no disponible en Android. Puedes editar su código.' : '' };
   });
   if (seen.size !== Object.keys(examplesById).length || examples.length < 7) throw new Error('Incomplete catalog');
 
@@ -138,8 +139,8 @@ export function buildCatalog(read, listPaths, sourceCommit = SOURCE_COMMIT) {
     path.startsWith('target/lua-') ? 1 : 0;
   const demos = available.sort((a, b) => category(a) - category(b))
     .map(path => ({ path, label: demoNames[path] || path,
-      notice: /^target\/graphics-web(?:gl|gpu)\.html$/.test(path) ? 'API gráfica no calificada en Android; el renderizado nativo puede ser parcial.' :
-        path.startsWith('target/media-test/') ? 'Multimedia no calificada de extremo a extremo en Android; controles/reproducción pueden faltar.' :
+      notice: /^target\/graphics-web(?:gl|gpu)\.html$/.test(path) ? 'WebGL/WebGPU no disponibles en Android; Aurora solo admite Canvas 2D de JavaScript.' :
+        path.startsWith('target/media-test/') ? 'Reproducción multimedia nativa aún no disponible; Android no tiene backend de decodificación/adaptativo.' :
         path.startsWith('target/css-compatibility/') ? 'Evidencia web: los resultados publicados no certifican Android.' :
         '' }));
   if (demos.length === 0 || !demos.some(d => d.path === 'target/index.html')) throw new Error('Missing comparison corpus');
