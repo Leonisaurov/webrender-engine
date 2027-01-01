@@ -77,6 +77,14 @@ class ProbeBackend implements MediaBackend {
   if(s.id){const p=this.pending.get(s.id);if(p){this.pending.delete(s.id);p.resolve();}}
   return true;
  }
+ applyWorker(s:State):'applied'|'superseded'|'foreign'{
+  // An actual physical scrub can advance the renderer seek epoch while
+  // an earlier worker pump is completing. Retire its reply without any
+  // old state, event, frame or successful pending-command continuation.
+  if(this.disposed||!owned||s.document!==this.document||s.document!==documentEpoch||!Number.isSafeInteger(s.seek)||s.seek<1)return 'foreign';
+  if(s.seek<this.seekEpoch){if(s.id){const p=this.pending.get(s.id);if(p){this.pending.delete(s.id);p.reject(new Error('Superseded media seek epoch'));}}return 'superseded';}
+  return this.apply(s)?'applied':'foreign';
+ }
  dispose(){if(this.disposed)return;this.disposed=true;this.frameState=undefined;this.loadGrant=false;
   for(const p of this.pending.values())p.reject(new Error('Disposed native media generation'));this.pending.clear();this.listeners.clear();
   queue('dispose',this.document,this.seekEpoch);
@@ -90,6 +98,7 @@ export const probeChannel=Object.freeze({
  gesture<T>(fn:()=>T):T{check(!activation,'nested activation');activation=true;try{return fn();}finally{activation=false;}},
  pull(){return JSON.stringify(commands.splice(0));},
  apply(raw:string){return session?.apply(JSON.parse(raw))??false;},
+ applyWorker(raw:string){return session?.applyWorker(JSON.parse(raw))??"foreign";},
  state(){return JSON.stringify({document:documentEpoch,events:events.slice(),queued:commands.length,hasFrame:!!session?.frame,position:session?.media.currentTime??0,paused:session?.media.paused??true,ready:session?.media.readyState??0});},
  syntheticPlay(){if(!session)return Promise.resolve('no-session');return session.media.play().then(()=> 'accepted',()=> 'blocked');}
 });

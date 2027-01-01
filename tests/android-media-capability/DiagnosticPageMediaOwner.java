@@ -29,6 +29,8 @@ public final class DiagnosticPageMediaOwner {
     private volatile Batch completed;
     private volatile int batches,queuePeak,replyPeak,workerStarts,workerStops;
     private volatile long workerMaxMs;
+    private volatile int supersededSnapshots;private volatile boolean staleReplayVerified;
+    private JSONObject lastApplied;
     private static final class Batch {final long generation;final java.util.ArrayList<JSONObject> replies=new java.util.ArrayList<>();Throwable failure;boolean dispose;Batch(long g){generation=g;}void add(JSONObject s){if(replies.size()>=17)throw new IllegalStateException("worker reply budget");replies.add(s);}}
     public static final String PAGE="http://127.0.0.1:4187/media/browser-player.html";
     private final Context context;private final AuroraSurfaceView view;private final Runnable tickRequest;
@@ -78,7 +80,7 @@ public final class DiagnosticPageMediaOwner {
     void activate(NativeQuickJsRuntime render,long generation,String url)throws Exception{
         if(!ENABLED||!PAGE.equals(url))return;
         if(worker!=null){require(worker.isTerminated(),"prior document worker is still retiring");worker=null;}
-        workerStopping=false;workerBusy=false;completed=null;
+        workerStopping=false;workerBusy=false;completed=null;lastApplied=null;
         if(WORKER){worker=new java.util.concurrent.ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,"AuroraMediaDocumentWorker");mediaThread=t;workerStarts++;return t;});}
         active=generation;everActivated=true;activatedReady=false;released=false;seek=1;state="idle";closedReason="";error="";
         JSONObject info=new JSONObject(evaluate(render,"__auroraMediaProbeEnsure()"));require(info.getString("tag").equals("video")&&info.getInt("sessions")==1,"normal PageLoader actual video");
@@ -112,7 +114,22 @@ public final class DiagnosticPageMediaOwner {
         return s;
     }
     private void apply(NativeQuickJsRuntime r,long generation,JSONObject s)throws Exception{
-        alive(generation);require("true".equals(evaluate(r,"__auroraMediaProbe.apply("+JSONObject.quote(s.toString())+")")),"PageLoader snapshot rejected");domEvents=evaluate(r,"__auroraMediaProbeDomEvents()");
+        alive(generation);
+        if(WORKER){
+            String result=evaluate(r,"__auroraMediaProbe.applyWorker("+JSONObject.quote(s.toString())+")");
+            if("superseded".equals(result)){supersededSnapshots++;return;}
+            require("applied".equals(result),"foreign worker snapshot rejected: "+result);
+            if(lastApplied!=null&&lastApplied.getLong("seek")<s.getLong("seek")){
+                // Replay an actual previous-epoch snapshot through the same
+                // worker reply path. It must not change any state or events.
+                String before=evaluate(r,"__auroraMediaProbe.state()"),events=evaluate(r,"__auroraMediaProbeDomEvents()");
+                require("superseded".equals(evaluate(r,"__auroraMediaProbe.applyWorker("+JSONObject.quote(lastApplied.toString())+")")),"stale seek replay refusal");
+                require(before.equals(evaluate(r,"__auroraMediaProbe.state()"))&&events.equals(evaluate(r,"__auroraMediaProbeDomEvents()")),"stale seek replay changed guest-visible state");
+                staleReplayVerified=true;
+            }
+            lastApplied=s;
+        }else require("true".equals(evaluate(r,"__auroraMediaProbe.apply("+JSONObject.quote(s.toString())+")")),"PageLoader snapshot rejected");
+        domEvents=evaluate(r,"__auroraMediaProbeDomEvents()");
     }
     String tick(NativeQuickJsRuntime render,long generation)throws Exception{
         alive(generation);
@@ -175,6 +192,6 @@ public final class DiagnosticPageMediaOwner {
     void failed(Throwable t){if(t instanceof java.util.concurrent.CancellationException){staleRejected=true;return;}error=t.toString();invalidate("media failure");cleanup();}
     public JSONObject diagnostics()throws Exception{
         DiagnosticMediaFrameRegistry r=registry;if(r!=null&&Looper.myLooper()==Looper.getMainLooper()){nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());held=r.held();}
-        return new JSONObject().put("workerMode",WORKER).put("workerAlive",mediaThread!=null&&mediaThread.isAlive()).put("workerBusy",workerBusy).put("workerStarts",workerStarts).put("workerStops",workerStops).put("workerBatches",batches).put("workerQueuePeak",queuePeak).put("workerReplyPeak",replyPeak).put("workerMaxMs",workerMaxMs).put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("activatedReady",activatedReady).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("framePtsUs",framePts).put("selectedFrameAgeUs",frameAgeUs).put("maxSelectedFrameAgeUs",maxFrameAgeUs).put("frameColor",frameColor).put("partialPending",partialPending);
+        return new JSONObject().put("workerMode",WORKER).put("workerAlive",mediaThread!=null&&mediaThread.isAlive()).put("workerBusy",workerBusy).put("workerStarts",workerStarts).put("workerStops",workerStops).put("workerBatches",batches).put("workerQueuePeak",queuePeak).put("workerReplyPeak",replyPeak).put("workerMaxMs",workerMaxMs).put("supersededSnapshots",supersededSnapshots).put("staleReplayVerified",staleReplayVerified).put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("activatedReady",activatedReady).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("framePtsUs",framePts).put("selectedFrameAgeUs",frameAgeUs).put("maxSelectedFrameAgeUs",maxFrameAgeUs).put("frameColor",frameColor).put("partialPending",partialPending);
     }
 }
