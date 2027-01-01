@@ -57,6 +57,8 @@ def ring(im,left,top,w=160,h=36):
     for x in range(left-5,left+w+5):
         r,g,b=im.getpixel((x,top-4));rows.append(r>g+50 and r>b+50)
     return {'blue':blue,'red':red,'dashedTopTransitions':sum(rows[i]!=rows[i-1] for i in range(1,len(rows)))}
+def changed_ring(a,b,left,top,w=160,h=36):
+    return sum(a.getpixel((x,y))!=b.getpixel((x,y)) for y in range(top-7,top+h+7) for x in range(left-7,left+w+7) if not (left+8<=x<left+w-8 and top+8<=y<top+h-8))
 try:
     first=wait(lambda:next((f for f in frames() if f[1]=='navigate'),None),'native navigate')
     area=wait(lambda:re.search(r'^AREA (\d+) (\d+) (\d+) (\d+)$',logs(),re.M),'area')
@@ -69,7 +71,7 @@ try:
         return getpic(f,name),f
     for key,y in [('suppress',45),('default',105),('author',165),('zero',225)]:
         im,f=click(85,y+15,key,key)
-        q=ring(im,40,y);q['focus']=json.loads(f[11]).get('focusedId');q['defaultAfterBlur']=ring(im,40,105)
+        q=ring(im,40,y);q['changedRingPixels']=changed_ring(before,im,40,y);q['focus']=json.loads(f[11]).get('focusedId');q['defaultAfterBlur']=ring(im,40,105)
         report['native'][key]=q
         if key=='default':
             n=frame_no();xd('key','Right');k=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>n and f[1]=='key'),None),'keyboard after focus')
@@ -89,9 +91,9 @@ try:
     assert a['author']['red']>20 and a['author']['dashedTopTransitions']>=2,'custom dashed author outline missing'
     assert r['suppress']['outlineStyle']=='none' and r['zero']['outlineWidth']=='0px' and r['author']['outlineStyle']=='dashed' and r['author']['outlineWidth']=='3px'
     if phase=='baseline':
-        assert a['suppress']['blue']>20 and a['zero']['blue']>20,'baseline must reproduce unconditional overlay overriding author outline'
+        assert a['suppress']['changedRingPixels']>20 and a['zero']['changedRingPixels']>20,'baseline must reproduce unconditional overlay overriding author outline'
     else:
-        assert a['suppress']['blue']==0 and a['zero']['blue']==0 and a['author']['blue']==0,'candidate painted an extra blue focus overlay'
+        assert a['suppress']['changedRingPixels']==0 and a['zero']['changedRingPixels']==0 and a['author']['blue']==0,'candidate painted an extra blue focus overlay'
     print('FOCUS_OUTLINE_PHASE_PASS',phase,flush=True)
 finally:
     if proc.poll() is None:proc.terminate()
