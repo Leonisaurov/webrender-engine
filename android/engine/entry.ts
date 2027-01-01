@@ -68,6 +68,8 @@ delete host.__auroraNativeResourceRequest;
 delete host.__auroraNativeResourceStart;
 delete host.__auroraNativeResourcePoll;
 delete host.__auroraNativeResourceCancel;
+const nativeNavigationHint=host.__auroraNativeNavigationHint;
+if(typeof nativeNavigationHint==='function')delete host.__auroraNativeNavigationHint;
 const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
 const nativeStyleGcBoundary = host.__auroraNativeStyleGcBoundary;
@@ -797,6 +799,12 @@ const inspector = new AndroidInspector(() => activeEngine);
 let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
 let pendingNavigation: string | null = null;
+function setPendingNavigation(address:string|null):void{
+  pendingNavigation=address;
+  if(typeof nativeNavigationHint==='function'){
+    try{nativeNavigationHint(Boolean(address));}catch{/* actual consume remains available */}
+  }
+}
 let disposingActivePage = false;
 
 function invalidateAndroidTextMeasurements(reflow: boolean): void {
@@ -820,7 +828,7 @@ function clearActivePage() {
     activeEngine = null;
     activeRecorder = null;
     invalidateActiveTextBackend = () => {};
-    pendingNavigation = null;
+    setPendingNavigation(null);
   }
 }
 
@@ -979,7 +987,7 @@ host.AuroraAndroid = Object.freeze({
           return;
         }
       }
-      pendingNavigation = resolved;
+      setPendingNavigation(resolved);
     };
     try {
       loadPhase = 'document request and parse';
@@ -1214,7 +1222,7 @@ host.AuroraAndroid = Object.freeze({
   tapAt(x: number, y: number): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
     activeRecorder.resetCommands();
-    pendingNavigation = null;
+    setPendingNavigation(null);
     activeRecorder.dispatchHostEvent('mousedown', {
       clientX: x, clientY: y, button: 0, buttons: 1, cancelable: true,
     });
@@ -1222,13 +1230,13 @@ host.AuroraAndroid = Object.freeze({
       clientX: x, clientY: y, button: 0, buttons: 0, cancelable: true,
     });
     const navigation = pendingNavigation;
-    pendingNavigation = null;
+    setPendingNavigation(null);
     if (navigation) return `${JSON.stringify(navigation)}\n`;
     return `null\n${repaintActivePage('tap')}`;
   },
   consumeNavigation(): string {
     const address = pendingNavigation;
-    pendingNavigation = null;
+    setPendingNavigation(null);
     return address ?? '';
   },
   textInputState(): string {
