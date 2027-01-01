@@ -21,6 +21,10 @@ add_executable(aurora-browser browser.c)
 target_include_directories(aurora-browser PRIVATE "${QUICKJS_NG_SOURCE_DIR}")
 target_link_libraries(aurora-browser PRIVATE qjs PkgConfig::HOST m)
 target_compile_options(aurora-browser PRIVATE -Wall -Wextra -Werror=return-type)
+add_executable(aurora-native-bundle-cache-test ../../tests/linux-native-bundle-cache.c)
+target_include_directories(aurora-native-bundle-cache-test PRIVATE "${QUICKJS_NG_SOURCE_DIR}")
+target_link_libraries(aurora-native-bundle-cache-test PRIVATE qjs PkgConfig::HOST m)
+target_compile_options(aurora-native-bundle-cache-test PRIVATE -Wall -Wextra -Werror=return-type)
 
 
 set(AURORA_SOURCE_SHA "unversioned" CACHE STRING "Exact clean source revision for the native browser")

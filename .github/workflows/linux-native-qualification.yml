@@ -1,14 +1,14 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype]
+    branches: [preview/linux-native-prototype, diagnostic/linux-quickjs-bundle-startup]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -57,6 +57,8 @@ jobs:
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
           AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          "$PWD/artifacts/aurora-linux/build/aurora-native-bundle-cache-test" | tee artifacts/aurora-linux/bundle-cache-test.log
+          test -s artifacts/aurora-linux/bundle-cache-test.log
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -73,6 +75,13 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_SHA"
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
+      - name: Qualify trusted native bundle bytecode against source evaluation
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-bundle-benchmark.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/bundle-benchmark" | tee "$out/bundle-benchmark.log"
+          test -s "$out/bundle-benchmark/bundle-benchmark.json"
+          grep -q 'LINUX_BUNDLE_CACHE_OK' "$out/bundle-cache-test.log"
       - name: Qualify actual Linux updater GTK startup and trusted manifest boundary
         run: |
           set -euxo pipefail
@@ -289,6 +298,12 @@ jobs:
           cmp "$out/distribution/update.json" "$RUNNER_TEMP/aurora-linux-repeat/update.json"
           archive="$(find "$out/distribution" -maxdepth 1 -name '*.tar.gz' -print)"
           test -n "$archive"
+          /usr/bin/python3 - "$out/bundle-benchmark/bundle-benchmark.json" "$archive" <<'PY'
+          import json,sys
+          from pathlib import Path
+          report=Path(sys.argv[1]);data=json.loads(report.read_text());data['release_archive_bytes']=Path(sys.argv[2]).stat().st_size
+          report.write_text(json.dumps(data,indent=2)+'\n')
+          PY
           cmp "$archive" "$RUNNER_TEMP/aurora-linux-repeat/$(basename "$archive")"
           mkdir -p "$RUNNER_TEMP/aurora-linux-extracted"
           tar -xzf "$archive" -C "$RUNNER_TEMP/aurora-linux-extracted"
@@ -373,6 +388,9 @@ jobs:
             artifacts/aurora-linux/aurora-engine.js
             artifacts/aurora-linux/SOURCE_SHA
             artifacts/aurora-linux/SHA256SUMS
+            artifacts/aurora-linux/bundle-cache-test.log
+            artifacts/aurora-linux/bundle-benchmark.log
+            artifacts/aurora-linux/bundle-benchmark/**/*
             artifacts/aurora-linux/*.png
             artifacts/aurora-linux/*.json
             artifacts/aurora-linux/*.log

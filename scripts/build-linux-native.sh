@@ -9,7 +9,7 @@ node scripts/build-linux-engine.mjs "$out/aurora-engine.js"
 source_sha="$(git rev-parse HEAD)"
 if ! git diff --quiet || ! git diff --cached --quiet; then source_sha=unversioned; fi
 test_update=OFF
-targets=(aurora-linux aurora-browser)
+targets=(aurora-linux aurora-browser aurora-native-bundle-cache-test)
 if [ "${AURORA_LINUX_UPDATE_TEST:-0}" = 1 ]; then test_update=ON;targets+=(aurora-browser-update-test aurora-browser-update-test-next);fi
 cmake -S linux/native -B "$out/build" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update"
 cmake --build "$out/build" --target "${targets[@]}" --parallel 2

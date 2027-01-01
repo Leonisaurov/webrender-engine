@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include "http_host.h"
 #include "updater.h"
+#include "bundle_cache.h"
 
 #define AURORA_HOME "https://html.duckduckgo.com/html"
 
@@ -24,6 +25,8 @@ struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
+    AuroraBundleCache bundle_cache; gboolean bundle_cache_ready,bundle_source_mode;
+    gint64 bundle_compile_us;
     LinuxUpdater updater;gint64 started_us;
     gint epoch; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn; unsigned frames; int result_code;
 };
@@ -169,7 +172,13 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
       {"__auroraNativeResourceRequest",request,3},{"__auroraNativeResourceStart",start_request,4},{"__auroraNativeResourcePoll",completed_request,1},{"__auroraNativeResourceCancel",cancel_request,1},
       {"__auroraNativeRequestFrame",request_frame,1},{"__auroraNativeCancelFrame",cancel_frame,1},{"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
     for(gsize i=0;i<G_N_ELEMENTS(funcs);i++)JS_SetPropertyStr(c,global,funcs[i].name,JS_NewCFunction(c,funcs[i].func,funcs[i].name,funcs[i].count));
-    JSValue eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
+    gint64 bundle_eval_started=g_get_monotonic_time();gboolean bundle_bytecode=FALSE;
+    JSValue eval=aurora_bundle_eval(&a->bundle_cache,c,a->bundle,strlen(a->bundle),
+        a->bundle_cache_ready&&!a->bundle_source_mode,&bundle_bytecode);
+    gint64 bundle_eval_us=g_get_monotonic_time()-bundle_eval_started;
+    if(a->evidence){g_print("BUNDLE_EVAL mode=%s stage_us=%"G_GINT64_FORMAT" cache_compile_us=%"G_GINT64_FORMAT" source_bytes=%zu bytecode_bytes=%zu\n",
+        bundle_bytecode?"trusted-bytecode":"source",bundle_eval_us,a->bundle_compile_us,
+        strlen(a->bundle),a->bundle_cache.bytecode?g_bytes_get_size(a->bundle_cache.bytecode):0);fflush(stdout);}
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
     p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");p->host_action=JS_GetPropertyStr(c,global,"__auroraLinuxHostAction");JSAtom host_atom=JS_NewAtom(c,"__auroraLinuxHostAction");JS_DeleteProperty(c,global,host_atom,0);JS_FreeAtom(c,host_atom);p->svg_decoder=JS_GetPropertyStr(c,global,"__auroraLinuxDecodeSvg");JSAtom svg_atom=JS_NewAtom(c,"__auroraLinuxDecodeSvg");JS_DeleteProperty(c,global,svg_atom,0);JS_FreeAtom(c,svg_atom);JS_FreeValue(c,global);
     JSValue args[]={JS_NewStringLen(c,html,html_len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
@@ -611,6 +620,15 @@ int main(int argc,char**argv){
 #endif
     char*bundle=NULL;gsize len;if(!read_bounded(argv[1],&bundle,&len,AURORA_MAX_INPUT))return 2;
     App a={.bundle=bundle,.evidence=evidence,.smoke=smoke,.w=640,.h=400,.mx=300,.my=200,.started_us=started_us};
+    const char*bundle_mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");a.bundle_source_mode=bundle_mode&&!strcmp(bundle_mode,"source");
+    if(bundle_mode&&strcmp(bundle_mode,"source")&&strcmp(bundle_mode,"bytecode")){fprintf(stderr,"Invalid AURORA_NATIVE_BUNDLE_MODE\n");g_free(bundle);return 2;}
+    gint64 compile_started=g_get_monotonic_time();JSRuntime*compile_rt=NULL;JSContext*compile_ctx=NULL;
+    if(!a.bundle_source_mode){compile_rt=JS_NewRuntime();compile_ctx=compile_rt?JS_NewContext(compile_rt):NULL;
+        if(compile_ctx){a.bundle_cache_ready=aurora_bundle_cache_compile(&a.bundle_cache,compile_rt,compile_ctx,bundle,len);JS_FreeContext(compile_ctx);}
+        if(compile_rt)JS_FreeRuntime(compile_rt);a.bundle_compile_us=g_get_monotonic_time()-compile_started;}
+    if(evidence){g_print("BUNDLE_CACHE ready=%d mode=%s compile_us=%"G_GINT64_FORMAT" source_bytes=%zu bytecode_bytes=%zu build=%s\n",
+        a.bundle_cache_ready,a.bundle_source_mode?"source":"bytecode",a.bundle_compile_us,len,
+        a.bundle_cache.bytecode?g_bytes_get_size(a.bundle_cache.bytecode):0,AURORA_QJS_BUILD_ID);fflush(stdout);}
     if(a.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);
     if(a.evidence&&g_mkdir_with_parents(a.evidence,0700)){g_free(bundle);return 2;}
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}g_set_prgname(DESKTOP_ID);g_set_application_name("Aurora");gtk_init();setlocale(LC_NUMERIC,"C");a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
@@ -657,5 +675,5 @@ int main(int argc,char**argv){
     a.closing=TRUE;if(a.clipboard_cancel){g_cancellable_cancel(a.clipboard_cancel);g_clear_object(&a.clipboard_cancel);}g_atomic_int_inc(&a.epoch);update_shutdown(&a.updater);Command*quit=g_new0(Command,1);quit->type=QUIT;g_async_queue_push(a.queue,quit);g_thread_join(a.worker);
     while(g_main_context_pending(NULL))g_main_context_iteration(NULL,FALSE);
     Command*left;while((left=g_async_queue_try_pop(a.queue)))free_command(left);g_async_queue_unref(a.queue);gtk_window_destroy(GTK_WINDOW(a.window));g_main_loop_unref(a.loop);
-    if(a.surface)cairo_surface_destroy(a.surface);curl_global_cleanup();g_free(a.committed_url);g_free(bundle);return a.result_code;
+    if(a.surface)cairo_surface_destroy(a.surface);aurora_bundle_cache_clear(&a.bundle_cache);curl_global_cleanup();g_free(a.committed_url);g_free(bundle);return a.result_code;
 }
