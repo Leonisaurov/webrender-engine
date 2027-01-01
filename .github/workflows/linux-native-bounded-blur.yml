@@ -46,7 +46,7 @@ jobs:
           AURORA_LINUX_OUT="$out/candidate" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
           "$out/baseline/aurora-browser" --version | grep "source=$old$"
           "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
-          sha256sum "$out/"{baseline,candidate}/aurora-engine.js" | tee "$out/engine-identities.log"
+          sha256sum "$out/"{baseline,candidate}/aurora-engine.js | tee "$out/engine-identities.log"
           for mode in base candidate; do
             header="$PWD/linux/native/render_host.h"
             test "$mode" = candidate || header="$oldtree/linux/native/render_host.h"

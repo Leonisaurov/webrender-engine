@@ -42,7 +42,7 @@ jobs:
           "$out/baseline/aurora-browser" --version | grep "source=$old$"
           test "$(git diff --name-only "$old" -- src/engine android/engine)" = android/engine/canvas-recorder.ts
           test "$(git hash-object android/engine/canvas-recorder.ts)" = 494c21c97f7d86e5593191b25c111372b6324167
-          sha256sum "$out/"{baseline,candidate}/aurora-browser "$out/"{baseline,candidate}/aurora-engine.js" | tee "$out/identities.txt"
+          sha256sum "$out/"{baseline,candidate}/aurora-browser "$out/"{baseline,candidate}/aurora-engine.js | tee "$out/identities.txt"
       - name: Actual X11 resize storm against exact L11, final pixels and ordered input
         run: |
           set -euxo pipefail
