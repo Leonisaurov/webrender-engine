@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 final class NativeIndexedMediaHttp implements AutoCloseable {
     static final int MAX_RESOURCE=1024*1024;
     private final URI origin;
-    private final ExecutorService executor=Executors.newSingleThreadExecutor();
+    private final ExecutorService executor=Executors.newSingleThreadExecutor(r->new Thread(r,"AuroraNativeTestHttpReader"));
     private long generation=1;private boolean closed;
     private Ticket active;
     int completed,canceled;
@@ -82,4 +82,5 @@ final class NativeIndexedMediaHttp implements AutoCloseable {
         if(old!=null){old.future.cancel(true);HttpURLConnection c=old.connection;if(c!=null)c.disconnect();}
     }
     @Override public void close(){synchronized(this){if(closed)return;closed=true;}cancelGeneration();executor.shutdownNow();}
+    boolean awaitTermination()throws InterruptedException{return executor.awaitTermination(2,TimeUnit.SECONDS);}
 }

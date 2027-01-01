@@ -33,7 +33,9 @@ final class NativePortableMediaSession implements AutoCloseable {
     private final ArrayDeque<byte[]> pcm=new ArrayDeque<>();
     private MediaCodec video,audio;
     private AudioTrack track;
-    private final String avcConfig,aacConfig;
+    private String avcConfig;private final String aacConfig,videoCodec;
+    private final boolean allowVideoRollover;
+    int videoEpochs,retiredVideoEpochs,videoRollovers;
     private final long targetTick,durationUs,validEndTick;
     private long nextVideoUs,nextAudioTick,outputAudioTick,writtenTicks,lastHead,positionUs;
     private int pendingOffset,pendingBytes;
@@ -43,14 +45,19 @@ final class NativePortableMediaSession implements AutoCloseable {
     private long lastDisplayed=-1;
     String videoName,audioName;
     NativePortableMediaSession(NativeQuickJsRuntime runtime,JSONObject first,long targetTick,long durationUs,Observer observer)throws Exception{
-        this.runtime=runtime;this.observer=observer;this.targetTick=targetTick;this.durationUs=durationUs;
+        this(runtime,first,targetTick,durationUs,observer,false);
+    }
+    /** Explicit qualification-only opt-in. All normal/browser callers remain
+     * on the original fixed AVC configuration contract. */
+    NativePortableMediaSession(NativeQuickJsRuntime runtime,JSONObject first,long targetTick,long durationUs,Observer observer,boolean allowVideoRollover)throws Exception{
+        this.allowVideoRollover=allowVideoRollover;this.runtime=runtime;this.observer=observer;this.targetTick=targetTick;this.durationUs=durationUs;
         this.validEndTick=(long)Math.floor(durationUs*RATE/1e6);require(targetTick>=0&&targetTick<validEndTick,"seek target");
         JSONObject v=first.getJSONObject("video"),a=first.getJSONObject("audio");
-        avcConfig=v.getString("description");aacConfig=a.getString("description");
+        avcConfig=v.getString("description");aacConfig=a.getString("description");videoCodec=v.getString("codec");
         nextVideoUs=v.getJSONArray("packets").getJSONObject(0).getLong("timestamp");nextAudioTick=tick(a.getJSONArray("packets").getJSONObject(0).getLong("timestamp"));outputAudioTick=nextAudioTick;
         require(nextAudioTick<=targetTick&&nextVideoUs<=us(targetTick),"target requires preceding fragment");
         try{
-            video=MediaCodec.createDecoderByType("video/avc");videoName=video.getName();video.configure(videoFormat(v),null,null,0);video.start();
+            video=MediaCodec.createDecoderByType("video/avc");videoName=video.getName();video.configure(videoFormat(v),null,null,0);video.start();videoEpochs++;
             audio=MediaCodec.createDecoderByType("audio/mp4a-latm");audioName=audio.getName();audio.configure(audioFormat(a),null,null,0);audio.start();
             track=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(Math.max(BUFFER_BYTES,AudioTrack.getMinBufferSize(RATE,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT))).build();
             require(track.getState()==AudioTrack.STATE_INITIALIZED,"native streaming AudioTrack");
@@ -123,15 +130,32 @@ final class NativePortableMediaSession implements AutoCloseable {
         live();require(!finalAdmitted,"fragment after EOS");pump();
         require(pendingBytes/2+writtenTicks-lastHead<=RATE*11/10&&frames.size()<=20,"native backpressure before admission");
         JSONObject v=p.getJSONObject("video"),a=p.getJSONObject("audio");
-        require(avcConfig.equals(v.getString("description"))&&aacConfig.equals(a.getString("description")),"unsupported configuration switch");
+        boolean switchVideo=!avcConfig.equals(v.getString("description"));
+        require(aacConfig.equals(a.getString("description"))&&videoCodec.equals(v.getString("codec"))&&(!switchVideo||allowVideoRollover),"unsupported configuration switch");
         JSONArray vp=v.getJSONArray("packets"),ap=a.getJSONArray("packets");
         require(vp.length()>0&&vp.length()<=20&&ap.length()>0&&ap.length()<=50&&vp.getJSONObject(0).getBoolean("key"),"bounded independent fragment");
         require(Math.abs(vp.getJSONObject(0).getLong("timestamp")-nextVideoUs)<=1&&tick(ap.getJSONObject(0).getLong("timestamp"))==nextAudioTick,"discontinuous fragment timeline");
+        long audioCursor=nextAudioTick;
         for(int i=0;i<ap.length();i++){
-            JSONObject q=ap.getJSONObject(i);long at=tick(q.getLong("timestamp")),end=tick(q.getLong("timestamp")+q.getLong("duration"));require(at==nextAudioTick&&end>at&&end-at<=1024,"AAC input sample continuity");nextAudioTick=end;
+            JSONObject q=ap.getJSONObject(i);long at=tick(q.getLong("timestamp")),end=tick(q.getLong("timestamp")+q.getLong("duration"));require(at==audioCursor&&end>at&&end-at<=1024,"AAC input sample continuity");audioCursor=end;
         }
+        if(switchVideo)rollVideo(v);nextAudioTick=audioCursor;
         JSONObject lastVideo=vp.getJSONObject(vp.length()-1);nextVideoUs=lastVideo.getLong("timestamp")+lastVideo.getLong("duration");
         feed(video,vp,true,last);feed(audio,ap,false,last);admissions++;finalAdmitted=last;pump();
+    }
+    /** Drain actual old decoder output (including any delayed frame) at the
+     * already-validated independent sample boundary. Do not touch AAC,
+     * AudioTrack, audio sample counters, frame leases or playback clock. */
+    private void rollVideo(JSONObject next)throws Exception{
+        require(allowVideoRollover&&!videoEos&&!finalAdmitted,"video rollover state");
+        feed(video,new JSONArray(),true,true);
+        require(videoEos,"old video decoder EOS");
+        MediaCodec old=video;video=null;
+        try{try{old.stop();}catch(RuntimeException ignored){}}finally{old.release();retiredVideoEpochs++;}
+        videoEos=false;
+        video=MediaCodec.createDecoderByType("video/avc");videoName=video.getName();
+        video.configure(videoFormat(next),null,null,0);video.start();videoEpochs++;videoRollovers++;
+        avcConfig=next.getString("description");
     }
     private void writeAvailable(){
         while(!pcm.isEmpty()){
@@ -169,7 +193,7 @@ final class NativePortableMediaSession implements AutoCloseable {
     @Override public void close(){
         if(closed)return;closed=true;wanted=false;playing=false;waiting=false;
         try{if(track!=null){try{track.pause();track.flush();track.stop();}catch(RuntimeException ignored){}finally{track.release();track=null;}}}
-        finally{try{if(video!=null){try{video.stop();}catch(RuntimeException ignored){}finally{video.release();video=null;}}}finally{if(audio!=null){try{audio.stop();}catch(RuntimeException ignored){}finally{audio.release();audio=null;}}frames.clear();pcm.clear();pendingBytes=0;}}
+        finally{try{if(video!=null){try{video.stop();}catch(RuntimeException ignored){}finally{video.release();video=null;retiredVideoEpochs++;}}}finally{if(audio!=null){try{audio.stop();}catch(RuntimeException ignored){}finally{audio.release();audio=null;}}frames.clear();pcm.clear();pendingBytes=0;}}
     }
     boolean released(){return closed&&track==null&&video==null&&audio==null&&frames.isEmpty()&&pcm.isEmpty()&&pendingBytes==0;}
 }
