@@ -84,7 +84,7 @@ try {
       return { id, box:rect(id), lineCount:box?.lineInfos?.length ?? 0, lines:(box?.lineInfos ?? []).map(line=>({x:line.x,y:line.y,width:line.width,text:line.text})), fragments };
     });
     const computed = ['ordinary-table','block-float','auto-float','explicit-float','narrow-auto'].map(id => {
-      const el=doc.getElementById(id); return { id, display:el?._computedStyle?.display, width:el?._computedStyle?.get('width'), float:el?._computedStyle?.get('float') };
+      const el=doc.getElementById(id); return { id, display:el?._computedStyle?.display, width:el?._computedStyle?.get('width'), intrinsicWidth:el?engine.layoutEngine.measureIntrinsicWidth(el):null, float:el?._computedStyle?.get('float') };
     });
     const resources = [...(engine.resources?.imageCache?.keys?.() ?? [])];
     return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
@@ -103,12 +103,13 @@ try {
     const ids = ['ordinary-block','ordinary-table','block-float','auto-float','caption-auto','explicit-float','caption-explicit','narrow-auto','caption-narrow','ordinary-control','img-block','img-table','img-block-float','img-auto','img-explicit','img-narrow'];
     const images=ids.filter(id=>id.startsWith('img-')).map(id=>{const el=document.getElementById(id); return {present:!!el,box:rect(id),naturalWidth:el?.naturalWidth ?? null,naturalHeight:el?.naturalHeight ?? null,complete:el?.complete ?? null};});
     const text=['wide-float-block','wide-float-table','wide-explicit','narrow-float'].map(id=>{const el=document.getElementById(id); const range=document.createRange(); range.selectNodeContents(el); return {id,box:rect(id),lineRects:[...range.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height}))};});
-    const computed=['ordinary-table','block-float','auto-float','explicit-float','narrow-auto'].map(id=>{const s=getComputedStyle(document.getElementById(id));return{id,display:s.display,width:s.width,float:s.float};});
+    const computed=['ordinary-table','block-float','auto-float','explicit-float','narrow-auto'].map(id=>{const el=document.getElementById(id),clone=el.cloneNode(true);clone.style.setProperty('position','absolute');clone.style.setProperty('float','none');clone.style.setProperty('width','max-content','important');clone.style.setProperty('left','-10000px');document.body.appendChild(clone);const intrinsicWidth=clone.getBoundingClientRect().width;clone.remove();const s=getComputedStyle(el);return{id,display:s.display,width:s.width,intrinsicWidth,float:s.float};});
     return {rects:Object.fromEntries(ids.map(id=>[id,rect(id)])),images,text,computed,document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,bodyWidth:document.body.scrollWidth}};
   });
   const resourceResponse = await referencePage.evaluate(async url => { const r=await fetch(url, {cache:'no-store'}); const bytes=new Uint8Array(await r.arrayBuffer()); let h=2166136261; for(const b of bytes) h=Math.imul(h^b,16777619); return {status:r.status,bytes:bytes.length,fnv1a32:(h>>>0).toString(16)}; }, image);
   assert.equal(resourceResponse.status, 200, 'shared local image resource must be available');
   assert.equal(resourceResponse.bytes > 0, true, 'shared local image must not be empty');
+  let visual=null;
   if (out) {
     await mkdir(out,{recursive:true});
     const canvasRect=await enginePage.evaluate(()=>{const r=document.getElementById('document-canvas').getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}});
@@ -134,7 +135,8 @@ try {
       }
       return {name,x:0,y:top,width,height:regionHeight,differingPixels:pixelmatch(a.data,c.data,d.data,width,regionHeight,{threshold:0.1})};
     });
-    await writeFile(path.join(out,'measurements.json'), JSON.stringify({viewport:{width,height,deviceScaleFactor:1},image,resource:resourceResponse,aurora:engine,chromium,visual:{method:'same-size viewport pixel comparison at the same document offset; full-page images retained separately without cropping',differingPixels,regionDifferences}},null,2));
+    visual={method:'same-size viewport pixel comparison at the same document offset; full-page images retained separately without cropping',differingPixels,regionDifferences};
+    await writeFile(path.join(out,'measurements.json'), JSON.stringify({viewport:{width,height,deviceScaleFactor:1},image,resource:resourceResponse,aurora:engine,chromium,visual},null,2));
   }
-  console.log(JSON.stringify({fixture:'float-table-intrinsic-v1',viewport:{width,height,deviceScaleFactor:1},resource:resourceResponse,aurora:engine,chromium},null,2));
+  console.log(JSON.stringify({fixture:'float-table-intrinsic-v1',viewport:{width,height,deviceScaleFactor:1},resource:resourceResponse,aurora:engine,chromium,visual},null,2));
 } finally { await browser.close(); }
