@@ -33,9 +33,13 @@ public final class MainActivity extends Activity {
     private EditText addressField;
     private LinearLayout chromePanel;
     private Button chromeToggle, historyBack, historyForward;
-    private final ArrayList<String> history = new ArrayList<>();
-    private int historyIndex = -1;
-    private boolean historyTraversal;
+    private final ArrayList<BrowserTab> tabs=new ArrayList<>();
+    private static final int MAX_TABS=3;
+    private BrowserTab activeTab;
+    private FrameLayout tabHost, shell;
+    private LinearLayout tabPanel;
+    private boolean resumed;
+    private long nextTabId=1;
     private ListPopupWindow screenMenu;
     private TextView statusView;
     private TextView surfaceCaption;
@@ -46,7 +50,6 @@ public final class MainActivity extends Activity {
     private AuroraViewportFrame viewportFrame;
     private String surfaceFixtureResult;
     private String restoredAddress;
-    private volatile boolean showKeyboardAfterTap;
     private volatile String lastInputNavigationRequest = "";
     private volatile int inputTapCount;
     private volatile float lastInputTapX;
@@ -62,13 +65,10 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(
                 0);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(SURFACE);
-        root.setPadding(0, 0, 0, 0);
-        FrameLayout shell = new FrameLayout(this);
+        shell = new FrameLayout(this);
         shell.setBackgroundColor(SURFACE);
-        shell.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        tabHost=new FrameLayout(this);
+        shell.addView(tabHost,new FrameLayout.LayoutParams(-1,-1));
         chromePanel = new LinearLayout(this);
         chromePanel.setOrientation(LinearLayout.VERTICAL);
         chromePanel.setBackgroundColor(AuroraTheme.PANEL);
@@ -125,19 +125,6 @@ public final class MainActivity extends Activity {
         chromePanel.addView(statusView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        surfaceView = new AuroraSurfaceView(this);
-        surfaceView.setBackgroundColor(Color.WHITE);
-        try {
-            surfaceView.setDisplayListJson(DisplayList.fixtureJson());
-        } catch (org.json.JSONException error) {
-            throw new IllegalStateException("Bundled surface fixture is invalid", error);
-        }
-        LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-
-        viewportFrame = new AuroraViewportFrame(this,surfaceView);
-        root.addView(viewportFrame,surfaceParams);
-
         surfaceCaption = new TextView(this);
         surfaceCaption.setText("Native Canvas fixture · waiting for the Aurora bridge");
         surfaceCaption.setTextColor(INK);
@@ -154,15 +141,16 @@ public final class MainActivity extends Activity {
         navigation.addView(historyBack,new LinearLayout.LayoutParams(dp(48),dp(48)));
         navigation.addView(historyForward,new LinearLayout.LayoutParams(dp(48),dp(48)));
         navigation.addView(reload,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        navigation.addView(chromeButton("▤","Open browser tabs",v->showTabPanel()),new LinearLayout.LayoutParams(dp(48),dp(48)));
         chromePanel.addView(navigation,0);
-        refreshHistoryControls();
-        FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
-        panelParams.bottomMargin=dp(60);
+        historyBack.setEnabled(false);historyForward.setEnabled(false);
+        FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
+        panelParams.topMargin=dp(60);
         shell.addView(chromePanel,panelParams);
         chromeToggle=chromeButton("☰","Open browser controls",v->setChromeVisible(chromePanel.getVisibility()!=View.VISIBLE));
         chromeToggle.setElevation(dp(18));
-        FrameLayout.LayoutParams toggleParams=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.BOTTOM|Gravity.START);
-        toggleParams.leftMargin=dp(8);toggleParams.bottomMargin=dp(8);
+        FrameLayout.LayoutParams toggleParams=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.TOP|Gravity.START);
+        toggleParams.leftMargin=dp(8);toggleParams.topMargin=dp(8);
         shell.addView(chromeToggle,toggleParams);
         setChromeVisible(false);
         AuroraTheme.installSafeInsets(this,shell);
@@ -175,12 +163,263 @@ public final class MainActivity extends Activity {
             }
             return false;
         });
-        pageLoader = new AuroraNativePageLoader(this);
-        devTools = new AuroraDevTools(this, surfaceView, pageLoader);
+        createTab(restoredAddress);
+    }
+
+    private Button chromeButton(String text,String description,View.OnClickListener action) {
+        Button button=new Button(this);
+        button.setText(text); button.setAllCaps(false); button.setTextColor(INK);
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(AuroraTheme.PANEL_2));
+        button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
+        button.setContentDescription(description);button.setOnClickListener(action);
+        return button;
+    }
+    private void setChromeVisible(boolean visible) {
+        if(!visible && chromePanel.hasFocus())hideKeyboard();
+        chromePanel.setVisibility(visible?View.VISIBLE:View.GONE);
+        chromeToggle.setContentDescription(visible?"Close browser controls":"Open browser controls");
+        chromeToggle.setText(visible?"×":"☰");
+    }
+    private void refreshHistoryControls() {
+        historyBack.setEnabled(activeTab!=null&&activeTab.historyIndex>0);
+        historyForward.setEnabled(activeTab!=null&&activeTab.historyIndex>=0&&activeTab.historyIndex<activeTab.history.size()-1);
+    }
+    private void traverseHistory(int delta) {if(activeTab!=null)activeTab.traverseHistory(delta);}
+    private void reloadPage(){if(activeTab!=null)activeTab.reloadPage();}
+    private void createTab(String address){
+        if(tabs.size()>=MAX_TABS){android.widget.Toast.makeText(this,"Límite de 3 pestañas activas",android.widget.Toast.LENGTH_SHORT).show();return;}
+        BrowserTab tab=new BrowserTab(nextTabId++);
+        tabs.add(tab);activateTab(tab);
+        tab.surfaceView.post(()->{if(tab.closed)return;if(isSafeHttpAddress(address))tab.loadAddress(address);else tab.loadBundledAuroraFixture();});
+    }
+    private void activateTab(BrowserTab tab){
+        if(activeTab==tab||tab.closed)return;
+        hideKeyboard();
+        if(activeTab!=null){
+            activeTab.devTools.setHostActive(false);
+            activeTab.pageLoader.setFrameSchedulingEnabled(false);
+            tabHost.removeView(activeTab.root);
+        }
+        activeTab=tab;
+        surfaceView=tab.surfaceView;pageLoader=tab.pageLoader;devTools=tab.devTools;viewportFrame=tab.viewportFrame;
+        tabHost.addView(tab.root,new FrameLayout.LayoutParams(-1,-1));
+        addressField.setText(tab.address);
+        AuroraErrorDetails.status(statusView,tab.status);
+        surfaceCaption.setText(tab.caption);
+        tab.pageLoader.setFrameSchedulingEnabled(resumed);
+        tab.devTools.setHostActive(resumed);
+        refreshHistoryControls();
+    }
+    private void closeTab(BrowserTab tab){
+        int index=tabs.indexOf(tab);if(index<0)return;
+        if(activeTab==tab){hideKeyboard();tab.pageLoader.setFrameSchedulingEnabled(false);tabHost.removeView(tab.root);activeTab=null;surfaceView=null;pageLoader=null;devTools=null;viewportFrame=null;}
+        tabs.remove(tab);tab.dispose();
+        if(activeTab==null){if(tabs.isEmpty())createTab("");else activateTab(tabs.get(Math.min(index,tabs.size()-1)));}
+        showTabPanel();
+    }
+    private void hideTabPanel(){if(tabPanel!=null){shell.removeView(tabPanel);tabPanel=null;}}
+    private void showTabPanel(){
+        hideTabPanel();setChromeVisible(false);
+        tabPanel=new LinearLayout(this);tabPanel.setOrientation(LinearLayout.VERTICAL);
+        tabPanel.setBackgroundColor(AuroraTheme.PANEL);tabPanel.setElevation(dp(20));tabPanel.setClickable(true);
+        tabPanel.setPadding(dp(8),dp(8),dp(8),dp(8));tabPanel.setContentDescription("Browser tabs panel");
+        Button close=chromeButton("×","Close browser tabs",v->hideTabPanel());
+        tabPanel.addView(close,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        Button add=chromeButton("+ Nueva pestaña","New browser tab",v->{createTab("");hideTabPanel();});
+        add.setEnabled(tabs.size()<MAX_TABS);
+        tabPanel.addView(add,new LinearLayout.LayoutParams(-1,dp(48)));
+        for(BrowserTab tab:tabs){
+            LinearLayout row=new LinearLayout(this);
+            Button open=chromeButton(tab.title(),"Select browser tab "+tab.id,v->{activateTab(tab);hideTabPanel();});
+            open.setSingleLine(true);open.setEllipsize(TextUtils.TruncateAt.END);open.setSelected(tab==activeTab);
+            if(tab==activeTab)open.setBackgroundTintList(android.content.res.ColorStateList.valueOf(AuroraTheme.SELECTED));
+            row.addView(open,new LinearLayout.LayoutParams(0,dp(52),1));
+            row.addView(chromeButton("×","Close browser tab "+tab.id,v->closeTab(tab)),new LinearLayout.LayoutParams(dp(48),dp(52)));
+            tabPanel.addView(row);
+        }
+        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(Math.min(dp(272),Math.max(dp(180),shell.getWidth()-dp(48))),-1,Gravity.START);
+        shell.addView(tabPanel,params);
+    }
+    @Override public void onBackPressed(){
+        if(tabPanel!=null){hideTabPanel();return;}
+        if(chromePanel!=null&&chromePanel.isShown()){setChromeVisible(false);return;}
+        if(devTools!=null&&devTools.isVisible()){devTools.hide();return;}
+        if(activeTab!=null&&activeTab.historyIndex>0){traverseHistory(-1);return;}
+        super.onBackPressed();
+    }
+    @Override public boolean onKeyDown(int keyCode,android.view.KeyEvent event){
+        if(keyCode==android.view.KeyEvent.KEYCODE_ESCAPE && (tabPanel!=null || chromePanel.isShown())){
+            if(tabPanel!=null)hideTabPanel();else setChromeVisible(false);return true;
+        }
+        return super.onKeyDown(keyCode,event);
+    }
+    /** Anchored, keyboard-accessible native list behind the three-dot overflow. */
+    private void showScreenMenu(View anchor) {
+        if (screenMenu != null) screenMenu.dismiss();
+        final ListPopupWindow menu = new ListPopupWindow(this);
+        screenMenu = menu;
+        menu.setAnchorView(anchor);
+        menu.setDropDownGravity(Gravity.END);
+        menu.setWidth(dp(208));
+        menu.setModal(true);
+        menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
+        menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
+        menu.setOnDismissListener(() -> {
+            Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
+            if (screenMenu == menu) screenMenu = null;
+        });
+        menu.setOnItemClickListener((parent, view, position, id) -> {
+            // Menu entries are fixed public labels, not document content.
+            Log.i(LOG_TAG, "AURORA_SCREEN_MENU_SELECTED " + position + " " + parent.getItemAtPosition(position));
+            menu.dismiss();
+            if (position == 0) { setChromeVisible(false);startActivity(new Intent(this, ComparisonActivity.class)); }
+            else if (position == 1) {setChromeVisible(false); startActivity(new Intent(this, LabActivity.class));}
+            else if (position == 2 && devTools != null) {setChromeVisible(false);devTools.toggle();}
+            else if (position == 3 && viewportFrame != null) {viewportFrame.toggleBubbleEnabled();setChromeVisible(false);}
+            else if (position == 4 && updates != null) {
+                String version="Aurora";
+                try {version+=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+                new android.app.AlertDialog.Builder(this).setTitle("Versiones").setMessage(version)
+                    .setPositiveButton("Buscar actualizaciones",(dialog,which)->updates.check(true))
+                    .setNegativeButton("Cerrar",null).show();
+            }
+        });
+        menu.show();
+        if (menu.getListView() != null) {
+            android.widget.ListView list = menu.getListView();
+            list.setContentDescription("Aurora screen choices");
+            list.setOnTouchListener((view, event) -> {
+                int action = event.getActionMasked();
+                if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_UP
+                        || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    int position = list.pointToPosition((int) event.getX(), (int) event.getY());
+                    Log.d(LOG_TAG, "AURORA_SCREEN_MENU_TOUCH action=" + action + " position=" + position
+                            + " x=" + event.getX() + " y=" + event.getY() + " focus=" + list.hasWindowFocus());
+                }
+                return false; // Stock ListView performs selection and click handling.
+            });
+            list.post(() -> {
+                int[] screen = new int[2]; list.getLocationOnScreen(screen);
+                Log.d(LOG_TAG, "AURORA_SCREEN_MENU_SHOWN x=" + screen[0] + " y=" + screen[1]
+                        + " width=" + list.getWidth() + " height=" + list.getHeight()
+                        + " focus=" + list.hasWindowFocus());
+            });
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putString("address", activeTab==null?"":activeTab.address);
+        super.onSaveInstanceState(outState);
+    }
+
+    private void requestNavigation() {
+        String candidate = addressField.getText().toString().trim();
+        if (candidate.isEmpty()) {
+            AuroraErrorDetails.status(statusView,"Enter an HTTP or HTTPS address.");
+            return;
+        }
+
+        if (!candidate.matches("(?i)^https?://.*")) candidate = "https://" + candidate;
+        Uri uri = Uri.parse(candidate);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || host == null || host.isEmpty()
+                || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+                || uri.getUserInfo() != null) {
+            AuroraErrorDetails.status(statusView,"Only valid HTTP or HTTPS addresses without user-info are accepted.");
+            return;
+        }
+
+        String normalized = uri.normalizeScheme().toString();
+        hideKeyboard();
+        setChromeVisible(false);
+        if(activeTab!=null)activeTab.loadAddress(normalized);
+    }
+
+    private static boolean isSafeHttpAddress(String address) {
+        if (address == null || address.trim().isEmpty()) return false;
+        Uri uri = Uri.parse(address.trim());
+        String scheme = uri.getScheme();
+        return uri.getHost() != null && !uri.getHost().isEmpty() && uri.getUserInfo() == null
+                && scheme != null
+                && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"));
+    }
+
+    private void hideKeyboard() {
+        View focused = getCurrentFocus();
+        if (focused == null) return;
+        InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) manager.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+        focused.clearFocus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();resumed=true;
+        if(updates!=null)updates.onResume();
+        if (devTools != null) devTools.setHostActive(true);
+        if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(true);
+    }
+
+    @Override
+    protected void onPause() {
+        resumed=false;hideTabPanel();
+        if(updates!=null)updates.onPause();
+        if (devTools != null) devTools.setHostActive(false);
+        if (screenMenu != null) screenMenu.dismiss();
+        if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(false);
+        super.onPause();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if(updates!=null)updates.close();
+        if (screenMenu != null) screenMenu.dismiss();
+        for(BrowserTab tab:tabs)tab.dispose();tabs.clear();
+        super.onDestroy();
+    }
+    private final class BrowserTab {
+        final long id;
+        final LinearLayout root;
+        private AuroraSurfaceView surfaceView;
+        private AuroraNativePageLoader pageLoader;
+        private AuroraDevTools devTools;
+        private AuroraViewportFrame viewportFrame;
+        private final ArrayList<String> history=new ArrayList<>();
+        private int historyIndex=-1;
+        private boolean historyTraversal,closed,showKeyboardAfterTap;
+        private String address="",status="Loading Aurora",caption="",pageTitle="";
+        private long metadataSerial;private boolean metadataPending,metadataAttempted;
+        BrowserTab(long id){
+            this.id=id;
+            root=new LinearLayout(MainActivity.this);root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackgroundColor(SURFACE);
+        surfaceView = new AuroraSurfaceView(MainActivity.this);
+        surfaceView.setBackgroundColor(Color.WHITE);
+        try {
+            surfaceView.setDisplayListJson(DisplayList.fixtureJson());
+        } catch (org.json.JSONException error) {
+            throw new IllegalStateException("Bundled surface fixture is invalid", error);
+        }
+        LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+
+        viewportFrame = new AuroraViewportFrame(MainActivity.this,surfaceView);
+        root.addView(viewportFrame,surfaceParams);
+
+
+        pageLoader = new AuroraNativePageLoader(MainActivity.this);
+        devTools = new AuroraDevTools(MainActivity.this, surfaceView, pageLoader);
         devTools.attachBubble(viewportFrame);
         root.addView(devTools.view, new LinearLayout.LayoutParams(-1,0,0.9f));
         surfaceView.setViewportListener((widthCssPx, heightCssPx, density) -> {
-            if (pageLoader != null && widthCssPx > 0 && heightCssPx > 0) {
+            if (!closed && pageLoader != null && widthCssPx > 0 && heightCssPx > 0) {
                 pageLoader.setViewport(widthCssPx, heightCssPx, viewportCallback());
             }
         });
@@ -204,9 +443,9 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onTap(float xCssPx, float yCssPx) {
-                inputTapCount++;
-                lastInputTapX = xCssPx;
-                lastInputTapY = yCssPx;
+                MainActivity.this.inputTapCount++;
+                MainActivity.this.lastInputTapX = xCssPx;
+                MainActivity.this.lastInputTapY = yCssPx;
                 if (pageLoader != null) {
                     showKeyboardAfterTap = true;
                     pageLoader.tapAt(xCssPx, yCssPx, tapCallback());
@@ -243,106 +482,62 @@ public final class MainActivity extends Activity {
                 if (pageLoader != null) pageLoader.dispatchKey(key, code, inputCallback());
             }
         });
-        surfaceView.post(() -> {
-            if (isSafeHttpAddress(restoredAddress)) loadAddress(Uri.parse(restoredAddress).normalizeScheme().toString());
-            else loadBundledAuroraFixture();
-        });
-    }
 
-    private Button chromeButton(String text,String description,View.OnClickListener action) {
-        Button button=new Button(this);
-        button.setText(text); button.setAllCaps(false); button.setTextColor(INK);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(AuroraTheme.PANEL_2));
-        button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
-        button.setContentDescription(description);button.setOnClickListener(action);
-        return button;
-    }
-    private void setChromeVisible(boolean visible) {
-        if(!visible && chromePanel.hasFocus())hideKeyboard();
-        chromePanel.setVisibility(visible?View.VISIBLE:View.GONE);
-        chromeToggle.setContentDescription(visible?"Close browser controls":"Open browser controls");
-        chromeToggle.setText(visible?"×":"☰");
-    }
-    private void refreshHistoryControls() {
-        historyBack.setEnabled(historyIndex>0);
-        historyForward.setEnabled(historyIndex>=0&&historyIndex<history.size()-1);
-    }
-    private void traverseHistory(int delta) {
-        int target=historyIndex+delta;
-        if(target<0||target>=history.size())return;
-        historyIndex=target;historyTraversal=true;
-        loadAddress(history.get(target));refreshHistoryControls();
-    }
-    private void reloadPage(){
-        if(historyIndex<0)loadBundledAuroraFixture();
-        else {historyTraversal=true;loadAddress(history.get(historyIndex));}
-    }
-    @Override public void onBackPressed(){
-        if(chromePanel!=null&&chromePanel.isShown()){setChromeVisible(false);return;}
-        if(devTools!=null&&devTools.isVisible()){devTools.hide();return;}
-        if(historyIndex>0){traverseHistory(-1);return;}
-        super.onBackPressed();
-    }
-    /** Anchored, keyboard-accessible native list behind the three-dot overflow. */
-    private void showScreenMenu(View anchor) {
-        if (screenMenu != null) screenMenu.dismiss();
-        final ListPopupWindow menu = new ListPopupWindow(this);
-        screenMenu = menu;
-        menu.setAnchorView(anchor);
-        menu.setDropDownGravity(Gravity.END);
-        menu.setWidth(dp(208));
-        menu.setModal(true);
-        menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
-        menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
-        menu.setOnDismissListener(() -> {
-            Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
-            if (screenMenu == menu) screenMenu = null;
-        });
-        menu.setOnItemClickListener((parent, view, position, id) -> {
-            // Menu entries are fixed public labels, not document content.
-            Log.i(LOG_TAG, "AURORA_SCREEN_MENU_SELECTED " + position + " " + parent.getItemAtPosition(position));
-            menu.dismiss();
-            if (position == 0) { setChromeVisible(false);startActivity(new Intent(this, ComparisonActivity.class)); }
-            else if (position == 1) {setChromeVisible(false); startActivity(new Intent(this, LabActivity.class));}
-            else if (position == 2 && devTools != null) {setChromeVisible(false);devTools.toggle();}
-            else if (position == 3 && viewportFrame != null) viewportFrame.toggleBubbleEnabled();
-            else if (position == 4 && updates != null) {
-                String version="Aurora";
-                try {version+=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
-                new android.app.AlertDialog.Builder(this).setTitle("Versiones").setMessage(version)
-                    .setPositiveButton("Buscar actualizaciones",(dialog,which)->updates.check(true))
-                    .setNegativeButton("Cerrar",null).show();
-            }
-        });
-        menu.show();
-        if (menu.getListView() != null) {
-            android.widget.ListView list = menu.getListView();
-            list.setContentDescription("Aurora screen choices");
-            list.setOnTouchListener((view, event) -> {
-                int action = event.getActionMasked();
-                if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_UP
-                        || action == android.view.MotionEvent.ACTION_CANCEL) {
-                    int position = list.pointToPosition((int) event.getX(), (int) event.getY());
-                    Log.d(LOG_TAG, "AURORA_SCREEN_MENU_TOUCH action=" + action + " position=" + position
-                            + " x=" + event.getX() + " y=" + event.getY() + " focus=" + list.hasWindowFocus());
-                }
-                return false; // Stock ListView performs selection and click handling.
-            });
-            list.post(() -> {
-                int[] screen = new int[2]; list.getLocationOnScreen(screen);
-                Log.d(LOG_TAG, "AURORA_SCREEN_MENU_SHOWN x=" + screen[0] + " y=" + screen[1]
-                        + " width=" + list.getWidth() + " height=" + list.getHeight()
-                        + " focus=" + list.hasWindowFocus());
-            });
         }
-    }
-
+        String title(){String host=Uri.parse(address).getHost();return "◈ "+(!pageTitle.isEmpty()?pageTitle:host!=null?host:"Aurora")+" · "+id;}
+        // Read actual document nodes through the existing native inspector.
+        void refreshMetadata(){
+            if(closed||metadataPending||metadataAttempted)return;
+            metadataPending=true;metadataAttempted=true;final long serial=metadataSerial;
+            fetchMetadata(serial,-1,-1,0);
+        }
+        void fetchMetadata(long serial,long generation,long parent,int depth){
+            AuroraNativePageLoader.InspectorCallback cb=new AuroraNativePageLoader.InspectorCallback(){
+                @Override public void onResult(String raw){
+                    if(closed||serial!=metadataSerial)return;
+                    try{
+                        org.json.JSONObject json=new org.json.JSONObject(raw);
+                        long gen=json.getLong("generation");
+                        org.json.JSONArray nodes=json.getJSONArray("nodes");
+                        for(int i=0;i<nodes.length();i++){
+                            org.json.JSONObject node=nodes.getJSONObject(i);
+                            String tag=node.optString("tag");
+                            if("title".equalsIgnoreCase(tag)){
+                                String value=node.optString("text","").trim();
+                                if(!value.isEmpty()){pageTitle=value.substring(0,Math.min(100,value.length()));metadataPending=false;return;}
+                            }
+                        }
+                        for(int i=0;i<nodes.length()&&depth<3;i++){
+                            org.json.JSONObject node=nodes.getJSONObject(i);
+                            String tag=node.optString("tag");
+                            if("html".equalsIgnoreCase(tag)||"head".equalsIgnoreCase(tag)){
+                                fetchMetadata(serial,gen,node.getLong("id"),depth+1);return;
+                            }
+                        }
+                    }catch(org.json.JSONException ignored){}
+                    metadataPending=false;
+                }
+                @Override public void onError(String message){if(serial==metadataSerial)metadataPending=false;}
+            };
+            if(parent<0)pageLoader.inspectRoot(cb);else pageLoader.inspectChildren(generation,parent,0,cb);
+        }
+        void setStatus(String value){status=value;if(activeTab==this)AuroraErrorDetails.status(statusView,value);}
+        void setCaption(String value){caption=value;if(activeTab==this)surfaceCaption.setText(value);}
+        void traverseHistory(int delta){int target=historyIndex+delta;if(target<0||target>=history.size())return;
+            historyIndex=target;historyTraversal=true;String dest=history.get(target);
+            if(dest.isEmpty()){historyTraversal=false;loadBundledAuroraFixture();}else loadAddress(dest);
+            if(activeTab==this)refreshHistoryControls();}
+        void reloadPage(){if(historyIndex<0||address.isEmpty())loadBundledAuroraFixture();else {historyTraversal=true;loadAddress(address);}}
+        void dispose(){if(closed)return;closed=true;devTools.dispose();pageLoader.close();}
     private void loadBundledAuroraFixture() {
-        if (pageLoader == null || surfaceView == null) return;
+        if (closed) return;
+        metadataSerial++;metadataPending=false;metadataAttempted=false;pageTitle="";
+        address="";if(activeTab==this)addressField.setText("");
+        if(historyIndex<0){history.add("");historyIndex=0;}
+        if(activeTab==this)refreshHistoryControls();
         float width = surfaceView.getCssViewportWidth();
         float height = surfaceView.getCssViewportHeight();
-        AuroraErrorDetails.status(statusView,"Loading the bundled HTML fixture in Aurora…");
+        setStatus("Loading the bundled HTML fixture in Aurora…");
         pageLoader.loadBundledFixture(width, height, new AuroraNativePageLoader.Callback() {
             @Override
             public void onDisplayList(DisplayList displayList) {
@@ -353,15 +548,16 @@ public final class MainActivity extends Activity {
                     String message = error.getMessage() == null
                             ? error.getClass().getSimpleName() : error.getMessage();
                     runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) showRendererFallback(message);
+                        if (!closed && !isFinishing() && !isDestroyed()) showRendererFallback(message);
                     });
                     return;
                 }
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (closed || isFinishing() || isDestroyed()) return;
                     surfaceView.setDisplayList(displayList);
-                    AuroraErrorDetails.status(statusView,"Aurora fixture verified · " + surfaceFixtureResult);
-                    surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
+                    setStatus("Aurora fixture verified · " + surfaceFixtureResult);
+                    setCaption("Page pixels from Aurora commands on native Android Canvas");
+                    refreshMetadata();
                     Log.i(LOG_TAG, "AURORA_ENGINE_RENDER_OK " + report);
                 });
             }
@@ -369,7 +565,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onError(String message) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (closed || isFinishing() || isDestroyed()) return;
                     showRendererFallback(message);
                 });
             }
@@ -382,8 +578,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showStatusError(String label,String message) {
-        setChromeVisible(true);
-        AuroraErrorDetails.error(this,statusView,label,message);
+        status=label+" "+AuroraErrorDetails.sanitize(message);
+        if(activeTab==this){setChromeVisible(true);AuroraErrorDetails.error(MainActivity.this,statusView,label,message);}
         if(devTools!=null)devTools.recordPageError(message);
     }
 
@@ -391,37 +587,7 @@ public final class MainActivity extends Activity {
         String safe=AuroraErrorDetails.sanitize(reason);
         Log.e(LOG_TAG, "AURORA_ENGINE_RENDER_FAILED " + safe.substring(0,Math.min(240,safe.length())));
         showStatusError("Aurora fixture load failed:",reason);
-        surfaceCaption.setText("Showing deterministic Canvas test fixture; no webpage is loaded");
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        outState.putString("address", addressField.getText().toString());
-        super.onSaveInstanceState(outState);
-    }
-
-    private void requestNavigation() {
-        String candidate = addressField.getText().toString().trim();
-        if (candidate.isEmpty()) {
-            AuroraErrorDetails.status(statusView,"Enter an HTTP or HTTPS address.");
-            return;
-        }
-
-        if (!candidate.matches("(?i)^https?://.*")) candidate = "https://" + candidate;
-        Uri uri = Uri.parse(candidate);
-        String scheme = uri.getScheme();
-        String host = uri.getHost();
-        if (scheme == null || host == null || host.isEmpty()
-                || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
-                || uri.getUserInfo() != null) {
-            AuroraErrorDetails.status(statusView,"Only valid HTTP or HTTPS addresses without user-info are accepted.");
-            return;
-        }
-
-        String normalized = uri.normalizeScheme().toString();
-        hideKeyboard();
-        setChromeVisible(false);
-        loadAddress(normalized);
+        setCaption("Showing deterministic Canvas test fixture; no webpage is loaded");
     }
 
     private void loadPageFromLink(String address) {
@@ -430,15 +596,15 @@ public final class MainActivity extends Activity {
         if (uri.getHost() == null || uri.getHost().isEmpty() || uri.getUserInfo() != null
                 || scheme == null
                 || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
-            AuroraErrorDetails.status(statusView,"This link uses an unsupported address.");
+            setStatus("This link uses an unsupported address.");
             return;
         }
         loadAddress(uri.normalizeScheme().toString());
     }
 
     private void loadAddress(String normalized) {
-        if (pageLoader == null || surfaceView == null) {
-            AuroraErrorDetails.status(statusView,"Aurora navigation is not ready yet.");
+        if (closed) {
+            setStatus("Aurora navigation is not ready yet.");
             return;
         }
         if(!historyTraversal){
@@ -448,18 +614,19 @@ public final class MainActivity extends Activity {
                 if(history.size()>64){history.remove(0);historyIndex--;}
             }
         }
-        historyTraversal=false;refreshHistoryControls();
+        historyTraversal=false;if(activeTab==this)refreshHistoryControls();
         showKeyboardAfterTap = false;
-        hideKeyboard();
+        if(activeTab==this)hideKeyboard();
         try {
             surfaceView.setTextInputState("{\"editable\":false}");
         } catch (org.json.JSONException impossible) {
             throw new AssertionError(impossible);
         }
         InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (manager != null) manager.restartInput(surfaceView);
-        addressField.setText(normalized);
-        AuroraErrorDetails.status(statusView,"Loading " + normalized + " with Aurora…");
+        if (manager != null && activeTab==this) manager.restartInput(surfaceView);
+        metadataSerial++;metadataPending=false;metadataAttempted=false;pageTitle="";
+        address=normalized;if(activeTab==this)addressField.setText(normalized);
+        setStatus("Loading " + normalized + " with Aurora…");
         pageLoader.loadAddress(normalized, surfaceView.getCssViewportWidth(),
                 surfaceView.getCssViewportHeight(), navigationCallback(normalized));
     }
@@ -469,17 +636,18 @@ public final class MainActivity extends Activity {
                     @Override
                     public void onDisplayList(DisplayList displayList) {
                         runOnUiThread(() -> {
-                            if (isFinishing() || isDestroyed()) return;
+                            if (closed || isFinishing() || isDestroyed()) return;
                             surfaceView.setDisplayList(displayList);
-                            AuroraErrorDetails.status(statusView,"Aurora rendered " + address);
-                            surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
+                            setStatus("Aurora rendered " + address);
+                            if(pageTitle.isEmpty())refreshMetadata();
+                            setCaption("Page pixels from Aurora commands on native Android Canvas");
                         });
                     }
 
                     @Override
                     public void onError(String message) {
                         runOnUiThread(() -> {
-                            if (isFinishing() || isDestroyed()) return;
+                            if (closed || isFinishing() || isDestroyed()) return;
                             showStatusError("Navigation failed:",message);
                         });
                     }
@@ -516,23 +684,23 @@ public final class MainActivity extends Activity {
             @Override
             public void onDisplayList(DisplayList displayList) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (closed || isFinishing() || isDestroyed()) return;
                     surfaceView.setDisplayList(displayList);
-                    if (completionStatus != null) AuroraErrorDetails.status(statusView,completionStatus);
+                    if (completionStatus != null) setStatus(completionStatus);
                 });
             }
 
             @Override
             public void onError(String message) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (closed || isFinishing() || isDestroyed()) return;
                     showStatusError("Aurora input failed:",message);
                 });
             }
 
             @Override
             public void onNavigationRequested(String address) {
-                lastInputNavigationRequest = address;
+                if(activeTab==BrowserTab.this)lastInputNavigationRequest = address;
                 runOnUiThread(() -> loadPageFromLink(address));
             }
 
@@ -544,9 +712,9 @@ public final class MainActivity extends Activity {
     }
 
     private void updateTextInputState(String json) {
-        lastTextInputState = json;
+        if(activeTab==this)lastTextInputState = json;
         runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed() || surfaceView == null) return;
+            if (closed || isFinishing() || isDestroyed() || surfaceView == null) return;
             boolean wasEditable = surfaceView.isTextInputActive();
             boolean requestedByTap = showKeyboardAfterTap;
             showKeyboardAfterTap = false;
@@ -558,6 +726,7 @@ public final class MainActivity extends Activity {
             }
             boolean editable = surfaceView.isTextInputActive();
             InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if(activeTab!=this)return;
             if (editable && (!wasEditable || requestedByTap)) {
                 surfaceView.requestFocus();
                 if (manager != null) {
@@ -576,7 +745,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onDisplayList(DisplayList displayList) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (closed || isFinishing() || isDestroyed()) return;
                     surfaceView.setDisplayList(displayList);
                 });
             }
@@ -584,57 +753,14 @@ public final class MainActivity extends Activity {
             @Override
             public void onError(String message) {
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (closed || isFinishing() || isDestroyed()) return;
                     showStatusError("Aurora resize failed:",message);
                 });
             }
         };
     }
 
-    private static boolean isSafeHttpAddress(String address) {
-        if (address == null || address.trim().isEmpty()) return false;
-        Uri uri = Uri.parse(address.trim());
-        String scheme = uri.getScheme();
-        return uri.getHost() != null && !uri.getHost().isEmpty() && uri.getUserInfo() == null
-                && scheme != null
-                && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"));
+
     }
 
-    private void hideKeyboard() {
-        View focused = getCurrentFocus();
-        if (focused == null) return;
-        InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (manager != null) manager.hideSoftInputFromWindow(focused.getWindowToken(), 0);
-        focused.clearFocus();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if(updates!=null)updates.onResume();
-        if (devTools != null) devTools.setHostActive(true);
-        if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(true);
-    }
-
-    @Override
-    protected void onPause() {
-        if(updates!=null)updates.onPause();
-        if (devTools != null) devTools.setHostActive(false);
-        if (screenMenu != null) screenMenu.dismiss();
-        if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(false);
-        super.onPause();
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    @Override
-    protected void onDestroy() {
-        if(updates!=null)updates.close();
-        if (screenMenu != null) screenMenu.dismiss();
-        if (devTools != null) devTools.dispose();
-        if (pageLoader != null) pageLoader.close();
-        super.onDestroy();
-    }
 }

@@ -64,6 +64,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require("AURORA_ANDROID_UPDATE_FIXTURES_OK".equals(updateResult),"Updater security fixture failed");
             result.putString("updater",updateResult);
             phase("update-fixtures-ok");
+            android.graphics.drawable.Drawable launcher=main.getPackageManager().getApplicationIcon(PACKAGE);
+            android.graphics.Bitmap icon=android.graphics.Bitmap.createBitmap(192,192,android.graphics.Bitmap.Config.ARGB_8888);
+            launcher.setBounds(0,0,192,192);launcher.draw(new android.graphics.Canvas(icon));
+            int teal=0,dark=0;
+            for(int y=0;y<192;y++)for(int x=0;x<192;x++){int pixel=icon.getPixel(x,y);if((pixel&0xffffff)==0x101527)dark++;if(android.graphics.Color.green(pixel)>180&&android.graphics.Color.red(pixel)<160&&android.graphics.Color.alpha(pixel)>200)teal++;}
+            require(dark>2000&&teal>500,"Actual Aurora favicon launcher palette");
+            icon.recycle();
+            phase("AURORA_ANDROID_ZEN_ICON_OK");
             final Activity zenOwner=main;
             final View zenSurface=view(main,"Aurora native renderer",View.class);
             require(zenSurface!=null,"Missing native browser viewport");
@@ -83,6 +91,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("devtools-main-ok");
             verifyBubbleMain(main);
             phase("bubble-main-ok");
+            verifyNativeTabs(main);
             lab = openMenu(main, "Lua Playground", PACKAGE + ".LabActivity");
             phase("lab-opened");
             checkDarkAppearance(lab,null,"playground");
@@ -535,6 +544,47 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         throw new AssertionError("Sunny Lua timer did not produce two subsequent distinct geometry frames");
     }
 
+    private void verifyNativeTabs(Activity owner)throws Exception{
+        View first=view(owner,"Aurora native renderer",View.class);
+        waitForSurface(first,"Local HTML fixture",15);
+        int w=first.getWidth(),h=first.getHeight();
+        tapOverflow(owner,"DevTools",PACKAGE+".DevTools");
+        tapView(view(owner,"DevTools Console",Button.class));
+        EditText command=view(owner,"Console command",EditText.class);
+        Button execute=view(owner,"Execute console command",Button.class);
+        android.widget.Spinner lang=view(owner,"Console language",android.widget.Spinner.class);
+        onMainBounded(()->{lang.setSelection(0);command.setText("document.querySelector('h1').textContent='Tab one retained'");execute.performClick();});
+        waitForUi("Native tab mutation completed",execute::isEnabled);
+        tapView(view(owner,"Close Aurora DevTools",Button.class));
+        waitForSurface(first,"Tab one retained",10);
+        tapView(view(owner,"Open browser controls",Button.class));
+        tapView(view(owner,"Open browser tabs",Button.class));
+        require(first.getWidth()==w&&first.getHeight()==h,"Sidebar changed page viewport");
+        checkDarkAppearance(owner,null,"main-tabs");
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        waitForUi("System Back closes browser tabs first",()->view(owner,"Browser tabs panel",View.class)==null);
+        require(first.getWidth()==w&&first.getHeight()==h,"System Back changed viewport");
+        tapView(view(owner,"Open browser controls",Button.class));
+        tapView(view(owner,"Open browser tabs",Button.class));
+        tapView(view(owner,"New browser tab",Button.class));
+        View second=view(owner,"Aurora native renderer",View.class);
+        require(first!=second,"Tab reused first surface");
+        waitForSurface(second,"Local HTML fixture",15);
+        require(!surfaceText(second).contains("Tab one retained"),"Tab state leaked into fresh document");
+        tapView(view(owner,"Open browser controls",Button.class));
+        tapView(view(owner,"Open browser tabs",Button.class));
+        tapView(view(owner,"Select browser tab 1",Button.class));
+        require(view(owner,"Aurora native renderer",View.class)==first,"Tab did not restore same native surface");
+        waitForSurface(first,"Tab one retained",10);
+        tapView(view(owner,"Open browser controls",Button.class));
+        tapView(view(owner,"Open browser tabs",Button.class));
+        tapView(view(owner,"Close browser tab 2",Button.class));
+        require(view(owner,"Close browser tab 2",Button.class)==null,"Closed tab still displayed");
+        tapView(view(owner,"Close browser tabs",Button.class));
+        require(view(owner,"Aurora native renderer",View.class)==first,"Closing background tab replaced active view");
+        memoryPhase("native-tabs-retained-and-closed");
+        phase("AURORA_ANDROID_ZEN_TABS_OK independent native DOM, attached surface identity, close");
+    }
     private Activity openMenu(Activity main, String label, String className) throws Exception {
         ActivityMonitor monitor=addMonitor(className,null,false);
         tapOverflow(main,label,className);

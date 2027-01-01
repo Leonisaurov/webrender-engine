@@ -10,6 +10,7 @@
     <application
         android:allowBackup="false"
         android:label="Aurora Browser Experimental"
+        android:icon="@drawable/aurora_launcher"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
