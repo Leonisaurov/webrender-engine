@@ -1,0 +1,26 @@
+{
+  "sourceSha": "24f4256b18a001dbc33132473a5de23d3473fa65",
+  "sourceTree": "566417c37792346fa46c4fb31723c280da4787ea",
+  "qualificationRuns": [
+    53121472881,
+    53121472853,
+    53121472854
+  ],
+  "android": {
+    "run": 53121472908,
+    "job": 164497492877,
+    "conclusion": "failure",
+    "failure": "AssertionError [ERR_ASSERTION]: raster resources use the Android image decoder destination",
+    "earlyArtifact": 18393538803,
+    "finalArtifact": 18395825274
+  },
+  "browserTestOnly": {
+    "run": 53124459946,
+    "job": 164506873278,
+    "headSha": "1edf79bda908be175e5c6ca123845be92bdc26d7",
+    "artifact": 18394923671
+  },
+  "unsignedApkSha256": "41940c7e8494562c572e9603d4c43d93753b1bbfdfe01692a8c13716f8b2e11b",
+  "signedApkSha256": "c6f9934d608d16079f879ad2d8617996a68f73a3c599b9cd471bcecea532a7d9",
+  "signedApkSize": 4790524
+}
