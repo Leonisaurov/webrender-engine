@@ -823,6 +823,8 @@ function clearActivePage() {
 }
 
 let nebulaProbe = false;
+let textMeasurementProfile:Record<string,number>|null=null;
+let textFixture=0;
 let nebulaFrameId = 0;
 function probeResult(recorder: CanvasRecorder, kind: string, stages: Record<string, number>): string {
   if (nebulaProbe) stages.flatList = recorder.commands.every(command=>!Object.prototype.hasOwnProperty.call(command,'__sourceRecorder')&&!Object.prototype.hasOwnProperty.call(command,'__sourceSnapshot')&&!command.pattern) ? 1 : 0;
@@ -830,6 +832,7 @@ function probeResult(recorder: CanvasRecorder, kind: string, stages: Record<stri
   const commands = recorder.toJSON();
   if (!nebulaProbe || (kind !== 'load' && commands === '[]')) return commands;
   stages.encodeMs = performance.now() - start;
+  if(textMeasurementProfile){Object.assign(stages,textMeasurementProfile);stages.textFixture=textFixture;}
   return JSON.stringify({probe:{id:++nebulaFrameId,kind,...stages},commands});
 }
 function repaintActivePage(operation: string): string {
@@ -925,7 +928,8 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 
 host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string, luaOnly = false): Promise<string> {
-    nebulaProbe = url === 'http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1';
+    textFixture=url==='http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1'?1:url==='http://127.0.0.1:4174/font-rich.html?__aurora_nebula_measure=1'?2:0;
+    nebulaProbe = textFixture!==0;
     const loadStages: Record<string,number> = {};
     let probeStart = 0;
     let loadPhase = 'page reset';
@@ -956,7 +960,8 @@ host.AuroraAndroid = Object.freeze({
     collectStyleGc();
     moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
-    const textBackend = createAndroidTextBackend(nativeTextMeasure);
+    textMeasurementProfile=nebulaProbe?{textJsQueries:0,textJsHits:0,textJsMisses:0,textJsEvictions:0,textJsInvalidations:0,textJsCacheEntries:0,textJsCacheKeyChars:0,textJsPeakEntries:0,textJsPeakKeyChars:0,textJsFallbacks:0,textNativeCalls:0,textNativeFailures:0,textNativeRequestChars:0,textNativeResponseChars:0,textNativeRoundtripMs:0}:null;
+    const textBackend = createAndroidTextBackend(nativeTextMeasure,{profile:textMeasurementProfile??undefined});
     invalidateActiveTextBackend = () => textBackend.invalidateCache();
     const engine = new RenderEngine({
       canvas: recorder.canvas,
