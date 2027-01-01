@@ -1,6 +1,7 @@
 // Diagnostic only. Original Nebula HTML/CSS/SVG bytes from immutable checkout;
 // actual RenderEngine + Android CanvasRecorder, synthetic deterministic host font metrics.
 // No real desktop window, font rasterization, network, or guest scripts.
+import { readSync, writeSync } from 'node:fs';
 import { RenderEngine } from '../../src/engine/engine';
 import { CanvasRecorder, CanvasPath2D } from '../../android/engine/canvas-recorder';
 import { createAndroidTextBackend } from '../../android/engine/text-backend';
@@ -104,6 +105,47 @@ async function run(){
   return {times,geometry:{boxes,commands,documentWidth:engine.documentWidth,documentHeight:engine.documentHeight,resourceCount,imageCount,bytes:list.length}};
  }finally{engine.destroy();}
 }
+// This disposable diagnostic accepts only fixed local fixture commands (no HTML,
+// URL, script or filesystem paths from the caller). Dedicated inherited pipes
+// avoid mixing engine console output with the framed protocol.
+const CAP=2*1024*1024, MAGIC=0x31525541;
+function readExact(fd:number,buf:Uint8Array):boolean{
+ let off=0;while(off<buf.length){const n=readSync(fd,buf,off,buf.length-off,null);if(n===0){if(off!==0)throw new Error('truncated header');return false;}off+=n;}return true;
+}
+function writeExact(fd:number,buf:Uint8Array){
+ let off=0;while(off<buf.length){const n=writeSync(fd,buf,off,buf.length-off,null);if(n<=0)throw new Error('closed output');off+=n;}
+}
+async function ipc(){
+ let previousId=0,renderCount=0;
+ let cache:Uint8Array|null=null;
+ for(let i=0;i<50;i++){
+  const header=new Uint8Array(16);
+  if(!readExact(3,header))return;
+  const d=new DataView(header.buffer),magic=d.getUint32(0,true),id=d.getUint32(4,true),op=d.getUint32(8,true),len=d.getUint32(12,true);
+  if(magic!==MAGIC||id!==previousId+1||len!==0||op<1||op>4)throw new Error('invalid fixed request');
+  previousId=id;
+  const start=performance.now();
+  let payload=new Uint8Array(0);
+  if(op===2){
+   if(++renderCount>10)throw new Error('render count exceeded');
+   const result=await run();
+   cache=new TextEncoder().encode(JSON.stringify(result.geometry));
+   if(cache.length>CAP)throw new Error('response exceeds cap');
+   payload=cache;
+  }else if(op===3){
+   if(!cache)throw new Error('no prior frame');
+   payload=cache;
+  }
+  const elapsed=Math.round((performance.now()-start)*1000);
+  const response=new Uint8Array(20),v=new DataView(response.buffer);
+  v.setUint32(0,MAGIC,true);v.setUint32(4,id,true);v.setUint32(8,0,true);v.setUint32(12,payload.length,true);v.setUint32(16,elapsed,true);
+  writeExact(4,response);writeExact(4,payload);
+  if(op===4)return;
+ }
+ throw new Error('command count exceeded');
+}
+if(host.process.argv.includes('--ipc'))await ipc();
+else {
 const first=await run();
 const times:Times[]=[];
 for(let i=0;i<4;i++){
@@ -112,3 +154,5 @@ for(let i=0;i<4;i++){
  times.push(r.times);
 }
 console.log('BUN_NEBULA_RESULT '+JSON.stringify([{name:'original-nebula-static-960x700',geometry:first.geometry,times}]));
+
+}
