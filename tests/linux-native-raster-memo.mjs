@@ -22,6 +22,8 @@ let a=agree('content-and-source-crop',placements);assert.deepEqual(px(a.png,8,8)
 const large=paint(640,1164,'#07bfa2'),repeat=Array.from({length:24},()=>image(640,1164,large,0,0,128,128));
 let old=run(prior,'repeat-prior',repeat),next=run(candidate,'repeat-candidate',repeat);assert.equal(old.status,1);assert.equal(next.status,0,next.stderr);assert.equal(next.stats.hits,23);assert.equal(next.stats.logicalCharged,23);assert.deepEqual(px(next.png,10,10),[7,191,162,255]);
 const variants=Array.from({length:6},(_,i)=>image(896,896,paint(896,896,'#'+(0xa12110+i).toString(16)),0,0,128,128));let ev=agree('cache-eviction',[...variants,...variants.slice().reverse()]);assert(ev.stats.evictions>0);
+const expensive=image(896,896,[image(640,640,paint(640,640,'#f13220'),0,0,896,896),image(640,640,paint(640,640,'#2468ab'),0,0,896,896),image(640,640,paint(640,640,'#32dd7e'),0,0,896,896)],0,0,128,128);
+const priority=agree('parent-priority',[expensive,...variants,expensive,...variants.slice().reverse()]);assert(priority.stats.logicalCharged>=6,'expensive nested parent should survive cheap cache pressure');
 const many=Array.from({length:17},(_,i)=>image(1024,1024,paint(1024,1024,'#'+(0xbba100+i).toString(16)),0,0,128,128));
 const overcommands=Array.from({length:11},()=>image(4,4,Array.from({length:1000},(_,i)=>({op:i%2?'restore':'save'})),0,0,4,4));
 const underflow=[image(8,8,[{op:'restore'}]),image(8,8,[{op:'restore'}])];

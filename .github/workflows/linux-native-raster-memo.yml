@@ -51,6 +51,7 @@ jobs:
             header="$PWD/linux/native/render_host.h";flags=()
             if [ "$mode" = base ]; then header="$oldtree/linux/native/render_host.h"; fi
             if [ "$mode" = prior ]; then header="$priortree/linux/native/render_host.h"; fi
+            if [ "$mode" = candidate ]; then flags=(-DAURORA_MEMO_FRAME_RESET_TEST=1); fi
             if [ "$mode" = forced ]; then flags=(-DAURORA_BLUR_TEST_TILE_EDGE=128); fi
             cc -std=c11 -O2 -I"$PWD/quickjs-source" $(pkg-config --cflags gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) "-DAURORA_RENDER_HOST=\"$header\"" "${flags[@]}" tests/linux-native-blur-replay.c "$out/candidate/build/quickjs/libqjs.a" $(pkg-config --libs gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) -lm -ldl -pthread -o "$out/replay-$mode"
           done
@@ -59,6 +60,7 @@ jobs:
           set -euxo pipefail
           out="$PWD/artifacts/native-raster-memo"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x1000x24' node tests/linux-native-raster-memo.mjs "$out/replay-prior" "$out/replay-candidate" "$out/reference" | tee "$out/reference.log"
+          AURORA_NATIVE_REPLAY_DIAGNOSTICS=1 GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a "$out/replay-candidate" --frame-reset | tee "$out/frame-reset.log"
       - name: Retain exact prior destination-in mask contract
         run: |
           set -euxo pipefail
