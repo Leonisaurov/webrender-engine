@@ -1,0 +1,123 @@
+name: Android v7 exact original APK magnifier qualification
+on:
+  push:
+    branches: [test/android-v7-magnifier-exact]
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  magnifier-exact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout immutable original product source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 758806603cc9826ff6cc9a7eb9253fdc39f866b5
+          persist-credentials: false
+      - name: Verify exact original product tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "758806603cc9826ff6cc9a7eb9253fdc39f866b5"
+          test "$(git rev-parse HEAD^{tree})" = "f8f978c1ded8dc143dbb27a02f151c47d4c9f762"
+          echo "PRODUCT_SHA=$(git rev-parse HEAD)"
+          echo "PRODUCT_TREE=$(git rev-parse HEAD^{tree})"
+          echo "EVENT_SHA=$GITHUB_SHA"
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 system-images;android-35;google_apis;x86_64"
+
+      - name: Verify and extract exact APKs from original native run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          metadata="$(gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18398022755")"
+          python3 - "$metadata" <<'PY'
+          import json,sys
+          x=json.loads(sys.argv[1]); assert x['workflow_run']['id']==53129409508
+          assert x['workflow_run']['head_sha']=='758806603cc9826ff6cc9a7eb9253fdc39f866b5'
+          assert x['digest']=='sha256:5c6de2696c1fccd16e3ce36eec8ced5e4aa790aa875bd8db263c84806b152090'
+          PY
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18398022755/zip" > "$RUNNER_TEMP/original.zip"
+          echo "5c6de2696c1fccd16e3ce36eec8ced5e4aa790aa875bd8db263c84806b152090  $RUNNER_TEMP/original.zip" | sha256sum --check
+          mkdir -p android/runtime/build/runtime-smoke
+          python3 - "$RUNNER_TEMP/original.zip" <<'PY'
+          import hashlib,sys,zipfile,pathlib
+          out=pathlib.Path('android/runtime/build/runtime-smoke')
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for name,expected in {
+                  'aurora-browser-smoke.apk':'553281e8803e8fa67464776a5a82ec4094b259ce7a103e81b2750a4842347682',
+                  'aurora-runtime-smoke-test.apk':'4ca4b8291f4c114cf2d5ad6b9b34a84953848337fef8d8d1e51ca76c2280939e',
+              }.items():
+                  data=archive.read(name)
+                  actual=hashlib.sha256(data).hexdigest()
+                  assert actual==expected,name
+                  (out/name).write_bytes(data)
+                  print(name,len(data),actual)
+          PY
+          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='7' versionName='0.1.6'"
+          for apk in android/runtime/build/runtime-smoke/*.apk; do
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
+          done
+
+      - name: Enable KVM access
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+
+      - name: Actual local magnifier provenance, click, Next and native IME
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-v7-exact-magnifier
+          emulator-port: 5554
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh magnifier-origin
+
+      - name: Require original actual native marker and screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=android/runtime/build/runtime-smoke
+          grep -Fq AURORA_NATIVE_MAGNIFIER_ORIGIN_FIXED_OK "$out/magnifier-origin-instrumentation.log"
+          grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/magnifier-origin-instrumentation.log"
+          echo 'EXACT_V7_ORIGINAL_APKS_MAGNIFIER_OK'
+
+      - name: Upload exact original APK native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aurora-v7-original-apks-magnifier-evidence
+          path: android/runtime/build/runtime-smoke/
+          if-no-files-found: warn
+          retention-days: 30
