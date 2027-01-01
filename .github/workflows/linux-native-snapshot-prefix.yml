@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 3
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: '1.4.5'
@@ -22,7 +23,7 @@ jobs:
         run: |
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --quiet HEAD^ HEAD -- src/engine android/engine linux/native
+          git diff --quiet 2c369d8fd1a0d12c61e48810cad672eb2aefe465 HEAD -- src/engine android/engine linux/native
           mkdir -p artifacts/native-snapshot-prefix
           bun tests/linux-native-snapshot-prefix.ts artifacts/native-snapshot-prefix | tee artifacts/native-snapshot-prefix/generator.log
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
