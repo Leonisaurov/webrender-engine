@@ -3,7 +3,7 @@ import pw from './cdp.mjs';
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 
-function measureTextDecoration() {
+function measureTextDecoration(hasPreseededStylesheet = false) {
   const inputs = {
     reordered: 'wavy 3px rebeccapurple underline overline',
     combinedLines: 'underline overline line-through',
@@ -78,18 +78,16 @@ function measureTextDecoration() {
   variableResult.invalidAtComputedTime = read(variable);
   variable.remove();
 
-  const sheetHost = document.createElement('div');
-  sheetHost.className = 'deco-sheet'; document.body.appendChild(sheetHost);
-  const sheetText = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }';
+  let sheetHost = null;
   let style = null;
-  if (document.head) {
-    style = document.createElement('style');
-    style.textContent = sheetText;
-    document.head.appendChild(style);
+  if (hasPreseededStylesheet) {
+    sheetHost = document.querySelector('.deco-sheet');
   } else {
-    __ENGINE__.styleSheets.push(__auroraParseCSS(sheetText));
-    __ENGINE__.invalidate('style');
-    __ENGINE__.computeAllStyles();
+    sheetHost = document.createElement('div');
+    sheetHost.className = 'deco-sheet'; document.body.appendChild(sheetHost);
+    style = document.createElement('style');
+    style.textContent = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }';
+    document.head.appendChild(style);
   }
   const stylesheet = read(sheetHost);
   if (style) style.remove(); sheetHost.remove();
@@ -108,8 +106,17 @@ try {
   const auroraPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await auroraPage.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await auroraPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await auroraPage.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const target = engine.document.createElement('div');
+    target.className = 'deco-sheet';
+    engine.document.body.appendChild(target);
+    engine.styleSheets.push(window.__auroraParseCSS('.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }'));
+    engine.invalidate('style');
+    engine.computeAllStyles();
+  });
   const aurora = await auroraPage.evaluate(script => {
-    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${script})}catch(error){return {__guestError:String(error)}}})())`);
+    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${script.replace('})()', '})(true)')})()}catch(error){return {__guestError:String(error)}}})())`);
     if (typeof result !== 'string') throw new Error('Aurora guest returned no JSON');
     return JSON.parse(result);
   }, source);
