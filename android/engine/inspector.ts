@@ -93,9 +93,10 @@ export class AndroidInspector {
     // Current parser's HEAD_ELEMENTS excludes explicit "head": its authored
     // element can be a direct child of the implicit body. Read that actual
     // parsed element as a bounded compatibility fallback, not synthesized HTML.
-    const head = doc.head ??
-      doc.documentElement?.childNodes.slice(0,128).find(isHead) as Element | undefined ??
-      doc.body?.childNodes.slice(0,128).find(isHead) as Element | undefined;
+    const htmlHead = doc.documentElement?.childNodes.slice(0,128).find(isHead) as Element | undefined;
+    const bodyHead = doc.body?.childNodes.slice(0,128).find(isHead) as Element | undefined;
+    const head = doc.head ?? htmlHead ?? bodyHead;
+    const headSource = doc.head ? 'document' : htmlHead ? 'html-child' : bodyHead ? 'body-child' : 'none';
     let title = '';
     let linkCount = 0;
     let base = engine.baseUrl || engine.currentUrl;
@@ -125,7 +126,7 @@ export class AndroidInspector {
         } catch {}
       }
     }
-    return { title: title || cut(doc._title,100).trim(), icons, headFound: !!head, linkCount };
+    return { title: title || cut(doc._title,100).trim(), icons, headFound: !!head, headSource, linkCount };
   }
 
   at(x: number, y: number) {

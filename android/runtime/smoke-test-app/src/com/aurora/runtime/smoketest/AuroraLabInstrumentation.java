@@ -619,10 +619,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 byte[] body;String type;int status=200;
                 if("/red.png".equals(path)){redCount.incrementAndGet();body=red;type="image/png";}
                 else if("/blue.png".equals(path)){blueCount.incrementAndGet();body=blue;type="image/png";}
-                else if("/one".equals(path)||"/two".equals(path)||"/fallback".equals(path)){
-                    String label="/one".equals(path)?"Zen One":"/two".equals(path)?"Zen Two":"Zen Fallback";
-                    String icon="/one".equals(path)?"red.png":"/two".equals(path)?"blue.png":"missing.png";
-                    String html="<!doctype html><html><head><title>"+label+"</title><link rel='icon' href='/"+icon+"'></head><body style='margin:0;font-size:18px'><h1>"+label+"</h1><input id='kept' value='initial'><div style='height:1200px'>Long native page</div></body></html>";
+                else if("/one".equals(path)||"/two".equals(path)||"/fallback".equals(path)||"/implicit".equals(path)){
+                    String label="/one".equals(path)?"Zen One":"/two".equals(path)?"Zen Two":"/implicit".equals(path)?"Zen Implicit":"Zen Fallback";
+                    String icon="/one".equals(path)?"red.png":"/two".equals(path)||"/implicit".equals(path)?"blue.png":"missing.png";
+                    String html="<!doctype html><html>"+("/implicit".equals(path)?"":"<head>")+"<title>"+label+"</title><link rel='icon' href='/"+icon+"'>"+("/implicit".equals(path)?"":"</head>")+"<body style='margin:0;font-size:18px'><h1>"+label+"</h1><input id='kept' value='initial'><div style='height:1200px'>Long native page</div></body></html>";
                     body=html.getBytes(java.nio.charset.StandardCharsets.UTF_8);type="text/html; charset=utf-8";
                 }else{if("/missing.png".equals(path))missing.incrementAndGet();status=404;body=new byte[0];type="text/plain";}
                 java.io.OutputStream out=socket.getOutputStream();
@@ -679,7 +679,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(owner,"Close Aurora DevTools",Button.class));
         waitForUi("Browser DevTools closed",()->!panel.isShown());
     }
-    private void probeNativeMetadata(Activity owner)throws Exception{
+    private org.json.JSONObject probeNativeMetadata(Activity owner)throws Exception{
         Object loader=reflectedField(owner,"pageLoader");
         require(loader!=null,"Active native page loader");
         Class<?> callback=Class.forName(PACKAGE+".AuroraNativePageLoader$InspectorCallback",false,loader.getClass().getClassLoader());
@@ -696,11 +696,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(finished.await(10,java.util.concurrent.TimeUnit.SECONDS),"Native metadata callback did not settle");
         phase("native-tab-metadata-probe:"+response[0]);
         require(response[0]!=null&&response[0].startsWith("onResult:"),"Native metadata bridge error: "+response[0]);
+        return new org.json.JSONObject(response[0].substring("onResult:".length()));
     }
     private void verifyTabFavicons(Activity owner)throws Exception{
         try(ZenLoopback fixture=new ZenLoopback()){
             navigateNative(owner,fixture.url("/one"),"Zen One");
-            probeNativeMetadata(owner);
+            org.json.JSONObject explicit=probeNativeMetadata(owner);
+            require("body-child".equals(explicit.optString("headSource"))&&"Zen One".equals(explicit.optString("title")),"Explicit authored head fallback not actual parser shape: "+explicit);
             evalBrowserState(owner,"(function(){document.getElementById(\'kept\').value=\'retained\';window.scrollTo(0,250);return \'before:\'+document.getElementById(\'kept\').value+\':\'+window.scrollY;})()","before:retained:250");
             openTabs(owner);
             try{waitForUi("Real declared red PNG and actual document title",()->fixture.redCount.get()>0&&faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen One",0xffff3333));}
@@ -725,6 +727,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             openBrowserControls(owner);tapView(view(owner,"Forward in page history",Button.class));
             waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Zen Fallback",10);
             if(view(owner,"Close browser controls",Button.class)!=null)tapView(view(owner,"Close browser controls",Button.class));
+            navigateNative(owner,fixture.url("/implicit"),"Zen Implicit");
+            org.json.JSONObject implicit=probeNativeMetadata(owner);
+            require("document".equals(implicit.optString("headSource"))&&"Zen Implicit".equals(implicit.optString("title")),"Normal implicit head metadata not actual parser document: "+implicit);
+            openTabs(owner);
+            waitForUi("Declared favicon in normal implicit head",()->faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen Implicit",0xff3355ff));
+            tapView(view(owner,"Close browser tabs",Button.class));
             phase("AURORA_ANDROID_ZEN_FAVICONS_OK local HTTP, independent native decoded PNG, form state and scroll retained, missing fallback, real back/forward");
         }
     }
