@@ -35,10 +35,41 @@ jobs:
           node scripts/build-linux-engine.mjs "$PWD/artifacts/bundle/aurora-engine.js"
           cmake -S linux/native -B artifacts/bundle/build -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" -DAURORA_SOURCE_SHA="$GITHUB_SHA" -DAURORA_EMBEDDED_ENGINE="$PWD/artifacts/bundle/aurora-engine.js"
           cmake --build artifacts/bundle/build --target aurora-browser --parallel 2
+      - name: Strict artifact integrity and baseline size
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/bundle"
+          mkdir -p "$out/results"
+          cc -std=c11 -O2 -I"$PWD/quickjs-source" -I"$out/build" -Ilinux/native $(pkg-config --cflags glib-2.0) tests/linux-buildtime-bundle-integrity.c $(pkg-config --libs glib-2.0) -o "$out/integrity"
+          "$out/integrity" "$out/aurora-engine.js" | tee "$out/results/integrity.log"
+          cmake -S linux/native -B "$out/source-build" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" -DAURORA_SOURCE_SHA="$GITHUB_SHA"
+          cmake --build "$out/source-build" --target aurora-browser --parallel 2
+          for mode in build source-build; do cp "$out/$mode/aurora-browser" "$out/$mode.stripped"; strip "$out/$mode.stripped"; gzip -n -c "$out/$mode.stripped" > "$out/$mode.gz"; done
+          wc -c "$out"/*.stripped "$out"/*.gz | tee "$out/results/package-sizes.txt"
       - name: Paired native X11 navigation
         run: |
           set -euxo pipefail
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x900x24' /usr/bin/python3 tests/linux-buildtime-bundle-benchmark.py "$PWD/artifacts/bundle/build/aurora-browser" "$PWD/artifacts/bundle/aurora-engine.js" "$PWD/artifacts/bundle/results"
+      - name: Actual Wayland paired page smoke and exact pixels
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/bundle"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/aurora-bundle-wayland"
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless-backend.so --socket=aurora-bundle --idle-time=0 --log="$out/results/weston.log" &
+          compositor=$!
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory linux/native >"$out/results/http.log" 2>&1 &
+          server=$!
+          trap 'kill "$compositor" "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do test -S "$XDG_RUNTIME_DIR/aurora-bundle" && break; sleep .1; done
+          test -S "$XDG_RUNTIME_DIR/aurora-bundle"
+          for mode in source bytecode; do
+            mkdir -p "$out/results/wayland-$mode"
+            GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-bundle AURORA_NATIVE_BUNDLE_MODE="$mode" "$out/build/aurora-browser" "$out/aurora-engine.js" http://127.0.0.1:8765/fixture.html "$out/results/wayland-$mode" --smoke --no-update-check >"$out/results/wayland-$mode/browser.log" 2>&1
+          done
+          grep 'BUNDLE_EVAL mode=source' "$out/results/wayland-source/browser.log"
+          grep 'BUNDLE_EVAL mode=trusted-bytecode' "$out/results/wayland-bytecode/browser.log"
+          /usr/bin/python3 -c 'from PIL import Image,ImageChops; import sys; a,b=map(lambda p:Image.open(p).convert("RGB"),sys.argv[1:]); assert a.size==b.size and not ImageChops.difference(a,b).getbbox()' "$out/results/wayland-source/frame-001.png" "$out/results/wayland-bytecode/frame-001.png"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

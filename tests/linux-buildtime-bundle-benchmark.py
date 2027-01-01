@@ -72,7 +72,7 @@ def run(mode, path, mismatch=False):
         if text.count("PAGE_TITLE ")<6: raise RuntimeError("page title semantics were not observed six times")
         created=text.count("BUNDLE_PAGE_CONTEXT create=fresh")
         destroyed=text.count("BUNDLE_PAGE_CONTEXT destroy=fresh")
-        teardown_bytes=[int(n) for n in re.findall(r"BUNDLE_PAGE_CONTEXT destroy=fresh runtime_bytes=(\d+)",text)]
+        
         if created<6 or destroyed<6: raise RuntimeError(f"fresh-context lifecycle/teardown not observed: create={created} destroy={destroyed}")
         eval_modes=[row[0] for row in stages]
         if mode=="source" and set(eval_modes)!={"source"}:
@@ -82,13 +82,12 @@ def run(mode, path, mismatch=False):
         images=sorted(ev.glob("frame-*.png"))
         if len(images)!=6: raise RuntimeError(f"missing page pixels: {len(images)}")
         compile_us=0
-        bytecode_bytes=0
+        bytecode_bytes=int(stages[0][4]) if stages else None
         return {"mode":mode,"workload":path[1:],"cold_navigation_ms":samples[0],"warm_navigation_ms":samples[1:],
                 "warm_p50_ms":sorted(samples[1:])[2],"warm_p95_ms":sorted(samples[1:])[-1],"navigation_samples_ms":samples,
                 "stage_samples_us":[int(row[1]) for row in stages],"compile_us":int(stages[0][2]) if stages else None,
                 "cache_compile_us":compile_us,"source_bytes":int(stages[0][3]) if stages else None,"bytecode_bytes":bytecode_bytes,
                 "pss_peak_kib":max(pss) if pss else None,"fresh_contexts":created,"destroyed_contexts_before_close":destroyed,
-                "destroyed_runtime_bytes":teardown_bytes,
                 "pss_final_kib":pss[-1] if pss else None,"process_cpu_ms":cpu_ms,"eval_modes":eval_modes,
                 "clean_shutdown":clean_shutdown,"frames":len(images),"titles_ok":True}
     finally:
