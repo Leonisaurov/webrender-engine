@@ -683,6 +683,64 @@ export class CanvasRecorder {
     this.path.push(segment);
   }
 
+  /**
+   * A rectangle clip can extend beyond the native coordinate contract after
+   * the usual canvas-space transform (notably CSS's one-axis overflow and
+   * text-overflow sentinel rectangles). A clip outside the backing surface
+   * is unobservable. Intersect only one finite convex four-edge polygon with
+   * that surface, preserving winding; never clamp individual vertices or
+   * admit unsupported curved paths to the Java parser.
+   */
+  private boundedClipSegments(segments: PathSegment[]): PathSegment[] {
+    const limit = 1_000_000;
+    const width = this.canvas.width, height = this.canvas.height;
+    if (segments.length !== 5 || segments[0][0] !== 'M' ||
+        segments.slice(1, 4).some(segment => segment[0] !== 'L') ||
+        segments[4][0] !== 'Z' ||
+        segments.slice(0, 4).some(segment => segment.length !== 3) ||
+        !Number.isFinite(width) || !Number.isFinite(height) ||
+        width < 0 || height < 0 || width > limit || height > limit) return segments;
+    let polygon = segments.slice(0, 4).map(segment => [segment[1], segment[2]] as [number, number]);
+    const coordinates = polygon.flat();
+    if (!coordinates.every(Number.isFinite) ||
+        !coordinates.some(value => Math.abs(value) > limit) ||
+        coordinates.some(value => Math.abs(value) > 1_000_000_000)) return segments;
+    // Convexity excludes bowties/concave paths whose winding cannot be
+    // preserved by replacing this one polygon with its intersection.
+    const turns = polygon.map((point, i) => {
+      const next = polygon[(i + 1) % 4], third = polygon[(i + 2) % 4];
+      return (next[0]-point[0])*(third[1]-next[1]) -
+        (next[1]-point[1])*(third[0]-next[0]);
+    });
+    if (turns.every(turn => turn === 0)) return []; // zero-area clip
+    if (!(turns.every(turn => turn > 0) || turns.every(turn => turn < 0))) return segments;
+    const clip = (axis: 0 | 1, bound: number, keepGreater: boolean) => {
+      const output: Array<[number, number]> = [];
+      if (!polygon.length) return;
+      const inside = (point: [number, number]) => keepGreater ? point[axis] >= bound : point[axis] <= bound;
+      let prior = polygon[polygon.length - 1], priorInside = inside(prior);
+      for (const point of polygon) {
+        const pointInside = inside(point);
+        if (pointInside !== priorInside) {
+          const fraction = (bound-prior[axis])/(point[axis]-prior[axis]);
+          const crossed: [number, number] = [prior[0] + (point[0]-prior[0])*fraction,
+            prior[1] + (point[1]-prior[1])*fraction];
+          crossed[axis] = bound;
+          output.push(crossed);
+        }
+        if (pointInside) output.push(point);
+        prior = point; priorInside = pointInside;
+      }
+      polygon = output;
+    };
+    clip(0, 0, true); clip(0, width, false);
+    clip(1, 0, true); clip(1, height, false);
+    // Empty intersection is an empty clip path, not a dropped clip command.
+    if (polygon.length < 3) return [];
+    if (polygon.length > 8 || polygon.some(point => point.some(value => !Number.isFinite(value) || Math.abs(value) > limit))) return segments;
+    return [...polygon.map((point, index): PathSegment => [index === 0 ? 'M' : 'L', point[0], point[1]]), ['Z']];
+  }
+
   private emitLine(x1: number, y1: number, x2: number, y2: number) {
     this.append({ op: 'line', x1, y1, x2, y2,
       color: this.color(this.state.strokeStyle), gradient: this.gradient(this.state.strokeStyle),
@@ -882,7 +940,7 @@ export class CanvasRecorder {
       clip(pathOrRule: any = 'nonzero', rawRule?: string) {
         const path = pathFromArgument(pathOrRule);
         const rule = path ? rawRule : pathOrRule;
-        const segments = visiblePath(path);
+        const segments = recorder.boundedClipSegments(visiblePath(path));
         recorder.append({ op: 'clip', segments,
           fillRule: rule === 'evenodd' ? 'evenodd' : 'nonzero' });
         recorder.state.clipActive = true;
