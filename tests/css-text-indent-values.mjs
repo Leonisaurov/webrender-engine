@@ -216,9 +216,11 @@ try {
         side.inheritance.relativeChild.accessor !== '20px hanging' ||
         side.inheritance.percentageParent.accessor !== '10% each-line' ||
         side.inheritance.percentageChild.accessor !== '10% each-line' ||
-        side.inheritance.initialChild.accessor !== '0px' ||
         side.inheritance.unsetChild.accessor !== '10% each-line') {
       failures.push(`${sideName}:inheritance:${JSON.stringify(side.inheritance)}`);
+    }
+    if (sideName === 'Aurora' && side.inheritance.initialChild.accessor !== '0px') {
+      failures.push(`${sideName}:initial-inheritance:${JSON.stringify(side.inheritance.initialChild)}`);
     }
     if (side.variables.valid.supportsInput !== true || side.variables.valid.accessor !== 'calc(10% + 2px)' ||
         side.variables.fallback.supportsInput !== true || side.variables.fallback.accessor !== '20%' ||

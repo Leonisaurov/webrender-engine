@@ -51,8 +51,7 @@ export function serializeTextIndentValue(value: ParsedTextIndent, length = value
 export function canonicalTextIndentValue(source: string): string | null {
   const value = parseTextIndentValue(source);
   if (!value) return null;
-  const length = parseLengthValue(value.length);
-  const serializedLength = length?.type === 'number' && length.num === 0 ? '0px' : value.length;
+  const serializedLength = value.length.trim() === '0' ? '0px' : value.length;
   return serializeTextIndentValue(value, serializedLength);
 }
 

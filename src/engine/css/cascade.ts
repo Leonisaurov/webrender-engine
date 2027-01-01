@@ -1820,7 +1820,7 @@ export class StyleEngine {
       const node = parseLengthValue(parsed.length);
       if (!node) return value;
       let length = parsed.length;
-      if (node.type === 'number' && node.num === 0) {
+      if ((node.type === 'number' || node.type === 'length') && node.num === 0) {
         length = '0px';
       } else if (node.type === 'length' && node.unit !== 'px') {
         const px = resolveLength(node, ctx);

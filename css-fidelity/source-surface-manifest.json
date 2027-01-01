@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "f0c59ea160bd1317976f7a870f3f58b940e1e7cf114adf140ed8e42257df978d",
+  "sourceDigest": "ad2a395eccf4e5efe84ba2d02a7f06b8f3b151db2e20a361b236c971cfc278b4",
   "groups": [
     {
       "id": "property-registry",
@@ -15,8 +15,8 @@
         },
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "df8d4222972f24a13d283a4a488efa9ea93bf44393b291b4861790da2ba17bd2",
-          "bytes": 156469
+          "sha256": "877642457fde3b31750ae81369b2bbb2f24ccb595c989027bf1d264906b0431d",
+          "bytes": 156497
         },
         {
           "path": "src/engine/css/font-shorthand.ts",
@@ -40,8 +40,8 @@
         },
         {
           "path": "src/engine/css/text-indent.ts",
-          "sha256": "9486d80830085eac089f2f0a6769817d6e48d4302a941f3f93884a5387368d1f",
-          "bytes": 2172
+          "sha256": "86e200153487c35fb1b1a377785998fcfdc3d656ab9af022c80bb04ac330b4b9",
+          "bytes": 2105
         },
         {
           "path": "src/engine/css/uasheet.ts",
@@ -54,7 +54,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "279643588519b831ec90d2669ae630edc13b3d874827d64af7b1a82a74760805"
+      "fingerprint": "919985cc9903ed1d10bac00b353076650589e248aa007f4d623362dd87db8bd3"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -163,8 +163,8 @@
         },
         {
           "path": "src/engine/css/text-indent.ts",
-          "sha256": "9486d80830085eac089f2f0a6769817d6e48d4302a941f3f93884a5387368d1f",
-          "bytes": 2172
+          "sha256": "86e200153487c35fb1b1a377785998fcfdc3d656ab9af022c80bb04ac330b4b9",
+          "bytes": 2105
         },
         {
           "path": "src/engine/css/values.ts",
@@ -172,7 +172,7 @@
           "bytes": 131706
         }
       ],
-      "fingerprint": "ea9aad04067698b589dd3c71a2a92b59e24441a2308ae1997e2a59e4b632faf8"
+      "fingerprint": "969a06900fd2f7beee4fe33d9da66ab94e5f4fed2560b2b2e080a6badbc33716"
     },
     {
       "id": "cssom-registration-exposure",
