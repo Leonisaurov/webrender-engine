@@ -16,6 +16,35 @@ import (
 	"time"
 )
 
+// A paired in-memory transport for the upstream framing tests. This
+// fixture preserves message boundaries, copies bytes, and shares a single
+// cancellation channel; it is not built into the production WASM.
+type extremoMemoria struct {
+	entrada chan []byte
+	salida chan []byte
+	cerrada chan struct{}
+	unaVez *sync.Once
+}
+func nuevoParMemoria() (*extremoMemoria,*extremoMemoria) {
+	a,b:=make(chan []byte,64),make(chan []byte,64)
+	cerrada,unaVez:=make(chan struct{}),&sync.Once{}
+	return &extremoMemoria{a,b,cerrada,unaVez},&extremoMemoria{b,a,cerrada,unaVez}
+}
+func (e *extremoMemoria) Enviar(b []byte) error {
+	select {case <-e.cerrada:return net.ErrClosed; default:}
+	select {case e.salida<-append([]byte(nil),b...):return nil;case <-e.cerrada:return net.ErrClosed}
+}
+func (e *extremoMemoria) Recibir() ([]byte,error) {
+	select {case b:=<-e.entrada:return b,nil;default:}
+	select {case b:=<-e.entrada:return b,nil;case <-e.cerrada:
+		select {case b:=<-e.entrada:return b,nil;default:return nil,net.ErrClosed}
+	}
+}
+func (e *extremoMemoria) Cerrar() error {
+	e.unaVez.Do(func(){close(e.cerrada)})
+	return nil
+}
+
 func TestWISPCodificarYDecodificar(t *testing.T) {
 	casos := []struct {
 		nombre string
