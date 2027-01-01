@@ -336,9 +336,9 @@ export class CanvasRecorder {
     return json;
   }
 
-  private validateNestedLimits(): void {
+  private validateNestedLimits(snapshotStack?: number): { serializedBytes: number; totalCommands: number; openSaves: number } {
     const path = new Set<object>();
-    let totalCommands = 0;
+    let totalCommands = 0, openSaves = 0;
     const measure = (node: { commands: Array<Record<string, unknown>> }, depth: number): number => {
       if (depth > CanvasRecorder.MAX_NESTED_DEPTH) {
         throw new Error(`Android display-list nesting exceeds ${CanvasRecorder.MAX_NESTED_DEPTH} layers`);
@@ -349,9 +349,13 @@ export class CanvasRecorder {
       if (totalCommands > CanvasRecorder.MAX_COMMANDS) {
         throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands across layers`);
       }
-      let serializedBytes = 2;
+      let serializedBytes = 2, saveDepth = 0;
       for (let index = 0; index < node.commands.length; index++) {
         const command = node.commands[index];
+        if (snapshotStack !== undefined) {
+          if (command.op === 'save' && ++saveDepth > CanvasRecorder.MAX_SAVE_DEPTH) throw new Error('Android snapshot save stack exceeds limit');
+          if (command.op === 'restore' && --saveDepth < 0) throw new Error('Android snapshot restore underflow');
+        }
         const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
         const pattern = command.pattern as CanvasPatternLike | undefined;
         const { __sourceRecorder: _recorder, __sourceSnapshot: _snapshot, ...serializableCommand } = command as any;
@@ -367,10 +371,17 @@ export class CanvasRecorder {
           throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
         }
       }
+      if (snapshotStack !== undefined) {
+        if (depth === 0) {
+          if (saveDepth !== snapshotStack) throw new Error('Android snapshot save stack disagrees with recorded prefix');
+          openSaves = saveDepth;
+        } else if (saveDepth !== 0) throw new Error('Android retained snapshot has unbalanced save stack');
+      }
       path.delete(node);
       return serializedBytes;
     };
-    measure(this, 0);
+    const serializedBytes = measure(this, 0);
+    return { serializedBytes, totalCommands, openSaves };
   }
 
   private static readonly recorders = new WeakMap<object, CanvasRecorder>();
@@ -408,7 +419,18 @@ export class CanvasRecorder {
 
   private snapshotForImage(): CanvasSnapshot {
     if (this.cachedSnapshot && this.cachedSnapshotVersion === this.mutationVersion) return this.cachedSnapshot;
-    this.validateNestedLimits(); // Check bounds before retaining a snapshot.
+    // Canvas-to-canvas drawImage captures the already-painted pixels even
+    // while the source is inside save()/clip()/transform() scopes. A retained
+    // immutable replay list represents that prefix, not the live context.
+    // Validate the recorded prefix against the actual source stack first;
+    // a resetCommands()/restore underflow is malformed and stays rejected.
+    const measured = this.validateNestedLimits(this.stack.length);
+    const restore = { op: 'restore' };
+    const restoreBytes = measured.openSaves * (1 + CanvasRecorder.utf8ByteLength(JSON.stringify(restore)));
+    const serializedBytes = Math.max(this.serializedBytes, measured.serializedBytes) + restoreBytes;
+    const totalCommands = Math.max(this.totalCommands, measured.totalCommands) + measured.openSaves;
+    if (serializedBytes > CanvasRecorder.MAX_SERIALIZED_BYTES) throw new Error('Android retained snapshot exceeds the 1 MiB serialization limit');
+    if (totalCommands > CanvasRecorder.MAX_COMMANDS) throw new Error('Android retained snapshot exceeds command limit');
     const commands = this.commands.map((command) => {
       const cloned = { ...command };
       const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
@@ -416,9 +438,14 @@ export class CanvasRecorder {
       if (source) (cloned as any).__sourceSnapshot = source;
       return cloned;
     });
+    // Close only the immutable copy. A restore at the end changes drawing
+    // state, never pixels, and a nested native surface owns its own context.
+    // Do not unwind the source's live stack, append to its command list, or
+    // weaken top-level/native replay validation.
+    for (let i = 0; i < measured.openSaves; i++) commands.push({ ...restore });
     const snapshot: CanvasSnapshot = {
       width: Number(this.canvas.width), height: Number(this.canvas.height), originClean: this.originClean, commands,
-      serializedBytes: this.serializedBytes, totalCommands: this.totalCommands,
+      serializedBytes, totalCommands,
     };
     this.cachedSnapshot = snapshot;
     this.cachedSnapshotVersion = this.mutationVersion;
