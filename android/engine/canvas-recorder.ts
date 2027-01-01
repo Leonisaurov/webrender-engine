@@ -312,6 +312,9 @@ export class CanvasRecorder {
   }
 
   toJSON(): string {
+    const combined = this.serializeValidatedList();
+    if (combined !== null) return combined;
+    // Preserve the legacy projection for nonstandard command shapes.
     this.validateNestedLimits();
     const project = (commands: Array<Record<string, unknown>>): Array<Record<string, unknown>> =>
       commands.map((command) => {
@@ -334,6 +337,82 @@ export class CanvasRecorder {
     const json = JSON.stringify(project(this.commands));
     if (CanvasRecorder.utf8ByteLength(json) > CanvasRecorder.MAX_SERIALIZED_BYTES) throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
     return json;
+  }
+
+  /** Reuse the validation serialization for actual command snapshots instead
+   * of traversing/stringifying every flat nested command a second time.
+   * Keep the original aggregate measure (including nested edge overhead),
+   * path/depth/count caps and the final actual UTF-8 byte check. */
+  private serializeValidatedList(): string | null {
+    const path = new Set<object>();
+    let totalCommands = 0;
+    const owns = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
+    const ordinary = (object: object) => Object.getPrototypeOf(object) === Object.prototype && !owns(object,'toJSON') && !owns(object,'__proto__');
+    const appendCommands = (base: string, children: string) => base.slice(0,-1) + (base.length===2?'':',') + '"commands":' + children + '}';
+    const edgeBytes = CanvasRecorder.utf8ByteLength(',"commands":');
+    const serialize = (node: { commands: Array<Record<string, unknown>> }, depth: number): { json: string; bytes: number } | null => {
+      if (depth > CanvasRecorder.MAX_NESTED_DEPTH) throw new Error(`Android display-list nesting exceeds ${CanvasRecorder.MAX_NESTED_DEPTH} layers`);
+      if (path.has(node)) throw new Error('Android display list contains a cyclic offscreen canvas');
+      path.add(node);
+      totalCommands += node.commands.length;
+      if (totalCommands > CanvasRecorder.MAX_COMMANDS) throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands across layers`);
+      const parts: string[] = [];
+      let bytes = 2;
+      for (const command of node.commands) {
+        // Exotic shapes were never emitted by CanvasRecorder itself; leave
+        // their legacy projection/validation behavior untouched.
+        if (!ordinary(command)) return null;
+        const source = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
+        const pattern = command.pattern as CanvasPatternLike | undefined;
+        if ((source && owns(command,'commands')) ||
+            (pattern && (typeof pattern !== 'object' || !ordinary(pattern) || owns(pattern,'commands')))) return null;
+        const { __sourceRecorder: _recorder, __sourceSnapshot: _snapshot, ...base } = command as any;
+        let projectedPattern: Record<string,unknown> | undefined;
+        if (pattern) {
+          const { __sourceSnapshot: _patternSnapshot, setTransform: _setTransform, kind: _kind, ...fields } = pattern as any;
+          projectedPattern = fields;
+          // Match the original conservative validation: only sanitize a
+          // nested pattern for the aggregate measured byte count.
+          if (pattern.__sourceSnapshot) base.pattern = fields;
+        }
+        const baseJson = JSON.stringify(base);
+        bytes += (parts.length ? 1 : 0) + CanvasRecorder.utf8ByteLength(baseJson);
+        let sourceJson: string | null = null;
+        let patternJson: string | null = null;
+        if (source) {
+          const nested = serialize(source,depth+1);
+          if (nested === null) return null;
+          bytes += edgeBytes + nested.bytes;
+          sourceJson=nested.json;
+        }
+        if (pattern?.__sourceSnapshot) {
+          const nested = serialize(pattern.__sourceSnapshot,depth+1);
+          if (nested === null) return null;
+          bytes += edgeBytes + nested.bytes;
+          patternJson=appendCommands(JSON.stringify(projectedPattern),nested.json);
+        } else if (projectedPattern) patternJson=JSON.stringify(projectedPattern);
+        if (bytes > CanvasRecorder.MAX_SERIALIZED_BYTES) throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
+        let output=baseJson;
+        if (patternJson !== null) {
+          // The legacy projection keeps the original key position. Only
+          // wrapper fields are serialized again here, never nested payloads.
+          const fields: string[] = [];
+          for (const [key,value] of Object.entries(base)) {
+            const encoded = key === 'pattern' ? patternJson : JSON.stringify(value);
+            if (encoded !== undefined) fields.push(JSON.stringify(key)+':'+encoded);
+          }
+          output='{'+fields.join(',')+'}';
+        }
+        if (sourceJson !== null) output=appendCommands(output,sourceJson);
+        parts.push(output);
+      }
+      path.delete(node);
+      return {json:'['+parts.join(',')+']',bytes};
+    };
+    const result=serialize(this,0);
+    if (result === null) return null;
+    if (CanvasRecorder.utf8ByteLength(result.json)>CanvasRecorder.MAX_SERIALIZED_BYTES) throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
+    return result.json;
   }
 
   private validateNestedLimits(): void {

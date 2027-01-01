@@ -113,6 +113,21 @@ grep -Eq '^instrumentation:com\.aurora\.runtime\.smoketest/(com\.aurora\.runtime
 
 timeout 60s adb shell am start -W -n dev.aurora.browser/.MainActivity \
   | tee "$output_dir/activity-start.log"
+# Zen deliberately hides status by default. Physically reveal its existing
+# accessible button before the unchanged initial fixture assertions.
+revealed=0
+for attempt in $(seq 1 20); do
+  timeout 10s adb shell uiautomator dump /sdcard/aurora-window.xml >/dev/null 2>&1 || true
+  timeout 10s adb shell cat /sdcard/aurora-window.xml > "$output_dir/zen-startup-window.xml" 2>/dev/null || true
+  if read -r x y < <(python3 -c 'import sys,re,xml.etree.ElementTree as ET; root=ET.parse(sys.argv[1]); n=next((n for n in root.iter("node") if n.attrib.get("content-desc")=="Open browser controls"),None); assert n is not None; a=list(map(int,re.findall(r"[0-9]+",n.attrib["bounds"]))); print((a[0]+a[2])//2,(a[1]+a[3])//2)' "$output_dir/zen-startup-window.xml" 2>/dev/null); then
+    timeout 10s adb shell input tap "$x" "$y"
+    revealed=1
+    break
+  fi
+  sleep 1
+done
+test "$revealed" -eq 1
+echo "AURORA_ZEN_STARTUP_CHROME_REVEALED"
 for attempt in $(seq 1 40); do
   timeout 10s adb shell uiautomator dump /sdcard/aurora-window.xml >/dev/null 2>&1 || true
   timeout 10s adb shell cat /sdcard/aurora-window.xml > "$output_dir/activity-window.xml" 2>/dev/null || true

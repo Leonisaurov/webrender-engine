@@ -54,6 +54,7 @@ on:
     branches:
       - main
       - feat/android-dark-theme-candidate
+      - preview/android-nested-recorder-production
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
@@ -165,6 +166,9 @@ jobs:
           dpkg-query -W -f='fonts-noto-cjk=${Version}\n' fonts-noto-cjk
           fc-match -f 'CJK-serif=%{family} style=%{style} file=%{file}\n' 'serif:charset=6f22'
 
+      - name: Exact nested native serializer differential
+        run: node tests/android-recorder-serialization.mjs
+
       - name: Verify APKC and its tests
         working-directory: apkc-source
         shell: bash
@@ -200,9 +204,9 @@ jobs:
         env:
           APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
           AURORA_NATIVE_LUA_HOST_TEST: "1"
-          AURORA_ANDROID_KEYSTORE_B64: ${{ secrets.AURORA_ANDROID_KEYSTORE_B64 }}
-          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AURORA_ANDROID_KEYSTORE_PASSWORD }}
-          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.AURORA_ANDROID_REQUIRE_STABLE_SIGNING || '0' }}
+          AURORA_ANDROID_KEYSTORE_B64: ${{ github.ref_name != 'preview/android-nested-recorder-production' && secrets.AURORA_ANDROID_KEYSTORE_B64 || '' }}
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_name != 'preview/android-nested-recorder-production' && secrets.AURORA_ANDROID_KEYSTORE_PASSWORD || '' }}
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: ${{ github.ref_name != 'preview/android-nested-recorder-production' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.AURORA_ANDROID_REQUIRE_STABLE_SIGNING || '0' }}
         run: bash scripts/build-android-runtime-smoke.sh
 
       - name: Verify APK archives and signatures
