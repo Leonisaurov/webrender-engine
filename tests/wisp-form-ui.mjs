@@ -25,7 +25,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('#wisp-settings')?.textContent.includes('activa')&&window.__ENGINE__?.ready===true,null,{timeout:30000});
  async function nav(path){
   await page.evaluate(url=>{window.__wispPriorDoc=window.__ENGINE__.document;document.querySelector('#document-url').value=url;document.querySelector('#load-form').requestSubmit();},origin+path);
-  await page.waitForFunction(url=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl===url&&window.__ENGINE__.document!==window.__wispPriorDoc&&!window.__ENGINE__.documentRequiresRepost&&window.__ENGINE__.document.getElementById('q'),origin+path,{timeout:30000});
+  await page.waitForFunction(url=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl===url&&window.__ENGINE__.document!==window.__wispPriorDoc&&!window.__ENGINE__.documentRequiresRepost&&!!window.__ENGINE__.document.getElementById('q'),origin+path,{timeout:30000});
  }
  async function click(id){
   const point=await page.evaluate(id=>{
@@ -46,7 +46,7 @@ try{
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('q').value),text);
  }
  async function result(id,path,post=true){
-  await page.waitForFunction(({id,url,post})=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl===url&&window.__ENGINE__.documentRequiresRepost===post&&window.__ENGINE__.document.getElementById(id),{id,url:origin+path,post},{timeout:30000});
+  await page.waitForFunction(({id,url,post})=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl===url&&window.__ENGINE__.documentRequiresRepost===post&&!!window.__ENGINE__.document.getElementById(id),{id,url:origin+path,post},{timeout:30000});
  }
  async function waitPosts(n){
   const started=Date.now();while(Date.now()-started<12000){const rows=await posts();if(rows.length>=n)return rows;await new Promise(r=>setTimeout(r,100));}throw Error('POST not received');
@@ -85,7 +85,7 @@ try{
  const get=(await events()).slice(baseline).find(x=>x.event==='target'&&x.path==='/form-get-result');
  assert.equal(get.method,'GET');assert.equal(get.origin,null);
  await page.evaluate(()=>document.querySelector('#reload-button').click());
- await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document.getElementById('get-result'),null,{timeout:30000});
+ await page.waitForFunction(()=>window.__ENGINE__?.ready&&!!window.__ENGINE__.document.getElementById('get-result'),null,{timeout:30000});
  assert.equal((await posts()).length,4);
  await nav('/form-search');await fill('epsilon');await click('redirect307');await result('final-result','/form-final');
  rows=await waitPosts(6);assert.equal(rows[4].path,'/form-redirect307');assert.equal(rows[5].path,'/form-final');assert.equal(rows[4].body,rows[5].body);
@@ -94,10 +94,10 @@ try{
  await nav('/form-search');await fill('slow');await click('slowform');await waitPosts(8);
  await nav('/form-search');await page.waitForTimeout(300);
  assert.equal((await posts()).length,8,'cancelled POST not replayed');
- assert.ok(!(await page.evaluate(()=>window.__ENGINE__.document.getElementById('stale'))));
+ assert.equal(await page.evaluate(()=>!!window.__ENGINE__.document.getElementById('stale')),false);
  rows=await posts();assert.ok(rows.every(x=>x.origin===origin&&x.host==='origin-aurora.example.net'&&x.content_type==='application/x-www-form-urlencoded'&&x.cookie===null&&x.authorization===null));
  const scoped=(await events()).slice(baseline).filter(x=>x.event==='connect');
  assert.ok(scoped.every(x=>x.host==='origin-aurora.example.net'&&x.port===443),'no private/cross target dial');
  await writeFile(dir+'/form-measurement.json',JSON.stringify({rows,historyLength,syntheticPosts:0,finalURL:await page.evaluate(()=>window.__ENGINE__.currentUrl)},null,2));
  console.log('WISP_REAL_FORM_UI_OK',JSON.stringify({postCount:rows.length,paths:rows.map(x=>x.path),bodies:rows.map(x=>x.body),historyLength,origin}));
-}finally{await browser.close();}
+}catch(error){console.error('FORM_UI_DIAGNOSTIC',await events());throw error;}finally{await browser.close();}
