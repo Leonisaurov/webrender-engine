@@ -7,7 +7,7 @@ const source=readFileSync(entry,'utf8');
 const hit=(s,a,b)=>{if(s.split(a).length!==2)throw Error('diagnostic source boundary changed: '+a.slice(0,75));return s.replace(a,b);};
 let diagnostic='import {probeFactory,probeChannel} from "../../tests/android-private-media-backend.ts";\n'+source;
 diagnostic=hit(diagnostic,'mediaBackendFactory: null,','mediaBackendFactory: url === "http://127.0.0.1:4187/media/browser-player.html" ? probeFactory : null,');
-diagnostic=hit(diagnostic,'    clearActivePage();\n    // The JNI evaluation-entry GC','    clearActivePage();\n    probeChannel.document(url);\n    // The JNI evaluation-entry GC');
+diagnostic=hit(diagnostic,'    clearActivePage();\n    // The JNI evaluation-entry GC','    clearActivePage();\n    probeChannel.document(url);\n    probeDomEvents.length=0;\n    if (/^https?:/.test(url)) { const u=new URL(url);host.location=Object.freeze({href:u.href,origin:u.origin,protocol:u.protocol}); }\n    // The JNI evaluation-entry GC');
 diagnostic+=`
 const probeDomEvents:string[]=[];
 // Android entry supplies window.location but not the host global location

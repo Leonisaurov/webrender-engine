@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Owned loopback fixture, exact fMP4 byte-range responses and partial cancellation."""
 import http.server, json, pathlib, re, threading, time, select, socket, sys
-browser_mode='--browser' in sys.argv
+page_mode='--pageloader' in sys.argv
+browser_mode='--browser' in sys.argv or page_mode
 root=pathlib.Path("android/runtime/smoke-test-app/assets/native-media")
 out=pathlib.Path("artifacts/android-portable-media")
 data=(root/"rolling.mp4").read_bytes()
@@ -26,7 +27,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         row={"path":self.path,"range":requested,"cookie":self.headers.get("Cookie"),"authorization":self.headers.get("Authorization"),"method":self.command,"time":time.monotonic()}
         if browser_mode and self.path in ("/media/browser-player.html","/media/navigation.html"):
             name="Controlled native media host pilot" if self.path.endswith("browser-player.html") else "Navigation disposal fixture"
-            body=("<!doctype html><html><head><title>"+name+"</title></head><body style='background:#f0f4fa;color:#152033'><h1>"+name+"</h1><p>Owned original synthetic fixture. Test host panel only.</p></body></html>").encode()
+            if page_mode and self.path.endswith("browser-player.html"):
+                body=b"""<!doctype html><html><head><title>Normal PageLoader media probe</title><style>html,body{margin:0;background:#04080c;color:white}video{display:block;width:280px;height:168px}</style></head><body><video id="video" controls preload="none" src="http://127.0.0.1:4187/media/index.json"></video><p>Controlled native media fixture</p><script>console.log('PRIVATE_MEDIA_GUEST '+[typeof __auroraMediaProbe,typeof __auroraMediaProbePaint,typeof __auroraMediaProbeEnsure].join(' '));</script></body></html>"""
+            else:
+                body=("<!doctype html><html><head><title>"+name+"</title></head><body style='background:#f0f4fa;color:#152033'><h1>"+name+"</h1><p>Owned original synthetic fixture. Test host panel only.</p></body></html>").encode()
             log({**row,"kind":"browser-page","status":200});self.send(200,body,{"Content-Type":"text/html; charset=utf-8"});return
         if self.path=="/media/index.json":
             log({**row,"kind":"index","status":200});self.send(200,(out/"http-index.json").read_bytes(),{"Content-Type":"application/json"});return
@@ -43,7 +47,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         kind=ranges[requested];a,b=map(int,re.fullmatch(r"bytes=(\d+)-(\d+)",requested).groups());payload=data[a:b+1]
         with lock:
             ordinal=counts.get(kind,0)+1;counts[kind]=ordinal
-        delayed=(not browser_mode and kind in ("1","4") and ordinal==1);cancel=(kind=="1" and ordinal in ((1,3) if browser_mode else (2,)))
+        delayed=(not browser_mode and kind in ("1","4") and ordinal==1);cancel=(kind=="1" and (page_mode or ordinal in ((1,3) if browser_mode else (2,))))
         log({**row,"kind":kind,"ordinal":ordinal,"status":206,"delayed":delayed,"cancelProbe":cancel,"bytes":len(payload)})
         self.send_response(206);self.send_header("Content-Range",f"bytes {a}-{b}/{len(data)}");self.send_header("Content-Length",str(len(payload)));self.send_header("Cache-Control","no-store");self.send_header("Connection","close");self.end_headers()
         try:
