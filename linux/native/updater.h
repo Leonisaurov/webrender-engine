@@ -14,7 +14,7 @@ typedef struct {
 typedef struct {
     GtkWidget *button,*popover,*summary,*details,*digest,*link,*check,*cancel;
     GThread *worker;
-    guint auto_source;
+    guint auto_source,popup_source;
     gint cancelled;
     gboolean busy,closing,evidence,automatic;
     char *origin,*feed,*ca;
@@ -242,12 +242,12 @@ static gpointer update_worker(gpointer opaque){
 }
 static void update_start(LinuxUpdater*u,gboolean manual){
     if(u->closing)return;
-    if(manual)gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));
-    if(u->busy)return;
+    if(u->busy){if(manual&&!gtk_widget_get_mapped(u->popover))gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));return;}
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
     u->busy=TRUE;u->state=UPDATE_CHECKING;g_atomic_int_set(&u->cancelled,0);
     update_manifest_free(u->manifest);u->manifest=NULL;g_clear_pointer(&u->reason,g_free);
     update_render(u);
+    if(manual&&!gtk_widget_get_mapped(u->popover))gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));
     if(u->evidence){g_print("UPDATE_STARTED mode=%s installed=%d\n",manual?"manual":"automatic",AURORA_LINUX_VERSION_CODE);fflush(stdout);}
     UpdateResult*r=g_new0(UpdateResult,1);r->updater=u;r->manual=manual;
     GError*thread_error=NULL;u->worker=g_thread_try_new("aurora-update-check",update_worker,r,&thread_error);
@@ -264,16 +264,29 @@ static void update_cancel(LinuxUpdater*u){
 static void update_cancel_clicked(GtkButton*b,gpointer opaque){(void)b;update_cancel(opaque);}
 static void update_close_clicked(GtkButton*b,gpointer opaque){(void)b;LinuxUpdater*u=opaque;gtk_menu_button_popdown(GTK_MENU_BUTTON(u->button));}
 static gboolean update_auto(gpointer opaque){LinuxUpdater*u=opaque;u->auto_source=0;update_start(u,FALSE);return G_SOURCE_REMOVE;}
+static void update_widget_bounds(LinuxUpdater*u,GtkWidget*widget,const char*tag){
+    GtkNative*native=gtk_widget_get_native(u->popover);if(!native)return;
+    GdkSurface*surface=gtk_native_get_surface(native);graphene_rect_t bounds;
+    if(!surface||!gtk_widget_compute_bounds(widget,GTK_WIDGET(native),&bounds))return;
+    double tx=0,ty=0;gtk_native_get_surface_transform(native,&tx,&ty);
+    int sx=0,sy=0;if(GDK_IS_POPUP(surface)){sx=gdk_popup_get_position_x(GDK_POPUP(surface));sy=gdk_popup_get_position_y(GDK_POPUP(surface));}
+    g_print("%s %d %d %d %d\n",tag,(int)(sx+bounds.origin.x-tx),(int)(sy+bounds.origin.y-ty),(int)bounds.size.width,(int)bounds.size.height);
+}
 static gboolean update_popup_bounds(gpointer opaque){
-    LinuxUpdater*u=opaque;if(u->closing||!u->evidence||!gtk_widget_get_mapped(u->popover))return G_SOURCE_REMOVE;
-    GtkRoot*root=gtk_widget_get_root(u->button);graphene_rect_t bounds;
-    if(root&&gtk_widget_compute_bounds(u->check,GTK_WIDGET(root),&bounds))
-        g_print("UPDATE_CHECK_BOUNDS %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
-    if(root&&gtk_widget_compute_bounds(u->cancel,GTK_WIDGET(root),&bounds))
-        g_print("UPDATE_CANCEL_BOUNDS %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
+    LinuxUpdater*u=opaque;u->popup_source=0;
+    if(u->closing||!u->evidence||!gtk_widget_get_mapped(u->popover))return G_SOURCE_REMOVE;
+    update_widget_bounds(u,u->check,"UPDATE_CHECK_BOUNDS");update_widget_bounds(u,u->cancel,"UPDATE_CANCEL_BOUNDS");
     fflush(stdout);return G_SOURCE_REMOVE;
 }
-static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;if(u->evidence)g_idle_add(update_popup_bounds,u);}
+static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;if(u->evidence){
+    g_print("UPDATE_POPOVER_MAPPED\n");fflush(stdout);
+    if(u->popup_source)g_source_remove(u->popup_source);
+    u->popup_source=g_timeout_add(80,update_popup_bounds,u);
+}
+    /* The first explicit opening of Versiones is a manual check, without
+     * requiring a second click. Opening a known result never starts another. */
+    if(u->state==UPDATE_UNCHECKED&&!u->busy)update_start(u,TRUE);
+}
 static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gboolean evidence,const char*origin,const char*feed,const char*ca){
     u->automatic=automatic;u->evidence=evidence;u->origin=g_strdup(origin);u->feed=g_strdup(feed);u->ca=g_strdup(ca);
     u->button=gtk_menu_button_new();gtk_widget_set_name(u->button,"aurora-updates");gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(u->button),FALSE);
@@ -304,6 +317,7 @@ static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gbool
 static void update_shutdown(LinuxUpdater*u){
     u->closing=TRUE;g_atomic_int_set(&u->cancelled,1);
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
+    if(u->popup_source){g_source_remove(u->popup_source);u->popup_source=0;}
     if(u->worker){g_thread_join(u->worker);u->worker=NULL;}
     update_manifest_free(u->manifest);u->manifest=NULL;
     g_free(u->reason);g_free(u->origin);g_free(u->feed);g_free(u->ca);

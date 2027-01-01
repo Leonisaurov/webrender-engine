@@ -121,7 +121,7 @@ class Run:
         return {'state':state,'code':int(m.group(1)),'elapsed':int(m.group(2)),'link':int(m.group(3)),'source':m.group(4)}
     def key(self,*keys):xd('windowfocus','--sync',self.wid);xd('key',*keys)
     def click_from(self,pattern,offset=0):
-        m=self.wait(lambda:re.search(pattern+r' (\d+) (\d+) (\d+) (\d+)',self.text()[offset:]),pattern)
+        m=self.wait(lambda:re.search(pattern+r' (-?\d+) (-?\d+) (\d+) (\d+)',self.text()[offset:]),pattern)
         x,y,w,h=map(int,m.groups());xd('mousemove','--window',self.wid,x+w//2,y+h//2,'click',1)
     def rootshot(self,name):
         time.sleep(.15);subprocess.run(['import','-window','root',str(out/name)],check=True,timeout=8)
@@ -141,8 +141,12 @@ try:
     set_mode('same');base=Run('baseline',disabled=True);runs.append(base);report['baselineDrawMs']=base.draw()
     assert not update_hits and 'UPDATE_STARTED' not in base.text()
     offset=len(base.text());base.click_from('CHROME_UPDATE_BUTTON')
-    base.click_from('UPDATE_CHECK_BOUNDS',offset)
-    report['states'].append(base.result('current',offset));assert len(update_hits)==1
+    base.rootshot('manual-panel-open-window.png')
+    base.wait(lambda:'UPDATE_POPOVER_MAPPED' in base.text()[offset:],'actual footer popover map')
+    report['states'].append(base.result('current',offset));assert len(update_hits)==1 and 'UPDATE_STARTED mode=manual' in base.text()[offset:]
+    # Recheck is also a genuine pointer action on the visible panel.
+    offset=len(base.text());base.click_from('UPDATE_CHECK_BOUNDS')
+    report['states'].append(base.result('current',offset));assert len(update_hits)==2
     base.rootshot('manual-current-window.png')
     base.close()
 
