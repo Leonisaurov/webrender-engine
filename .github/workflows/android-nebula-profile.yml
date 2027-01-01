@@ -4,6 +4,7 @@ on:
     branches:
       - preview/android-nebula-profile-baseline
       - preview/android-nebula-profile-candidate
+      - preview/android-nebula-gc-accessor-qualification
 
 permissions:
   contents: read

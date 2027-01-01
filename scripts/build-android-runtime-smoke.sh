@@ -94,6 +94,11 @@ fi
 actual_quickjs_commit="$(git -C "$quickjs_source" rev-parse HEAD)"
 [[ "$actual_quickjs_commit" == "$QUICKJS_NG_COMMIT" ]] || fail "expected QuickJS-NG commit ${QUICKJS_NG_COMMIT}, found ${actual_quickjs_commit}"
 [[ -f "${quickjs_source}/quickjs.h" && -f "${quickjs_source}/LICENSE" ]] || fail 'the pinned QuickJS-NG source is incomplete'
+# Experimental accessor qualification only on ephemeral pinned clone.
+[[ -z "${QUICKJS_NG_SOURCE_DIR:-}" ]] || fail 'allocator-accessor experiment requires its isolated source clone'
+python3 "${script_dir}/patch-quickjs-allocator-accessor.py" "$quickjs_source"
+git -C "$quickjs_source" diff --check
+bash "${script_dir}/test-quickjs-allocator-accessor.sh" "$quickjs_source"
 
 lua_archive="${temporary_root}/lua-${LUA_VERSION}.tar.gz"
 curl --fail --location --silent --show-error "https://www.lua.org/ftp/lua-${LUA_VERSION}.tar.gz" --output "$lua_archive"

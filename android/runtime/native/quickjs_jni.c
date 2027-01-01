@@ -1726,13 +1726,16 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
         return JS_ThrowInternalError(context, "Android style GC boundary is unavailable");
     }
 
-    JSMemoryUsage before;
-    JS_ComputeMemoryUsage(state->runtime, &before);
-    if (before.malloc_limit <= 0) return JS_NULL;
-    const size_t limit = (size_t)before.malloc_limit;
+    /* Exact same allocator counters as JS_ComputeMemoryUsage populates
+     * before it scans the heap. Only the post-collection full report is
+     * needed for memory_used_size and unaccounted allocation bookkeeping. */
+    int64_t before_size, before_limit;
+    JS_AuroraAllocatorUsage(state->runtime, &before_size, &before_limit);
+    if (before_limit <= 0) return JS_NULL;
+    const size_t limit = (size_t)before_limit;
     const size_t threshold = (limit * 3) / 5;
     int collected = 0;
-    if ((size_t)before.malloc_size >= threshold) {
+    if ((size_t)before_size >= threshold) {
         JS_RunGC(state->runtime);
         purge_released_heap_pages(state);
         collected = 1;
@@ -1748,7 +1751,7 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
         ? state->last_gc_malloc_size - after_used : 0;
     char summary[112];
     const int length = snprintf(summary, sizeof(summary), "%lld>%lld/%lld",
-                                (long long)before.malloc_size,
+                                (long long)before_size,
                                 (long long)after.malloc_size,
                                 (long long)after.malloc_limit);
     if (length < 0) return JS_NULL;
