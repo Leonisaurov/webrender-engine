@@ -141,8 +141,16 @@ try {
   for (const [engineName, engine] of [['Aurora', aurora], ['Chromium', chromium]]) {
     for (const [id, [supports, computed]] of Object.entries(expectedDirect)) {
       const row = engine.direct[id];
-      if (String(row.supports) !== supports || row.accessor !== computed || row.getPropertyValue !== computed) {
-        throw new Error(`${engineName} font-stretch ${id} expected supports=${supports}, computed=${computed}: ${JSON.stringify(row)}`);
+      if (String(row.supports) !== supports) {
+        throw new Error(`${engineName} font-stretch ${id} expected supports=${supports}: ${JSON.stringify(row)}`);
+      }
+      // CSS Fonts 4 defines the computed result as a percentage. Chromium's
+      // observed 49.9% -> 49.75% and 200.1% -> 200% are retained as paired
+      // observations, but are not used to override that normative expectation.
+      if (engineName === 'Aurora' || !['belowLegacyMinimum', 'aboveLegacyMaximum'].includes(id)) {
+        if (row.accessor !== computed || row.getPropertyValue !== computed) {
+          throw new Error(`${engineName} font-stretch ${id} expected computed=${computed}: ${JSON.stringify(row)}`);
+        }
       }
     }
     for (const key of ['cssTextValid', 'setPropertyInvalidLength']) {
