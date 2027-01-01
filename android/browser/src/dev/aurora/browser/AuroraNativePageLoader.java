@@ -69,10 +69,10 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private boolean nebulaMeasurement;
     private int hostEvalPageSerial,hostEvalFixture;
     private boolean navigationFastProbe;
-    private long navigationHintChecks,navigationHintSkipped,navigationHintPending,navigationHintUnknown;
+    private long navigationHintChecks,navigationHintSkipped,navigationHintPending,navigationHintUnknown,navigationHintNs;
     private void addNavigationHintProfile(JSONObject target)throws org.json.JSONException{
         target.put("navigationFast",navigationFastProbe?1:0).put("navigationHintChecks",navigationHintChecks)
-            .put("navigationHintSkipped",navigationHintSkipped).put("navigationHintPending",navigationHintPending).put("navigationHintUnknown",navigationHintUnknown);
+            .put("navigationHintNs",navigationHintNs).put("navigationHintSkipped",navigationHintSkipped).put("navigationHintPending",navigationHintPending).put("navigationHintUnknown",navigationHintUnknown);
     }
     private void finishMeasuredHostProfile(){
         if(!nebulaMeasurement||runtime==null)return;
@@ -264,7 +264,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 finishMeasuredHostProfile();
                 nebulaMeasurement=url.matches("http://127[.]0[.]0[.]1:4174/(?:nebula/index[.]html|font-rich[.]html)[?]__aurora_nebula_measure=(?:1|fast)");
                 navigationFastProbe=(nebulaMeasurement&&url.endsWith("=fast"))||url.matches("http://127[.]0[.]0[.]1:4174/nav/(?:index[.]html|click[.]html|timer[.]html|microtask[.]html|overwrite[.]html|cancel[.]html|redirect/|redirect)[?]mode=fast");
-                navigationHintChecks=navigationHintSkipped=navigationHintPending=navigationHintUnknown=0;
+                navigationHintChecks=navigationHintSkipped=navigationHintPending=navigationHintUnknown=navigationHintNs=0;
                 if(nebulaMeasurement){hostEvalPageSerial++;hostEvalFixture=url.contains("/nebula/")?1:2;}
                 runtime.setTextMeasurementProfileForTesting(nebulaMeasurement);
                 applyPageVisibility();
@@ -853,7 +853,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
         if (runtime == null || callback == null) return false;
         if(navigationFastProbe){
             navigationHintChecks++;
+            long hintStart=System.nanoTime();
             int hint=runtime.navigationHintStateForTesting();
+            navigationHintNs+=System.nanoTime()-hintStart;
             if(hint==0){navigationHintSkipped++;return false;}
             if(hint==1)navigationHintPending++;else navigationHintUnknown++;
         }
