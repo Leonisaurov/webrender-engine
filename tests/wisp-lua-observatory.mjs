@@ -46,8 +46,16 @@ try{
  await page.evaluate(()=>document.querySelector('#surface').scrollIntoView({block:'center'}));
  async function click(id){
   await page.waitForFunction(id=>!!window.__AURORA_LAB_ENGINE__?.document.getElementById(id)?._primaryBox,id,{timeout:10000});
-  const point=await page.evaluate(id=>{const e=window.__AURORA_LAB_ENGINE__,b=e.document.getElementById(id)._primaryBox,c=document.querySelector('#surface').getBoundingClientRect();return{x:c.left+(b.x+b.width/2-e.rootScroll.x)*c.width/e.viewport.width,y:c.top+(b.y+b.height/2-e.rootScroll.y)*c.height/e.viewport.height,visible:b.y+b.height/2-e.rootScroll.y<e.viewport.height};},id);
-  assert.equal(point.visible,true,'painted control within guest viewport '+id);delete point.visible;
+  const locate=()=>page.evaluate(id=>{const e=window.__AURORA_LAB_ENGINE__,b=e.document.getElementById(id)._primaryBox,c=document.querySelector('#surface').getBoundingClientRect();const localY=b.y+b.height/2-e.rootScroll.y;return{x:c.left+(b.x+b.width/2-e.rootScroll.x)*c.width/e.viewport.width,y:c.top+localY*c.height/e.viewport.height,localY,viewport:e.viewport.height,centerX:c.left+c.width/2,centerY:c.top+c.height/2};},id);
+  let where=await locate();
+  if(where.localY<10||where.localY>where.viewport-10){
+   // Real wheel over Aurora canvas, as the user reveals controls below fold.
+   await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:where.centerX,y:where.centerY,deltaX:0,deltaY:where.localY-where.viewport/2});
+   await page.waitForFunction(id=>{const e=window.__AURORA_LAB_ENGINE__,b=e.document.getElementById(id)?._primaryBox;if(!b)return false;const y=b.y+b.height/2-e.rootScroll.y;return y>=0&&y<e.viewport.height;},id,{timeout:1500});
+   where=await locate();
+  }
+  assert.ok(where.localY>=0&&where.localY<where.viewport,'painted control revealed inside guest viewport '+id);
+  const point={x:where.x,y:where.y};
   await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
   await page.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
   await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
