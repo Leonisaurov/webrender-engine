@@ -83,6 +83,38 @@ export class AndroidInspector {
       nextOffset: offset + nodes.length < children.length ? offset + nodes.length : null };
   }
 
+  /** Small trusted browser-shell projection. Never expose page globals or evaluate page code. */
+  metadata() {
+    const engine = this.engine(), doc = engine?.document;
+    if (!engine || !doc) return null;
+    const icons: string[] = [];
+    const head = doc.head;
+    let base = engine.baseUrl || engine.currentUrl;
+    if (head) {
+      for (const child of head.childNodes.slice(0, 128)) {
+        if (child.nodeType !== 1 || (child as Element).tagName.toLowerCase() !== 'base') continue;
+        const href = (child as Element).getAttribute('href');
+        if (href && href.length <= 2048) { try { base = new URL(href, base).href; } catch {} }
+        break;
+      }
+      for (const child of head.childNodes.slice(0, 128)) {
+        if (child.nodeType !== 1) continue;
+        const link = child as Element;
+        if (link.tagName.toLowerCase() !== 'link' || !(link.getAttribute('rel') || '').toLowerCase().split(/\s+/).includes('icon')) continue;
+        const href = link.getAttribute('href');
+        if (!href || href.length > 2048) continue;
+        try {
+          const url = new URL(href, base);
+          if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password && url.href.length <= 2048 && !icons.includes(url.href)) {
+            icons.push(url.href);
+            if (icons.length >= 3) break;
+          }
+        } catch {}
+      }
+    }
+    return { title: cut(doc.title, 100).trim(), icons };
+  }
+
   at(x: number, y: number) {
     const engine = this.engine();
     const root = this.root();

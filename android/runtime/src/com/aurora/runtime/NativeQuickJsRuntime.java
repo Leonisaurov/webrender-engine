@@ -1553,6 +1553,22 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     }
 
     /** Returns the bounded decoded bitmap referenced by an Aurora display-list command. */
+    /** Browser chrome only: reuse the credential-free bounded native image transport
+     * and actual raster cache. The caller runs this on a bounded background executor. */
+    public static Bitmap loadBrowserIcon(String address) throws Exception {
+        String response=requestResourceWithBodyBytes(address,"image","GET",null,null,null,false,3500);
+        JSONObject json=new JSONObject(response);
+        int status=json.optInt("status");
+        if(status<200||status>=300)return null;
+        String id=new JSONObject(json.getString("body")).getString("id");
+        Bitmap original=imageBitmap(id);
+        if(original==null||original.isRecycled())return null;
+        Bitmap scaled=Bitmap.createScaledBitmap(original,32,32,true);
+        Bitmap copy=scaled.copy(Bitmap.Config.ARGB_8888,false);
+        if(scaled!=original)scaled.recycle();
+        return copy;
+    }
+
     public static synchronized Bitmap imageBitmap(String imageId) {
         StoredImage image = IMAGES_BY_ID.get(imageId);
         return image == null ? null : image.bitmap;

@@ -6,6 +6,10 @@ import android.content.Intent;
 import android.widget.ArrayAdapter;
 import android.widget.ListPopupWindow;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.drawable.BitmapDrawable;
+import java.util.concurrent.*;
+import com.aurora.runtime.NativeQuickJsRuntime;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
@@ -40,6 +44,7 @@ public final class MainActivity extends Activity {
     private LinearLayout tabPanel;
     private boolean resumed;
     private long nextTabId=1;
+    private final ThreadPoolExecutor iconExecutor=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(3),r->{Thread t=new Thread(r,"aurora-tab-icons");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
     private ListPopupWindow screenMenu;
     private TextView statusView;
     private TextView surfaceCaption;
@@ -217,7 +222,7 @@ public final class MainActivity extends Activity {
         if(activeTab==null){if(tabs.isEmpty())createTab("");else activateTab(tabs.get(Math.min(index,tabs.size()-1)));}
         showTabPanel();
     }
-    private void hideTabPanel(){if(tabPanel!=null){shell.removeView(tabPanel);tabPanel=null;}}
+    private void hideTabPanel(){if(tabPanel!=null){shell.removeView(tabPanel);tabPanel=null;}for(BrowserTab tab:tabs)tab.tabButton=null;}
     private void showTabPanel(){
         hideTabPanel();setChromeVisible(false);
         tabPanel=new LinearLayout(this);tabPanel.setOrientation(LinearLayout.VERTICAL);
@@ -232,6 +237,7 @@ public final class MainActivity extends Activity {
             LinearLayout row=new LinearLayout(this);
             Button open=chromeButton(tab.title(),"Select browser tab "+tab.id,v->{activateTab(tab);hideTabPanel();});
             open.setSingleLine(true);open.setEllipsize(TextUtils.TruncateAt.END);open.setSelected(tab==activeTab);
+            tab.tabButton=open;tab.updateTabButton();
             if(tab==activeTab)open.setBackgroundTintList(android.content.res.ColorStateList.valueOf(AuroraTheme.SELECTED));
             row.addView(open,new LinearLayout.LayoutParams(0,dp(52),1));
             row.addView(chromeButton("×","Close browser tab "+tab.id,v->closeTab(tab)),new LinearLayout.LayoutParams(dp(48),dp(52)));
@@ -381,7 +387,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if(updates!=null)updates.close();
         if (screenMenu != null) screenMenu.dismiss();
-        for(BrowserTab tab:tabs)tab.dispose();tabs.clear();
+        for(BrowserTab tab:tabs)tab.dispose();tabs.clear();iconExecutor.shutdownNow();
         super.onDestroy();
     }
     private final class BrowserTab {
@@ -484,42 +490,56 @@ public final class MainActivity extends Activity {
         });
 
         }
-        String title(){String host=Uri.parse(address).getHost();return "◈ "+(!pageTitle.isEmpty()?pageTitle:host!=null?host:"Aurora")+" · "+id;}
-        // Read actual document nodes through the existing native inspector.
+        private Bitmap tabIcon;private Future<?> iconFuture;private Button tabButton;private String iconAddress="";
+        String title(){String host=Uri.parse(address).getHost();return (tabIcon==null?"◈ ":"")+(!pageTitle.isEmpty()?pageTitle:host!=null?host:"Aurora")+" · "+id;}
+        void updateTabButton(){
+            if(tabButton==null)return;
+            tabButton.setText(title());
+            if(tabIcon==null){tabButton.setCompoundDrawables(null,null,null,null);return;}
+            BitmapDrawable icon=new BitmapDrawable(getResources(),tabIcon);icon.setBounds(0,0,dp(24),dp(24));
+            tabButton.setCompoundDrawablePadding(dp(6));
+            tabButton.setCompoundDrawablesRelative(icon,null,null,null);
+        }
+        void clearMetadata(){
+            metadataSerial++;metadataPending=false;metadataAttempted=false;pageTitle="";iconAddress="";
+            if(iconFuture!=null){iconFuture.cancel(true);iconFuture=null;iconExecutor.purge();}
+            if(tabIcon!=null){tabIcon.recycle();tabIcon=null;}
+            updateTabButton();
+        }
         void refreshMetadata(){
             if(closed||metadataPending||metadataAttempted)return;
             metadataPending=true;metadataAttempted=true;final long serial=metadataSerial;
-            fetchMetadata(serial,-1,-1,0);
-        }
-        void fetchMetadata(long serial,long generation,long parent,int depth){
-            AuroraNativePageLoader.InspectorCallback cb=new AuroraNativePageLoader.InspectorCallback(){
+            pageLoader.inspectMetadata(new AuroraNativePageLoader.InspectorCallback(){
                 @Override public void onResult(String raw){
                     if(closed||serial!=metadataSerial)return;
+                    metadataPending=false;
                     try{
                         org.json.JSONObject json=new org.json.JSONObject(raw);
-                        long gen=json.getLong("generation");
-                        org.json.JSONArray nodes=json.getJSONArray("nodes");
-                        for(int i=0;i<nodes.length();i++){
-                            org.json.JSONObject node=nodes.getJSONObject(i);
-                            String tag=node.optString("tag");
-                            if("title".equalsIgnoreCase(tag)){
-                                String value=node.optString("text","").trim();
-                                if(!value.isEmpty()){pageTitle=value.substring(0,Math.min(100,value.length()));metadataPending=false;return;}
-                            }
+                        pageTitle=json.optString("title","");updateTabButton();
+                        org.json.JSONArray icons=json.optJSONArray("icons");
+                        ArrayList<String> candidates=new ArrayList<>();
+                        if(icons!=null)for(int i=0;i<Math.min(2,icons.length());i++){
+                            String uri=icons.optString(i,"");
+                            if(isSafeHttpAddress(uri)&&!uri.isEmpty()&&uri.length()<=2048&&(!address.regionMatches(true,0,"https:",0,6)||uri.regionMatches(true,0,"https:",0,6)))candidates.add(uri);
                         }
-                        for(int i=0;i<nodes.length()&&depth<3;i++){
-                            org.json.JSONObject node=nodes.getJSONObject(i);
-                            String tag=node.optString("tag");
-                            if("html".equalsIgnoreCase(tag)||"head".equalsIgnoreCase(tag)){
-                                fetchMetadata(serial,gen,node.getLong("id"),depth+1);return;
+                        // No speculative requests for pages without a declared icon.
+                        if(candidates.isEmpty())return;
+                        iconFuture=iconExecutor.submit(()->{
+                            Bitmap result=null;String selected="";
+                            for(String uri:candidates){
+                                if(Thread.currentThread().isInterrupted())break;
+                                try{result=NativeQuickJsRuntime.loadBrowserIcon(uri);if(result!=null){selected=uri;break;}}catch(Exception ignored){}
                             }
-                        }
-                    }catch(org.json.JSONException ignored){}
-                    metadataPending=false;
+                            final Bitmap decoded=result;final String source=selected;
+                            runOnUiThread(()->{
+                                if(closed||serial!=metadataSerial||isDestroyed()){if(decoded!=null)decoded.recycle();return;}
+                                if(tabIcon!=null)tabIcon.recycle();tabIcon=decoded;iconAddress=source;updateTabButton();
+                            });
+                        });
+                    }catch(org.json.JSONException|RejectedExecutionException ignored){}
                 }
                 @Override public void onError(String message){if(serial==metadataSerial)metadataPending=false;}
-            };
-            if(parent<0)pageLoader.inspectRoot(cb);else pageLoader.inspectChildren(generation,parent,0,cb);
+            });
         }
         void setStatus(String value){status=value;if(activeTab==this)AuroraErrorDetails.status(statusView,value);}
         void setCaption(String value){caption=value;if(activeTab==this)surfaceCaption.setText(value);}
@@ -528,10 +548,10 @@ public final class MainActivity extends Activity {
             if(dest.isEmpty()){historyTraversal=false;loadBundledAuroraFixture();}else loadAddress(dest);
             if(activeTab==this)refreshHistoryControls();}
         void reloadPage(){if(historyIndex<0||address.isEmpty())loadBundledAuroraFixture();else {historyTraversal=true;loadAddress(address);}}
-        void dispose(){if(closed)return;closed=true;devTools.dispose();pageLoader.close();}
+        void dispose(){if(closed)return;closed=true;clearMetadata();devTools.dispose();pageLoader.close();}
     private void loadBundledAuroraFixture() {
         if (closed) return;
-        metadataSerial++;metadataPending=false;metadataAttempted=false;pageTitle="";
+        clearMetadata();
         address="";if(activeTab==this)addressField.setText("");
         if(historyIndex<0){history.add("");historyIndex=0;}
         if(activeTab==this)refreshHistoryControls();
@@ -624,7 +644,7 @@ public final class MainActivity extends Activity {
         }
         InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (manager != null && activeTab==this) manager.restartInput(surfaceView);
-        metadataSerial++;metadataPending=false;metadataAttempted=false;pageTitle="";
+        clearMetadata();
         address=normalized;if(activeTab==this)addressField.setText(normalized);
         setStatus("Loading " + normalized + " with Aurora…");
         pageLoader.loadAddress(normalized, surfaceView.getCssViewportWidth(),

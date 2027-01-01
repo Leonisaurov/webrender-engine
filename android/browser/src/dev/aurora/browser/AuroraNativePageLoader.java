@@ -349,6 +349,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
         });
     }
 
+    void inspectMetadata(InspectorCallback callback) {
+        queryInspector("AuroraAndroid.inspectMetadata()",callback);
+    }
     void inspectRoot(InspectorCallback callback) {
         queryInspector("AuroraAndroid.inspectTree()", callback);
     }

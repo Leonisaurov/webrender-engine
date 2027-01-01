@@ -90,6 +90,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             checkDevToolsEntry(main);
             phase("devtools-main-ok");
             verifyNativeTabs(main);
+            verifyTabFavicons(main);
             verifyBubbleMain(main);
             phase("bubble-main-ok");
             lab = openMenu(main, "Lua Playground", PACKAGE + ".LabActivity");
@@ -599,6 +600,113 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(view(owner,"Native Android Canvas surface",View.class)==first,"Closing background tab replaced active view");
         memoryPhase("native-tabs-retained-and-closed");
         phase("AURORA_ANDROID_ZEN_TABS_OK independent native DOM, attached surface identity, close");
+    }
+    private static final class ZenLoopback implements AutoCloseable {
+        final java.net.ServerSocket server;
+        final Thread thread;
+        final byte[] red,blue;
+        volatile boolean closed;
+        final java.util.concurrent.atomic.AtomicInteger missing=new java.util.concurrent.atomic.AtomicInteger();
+        ZenLoopback()throws Exception{
+            server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
+            red=png(0xffff3333);blue=png(0xff3355ff);
+            thread=new Thread(()->{while(!closed){try(java.net.Socket socket=server.accept()){
+                socket.setSoTimeout(2000);
+                java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
+                String request=reader.readLine();if(request==null)continue;
+                String line;int count=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++count<64){}
+                String path=request.split(" ")[1];
+                byte[] body;String type;int status=200;
+                if("/red.png".equals(path)){body=red;type="image/png";}
+                else if("/blue.png".equals(path)){body=blue;type="image/png";}
+                else if("/one".equals(path)||"/two".equals(path)||"/fallback".equals(path)){
+                    String label="/one".equals(path)?"Zen One":"/two".equals(path)?"Zen Two":"Zen Fallback";
+                    String icon="/one".equals(path)?"red.png":"/two".equals(path)?"blue.png":"missing.png";
+                    String html="<!doctype html><html><head><title>"+label+"</title><link rel='icon' href='/"+icon+"'></head><body style='margin:0;font-size:18px'><h1>"+label+"</h1><input id='kept' value='initial'><div style='height:1200px'>Long native page</div></body></html>";
+                    body=html.getBytes(java.nio.charset.StandardCharsets.UTF_8);type="text/html; charset=utf-8";
+                }else{if("/missing.png".equals(path))missing.incrementAndGet();status=404;body=new byte[0];type="text/plain";}
+                java.io.OutputStream out=socket.getOutputStream();
+                out.write(("HTTP/1.1 "+status+(status==200?" OK":" Not Found")+"\r\nContent-Type: "+type+"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(body);out.flush();
+            }catch(Exception error){if(!closed)android.util.Log.w("AuroraLabSmoke","Zen fixture request",error);}}},"aurora-zen-loopback");
+            thread.setDaemon(true);thread.start();
+        }
+        String url(String path){return "http://127.0.0.1:"+server.getLocalPort()+path;}
+        private static byte[] png(int color){
+            android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(16,16,android.graphics.Bitmap.Config.ARGB_8888);bitmap.eraseColor(color);
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            require(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes),"Encode test favicon");
+            bitmap.recycle();return bytes.toByteArray();
+        }
+        @Override public void close()throws Exception{closed=true;server.close();thread.join(2500);}
+    }
+    private void openBrowserControls(Activity owner){
+        waitForUi("Browser owns window",()->owner.getWindow().getDecorView().hasWindowFocus());
+        Button reveal=view(owner,"Open browser controls",Button.class);
+        if(reveal!=null&&reveal.isShown())tapView(reveal);
+        waitForUi("Browser chrome visible",()->{View panel=view(owner,"Browser navigation panel",View.class);return panel!=null&&panel.isShown()&&panel.getHeight()>0;});
+    }
+    private void navigateNative(Activity owner,String url,String expected)throws Exception{
+        openBrowserControls(owner);
+        EditText address=view(owner,"Web address",EditText.class);
+        onMainBounded(()->address.setText(url));
+        tapView(view(owner,"Load the HTTP or HTTPS address with Aurora",Button.class));
+        waitForSurface(view(owner,"Native Android Canvas surface",View.class),expected,15);
+    }
+    private void openTabs(Activity owner){
+        openBrowserControls(owner);
+        tapView(view(owner,"Open browser tabs",Button.class));
+        waitForUi("Actual left tab sidebar laid out",()->{View p=view(owner,"Browser tabs panel",View.class);return p!=null&&p.isShown()&&p.getWidth()>0;});
+    }
+    private boolean faviconMatches(Button button,String title,int color){
+        if(button==null||!button.getText().toString().contains(title))return false;
+        android.graphics.drawable.Drawable icon=button.getCompoundDrawablesRelative()[0];
+        return icon instanceof android.graphics.drawable.BitmapDrawable && ((android.graphics.drawable.BitmapDrawable)icon).getBitmap().getPixel(16,16)==color;
+    }
+    private void evalBrowserState(Activity owner,String commandText,String expected)throws Exception{
+        tapOverflow(owner,"DevTools",PACKAGE+".DevTools");
+        View panel=waitDevTools(owner);
+        Button consoleButton=view(owner,"DevTools Console",Button.class);
+        waitForUi("Native browser console laid out",()->consoleButton!=null&&consoleButton.isShown()&&consoleButton.getWidth()>0);
+        tapView(consoleButton);
+        waitForUi("Native browser console editor ready",()->{EditText editor=view(owner,"Console command",EditText.class);return editor!=null&&editor.isShown()&&editor.getWidth()>0;});
+        EditText command=view(owner,"Console command",EditText.class);
+        Button execute=view(owner,"Execute console command",Button.class);
+        android.widget.Spinner lang=view(owner,"Console language",android.widget.Spinner.class);
+        View entries=view(owner,"Console entries",View.class);
+        onMainBounded(()->{lang.setSelection(0);command.setText(commandText);execute.performClick();});
+        waitForUi("Actual browser guest result "+expected,()->execute.isEnabled()&&uiTextContains(entries,"JS ← "+expected));
+        tapView(view(owner,"Close Aurora DevTools",Button.class));
+        waitForUi("Browser DevTools closed",()->!panel.isShown());
+    }
+    private void verifyTabFavicons(Activity owner)throws Exception{
+        try(ZenLoopback fixture=new ZenLoopback()){
+            navigateNative(owner,fixture.url("/one"),"Zen One");
+            evalBrowserState(owner,"(function(){document.getElementById(\'kept\').value=\'retained\';window.scrollTo(0,250);return \'before:\'+document.getElementById(\'kept\').value+\':\'+window.scrollY;})()","before:retained:250");
+            openTabs(owner);
+            waitForUi("Real declared red PNG and actual document title",()->faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen One",0xffff3333));
+            tapView(view(owner,"New browser tab",Button.class));
+            navigateNative(owner,fixture.url("/two"),"Zen Two");
+            openTabs(owner);
+            // IDs are monotonic: prior native tab qualification created/closed #2.
+            waitForUi("Real independent favicon and title #3",()->faviconMatches(view(owner,"Select browser tab 3",Button.class),"Zen Two",0xff3355ff));
+            require(faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen One",0xffff3333),"Red favicon not retained across tab switch");
+            checkDarkAppearance(owner,null,"main-tab-favicons");
+            tapView(view(owner,"Select browser tab 1",Button.class));
+            evalBrowserState(owner,"\'after:\'+document.getElementById(\'kept\').value+\':\'+window.scrollY","after:retained:250");
+            navigateNative(owner,fixture.url("/fallback"),"Zen Fallback");
+            openTabs(owner);
+            waitForUi("Missing icon uses generic fallback and new title",()->{Button v=view(owner,"Select browser tab 1",Button.class);return fixture.missing.get()>0&&v!=null&&v.getText().toString().contains("Zen Fallback")&&v.getCompoundDrawablesRelative()[0]==null;});
+            tapView(view(owner,"Close browser tab 3",Button.class));
+            tapView(view(owner,"Close browser tabs",Button.class));
+            openBrowserControls(owner);tapView(view(owner,"Back in page history",Button.class));
+            waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Zen One",10);
+            // Back and forward are real navigations through native loader.
+            openBrowserControls(owner);tapView(view(owner,"Forward in page history",Button.class));
+            waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Zen Fallback",10);
+            if(view(owner,"Close browser controls",Button.class)!=null)tapView(view(owner,"Close browser controls",Button.class));
+            phase("AURORA_ANDROID_ZEN_FAVICONS_OK local HTTP, independent native decoded PNG, form state and scroll retained, missing fallback, real back/forward");
+        }
     }
     private Activity openMenu(Activity main, String label, String className) throws Exception {
         ActivityMonitor monitor=addMonitor(className,null,false);
