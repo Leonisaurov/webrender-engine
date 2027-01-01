@@ -22,16 +22,18 @@ function measureTextDecoration() {
   };
   const properties = ['text-decoration', 'text-decoration-line', 'text-decoration-style',
     'text-decoration-color', 'text-decoration-thickness', 'text-underline-offset'];
+  const accessors = ['textDecoration', 'textDecorationLine', 'textDecorationStyle',
+    'textDecorationColor', 'textDecorationThickness', 'textUnderlineOffset'];
   const read = element => {
     const computed = getComputedStyle(element);
     return {
       cssText: element.style.cssText,
       declared: Object.fromEntries(properties.map(property => [property, element.style.getPropertyValue(property)])),
-      declaredAccessors: Object.fromEntries(properties.map(property => [property,
-        String(element.style[property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] ?? '')])),
+      declaredAccessors: Object.fromEntries(properties.map((property, index) => [property,
+        String(element.style[accessors[index]] ?? '')])),
       computed: Object.fromEntries(properties.map(property => [property, computed.getPropertyValue(property)])),
-      computedAccessors: Object.fromEntries(properties.map(property => [property,
-        String(computed[property.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] ?? '')])),
+      computedAccessors: Object.fromEntries(properties.map((property, index) => [property,
+        String(computed[accessors[index]] ?? '')])),
       supports: Object.fromEntries(properties.slice(0, 5).map(property => [property,
         CSS.supports(property, element.style.getPropertyValue(property) || 'initial')])),
     };
