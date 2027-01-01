@@ -16,7 +16,7 @@ function measureFontStretchCalculations() {
   const read = element => {
     const computed = getComputedStyle(element);
     return {
-      supports: CSS.supports('font-stretch', element.style.getPropertyValue('font-stretch')),
+      supportsStored: CSS.supports('font-stretch', element.style.getPropertyValue('font-stretch')),
       declared: element.style.getPropertyValue('font-stretch'),
       accessor: String(computed.fontStretch),
       getPropertyValue: computed.getPropertyValue('font-stretch'),
@@ -28,7 +28,7 @@ function measureFontStretchCalculations() {
     const element = document.createElement('div');
     element.style.setProperty('font-stretch', value);
     document.body.appendChild(element);
-    direct[id] = { input: value, supports: CSS.supports('font-stretch', value), ...read(element) };
+    direct[id] = { input: value, supportsInput: CSS.supports('font-stretch', value), ...read(element) };
     element.remove();
   }
 
@@ -38,10 +38,11 @@ function measureFontStretchCalculations() {
   const cssTextValid = read(cssTextElement);
   cssTextElement.style.cssText = 'font-stretch:75%';
   cssTextElement.style.cssText += ';font-stretch:calc(1 + 1)';
-  const cssTextInvalidNumber = read(cssTextElement);
+  const cssTextInvalidNumber = { supportsInput: CSS.supports('font-stretch', 'calc(1 + 1)'), ...read(cssTextElement) };
   cssTextElement.style.cssText = 'font-stretch:75%';
+  const setPropertyInvalidLengthSupports = CSS.supports('font-stretch', 'calc(1px + 1px)');
   cssTextElement.style.setProperty('font-stretch', 'calc(1px + 1px)');
-  const setPropertyInvalidLength = read(cssTextElement);
+  const setPropertyInvalidLength = { supportsInput: setPropertyInvalidLengthSupports, ...read(cssTextElement) };
   cssTextElement.remove();
 
   const validSheetElement = document.createElement('div');
@@ -123,7 +124,7 @@ try {
   for (const side of [aurora, chromium]) {
     for (const key of keys) {
       const row = side.direct[key];
-      if (typeof row?.supports !== 'boolean' || typeof row.declared !== 'string' ||
+      if (typeof row?.supportsInput !== 'boolean' || typeof row?.supportsStored !== 'boolean' || typeof row.declared !== 'string' ||
           typeof row.accessor !== 'string' || typeof row.getPropertyValue !== 'string') {
         throw new Error(`Invalid font-stretch measurement: ${key}`);
       }
@@ -141,8 +142,12 @@ try {
   for (const [engineName, engine] of [['Aurora', aurora], ['Chromium', chromium]]) {
     for (const [id, [supports, computed]] of Object.entries(expectedDirect)) {
       const row = engine.direct[id];
-      if (String(row.supports) !== supports) {
-        throw new Error(`${engineName} font-stretch ${id} expected supports=${supports}: ${JSON.stringify(row)}`);
+      if (String(row.supportsInput) !== supports) {
+        throw new Error(`${engineName} font-stretch ${id} expected supportsInput=${supports}: ${JSON.stringify(row)}`);
+      }
+      const accepted = supports === 'true';
+      if (row.supportsStored !== accepted || (accepted ? row.declared === '' : row.declared !== '')) {
+        throw new Error(`${engineName} font-stretch ${id} declaration acceptance disagrees with its input: ${JSON.stringify(row)}`);
       }
       // CSS Fonts 4 defines the computed result as a percentage. Chromium's
       // observed 49.9% -> 49.75% and 200.1% -> 200% are retained as paired
@@ -167,6 +172,14 @@ try {
         engine.shorthandInteraction.accessor !== '87.5%' || engine.shorthandReset.accessor !== '125%' ||
         engine.noRenderedBox.accessor !== '75%') {
       throw new Error(`${engineName} font-stretch CSSOM/cascade recovery mismatch: ${JSON.stringify(engine)}`);
+    }
+  }
+  for (const [engineName, engine] of [['Aurora', aurora], ['Chromium', chromium]]) {
+    for (const key of ['cssTextInvalidNumber', 'setPropertyInvalidLength']) {
+      const row = engine[key];
+      if (row.supportsInput !== false || row.declared !== '75%' || row.accessor !== '75%' || row.getPropertyValue !== '75%') {
+        throw new Error(`${engineName} ${key} must reject the input and preserve the previous declaration: ${JSON.stringify(row)}`);
+      }
     }
   }
   console.log('CSS_FONT_STRETCH_CALC_ASSERTIONS=' + JSON.stringify({ aurora, chromium }));
