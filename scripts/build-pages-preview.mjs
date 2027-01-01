@@ -140,11 +140,13 @@ html = html.replace(wrapMarkup, `<div id="comparison-toolbar" aria-label="Modo d
             <button type="button" class="ghost" data-compare-mode="reference" aria-pressed="false">Referencia</button>
             <button type="button" class="ghost" data-compare-mode="side" aria-pressed="false">Lado a lado</button>
             <button type="button" class="ghost" data-compare-mode="wipe" aria-pressed="false">Deslizador</button>
+            <button type="button" class="ghost" data-compare-mode="diff" aria-pressed="false" aria-describedby="comparison-diff-hint" disabled>Diferencias</button>
             <a id="comparison-open-reference" class="ghost" target="_blank" rel="noopener noreferrer" hidden>Abrir referencia ↗</a>
             <label for="reference-image-input" class="ghost">Captura de referencia (PNG, JPEG, WebP · ≤ 8 MB)</label>
             <input type="file" id="reference-image-input" accept="image/png,image/jpeg,image/webp" aria-describedby="reference-image-status">
             <button id="reference-image-clear" type="button" class="ghost" hidden>Quitar captura</button>
             <span id="reference-image-status" role="status"></span>
+            <span id="comparison-diff-hint" class="muted"></span>
             <span id="comparison-note" role="status"></span>
             <output id="comparison-scroll-status" data-build="${version}" hidden></output>
           </div>
@@ -152,6 +154,7 @@ html = html.replace(wrapMarkup, `<div id="comparison-toolbar" aria-label="Modo d
             <canvas id="document-canvas"></canvas>
             <iframe id="reference-frame" title="Referencia del navegador anfitrión" referrerpolicy="no-referrer" sandbox="allow-scripts" hidden></iframe>
             <img id="reference-image" alt="Captura estática local de referencia" hidden>
+            <canvas id="comparison-diff-canvas" role="img" aria-label="Mapa estático de diferencias: blanco coincide, rojo distinto" aria-describedby="comparison-note" hidden></canvas>
             <span class="compare-badge aurora">Aurora</span>
             <span class="compare-badge reference">Referencia</span>
             <div id="comparison-divider" tabindex="0" role="slider" aria-label="Separación Aurora y referencia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-orientation="horizontal" hidden><span>↔</span></div>

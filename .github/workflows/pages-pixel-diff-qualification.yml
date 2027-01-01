@@ -1,0 +1,44 @@
+name: Compare exact local reference pixel differences
+on:
+  push:
+    branches: [preview/comparison-pixel-diff-qualification]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Build real preview without external target traffic
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
+          node scripts/build-pages-preview.mjs
+      - name: Actual reference raster and exact red-white map at DPR2, scroll/resize and taint
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-pixel-diff.mjs
+      - name: Existing static reference import, comparison and cancellation regressions
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-reference-fallback.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-compare-pixel-diff-evidence
+          path: |
+            artifacts/pages-pixel-diff
+            artifacts/reference-fallback
+          if-no-files-found: warn
