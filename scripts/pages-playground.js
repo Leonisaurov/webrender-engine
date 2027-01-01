@@ -466,12 +466,16 @@ function setValues(data,preferredTab){
 let running=false;
 let importing=false;
 let boundAssetSignature='[]';
-let staticPreview=null,staticPreviewEngine=null,staticPreviewDetach=null;
-function clearStaticPreview(){staticPreview=null;}
+let staticPreview=null,staticPreviewEngine=null,staticPreviewDetach=null,staticPreviewPendingOff=null,staticPreviewEpoch=0,staticPreviewReason='not-rendered';
+function clearStaticPreview(reason='cleared'){
+  staticPreview=null;staticPreviewEpoch++;
+  staticPreviewReason=typeof reason==='string'?reason:'surface-'+reason.type;
+  const off=staticPreviewPendingOff;staticPreviewPendingOff=null;if(typeof off==='function')off();
+}
 function observeStaticPreviewEngine(engine){
   if(staticPreviewEngine===engine)return;
-  staticPreviewDetach?.();staticPreview=null;staticPreviewEngine=engine;
-  const off=engine?.on?.('dom-changed',clearStaticPreview);
+  staticPreviewDetach?.();clearStaticPreview('engine-changed');staticPreviewEngine=engine;
+  const off=engine?.on?.('dom-changed',()=>clearStaticPreview('dom-changed'));
   const surface=engine?.canvas,events=['pointerdown','mousedown','keydown','wheel','touchstart'];
   for(const type of events)surface?.addEventListener(type,clearStaticPreview,{passive:true});
   staticPreviewDetach=()=>{if(typeof off==='function')off();for(const type of events)surface?.removeEventListener(type,clearStaticPreview);};
@@ -482,12 +486,32 @@ function inertPreviewSource(source){
   // script-disabled static HTML/CSS preview of a conversion.
   return !/<(?:video|audio|canvas|iframe|object|embed)\b/i.test(source);
 }
-function canReuseStaticPreview(engine,source,code,signature){
-  return !!staticPreview&&staticPreview.engine===engine&&staticPreview.document===engine?.document&&
-    staticPreview.source===source&&staticPreview.comparison===code.comparison&&staticPreview.signature===signature&&
-    staticPreview.styleVersion===engine.styleVersion&&engine.ready&&!engine.loadError&&!engine.dirtyStyle&&!engine.dirtyLayout&&
-    !engine.pageScripting.javascript&&!engine.pageScripting.lua&&!engine.scriptRuntime&&!engine.luaRuntime&&
-    !engine.focusedElement&&!engine.inspectMode&&!engine.highlightElement&&engine.rootScroll.x===0&&engine.rootScroll.y===0;
+function admitStaticPreview(engine,source,code,signature){
+  observeStaticPreviewEngine(engine);
+  clearStaticPreview('awaiting-final-paint');
+  const epoch=staticPreviewEpoch,doc=engine.document;
+  // loadDocument deliberately invalidates style immediately before emitting
+  // ready. Record the version only after that actual final recascade/paint,
+  // never from a dirty pre-ready snapshot. Interaction invalidates the epoch.
+  const admit=()=>{
+    if(epoch!==staticPreviewEpoch||engine!==window.__ENGINE__||engine.document!==doc||!engine.ready)return;
+    if(engine.dirtyStyle||engine.dirtyLayout||engine.dirtyPaint)return;
+    staticPreview={engine,document:doc,source,comparison:code.comparison,signature,styleVersion:engine.styleVersion};
+    staticPreviewReason='admitted';
+    const off=staticPreviewPendingOff;staticPreviewPendingOff=null;if(typeof off==='function')off();
+  };
+  if(engine.dirtyStyle||engine.dirtyLayout||engine.dirtyPaint)staticPreviewPendingOff=engine.on('painted',admit);
+  else admit();
+}
+function previewReuseReason(engine,source,code,signature){
+  if(!staticPreview)return staticPreviewReason;
+  if(staticPreview.engine!==engine||staticPreview.document!==engine?.document)return 'document-changed';
+  if(staticPreview.source!==source||staticPreview.comparison!==code.comparison||staticPreview.signature!==signature)return 'source-or-assets-changed';
+  if(staticPreview.styleVersion!==engine.styleVersion)return 'style-revision-changed';
+  if(!engine.ready||engine.loadError||engine.dirtyStyle||engine.dirtyLayout)return 'document-not-settled';
+  if(engine.pageScripting.javascript||engine.pageScripting.lua||engine.scriptRuntime||engine.luaRuntime)return 'guest-runtime-active';
+  if(engine.focusedElement||engine.inspectMode||engine.highlightElement||engine.rootScroll.x!==0||engine.rootScroll.y!==0)return 'interactive-preview';
+  return 'exact-static-match';
 }
 const asset=name=>{const url=new URL(name,import.meta.url);url.search=new URL(import.meta.url).search;return url;};
 const converterClient=createConverterClient(()=>new Worker(asset('pages-converter-worker.js'),{type:'module'}));
@@ -557,13 +581,13 @@ async function compose(execute=true,code=values()) {
 async function render(execute,prepared=null){
   if(running||importing||converting||typeof window.__auroraRunPlayground!=='function')return;
   running=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();
-  state.dataset.previewReused='false';if(execute)clearStaticPreview();
+  state.dataset.previewReused='false';state.dataset.previewReuseReason='normal-render';if(execute)clearStaticPreview('execute');
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=prepared?prepared.persisted:save(),code=prepared?prepared.code:values();
   try{
     const signature=JSON.stringify(code.assets??[]);
     // Retire the preceding guest before binding a different project's bytes.
     // Otherwise a late fetch callback in the old document could see the new manifest.
-    if(signature!==boundAssetSignature){clearStaticPreview();await window.__auroraRunPlayground('<!doctype html><html><head></head><body></body></html>','static');}
+    if(signature!==boundAssetSignature){clearStaticPreview('assets-changed');await window.__auroraRunPlayground('<!doctype html><html><head></head><body></body></html>','static');}
     await bindAssets(code.assets??[]);boundAssetSignature=signature;
     if(execute&&isAudioBundle(code.bundle)){
       const fixture=await fetch(new URL(code.bundle[0].path,new URL(code.comparison,location.href)),{cache:'no-cache'});
@@ -573,26 +597,36 @@ async function render(execute,prepared=null){
     const overrides=execute&&code.bundle&&code.language==='lua'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
     const jsOverrides=execute&&code.bundle&&code.language==='javascript'&&!isAudioBundle(code.bundle)?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;
     const engine=window.__ENGINE__;observeStaticPreviewEngine(engine);
-    const reused=!!prepared&&!execute&&inertPreviewSource(source)&&canReuseStaticPreview(engine,source,code,signature);
+    const reuseReason=!prepared||execute?'normal-render':!inertPreviewSource(source)?'stateful-document':previewReuseReason(engine,source,code,signature);
+    const reused=reuseReason==='exact-static-match';state.dataset.previewReuseReason=reuseReason;
     if(!reused)await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides,jsOverrides);
     state.dataset.previewReused=String(reused);
     const currentEngine=window.__ENGINE__;
     const errors=currentEngine?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
     if(!execute&&!errors&&currentEngine?.ready&&!currentEngine.pageScripting.javascript&&!currentEngine.pageScripting.lua&&inertPreviewSource(source)){
-      observeStaticPreviewEngine(currentEngine);
-      staticPreview={engine:currentEngine,document:currentEngine.document,source,comparison:code.comparison,signature,styleVersion:currentEngine.styleVersion};
-    }else clearStaticPreview();
+      admitStaticPreview(currentEngine,source,code,signature);
+    }else clearStaticPreview('not-static-or-stateful');
     state.textContent=errors?'Consulta la consola':!execute?('Vista sin scripts · pulsa Ejecutar'+(persisted?'':' · borrador en memoria')):persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
   }catch(error){state.textContent=error.message||'Error';}
   finally{running=false;runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();}
 }
 const run=()=>render(true);
 const loadPreview=()=>render(!projectAssets.length&&projectLanguage==='lua'&&projectRuntime==='plain'&&projectStrategy!=='readable'&&projectComparison===null);
+function conversionPreflight(source,strategy){
+  if(source.bundle&&strategy!=='fidelity')return source.language==='javascript'?'Los objetos multimedia y bytes exactos aún requieren Fidelidad. Original intacto.':'El módulo y task.wait aún requieren Fidelidad. Original intacto.';
+  if(/<script\b|\bon[a-z]+\s*=/i.test(source.html))return 'La conversión requiere HTML sin scripts ni atributos de eventos.';
+  return '';
+}
 async function convertProject(){
   if(running||importing||converting)return;
   const origin=projectRuntime!=='plain'?fidelityOrigin():null;
   if(projectRuntime!=='plain'&&!origin){state.textContent='Selecciona y carga el proyecto original para elegir otro modo. La copia de Fidelidad se conserva.';return;}
-  const job={revision:projectRevision,strategy:strategySelect.value,phase:'worker',committed:false};
+  // Cheap deterministic refusals remain synchronous; they never admit a
+  // worker, flash a loading state or mutate a converted draft.
+  const initial=values(),strategy=strategySelect.value;
+  const refusal=conversionPreflight(origin?{...origin.code,assets:initial.assets}:initial,strategy);
+  if(refusal){save();state.textContent=refusal;return;}
+  const job={revision:projectRevision,strategy,phase:'worker',committed:false};
   conversionJob=job;converting=true;
   const owns=()=>conversionJob===job;
   const currentRevision=()=>owns()&&projectRevision===job.revision;
@@ -604,10 +638,9 @@ async function convertProject(){
     save();
     if(workspaceChanged())throw new Error('El espacio de borradores cambió en otra pestaña; original intacto.');
     const current=values(),source=origin?{...origin.code,assets:current.assets}:current,slot=active,requestedStrategy=job.strategy;
+    if(!sameCode(initial,current))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
     const sourceLabel=conversionLabel(origin?.label||Array.from(selection.options).find(o=>o.value===slot)?.textContent);
-    if(source.bundle&&requestedStrategy!=='fidelity')throw new Error(source.language==='javascript'?'Los objetos multimedia y bytes exactos aún requieren Fidelidad. Original intacto.':'El módulo y task.wait aún requieren Fidelidad. Original intacto.');
-    // Translate only the explicit editor/bundle; never hidden HTML scripts.
-    if(/<script\b|\bon[a-z]+\s*=/i.test(source.html))throw new Error('La conversión requiere HTML sin scripts ni atributos de eventos.');
+    const lateRefusal=conversionPreflight(source,requestedStrategy);if(lateRefusal)throw new Error(lateRefusal);
     const result=await converterClient.request({...(source.bundle?{[source.language==='javascript'?'jsBundle':'luaBundle']:source.bundle.map(({slot,...entry})=>entry)}:{source:source[source.language]}),from:source.language,strategy:requestedStrategy});
     if(!currentRevision())return;
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');

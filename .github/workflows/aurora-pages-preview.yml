@@ -119,11 +119,15 @@ jobs:
         id: pages_build
         env:
           AURORA_WISP_BUILD: '1'
-      - name: Actual Playground conversion responsiveness and lifecycle
+      - name: Actual Playground conversion responsiveness
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           export CONVERTER_PROFILE_PHASE=candidate
           node tests/pages-converter-responsiveness.mjs
+      - name: Actual Playground conversion cancellation and lifecycle
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-converter-lifecycle.mjs
       - if: always()
         uses: actions/upload-artifact@v4
