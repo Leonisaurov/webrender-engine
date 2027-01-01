@@ -64,7 +64,7 @@ jobs:
       - name: Retain exact prior destination-in mask contract
         run: |
           set -euxo pipefail
-          out="$PWD/artifacts/native-tiled-blur"
+          out="$PWD/artifacts/native-raster-memo"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x1000x24' node tests/linux-native-destination-in.mjs "$out/replay-base" "$out/replay-candidate" "$out/mask-reference" | tee "$out/mask-reference.log"
       - name: Actual unchanged Nébula complete physical scroll and controls
         if: always() && steps.build.outcome == 'success'
@@ -76,9 +76,9 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: native-tiled-blur-evidence
+          name: native-raster-memo-evidence
           path: |
-            artifacts/native-tiled-blur/*.log
-            artifacts/native-tiled-blur/reference
-            artifacts/native-tiled-blur/mask-reference
-            artifacts/native-tiled-blur/nebula
+            artifacts/native-raster-memo/*.log
+            artifacts/native-raster-memo/reference
+            artifacts/native-raster-memo/mask-reference
+            artifacts/native-raster-memo/nebula
