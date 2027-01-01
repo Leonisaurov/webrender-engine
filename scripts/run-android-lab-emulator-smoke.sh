@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  svg-image-live|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -146,7 +146,12 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == svg-image || "$suite" == svg-image-baseline ]]; then
+if [[ "$suite" == svg-image-live ]]; then
+  grep -Fq AURORA_NATIVE_SVG_LIVE_OBSERVED "${artifact_prefix}-instrumentation.log"
+  target="${artifact_prefix}-native.png"
+  timeout 15s adb pull "/data/local/tmp/aurora-dark-svg-image-live.png" "$target"
+  python3 scripts/verify-android-theme-png.py "$target"
+elif [[ "$suite" == svg-image || "$suite" == svg-image-baseline ]]; then
   if [[ "$suite" == svg-image ]]; then marker=AURORA_NATIVE_SVG_IMAGE_FIXED_OK; names="svg-image-fixed svg-image-rejected"; else marker=AURORA_NATIVE_SVG_IMAGE_BASELINE_EXACT_RASTER_SVG_FAILURE; names="svg-image-baseline"; fi
   grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
   for name in $names; do

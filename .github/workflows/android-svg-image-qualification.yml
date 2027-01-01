@@ -1,7 +1,7 @@
-name: Android native engine image MIME and SVG qualification
+name: Android SVG actual bounded HTML DuckDuckGo observation
 on:
   push:
-    branches: [diagnostic/android-svg-image]
+    branches: [diagnostic/android-svg-image-live]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [svg-image-baseline, svg-image, regular]
+        suite: [svg-image-live]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 

@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("svg-image-live".equals(suite)){runSvgImageLiveSuite();return;}
         if("svg-image".equals(suite)||"svg-image-baseline".equals(suite)){runSvgImageSuite("svg-image-baseline".equals(suite));return;}
         if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
         if("hidden-input-baseline".equals(suite)||"hidden-input".equals(suite)){runHiddenInputSuite("hidden-input-baseline".equals(suite));return;}
@@ -952,6 +953,57 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    /** One ordinary external visit only, after deterministic qualification.
+     * Never reissue on server refusal or challenge; capture only diagnostics,
+     * not source, credentials, response body, page text or resource URLs. */
+    private void runSvgImageLiveSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try{
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser only");
+            waitForSurface(surface,"Local HTML fixture",15);
+            submitNativeAddress(owner,"https://html.duckduckgo.com/");
+            final String[] status={""};long deadline=SystemClock.uptimeMillis()+50000;
+            while(SystemClock.uptimeMillis()<deadline){
+                onMainBounded(()->status[0]=String.valueOf(reflectedField(reflectedField(activity,"activeTab"),"status")));
+                if(status[0].startsWith("Aurora rendered")||status[0].startsWith("Navigation failed:"))break;
+                SystemClock.sleep(250);
+            }
+            boolean rendered=status[0].startsWith("Aurora rendered");
+            final Object[] loader={null};onMainBounded(()->loader[0]=reflectedField(reflectedField(activity,"activeTab"),"pageLoader"));
+            int documentStatus=0,engineImages=0,successImages=0,errors=0;
+            try{
+                java.util.concurrent.Executor thread=(java.util.concurrent.Executor)reflectedField(loader[0],"runtimeThread");
+                java.util.concurrent.FutureTask<String> task=new java.util.concurrent.FutureTask<>(()->{
+                    Object runtime=reflectedField(loader[0],"runtime");
+                    return (String)runtime.getClass().getMethod("evaluate",String.class,String.class,long.class).invoke(runtime,"JSON.stringify(AuroraAndroid.getResourceDiagnostics())","native-live-observation.js",3000L);
+                });
+                thread.execute(task);org.json.JSONArray values=new org.json.JSONArray(task.get(5,java.util.concurrent.TimeUnit.SECONDS));
+                for(int i=0;i<values.length();i++){
+                    org.json.JSONObject item=values.getJSONObject(i);String dest=item.optString("destination");int code=item.optInt("status");
+                    if("document".equals(dest))documentStatus=code;
+                    if("engine-image".equals(dest)){engineImages++;if(code>=200&&code<300)successImages++;}
+                    if(item.has("error"))errors++;
+                }
+            }catch(Exception unavailable){phase("SVG_LIVE_DIAGNOSTICS_UNAVAILABLE "+unavailable.getClass().getSimpleName());}
+            boolean challenge=false,search=false;int textLength=0;
+            if(rendered){
+                Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                SystemClock.sleep(300);
+                String text=surfaceText(surface).toLowerCase(java.util.Locale.ROOT);textLength=text.length();
+                challenge=text.contains("bots use")||text.contains("verify you are human")||text.contains("select all squares")||text.contains("challenge");
+                search=text.contains("duckduckgo")||text.contains("search")||text.contains("privacy");
+            }
+            boolean oldFailure=status[0].contains("Raster image decoder does not accept SVG documents");
+            phase("AURORA_NATIVE_SVG_LIVE_OBSERVED rendered="+rendered+" documentStatus="+documentStatus+" engineImages="+engineImages+" successfulImageResponses="+successImages+" transportErrors="+errors+" oldRasterSvgFailure="+oldFailure+" challenge="+challenge+" searchTextIndicator="+search+" textLength="+textLength);
+            checkDarkAppearance(owner,null,"svg-image-live");
+            // Observation, never claim denied/timed-out content as success.
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("svg-image-live-failure:"+error.getClass().getSimpleName());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(resultCode,result);}
+    }
+
     private void runSvgImageSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
