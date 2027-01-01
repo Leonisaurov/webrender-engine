@@ -55,14 +55,14 @@ try{
  await authorize();
  await page.waitForFunction(()=>document.querySelector('#status')?.textContent.startsWith('EXPERIMENTAL'),null,{timeout:45000});
  await until(text('marker'),'QuickJS real');await until(text('timer'),'timer fired');await until(text('blocked'),'guest network denied');
- assert.equal(await childEval(text('external')),'same origin script');assert.equal(await childEval(text('boundary')),'isolated');
+ assert.equal(await childEval(text('external')),'same origin script');const guestBoundary=JSON.parse(await childEval(text('boundary')));console.log('GUEST_BOUNDARY',JSON.stringify(guestBoundary));assert.deepEqual(guestBoundary,{localEmpty:true,sessionEmpty:true,parentVirtual:true,hostDomAbsent:true,parentDomAbsent:true});
  const runtimes=await childEval('({js:!!window.__AURORA_HOSTED_ENGINE__.scriptRuntime,lua:!!window.__AURORA_HOSTED_ENGINE__.luaRuntime,luaLog:window.__AURORA_HOSTED_ENGINE__.consoleEntries.some(e=>String(e.parts).includes("HOSTED_LUA_REAL"))})');
  assert.deepEqual(runtimes,{js:true,lua:true,luaLog:true});
  const hostBoundary=await childEval('(()=>{let storage=false,dom=false;try{void window.localStorage}catch{storage=true}try{void parent.document}catch{dom=true}return {storage,dom}})()');
  assert.deepEqual(hostBoundary,{storage:true,dom:true});
  const cssBoundary=await childEval('new Promise(resolve=>{let seen=false;addEventListener("securitypolicyviolation",e=>{if(e.violatedDirective==="connect-src"){seen=true;resolve(true)}},{once:true});fetch("https://origin-aurora.example.net/hosted-direct").catch(()=>{});setTimeout(()=>resolve(seen),1500)})');
  assert.equal(cssBoundary,true,'opaque host direct network denied by CSP');
- assert.equal(await page.evaluate(origin=>localStorage.getItem('__aurora_polyglot_storage_v1__:local:'+encodeURIComponent(origin)+':host-canary'),target),'parent-secret');
+ assert.deepEqual(await page.evaluate(origin=>({local:localStorage.getItem('__aurora_polyglot_storage_v1__:local:'+encodeURIComponent(origin)+':host-canary'),session:sessionStorage.getItem('__aurora_polyglot_storage_v1__:session:'+encodeURIComponent(origin)+':host-canary')}),target),{local:'parent-secret',session:'session-secret'});
  await page.evaluate(()=>document.querySelector('#frame-container iframe').scrollIntoView({block:'center'}));
  async function click(id){
   const p=await childEval('(()=>{const e=window.__AURORA_HOSTED_ENGINE__,b=e.document.getElementById('+JSON.stringify(id)+')._primaryBox,c=document.querySelector("#surface").getBoundingClientRect();return {x:c.left+b.x+b.width/2-e.rootScroll.x,y:c.top+b.y+b.height/2-e.rootScroll.y}})()');
@@ -81,6 +81,6 @@ try{
  assert.ok(results.filter(e=>e.event==='wss-open').every(e=>e.origin===new URL(base).origin));
  assert.ok(!results.some(e=>e.event==='origin-refused'||['/forged','/lab-cross.js','/hosted-direct','/lab-next'].includes(e.path)));
  assert.ok(results.filter(e=>e.event==='target').every(e=>e.cookie===null&&e.authorization===null));
- const proof={runtimes,hostBoundary,directCspDenied:true,forgedFrameIgnored:true,eventsAndTimer:true,navigationRevoked:true,redirectRejected:true,relayOrigin:new URL(base).origin,targets:results.filter(e=>e.event==='target').map(e=>e.path)};
+ const proof={runtimes,guestBoundary,hostBoundary,directCspDenied:true,forgedFrameIgnored:true,eventsAndTimer:true,navigationRevoked:true,redirectRejected:true,relayOrigin:new URL(base).origin,targets:results.filter(e=>e.event==='target').map(e=>e.path)};
  await writeFile(dir+'/result.json',JSON.stringify(proof,null,2));console.log('WISP_HOSTED_OPAQUE_OK '+JSON.stringify(proof));
 }finally{await browser.close();}

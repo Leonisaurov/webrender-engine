@@ -88,9 +88,9 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.respond(200,b'''<!doctype html><html><head><link rel="stylesheet" href="/actual/styles.css"></head><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="boundary">pending</p><p id="external">pending</p><p id="blocked">pending</p><p id="event">pending</p><button id="go">Click</button><a id="next" href="/lab-next" style="display:block;width:160px;height:32px">Next</a>
 <script>
 document.getElementById('marker').textContent='QuickJS real';
-const safe=localStorage.getItem('host-canary')===null&&sessionStorage.getItem('host-canary')===null&&typeof window.parent==='undefined'&&document.getElementById('host-secret')===null;
-localStorage.setItem('host-canary','child-only');
-document.getElementById('boundary').textContent=safe?'isolated':'BAD';
+const checks={localEmpty:localStorage.getItem('host-canary')===null,sessionEmpty:sessionStorage.getItem('host-canary')===null,parentVirtual:window.parent===window,hostDomAbsent:document.getElementById('host-secret')===null,parentDomAbsent:window.parent.document.getElementById('host-secret')===null};
+localStorage.setItem('host-canary','child-only');sessionStorage.setItem('host-canary','child-session');
+document.getElementById('boundary').textContent=JSON.stringify(checks);
 document.getElementById('go').addEventListener('click',()=>document.getElementById('event').textContent='event fired');
 setTimeout(()=>document.getElementById('timer').textContent='timer fired',80);
 fetch('https://127.0.0.1:8801/config.json').then(()=>document.getElementById('blocked').textContent='BAD').catch(()=>document.getElementById('blocked').textContent='guest network denied');
