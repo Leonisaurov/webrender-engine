@@ -1,0 +1,38 @@
+name: Linux Bun AOT renderer feasibility
+on:
+  push:
+    branches: [diagnostic/bun-aot-renderer]
+permissions:
+  contents: read
+jobs:
+  measured:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.5.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Establish pinned toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/bun-aot
+          bun --version | tee artifacts/bun-aot/version.txt
+          test "$(bun --version)" = 1.5.0
+          bun --revision | tee artifacts/bun-aot/revision.txt
+          bun compile --help > artifacts/bun-aot/compiler-help.txt
+          lscpu > artifacts/bun-aot/cpu.txt
+          git rev-parse HEAD
+          npm ci --ignore-scripts
+      - name: Matched renderer and CSS-only fallback
+        run: python3 tests/bun-aot/measure.py
+      - name: Retain exact evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bun-aot-linux-evidence
+          path: artifacts/bun-aot/
+          if-no-files-found: warn
