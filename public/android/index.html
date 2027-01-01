@@ -10,12 +10,16 @@
 <body>
   <main>
     <h1>Aurora Android</h1>
-    <p>Canal experimental · versión 0.1.3 (4) · ARM64 y x86_64</p>
-    <p><a id="android-migration-apk" href="aurora-4.apk" download>Descargar Aurora 0.1.3 (APK)</a></p>
-    <h2>Si ya tienes la versión anterior</h2>
-    <p id="android-migration-warning"><strong>Esta versión usa una firma de pruebas nueva.</strong> Si Android rechaza la actualización desde la versión anterior, primero haz una copia de tus datos importantes. Debes desinstalar la aplicación anterior e instalar esta APK manualmente. La desinstalación puede borrar tus datos locales.</p>
-    <p>Las futuras actualizaciones de este canal usarán la nueva firma y el <a href="update-v2.json">nuevo manifiesto de actualizaciones</a>. No se instala nada automáticamente.</p>
-    <p>La <a href="aurora-3.apk" download>versión anterior 0.1.2</a> y su <a href="update.json">canal anterior</a> permanecen disponibles sin cambios.</p>
+    <p id="android-release-version">Canal experimental · versión 0.1.4 (5) · ARM64 y x86_64</p>
+    <p><a id="android-migration-apk" href="aurora-5.apk" download>Descargar Aurora 0.1.4 (APK actual)</a></p>
+    <h2>Actualizar desde 0.1.3 (4)</h2>
+    <p id="android-same-signer-update">Aurora 0.1.4 conserva la misma firma de pruebas de 0.1.3. Puedes actualizar sin desinstalar y mantener tus datos. La actualización en el mismo lugar y la conservación de preferencias se verificaron en Android. Consulta el <a href="update-v2.json">canal de actualizaciones experimental</a>. No se instala nada automáticamente: tú confirmas la instalación.</p>
+    <h2>Migrar desde 0.1.2 (3)</h2>
+    <p id="android-migration-warning"><strong>La versión 0.1.2 usa una firma anterior incompatible.</strong> Primero haz una copia de tus datos importantes. Para pasar de esa firma a la actual debes desinstalar la aplicación anterior e instalar la APK actual manualmente. La desinstalación puede borrar tus datos locales.</p>
+    <h2>Versiones anteriores</h2>
+    <p><a id="android-v4-apk" href="aurora-4.apk" download>Descargar Aurora 0.1.3 (4)</a> · misma firma de pruebas que 0.1.4.</p>
+    <p><a id="android-v3-apk" href="aurora-3.apk" download>Descargar Aurora 0.1.2 (3)</a> · <a href="update.json">canal anterior</a>, sin cambios.</p>
+    <p>Verificación: <a id="android-v5-source" href="https://github.com/Leonisaurov/webrender-engine/commit/355585495365b298af5b540e845f615ae4ab886b">fuente exacta</a> · <a id="android-v5-qualification" href="https://github.com/Leonisaurov/webrender-engine/actions/runs/53116080461">prueba de actualización firmada</a>. Versión de pruebas, no de producción.</p>
     <p><a href="../">← Comparador de Aurora</a> · <a href="../playground.html">Playground</a></p>
   </main>
 </body>

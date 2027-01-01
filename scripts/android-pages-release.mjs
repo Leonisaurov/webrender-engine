@@ -11,6 +11,26 @@ export const LEGACY_ANDROID_FEED=Object.freeze({
   "sha256": "3cba1b83bcf5cc6963315b7f414b330a3054c76494bb15dbe76b22e26436a676",
   "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-3.apk"
 });
+export const HISTORICAL_ANDROID_V4=Object.freeze({
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 4,
+  "versionName": "0.1.3",
+  "size": 4757756,
+  "sha256": "b59e693188cdfa5c9b23a6dd094a6ec58eb4d1dcd7224bd0680e23205a2ea930",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-4.apk"
+});
+export const CURRENT_ANDROID_FEED=Object.freeze({
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 5,
+  "versionName": "0.1.4",
+  "size": 4786428,
+  "sha256": "6958fd96b03bb45c3a59d2d49511367f4ad1f77234c1e07508eacb3bd60a25b8",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-5.apk"
+});
 export const ANDROID_TEST_SIGNER_SHA256='58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df';
 export function validateAndroidFeed(feed, schema, installedVersion=0) {
   const url = new URL(feed.apk);
@@ -27,19 +47,32 @@ export function validateAndroidFeed(feed, schema, installedVersion=0) {
       throw new Error('Retired signing cohort must stay pinned to the original version 3 release');
     }
   } else if (schema === 2) {
-    if (feed.versionCode <= LEGACY_ANDROID_FEED.versionCode || feed.signerSha256 !== ANDROID_TEST_SIGNER_SHA256) {
+    if (Object.keys(feed).length !== Object.keys(CURRENT_ANDROID_FEED).length ||
+        Object.keys(CURRENT_ANDROID_FEED).some(key=>!Object.prototype.hasOwnProperty.call(feed,key)) ||
+        feed.versionCode <= LEGACY_ANDROID_FEED.versionCode || feed.signerSha256 !== ANDROID_TEST_SIGNER_SHA256) {
       throw new Error('New signing cohort requires its exact approved certificate and monotonic version');
     }
   } else throw new Error('Unsupported Android feed schema');
 }
+export function validateCurrentAndroidFeed(feed) {
+  validateAndroidFeed(feed,2,HISTORICAL_ANDROID_V4.versionCode);
+  if (Object.entries(CURRENT_ANDROID_FEED).some(([key,value])=>feed[key]!==value)) {
+    throw new Error('Current test signing cohort must advertise the exact qualified version 5 release');
+  }
+}
+async function verifyReleaseBytes(destination,feed) {
+  const apk=await readFile(join(destination,'aurora-'+feed.versionCode+'.apk'));
+  const sha=createHash('sha256').update(apk).digest('hex');
+  if(apk.length!==feed.size||sha!==feed.sha256)throw new Error('Android APK byte count or SHA-256 mismatch');
+  console.log('ANDROID_UPDATE_ASSET_BYTES_OK',feed.schema,feed.versionCode,apk.length,sha);
+}
 export async function copyAndroidReleaseAssets(source, destination) {
   await cp(source,destination,{recursive:true});
-  for (const [file,schema] of [['update.json',1],['update-v2.json',2]]) {
-    const feed=JSON.parse(await readFile(join(destination,file),'utf8'));
-    validateAndroidFeed(feed,schema);
-    const apk=await readFile(join(destination,'aurora-'+feed.versionCode+'.apk'));
-    const sha=createHash('sha256').update(apk).digest('hex');
-    if(apk.length!==feed.size||sha!==feed.sha256)throw new Error('Android APK byte count or SHA-256 mismatch');
-    console.log('ANDROID_UPDATE_ASSET_BYTES_OK',schema,feed.versionCode,apk.length,sha);
-  }
+  const legacy=JSON.parse(await readFile(join(destination,'update.json'),'utf8'));
+  const current=JSON.parse(await readFile(join(destination,'update-v2.json'),'utf8'));
+  validateAndroidFeed(legacy,1);
+  validateAndroidFeed(HISTORICAL_ANDROID_V4,2,legacy.versionCode);
+  validateCurrentAndroidFeed(current);
+  // A newer feed cannot silently replace either previously published binary.
+  for(const feed of [legacy,HISTORICAL_ANDROID_V4,current]) await verifyReleaseBytes(destination,feed);
 }

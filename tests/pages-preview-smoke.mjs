@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { LEGACY_ANDROID_FEED, ANDROID_TEST_SIGNER_SHA256, validateAndroidFeed } from '../scripts/android-pages-release.mjs';
+import { LEGACY_ANDROID_FEED, HISTORICAL_ANDROID_V4, ANDROID_TEST_SIGNER_SHA256, validateAndroidFeed, validateCurrentAndroidFeed } from '../scripts/android-pages-release.mjs';
 import { deflateRawSync } from 'node:zlib';
 import { smokeLuaMiniGames } from './pages-mini-games-smoke.mjs';
 import { smokeSunnyCluck } from './pages-sunny-cluck-smoke.mjs';
@@ -29,21 +29,30 @@ try{
   const newResponse=await fetch(androidBase+'update-v2.json');
   assert.equal(newResponse.status,200);
   const newFeed=await newResponse.json();
-  assert.deepEqual(newFeed,{"schema":2,"package":"dev.aurora.browser","versionCode":4,"versionName":"0.1.3","size":4757756,"sha256":"b59e693188cdfa5c9b23a6dd094a6ec58eb4d1dcd7224bd0680e23205a2ea930","signerSha256":"58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df","apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-4.apk"});
+  assert.deepEqual(newFeed,{"schema":2,"package":"dev.aurora.browser","versionCode":5,"versionName":"0.1.4","size":4786428,"sha256":"6958fd96b03bb45c3a59d2d49511367f4ad1f77234c1e07508eacb3bd60a25b8","signerSha256":"58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df","apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-5.apk"});
+  assert.deepEqual(HISTORICAL_ANDROID_V4,{"schema":2,"package":"dev.aurora.browser","versionCode":4,"versionName":"0.1.3","size":4757756,"sha256":"b59e693188cdfa5c9b23a6dd094a6ec58eb4d1dcd7224bd0680e23205a2ea930","signerSha256":"58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df","apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-4.apk"});
   assert.equal(newFeed.signerSha256,ANDROID_TEST_SIGNER_SHA256);
+  assert.equal(newFeed.signerSha256,HISTORICAL_ANDROID_V4.signerSha256);
   validateAndroidFeed(legacyFeed,1);
-  validateAndroidFeed(newFeed,2,legacyFeed.versionCode);
+  validateAndroidFeed(HISTORICAL_ANDROID_V4,2,legacyFeed.versionCode);
+  validateAndroidFeed(newFeed,2,HISTORICAL_ANDROID_V4.versionCode);
+  validateCurrentAndroidFeed(newFeed);
   for(const [bad, schema, installed] of [
-    [{...legacyFeed,versionCode:4,apk:newFeed.apk},1,0],
-    [{...newFeed,signerSha256:'142eb3135d7a0779cafb1724c03b3c55c45c1b991be477c365806b6f3185f4cd'},2,3],
-    [{...newFeed,signerSha256:undefined},2,3],
+    [{...legacyFeed,versionCode:5,apk:newFeed.apk},1,0],
+    [{...newFeed,signerSha256:'142eb3135d7a0779cafb1724c03b3c55c45c1b991be477c365806b6f3185f4cd'},2,4],
+    [{...newFeed,signerSha256:undefined},2,4],
     [{...newFeed,versionCode:3,apk:legacyFeed.apk},2,0],
-    [{...newFeed,apk:legacyFeed.apk},2,3],
-    [{...newFeed,apk:newFeed.apk+'?mutable=1'},2,3],
+    [{...newFeed,apk:legacyFeed.apk},2,4],
+    [{...newFeed,apk:HISTORICAL_ANDROID_V4.apk},2,4],
+    [{...newFeed,apk:newFeed.apk+'?mutable=1'},2,4],
     [newFeed,2,newFeed.versionCode],
+    [newFeed,2,newFeed.versionCode+1],
+    [HISTORICAL_ANDROID_V4,2,5],
     [legacyFeed,2,0]
   ]) assert.throws(()=>validateAndroidFeed(bad,schema,installed));
-  for(const feed of [legacyFeed,newFeed]) {
+  assert.throws(()=>validateCurrentAndroidFeed(HISTORICAL_ANDROID_V4),'current channel cannot revert to the old signed version');
+  assert.throws(()=>validateCurrentAndroidFeed({...newFeed,sha256:'a'.repeat(64)}),'current channel must pin the approved APK');
+  for(const feed of [legacyFeed,HISTORICAL_ANDROID_V4,newFeed]) {
     const response=await fetch(androidBase+'aurora-'+feed.versionCode+'.apk');
     assert.equal(response.status,200);
     const bytes=Buffer.from(await response.arrayBuffer());
@@ -52,9 +61,15 @@ try{
   }
   const androidPage=page;
   await androidPage.goto(androidBase,{waitUntil:'domcontentloaded'});
-  assert.equal(await androidPage.evaluate(()=>document.getElementById('android-migration-apk').href),androidBase+'aurora-4.apk');
-  assert.match(await androidPage.evaluate(()=>document.getElementById('android-migration-warning').textContent),/desinstalar.*borrar tus datos locales/s);
-  console.log('ANDROID_SIGNER_COHORTS_SERVED_OK',legacyFeed.versionCode,newFeed.versionCode);
+  assert.equal(await androidPage.evaluate(()=>document.getElementById('android-migration-apk').href),androidBase+'aurora-5.apk');
+  assert.equal(await androidPage.evaluate(()=>document.getElementById('android-v4-apk').href),androidBase+'aurora-4.apk');
+  assert.equal(await androidPage.evaluate(()=>document.getElementById('android-v3-apk').href),androidBase+'aurora-3.apk');
+  assert.match(await androidPage.evaluate(()=>document.getElementById('android-release-version').textContent),/0\.1\.4 \(5\)/);
+  assert.match(await androidPage.evaluate(()=>document.getElementById('android-same-signer-update').textContent),/misma firma.*sin desinstalar.*No se instala nada automáticamente/s);
+  assert.match(await androidPage.evaluate(()=>document.getElementById('android-migration-warning').textContent),/0\.1\.2.*firma anterior incompatible.*desinstalar.*borrar tus datos locales/s);
+  assert.equal(await androidPage.evaluate(()=>document.getElementById('android-v5-source').href),'https://github.com/Leonisaurov/webrender-engine/commit/355585495365b298af5b540e845f615ae4ab886b');
+  assert.equal(await androidPage.evaluate(()=>document.getElementById('android-v5-qualification').href),'https://github.com/Leonisaurov/webrender-engine/actions/runs/53116080461');
+  console.log('ANDROID_SIGNER_COHORTS_SERVED_OK',legacyFeed.versionCode,HISTORICAL_ANDROID_V4.versionCode,newFeed.versionCode);
 
   await page.goto(base+'?doc='+encodeURIComponent('/webrender-engine/target/index.html'),{waitUntil:'domcontentloaded',timeout:30000});
   await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:30000});
