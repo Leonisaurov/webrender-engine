@@ -171,7 +171,26 @@ static gboolean select_icon_frame(const guint8*p,gsize n,IconFrame*best){
     }
     return best_area>0;
 }
+/* Some platform ICO decoders hard-code a black/white palette for
+ * one-bit DIBs. Read the validated two-entry BGRA palette and AND mask
+ * directly for this small uncompressed monochrome-indexed subset. */
+static cairo_surface_t* decode_icon_mono(const IconFrame*f){
+    const guint8*p=f->bytes;uint32_t colors=little32(p+32);if(!colors)colors=2;
+    if(colors!=2)return NULL;
+    unsigned stride=((f->w+31u)/32u)*4u;
+    const guint8*palette=p+40,*xor_bits=palette+8,*and_bits=xor_bits+stride*f->h;
+    cairo_surface_t*s=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)f->w,(int)f->h);
+    if(cairo_surface_status(s)!=CAIRO_STATUS_SUCCESS){cairo_surface_destroy(s);return NULL;}
+    cairo_surface_flush(s);guint8*dst=cairo_image_surface_get_data(s);int out_stride=cairo_image_surface_get_stride(s);
+    for(uint32_t y=0;y<f->h;y++)for(uint32_t x=0;x<f->w;x++){
+        uint32_t at=(f->h-1u-y)*stride+x/8u;unsigned bit=0x80u>>(x%8u);
+        const guint8*q=palette+((xor_bits[at]&bit)?4:0);
+        ((guint32*)(dst+y*out_stride))[x]=(and_bits[at]&bit)?0:0xff000000u|((guint32)q[2]<<16)|((guint32)q[1]<<8)|q[0];
+    }
+    cairo_surface_mark_dirty(s);return s;
+}
 static cairo_surface_t* decode_icon_dib(const IconFrame*f){
+    if(f->depth==1)return decode_icon_mono(f);
     /* Single validated frame avoids letting a platform codec select or decode
      * another directory entry. The declared dimensions are at most 256x256. */
     guint8 head[22]={0,0,1,0,1,0};memcpy(head+6,f->entry,16);

@@ -45,7 +45,8 @@ jobs:
           set -euxo pipefail
           out=artifacts/native-icons
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-favicons.py "$out/old-bin/aurora-browser" "$out/old-bin/aurora-engine.js" "$out/baseline" baseline
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-favicons.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/candidate" candidate
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-favicons.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/candidate" candidate --reference
       - name: Actual native loopback GTK Wayland icon regressions
         run: |
           set -euxo pipefail

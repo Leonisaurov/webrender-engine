@@ -31,7 +31,7 @@ def dib(w,h,bpp,rgb,transparent=False):
             elif bpp==24:row[x*3:x*3+3]=bytes((rgb[2],rgb[1],rgb[0]))
             elif bpp==8:row[x]=1
             elif bpp==4:row[x//2]|=1<<(4 if x%2==0 else 0)
-            elif bpp==1:row[x//8]|=0x80>>(x%8)
+            elif bpp==1 and alpha:row[x//8]|=0x80>>(x%8)
         xor.extend(row);mask.extend(and_row)
     header=struct.pack('<IiiHHIIiiII',40,w,h*2,1,bpp,0,len(xor),0,0,max_colors,0)
     return header+palette+xor+mask,max_colors
@@ -43,7 +43,7 @@ pngcolor=(45,220,180);pngico=ico([(16,16,32,0,png(16,16,(*pngcolor,255)))])
 add('/embedded','application/octet-stream',pngico);add('/duplicate.ico','image/x-icon',pngico)
 dibcolors={1:(229,90,42),4:(44,180,205),8:(180,56,133),24:(85,140,20),32:(15,136,220)}
 for bpp,color in dibcolors.items():
-    data,count=dib(16,16,bpp,color,bpp==32)
+    data,count=dib(16,16,bpp,color,bpp in (1,32))
     add('/dib%d.ico'%bpp,'image/vnd.microsoft.icon',ico([(16,16,bpp,count,data)]))
 multi=(80,45,190)
 add('/multi.ico','image/x-icon',ico([(16,16,32,0,png(16,16,(255,0,0,255))),(32,32,32,0,png(32,32,(*multi,255)))]))
@@ -120,6 +120,9 @@ try:
         assert all(p['matches'] for p in ppr.values()) and png_result['imageCount']==5,png_result
         assert all(p['matches'] for p in ipr.values()) and ico_result['imageCount']==3,ico_result
     initial=run('/icons',icons);pr=initial['probes']
+    if mode=='candidate' and '--reference' in sys.argv[5:]:
+        subprocess.run(['node',str(Path(__file__).with_name('linux-native-favicon-reference.mjs')),base+'/icons',str(out/'reference')],check=True,timeout=45)
+        independent=json.loads((out/'reference'/'chromium-reference.json').read_text());assert tuple(independent['probes']['dib1']['center'])==pr['dib1']['center'],independent
     assert ['cdn','/embedded'] in list(map(list,initial['requests'])) and ['cdn','/dib32.ico'] in list(map(list,initial['requests'])),initial
     assert ('cdn','/forbidden.png') not in initial['requests'],initial
     if mode=='baseline':
@@ -127,7 +130,7 @@ try:
         assert initial['imageCount']==4,initial
     else:
         assert all(p['matches'] for p in pr.values()),pr
-        assert pr['dib32']['corner']==BG,pr
+        assert pr['dib32']['corner']==BG and pr['dib1']['corner']==BG,pr
         # 5 PNGs + PNG ICO (duplicate bytes share id) + 5 DIB + multi + SVG =13.
         assert initial['imageCount']==13,initial
     limit=run('/budget',budget);pr=limit['probes']
