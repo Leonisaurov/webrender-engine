@@ -40,6 +40,13 @@ cleanup() {
       else rm -f "$target"; fi
     done
   fi
+  if [[ "$suite" == focused-search || "$suite" == focused-search-baseline ]]; then
+    for name in search-unfocused search-focused-empty search-focused-typed search-focused-middle search-blurred; do
+      target="${artifact_prefix}-${name}.png"
+      [[ -s "$target" ]] && continue
+      timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1 || rm -f "$target"
+    done
+  fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \

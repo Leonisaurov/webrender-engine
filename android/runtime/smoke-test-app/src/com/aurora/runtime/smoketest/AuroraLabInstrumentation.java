@@ -987,6 +987,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         shot.recycle();return count;
     }
 
+    private int waitFocusedGlyphPixels(View surface,float density,int color){
+        long deadline=SystemClock.uptimeMillis()+5000;
+        int n=0;while(SystemClock.uptimeMillis()<deadline){n=focusedGlyphPixels(surface,density,color);if(n>30)return n;SystemClock.sleep(100);}
+        return n;
+    }
+    private int displayListReplacements(View surface,long duration){
+        Object previous=null;int changes=0;long deadline=SystemClock.uptimeMillis()+duration;
+        while(SystemClock.uptimeMillis()<deadline){
+            final Object[] value={null};
+            onMainBounded(()->{try{value[0]=surface.getClass().getMethod("getDisplayList").invoke(surface);}catch(Exception x){throw new RuntimeException(x);}});
+            if(previous!=null&&value[0]!=previous)changes++;
+            previous=value[0];SystemClock.sleep(80);
+        }
+        return changes;
+    }
     /** Real native search: open keyboard, authored outline suppression and newly applicable icon. */
     private void runFocusedSearchSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
@@ -1017,7 +1032,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
                 float density=activity.getResources().getDisplayMetrics().density;Rect before=new Rect();onMainBounded(()->setScreenBounds(surface,before));
                 require(normal.get()==1&&focused.get()==0,"Only normal asset loaded initially");
-                int normalPixels=focusedGlyphPixels(surface,density,0x00aadd);
+                int normalPixels=waitFocusedGlyphPixels(surface,density,0x00aadd);
                 require(normalPixels>30,"Full neutral magnifier observed before focus: "+normalPixels);
                 checkDarkAppearance(owner,null,"search-unfocused");
                 touchScreen(before.left+70*density,before.top+63*density);
@@ -1038,7 +1053,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 require(green>100,"Focused authored button color");
                 if(baseline){require(blue>20&&magenta==0&&focused.get()==0,"Reproduce baseline unconditional blue overlay and absent focused icon");}
                 else{
-                    int actual=focusedGlyphPixels(surface,density,0xff00ff);
+                    int actual=waitFocusedGlyphPixels(surface,density,0xff00ff);
                     phase("FOCUSED_GLYPH_PAIR normal="+normalPixels+" active="+actual);
                     require(blue==0&&actual==normalPixels&&focused.get()==1,"No forced outline; full same-shape focused icon");
                 }
@@ -1049,14 +1064,28 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 if(!baseline){
                     int endCaret=focusedCaretX(surface,density,false);
                     onMainBounded(()->{android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());require(input!=null&&input.setSelection(2,2),"Native caret middle");});
+                    waitForUi("Native selection confirmed by engine callback",()->{
+                        String state=String.valueOf(reflectedField(activity,"lastTextInputState"));
+                        return state.contains("\"selectionStart\":2")&&state.contains("\"selectionEnd\":2");
+                    });
+                    SystemClock.sleep(180); // compositor publication after confirmed input callback
                     int middleCaret=focusedCaretX(surface,density,false);
                     phase("FOCUSED_CARET_NATIVE empty="+emptyCaret+" middle="+middleCaret+" end="+endCaret);
                     require(emptyCaret<middleCaret&&middleCaret<endCaret,"Native caret position matches empty, middle and end");
                     checkDarkAppearance(owner,null,"search-focused-middle");
+                    int focusedReplacements=displayListReplacements(surface,2200);
+                    phase("FOCUSED_CARET_ACTIVE_REPLACEMENTS "+focusedReplacements);
+                    require(focusedReplacements>=2&&focusedReplacements<=8,"Caret replacement lists bounded to blink cadence");
                 }
                 touchScreen(b.left+38*density,b.top+109*density);
                 waitForUi("Search blurred",()->!String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
                 checkDarkAppearance(owner,null,"search-blurred");
+                if(!baseline){
+                    SystemClock.sleep(600);
+                    int idleReplacements=displayListReplacements(surface,2200);
+                    phase("FOCUSED_CARET_IDLE_REPLACEMENTS "+idleReplacements);
+                    require(idleReplacements==0,"Blur cancels caret-driven list replacements");
+                }
                 phase(baseline?"AURORA_FOCUSED_SEARCH_BASELINE_REPRODUCED":"AURORA_FOCUSED_SEARCH_FIXED");
                 resultCode=Activity.RESULT_OK;
             }finally{stopped.set(true);host.join(800);}
