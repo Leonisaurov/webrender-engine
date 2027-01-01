@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("hidden-input-baseline".equals(suite)||"hidden-input".equals(suite)){runHiddenInputSuite("hidden-input-baseline".equals(suite));return;}
         if("clip-boundary-baseline".equals(suite)||"clip-boundary".equals(suite)){runClipBoundarySuite("clip-boundary-baseline".equals(suite));return;}
         if("navigation-baseline".equals(suite)||"navigation".equals(suite)){runNavigationSuite("navigation-baseline".equals(suite));return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
@@ -632,6 +633,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native search results</h1><a href='?q=aurora&page=2'>Next</a>";
                 }else if("/html/search/entry?q=aurora&page=2".equals(path)){html="<!doctype html><h1>Native next results</h1>";}
                 else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
+                else if("/hidden-canary".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:8px;background:#fff;color:#14213d}input,button{display:block;width:200px;height:35px;font:16px sans-serif}</style></head><body><h1>Hidden input fixture</h1><form action='/hidden-result' method='get'><input type='hidden' name='source' value='HiddenValueOne' style='display:block!important'><input type='HIDDEN' name='channel' value='HiddenValueTwo'><input type='text' name='q' value='VisibleValue'><button type='submit'>Submit</button></form></body></html>";
+                }else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
                 else if("/clip-boundary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
                 }else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
@@ -648,6 +652,29 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    private void runHiddenInputSuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser");
+            waitForSurface(surface,"Local HTML fixture",15);
+            navigateNative(owner,fixture.url("/hidden-canary"),"Hidden input fixture");
+            waitForSurface(surface,"VisibleValue",10);
+            waitForSurface(surface,"Submit",10);
+            String text=surfaceText(surface);boolean one=text.contains("HiddenValueOne"),two=text.contains("HiddenValueTwo");
+            phase("NATIVE_HIDDEN_INPUT_VISIBLE_TEXT one="+one+" two="+two+" baseline="+baseline);
+            require(baseline?(one||two):(!one&&!two),"Actual native display list hidden input visibility");
+            checkDarkAppearance(owner,null,baseline?"hidden-input-baseline":"hidden-input-fixed");
+            tapRenderedText(surface,"Submit");
+            waitForSurface(surface,"Hidden form retained correct fields",15);
+            require(fixture.count("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue")==1,"Hidden fields retained in actual GET form, visible field retained");
+            phase("AURORA_NATIVE_HIDDEN_INPUT_"+(baseline?"BASELINE":"FIXED")+"_OK actual native visibility and GET fields");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("hidden-input-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(resultCode,result);}
+    }
+
     private void runClipBoundarySuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
