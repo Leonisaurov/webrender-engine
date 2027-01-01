@@ -182,7 +182,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
         await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("nativeResolved")>0,"actual adaptive browser playback",14000);
         JSONObject opened=status(first);require(opened.getInt("knownAtFirstPlay")==1&&opened.getInt("preflightFragments")==0,"startup before preflight");
         result.putString("pageLoaderScreenshot",screenshot());
-        await(()->status(first).getString("state").equals("ended"),"adaptive exact end",25000);
+        await(()->status(first).getString("state").equals("ended")&&order(status(first).getJSONArray("domEvents"),"ended"),"adaptive exact end",25000);
         JSONObject ended=status(first);JSONArray choices=ended.getJSONArray("adaptiveDecisions");
         require(ended.getLong("positionUs")==6023220&&ended.getBoolean("exactEnd")&&ended.getInt("videoRollovers")==2&&ended.getInt("videoEpochs")==3&&ended.getInt("decoderGenerations")==1,"real decoder epochs");
         require(choices.length()==6,"one decision per segment");for(int i=0;i<6;i++)require(choices.getJSONObject(i).getString("rendition").equals(i==1?"high":"low"),"measured low high low");
@@ -192,7 +192,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
         // decoder and in-flight read cannot continue into the new seek epoch.
         setter.invoke(first,new Object[]{null});openLab();await(()->status(first).getBoolean("activatedReady"),"fresh adaptive owner",5000);
         videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000,"adaptive second playback",14000);
-        videoTap(firstSurface,16,148);await(()->status(first).getString("state").equals("paused"),"adaptive pause",5000);
+        videoTap(firstSurface,16,148);await(()->status(first).getString("state").equals("paused")&&order(status(first).getJSONArray("domEvents"),"pause"),"adaptive pause",5000);
         videoTap(firstSurface,140.193f,148);await(()->status(first).getInt("decoderGenerations")==2&&status(first).getLong("positionUs")>4300000&&status(first).getLong("positionUs")<4500000,"adaptive seek",14000);
         videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=4580000,"adaptive resume",10000);
         controls();touch("Open browser tabs");touch("New browser tab");await(()->status(first).getBoolean("released")&&noMediaThreads(),"adaptive tab hide cleanup",6000);

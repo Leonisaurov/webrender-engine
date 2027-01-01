@@ -43,7 +43,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.headers_for(206,len(data),{"Content-Range":f"bytes {a}-{b}/{len(raw)}"})
         try:
             if delay:
-                self.wfile.write(data[:1]);self.wfile.flush();time.sleep(delay);self.wfile.write(data[1:])
+                self.wfile.write(data[:1]);self.wfile.flush()
+                deadline=time.monotonic()+delay
+                while time.monotonic()<deadline:
+                    ready,_,_=select.select([self.connection],[],[],min(.05,max(0,deadline-time.monotonic())))
+                    if ready:
+                        try:
+                            if self.connection.recv(1,socket.MSG_PEEK)==b"":
+                                log({"event":"client-closed","rendition":rep,"segment":i,"phase":"partial"});return
+                        except (ConnectionResetError,OSError):
+                            log({"event":"client-closed","rendition":rep,"segment":i,"phase":"partial"});return
+                self.wfile.write(data[1:])
             else:self.wfile.write(data)
             self.wfile.flush();log({"event":"range-complete","rendition":rep,"segment":i})
         except (BrokenPipeError,ConnectionResetError,OSError):log({"event":"client-closed","rendition":rep,"segment":i})
