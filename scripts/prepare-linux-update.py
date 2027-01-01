@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Pestañas independientes y modo compacto predeterminado: toda la página ocupa la ventana, controles flotantes superiores y panel vertical por los bordes. Conserva las mejoras de cursor, portapapeles e iconos.')
+    p.add_argument('--notes',default='Iconos de pestaña declarados y sugerencias locales de direcciones e historial de sesión. Mantiene el modo compacto, las pestañas independientes y las correcciones anteriores.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')

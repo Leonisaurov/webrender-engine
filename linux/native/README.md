@@ -134,6 +134,24 @@ leaves fullscreen or dismisses chrome. The panel's Left/Right control changes
 side for the running session. Ctrl+T creates an empty tab; Ctrl+W closes;
 Ctrl+Tab / Ctrl+Shift+Tab cycle.
 
-Page scripts remain disabled. Tab labels have actual document titles and a
-generic local placeholder; site-specific tab favicon metadata, persistent
-sessions, saved bookmarks and address suggestions are separate follow-ups.
+Page scripts remain disabled. Tab labels have actual document titles.
+
+### L11: bounded native tab metadata and local suggestions
+
+The native engine reads declared rel=icon links from the already-parsed head,
+including its existing head compatibility path and relative base resolution.
+At most two same-origin HTTP(S) candidates, 512 KiB each, are requested only
+following real navigation. No implicit favicon.ico probes, cross-origin
+redirects, cookies or popular-site prefetch. A two-worker bounded I/O pool
+keeps page input/navigation independent; only the original document owner
+decodes PNG/ICO/SVG with existing native decoders and publishes a 32px surface
+through document/epoch checks. Decode memory is isolated from page resources;
+Aurora’s embedded web favicon remains the fallback. Site SVG still uses Aurora.
+
+Address suggestions are local: six fixed popular destinations and bounded
+session-only committed history; credentials, query/fragment URLs, POST results
+and unsubmitted drafts are excluded. Debounced matches never make network
+requests. Up/Down select, Enter navigates, Tab completes only, Escape dismisses;
+mouse row activation is explicit. Remote DuckDuckGo autocomplete is not enabled
+because the third-party endpoint/terms were not established. Persistent
+sessions/bookmarks, remote suggestions and broader icon formats remain separate.

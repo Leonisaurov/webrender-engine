@@ -85,20 +85,26 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tabs.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tabs-tests" | tee "$out/tabs-results.log"
           test -s "$out/tabs-tests/tabs-results.json"
-      - name: Qualify actual managed download install restart rollback from exact L9
+      - name: Qualify actual declared tab icons and local suggestions
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tab-metadata.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tab-metadata-tests" | tee "$out/tab-metadata-results.log"
+          test -s "$out/tab-metadata-tests/tab-metadata-results.json"
+      - name: Qualify actual managed download install restart rollback from exact L10
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
-          old=e67a040f9f5a32115b4e96f1f0c8edc3fac6bedb
+          old=006c7a5dd8154c7ff2a162000528deba66490c6a
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
-          oldtree="$RUNNER_TEMP/aurora-l9-source"
+          oldtree="$RUNNER_TEMP/aurora-l10-source"
           git worktree add --detach "$oldtree" "$old"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
-          AURORA_LINUX_OUT="$out/l9-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
-          "$out/l9-reference/aurora-browser-update-test" --version | grep "versionCode=9.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l9-reference/aurora-browser-update-test" "$out/l9-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
+          AURORA_LINUX_OUT="$out/l10-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/l10-reference/aurora-browser-update-test" --version | grep "versionCode=10.*source=$old"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l10-reference/aurora-browser-update-test" "$out/l10-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
           test -s "$out/managed-tests/managed-results.json"
-      - name: Qualify direct managed L8 to L10 upgrade and rollback (skip L9)
+      - name: Qualify direct managed L8 to L11 upgrade and rollback (skip L9/L10)
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
@@ -109,7 +115,7 @@ jobs:
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
           AURORA_LINUX_OUT="$out/l8-direct-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
           "$out/l8-direct-reference/aurora-browser-update-test" --version | grep "versionCode=8.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l10 | tee "$out/managed-direct-results.log"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l11 | tee "$out/managed-direct-results.log"
           test -s "$out/managed-direct-tests/managed-results.json"
       - name: Verify live Pages favicon and qualify authentic L7 to L8 desktop migration
         run: |
@@ -243,6 +249,26 @@ jobs:
           assert visible.getpixel((500,390))==hidden.getpixel((500,390))
           print('WAYLAND_REAL_GTK_COMPACT_OVERLAY_PIXELS_OK',hidden.size)
           PY
+          mkdir -p "$out/wayland-tab-icon"
+          /usr/bin/python3 -u tests/linux-native-tab-metadata.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/wayland-tab-icon" --serve > "$out/wayland-tab-server.log" &
+          icon_server=$!
+          trap 'kill "$compositor" "$server" "$icon_server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 50); do test -s "$out/wayland-tab-server.log" && break; sleep .1; done
+          icon_address="$(head -n1 "$out/wayland-tab-server.log")"
+          GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$icon_address" "$out/wayland-tab-icon" --smoke-chrome-icon | tee "$out/wayland-tab-icon-results.log"
+          grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-tab-icon-results.log"
+          grep -q 'TAB_ICON id=1 document=1 status=loaded' "$out/wayland-tab-icon-results.log"
+          /usr/bin/python3 - "$out/wayland-tab-icon" <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          icon=Image.open(p/'tab-icon-1.png').convert('RGB')
+          ui=Image.open(p/'gtk-widget.png').convert('RGB')
+          assert icon.size==(32,32) and icon.getpixel((16,16))==(20,60,240)
+          assert ui.size==(640,400) and sum(1 for px in ui.crop((0,0,255,400)).getdata() if max(abs(a-b) for a,b in zip(px,(20,60,240)))<12)>8
+          print('WAYLAND_REAL_NATIVE_TAB_FAVICON_OK')
+          PY
       - name: Observe actual DuckDuckGo HTML (external, separate from deterministic qualification)
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[observe-ddg-home]')
         timeout-minutes: 4
@@ -365,6 +391,11 @@ jobs:
             artifacts/aurora-linux/desktop-tests/*.png
             artifacts/aurora-linux/desktop-tests/browser.log
             artifacts/aurora-linux/desktop-tests/managed-results.json
+            artifacts/aurora-linux/tab-metadata-tests/**/*.png
+            artifacts/aurora-linux/tab-metadata-tests/browser.log
+            artifacts/aurora-linux/tab-metadata-tests/tab-metadata-results.json
+            artifacts/aurora-linux/wayland-tab-icon/*.png
+            artifacts/aurora-linux/wayland-tab-icon-results.log
             artifacts/aurora-linux/tabs-tests/**/*.png
             artifacts/aurora-linux/tabs-tests/browser.log
             artifacts/aurora-linux/tabs-tests/tabs-results.json

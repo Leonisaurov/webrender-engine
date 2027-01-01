@@ -10,12 +10,12 @@
 #define NET_LIMIT_PAGE (8u*1024u*1024u)
 #define POST_BODY_LIMIT 65536u
 typedef struct { GByteArray *body; char *url,*mime; long status; gboolean redirected,response_post; } NetResponse;
-typedef struct { Host *host; GByteArray *body; gboolean too_large; } Transfer;
+typedef struct { Host *host; GByteArray *body; gboolean too_large; gsize limit; } Transfer;
 static void net_free(NetResponse *r){if(!r)return;if(r->body)g_byte_array_unref(r->body);g_free(r->url);g_free(r->mime);g_free(r);}
 static gboolean cancelled(Host*h){return g_get_monotonic_time()>h->deadline || (h->cancel_epoch&&g_atomic_int_get(h->cancel_epoch)!=h->epoch);}
 static size_t net_write(char *p,size_t size,size_t nmemb,void *opaque){
     Transfer*t=opaque;if(size&&nmemb>G_MAXSIZE/size)return 0;gsize n=size*nmemb;
-    if(n>NET_LIMIT-t->body->len||cancelled(t->host)){t->too_large=TRUE;return 0;}
+    if(t->body->len>t->limit||n>t->limit-t->body->len||cancelled(t->host)){t->too_large=TRUE;return 0;}
     g_byte_array_append(t->body,(const guint8*)p,(guint)n);return n;
 }
 static int net_progress(void *opaque,curl_off_t a,curl_off_t b,curl_off_t c,curl_off_t d){
@@ -57,8 +57,10 @@ static gboolean post_body_valid(const char*body){
     }
     return TRUE;
 }
-static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const char*origin,const char*post_body,char **err){
+static NetResponse *fetch_url_bounded(Host*h,const char*input,gboolean document,const char*origin,const char*post_body,gsize limit,gboolean same_origin_only,char **err){
+    if(!limit||limit>NET_LIMIT){*err=g_strdup("Invalid transport byte limit");return NULL;}
     if(!network_url(input)){*err=g_strdup("URL scheme or credentials rejected");return NULL;}
+    if(same_origin_only&&(!origin||!same_origin(origin,input))){*err=g_strdup("Cross-origin resource refused");return NULL;}
     gboolean posting=post_body!=NULL;
     if(posting&&(!document||!post_body_valid(post_body)||!origin||!same_origin(origin,input))){
         *err=g_strdup("Native POST requires a bounded URL-encoded body and same-origin action");return NULL;
@@ -69,13 +71,13 @@ static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const ch
         if(cancelled(h)){*err=g_strdup("Request cancelled or deadline reached");break;}
         if(++h->requested>NET_MAX_REQUESTS){*err=g_strdup("Request budget exceeded");break;}
         CURL*c=curl_easy_init();if(!c){*err=g_strdup("HTTP initialization failed");break;}
-        Transfer t={h,g_byte_array_new(),FALSE};struct curl_slist*headers=NULL;
+        Transfer t={h,g_byte_array_new(),FALSE,limit};struct curl_slist*headers=NULL;
         curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"http,https");
         curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
         curl_easy_setopt(c,CURLOPT_PROXY,"");curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_NETRC,CURL_NETRC_IGNORED);
         curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT_MS,3000L);
         long remain=(long)MAX(1,(h->deadline-g_get_monotonic_time())/1000);
-        curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,MIN(remain,6000));curl_easy_setopt(c,CURLOPT_MAXFILESIZE_LARGE,(curl_off_t)NET_LIMIT);
+        curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,MIN(remain,6000));curl_easy_setopt(c,CURLOPT_MAXFILESIZE_LARGE,(curl_off_t)limit);
         curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,net_write);curl_easy_setopt(c,CURLOPT_WRITEDATA,&t);
         curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,net_progress);curl_easy_setopt(c,CURLOPT_XFERINFODATA,h);
         curl_easy_setopt(c,CURLOPT_USERAGENT,"Aurora-Linux-L1");curl_easy_setopt(c,CURLOPT_ACCEPT_ENCODING,"");
@@ -98,7 +100,7 @@ static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const ch
         curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_getinfo(c,CURLINFO_EFFECTIVE_URL,&effective);curl_easy_getinfo(c,CURLINFO_REDIRECT_URL,&redirect);curl_easy_getinfo(c,CURLINFO_CONTENT_TYPE,&mime);curl_slist_free_all(headers);
         if(code!=CURLE_OK||cancelled(h)){*err=g_strdup(cancelled(h)?"Request cancelled or deadline reached":t.too_large?"Response exceeds byte budget":curl_easy_strerror(code));curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
         if(hop<5&&(status==301||status==302||status==303||status==307||status==308)&&redirect){
-            char*next=g_strdup(redirect);gboolean allowed=network_url(next)&&(!secure_url(url)||secure_url(next))&&(!origin||!secure_url(origin)||secure_url(next));
+            char*next=g_strdup(redirect);gboolean allowed=network_url(next)&&(!secure_url(url)||secure_url(next))&&(!origin||!secure_url(origin)||secure_url(next))&&(!same_origin_only||same_origin(origin,next));
             curl_easy_cleanup(c);g_byte_array_unref(t.body);if(!allowed){g_free(next);*err=g_strdup("Redirect violates scheme or TLS policy");break;}
             if(posting&&(status==307||status==308)&&!same_origin(url,next)){g_free(next);*err=g_strdup("Cross-origin POST-preserving redirect refused");break;}
             if(posting&&(status==301||status==302||status==303))posting=FALSE;
@@ -109,6 +111,9 @@ static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const ch
         NetResponse*r=g_new0(NetResponse,1);r->body=t.body;r->url=g_strdup(effective?effective:url);r->mime=g_strdup(mime?mime:"");r->status=status;r->redirected=redirected;r->response_post=posting;curl_easy_cleanup(c);g_free(url);return r;
     }
     g_free(url);return NULL;
+}
+static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const char*origin,const char*post_body,char **err){
+    return fetch_url_bounded(h,input,document,origin,post_body,NET_LIMIT,FALSE,err);
 }
 /* Keep the old worst-case decoded memory ceiling (four 1024x1024 ARGB
  * images) but allow up to the bounded request count in small resources. */
