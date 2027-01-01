@@ -1,0 +1,55 @@
+name: Native Linux L7 stage bottleneck measurements
+on:
+  push:
+    branches: [preview/linux-stage-performance]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6d2e60d1d034c2198858fa71a8d454d134476fe4
+          path: native-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Build strictly diagnostic variant of L7
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth xdotool xclip iproute2 python3-pil python3-xlib fonts-dejavu-core libcurl4-openssl-dev
+          test "$(git -C native-source rev-parse HEAD)" = 6d2e60d1d034c2198858fa71a8d454d134476fe4
+          test -z "$(git -C native-source status --porcelain)"
+          python3 tests/instrument-l7-stages.py native-source
+          git -C native-source diff --check
+          git -C native-source diff --stat
+          /usr/bin/python3 -m py_compile tests/linux-stage-performance.py
+          (cd native-source && bun install --frozen-lockfile)
+          AURORA_LINUX_OUT="$RUNNER_TEMP/l7-diagnostic" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash native-source/scripts/build-linux-native.sh
+      - name: Actual native instrumented GUI stage timings
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          out="$RUNNER_TEMP/l7-diagnostic"
+          "$out/aurora-browser" --version
+          sudo unshare --net bash -c '
+            ip link set lo up
+            test -z "$(ip route show default)"
+            exec runuser -u "$1" -- env HOME="$2" CHROMIUM_PATH="$3" GITHUB_SHA="$4" GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1024x768x24" /usr/bin/python3 tests/linux-stage-performance.py "$5/aurora-browser" "$5/aurora-engine.js" artifacts/linux-stage-performance
+          ' _ "$(id -un)" "$HOME" "$CHROMIUM_PATH" "$GITHUB_SHA" "$out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-linux-stage-performance
+          path: artifacts/linux-stage-performance
+          if-no-files-found: warn
