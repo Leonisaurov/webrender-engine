@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Verify exact immutable published native package
         run: |
           git diff --exit-code b8aa9180275dd070adc9eeeaf9e19aa67d265347 HEAD -- src public scripts

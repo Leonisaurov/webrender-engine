@@ -20,7 +20,7 @@ cases={'search-form':search,'flex-48':boxes(48,'flex'),'grid-96':boxes(96,'grid'
 def colors(k):return ((212,(k*19)%173+30,(k*43)%181+30),(19,(k*31)%173+30,(k*71)%181+30))
 def html(case,k):
     a,b=colors(k)
-    css='<style>html,body{overflow:hidden!important}#bench-origin,#bench-end{position:fixed;width:24px;height:24px;z-index:2147483647;pointer-events:none;border:0;margin:0;padding:0}#bench-origin{top:0;left:0;background:rgb(%d,%d,%d)}#bench-end{right:0;bottom:0;background:rgb(%d,%d,%d)}</style>'%(*a,*b)
+    css='<style>html,body{overflow:hidden!important}#bench-origin,#bench-end{position:fixed;width:24px;height:24px;z-index:2147483647;pointer-events:none;border:0;margin:0;padding:0}#bench-origin{top:8px;left:8px;background:rgb(%d,%d,%d)}#bench-end{right:8px;bottom:8px;background:rgb(%d,%d,%d)}</style>'%(*a,*b)
     return (cases[case]+css+'<div id=bench-origin></div><div id=bench-end></div>').encode()
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -77,9 +77,9 @@ def wait_image(p,k,start,require_size=True,timeout=20):
         if o:
             end=locate(im,b)
             if end:
-                size=(end[0]-o[0]+24,end[1]-o[1]+24)
+                size=(end[0]-o[0]+40,end[1]-o[1]+40)
                 if not require_size or size==(W,H):
-                    return (time.monotonic()-start)*1000,im.crop((o[0],o[1],o[0]+size[0],o[1]+size[1])),size
+                    return (time.monotonic()-start)*1000,im.crop((o[0]-8,o[1]-8,o[0]-8+size[0],o[1]-8+size[1])),size
                 raise AssertionError(('incorrect visible guest viewport',size))
         time.sleep(.01)
     raise RuntimeError('timed out waiting for both visible content markers')
@@ -162,7 +162,7 @@ try:
         exact=changed=total=0
         for i,(p,q) in enumerate(zip(n.getdata(),a.getdata())):
             xx,yy=i%W,i//W
-            if (xx<24 and yy<24) or (xx>=W-24 and yy>=H-24):continue
+            if (8<=xx<32 and 8<=yy<32) or (W-32<=xx<W-8 and H-32<=yy<H-8):continue
             total+=1;delta=max(abs(v-w) for v,w in zip(p,q));exact+=delta==0;changed+=delta>16
         visual.append({'case':case,'pixelsExcludingMarkers':total,'exact':exact,'changedOver16':changed,'changedOver16Percent':100*changed/total})
     def stats(a):
