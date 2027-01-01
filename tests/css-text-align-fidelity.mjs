@@ -159,8 +159,7 @@ try {
   if (aurora?.__guestError) throw new Error(`Aurora guest failed: ${aurora.__guestError}`);
 
   const chromiumPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
-  await chromiumPage.goto('about:blank');
-  await chromiumPage.setContent('<!doctype html><body></body>');
+  await chromiumPage.goto('data:text/html,%3C!doctype%20html%3E%3Cbody%3E%3C/body%3E');
   await chromiumPage.addStyleTag({ content: stylesheet });
   await chromiumPage.evaluate(() => {
     for (const name of ['valid', 'invalidRecovery', 'important', 'inline-important']) {
