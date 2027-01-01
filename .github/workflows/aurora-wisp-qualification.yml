@@ -1,7 +1,7 @@
 name: Aurora opt-in WISP transport qualification
 on:
   push:
-    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/guest-color-scheme-qualification, preview/wisp-ua-profile-qualification, preview/wisp-form-post-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification]
+    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-ua-profile-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -79,6 +79,20 @@ jobs:
           export WISP_FIXTURE_RELAY="wss://localhost:$(cat "$tmp/ready")/wisp-general/"
           node tests/wisp-browser.mjs
           node tests/wisp-form-ui.mjs
+          # Qualify separately on the actual production Pages build and prefix.
+          kill "$http_pid"; wait "$http_pid" || true
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get install --no-install-recommends -y ffmpeg; fi
+          bash tests/generate-media-fixtures.sh
+          AURORA_WISP_BUILD=1 node scripts/build-pages-preview.mjs
+          AURORA_WISP_SOURCE="$tmp/wisp-source" bash scripts/build-wisp.sh
+          test -s dist/assets/wisp-licenses/TEST-FIXTURE.txt
+          mkdir -p "$tmp/pages-site"
+          ln -s "$PWD/dist" "$tmp/pages-site/webrender-engine"
+          export BASE_URL=http://127.0.0.1:18426/webrender-engine/
+          python3 -m http.server 18426 --bind 127.0.0.1 --directory "$tmp/pages-site" >> "$tmp/http.log" 2>&1 &
+          http_pid=$!
+          for i in $(seq 1 100); do curl -fsS "$BASE_URL" >/dev/null 2>&1 && break; sleep 0.2; done
+          node tests/wisp-script-experiment.mjs
       - name: Retain actual browser evidence
         if: always()
         uses: actions/upload-artifact@v4

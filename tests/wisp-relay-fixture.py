@@ -54,6 +54,48 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.respond(302,extra={'Location':'https://127.0.0.1/blocked'});return
         if self.path=='/denied-redirect':
             self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
+        if self.path=='/script-page':
+            html=b'''<!doctype html><html><body><h1>Limited JS fixture</h1><p id="marker">static</p><p id="boundary">untested</p><p id="external">not loaded</p><p id="deferred">not run</p><p id="module">not run</p>
+<script>document.getElementById('marker').textContent='inline executed';
+const checks=[typeof fetch,typeof XMLHttpRequest,typeof Worker,typeof WebSocket,typeof localStorage,typeof sessionStorage,typeof navigator,typeof document.cookie,typeof window.parent,typeof globalThis.__WISP_TEST_SECRET,Function('return typeof fetch')(),document.getElementById('wisp-settings')===null,document.getElementById('script-node')===null];
+document.getElementById('boundary').textContent=JSON.stringify(checks);console.log('controlled classic');
+</script><script id="script-node" src="/classic.js"></script>
+<script src="https://secondary-aurora.example.net/cross-script.js"></script>
+<script src="/redirect-script"></script>
+<script type="module">document.getElementById('module').textContent='bad'</script>
+<script defer src="/deferred.js"></script>
+<script integrity="sha256-invalid" src="/integrity.js"></script></body></html>'''
+            self.respond(200,html,'text/html');return
+        if self.path=='/classic.js':
+            self.respond(200,b"document.getElementById('external').textContent='same origin classic';",'text/javascript');return
+        if self.path=='/redirect-script':
+            self.respond(302,extra={'Location':'https://secondary-aurora.example.net/cross-script.js'});return
+        if self.path in ('/cross-script.js','/deferred.js','/integrity.js'):
+            self.respond(200,b"throw new Error('unexpected execution');",'text/javascript');return
+        if self.path=='/script-csp':
+            self.respond(200,b'<p id="marker">static</p><script>document.getElementById("marker").textContent="bad"</script>','text/html',{'Content-Security-Policy':"script-src 'none'"});return
+        if self.path=='/script-meta':
+            self.respond(200,b'<meta http-equiv="Content-Security-Policy" content="script-src none"><p id="marker">static</p><script>document.getElementById("marker").textContent="bad"</script>','text/html');return
+        if self.path=='/script-timeout':
+            self.respond(200,b'<p id="marker">static</p><script>document.getElementById("marker").textContent="before loop";while(true){}</script><script>document.getElementById("marker").textContent="bad"</script>','text/html');return
+        if self.path=='/script-memory':
+            self.respond(200,b'<p id="marker">static</p><script>const a=[];for(let i=0;i<1000000;i++)a.push(new Array(10000).fill(i));</script><script>document.getElementById("marker").textContent="bad"</script>','text/html');return
+        if self.path=='/script-redirect-switch':
+            with log_lock:
+                count=getattr(Page,'switch_count',0)
+                Page.switch_count=count+1
+            if count:
+                self.respond(302,extra={'Location':'https://secondary-aurora.example.net/script-other'});return
+            self.respond(200,b'<p id="marker">static</p><script>document.getElementById("marker").textContent="bad"</script>','text/html');return
+        if self.path=='/script-other':
+            self.respond(200,b'<p id="marker">static other</p><script>document.getElementById("marker").textContent="bad"</script>','text/html');return
+        if self.path=='/script-stale':
+            self.respond(200,b'<p id="marker">static</p><script src="/slow-script.js"></script>','text/html');return
+        if self.path=='/slow-script.js':
+            time.sleep(4)
+            try:self.respond(200,b"document.getElementById('marker').textContent='stale mutation';",'text/javascript')
+            except (BrokenPipeError,ssl.SSLError,ConnectionResetError):pass
+            return
         if self.path=='/form-search':
             self.respond(200,b'<!doctype html><html><head><style>body{font:16px sans-serif;margin:20px} form{margin:8px 0}button,input{padding:5px;margin:3px}</style></head><body><h1>Search form fixture</h1><form id="search" method="post" action="/form-result"><input id="q" name="q" type="search" required><input type="hidden" name="s" value="0"><input type="checkbox" name="flag" checked value="yes"><input name="ignored" disabled value="no"><button id="send" type="submit" name="submit" value="go"><span>Search</span></button><button id="cross" type="submit" formaction="https://secondary-aurora.example.net/form-result">Cross</button><button id="private" type="submit" formaction="https://127.0.0.1/form-result">Private</button><button id="redirect302" type="submit" formaction="/form-redirect302">Redirect GET</button><button id="redirect307" type="submit" formaction="/form-redirect307">Redirect POST</button><button id="cross307" type="submit" formaction="/form-cross307">Cross POST</button><button id="slowform" type="submit" formaction="/form-slow">Slow</button></form></body></html>','text/html');return
         if self.path=='/form-get-result':
