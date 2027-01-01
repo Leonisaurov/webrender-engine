@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("magnifier-origin".equals(suite)||"magnifier-origin-baseline".equals(suite)){runMagnifierOriginSuite("magnifier-origin-baseline".equals(suite));return;}
         if("svg-image".equals(suite)||"svg-image-baseline".equals(suite)){runSvgImageSuite("svg-image-baseline".equals(suite));return;}
         if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
         if("hidden-input-baseline".equals(suite)||"hidden-input".equals(suite)){runHiddenInputSuite("hidden-input-baseline".equals(suite));return;}
@@ -866,6 +867,146 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             }catch(java.net.SocketTimeoutException wait){}catch(java.io.IOException failure){if(!stopped.get())android.util.Log.w("AuroraLabSmoke","Local stylesheet-origin fixture host unavailable",failure);}
         },"aurora-stylesheet-origin-host");
         host.setDaemon(true);host.start();return host;
+    }
+
+    /** Original 21px transparent magnifier: exact cyan source vs red decoy. */
+    private static byte[] magnifierPng(int colour) {
+        android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(21,21,android.graphics.Bitmap.Config.ARGB_8888);
+        for(int y=0;y<21;y++)for(int x=0;x<21;x++){
+            int dx=x-8,dy=y-8,r=dx*dx+dy*dy;
+            boolean ring=r>=16&&r<=49;
+            boolean handle=x>=11&&y>=11&&x<=19&&y<=19&&Math.abs(x-y)<=1;
+            if(ring||handle)bitmap.setPixel(x,y,colour);
+        }
+        java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes);bitmap.recycle();return bytes.toByteArray();
+    }
+
+    private boolean tapNativeImeDone(){
+        android.app.UiAutomation automation=getUiAutomation();
+        android.accessibilityservice.AccessibilityServiceInfo service=automation.getServiceInfo();
+        if(service==null)return false;
+        int old=service.flags;service.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        automation.setServiceInfo(service);
+        try{
+            long deadline=SystemClock.uptimeMillis()+4000;
+            while(SystemClock.uptimeMillis()<deadline){
+                for(android.view.accessibility.AccessibilityWindowInfo window:automation.getWindows()){
+                    if(window.getType()!=android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD)continue;
+                    android.view.accessibility.AccessibilityNodeInfo root=window.getRoot();
+                    if(root==null)continue;
+                    java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo> pending=new java.util.ArrayDeque<>();pending.add(root);
+                    int seen=0;while(!pending.isEmpty()&&seen++<512){
+                        android.view.accessibility.AccessibilityNodeInfo n=pending.remove();
+                        String desc=String.valueOf(n.getContentDescription()),txt=String.valueOf(n.getText());
+                        if(n.isVisibleToUser()&&(desc.matches("(?i)done|enter|go|search")||txt.matches("(?i)done|enter|go|search"))){
+                            Rect bounds=new Rect();n.getBoundsInScreen(bounds);
+                            if(!bounds.isEmpty()){touchScreen(bounds.centerX(),bounds.centerY());return true;}
+                        }
+                        for(int i=0;i<n.getChildCount();i++){android.view.accessibility.AccessibilityNodeInfo child=n.getChild(i);if(child!=null)pending.add(child);}
+                    }
+                }
+                SystemClock.sleep(200);
+            }
+            return false;
+        }finally{service.flags=old;automation.setServiceInfo(service);}
+    }
+
+    private void runMagnifierOriginSuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        try(java.net.ServerSocket doc=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"));
+            java.net.ServerSocket css=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
+            final java.util.concurrent.atomic.AtomicInteger wrong=new java.util.concurrent.atomic.AtomicInteger(),correct=new java.util.concurrent.atomic.AtomicInteger();
+            final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.atomic.AtomicInteger> visits=new java.util.concurrent.ConcurrentHashMap<>();
+            final byte[] good=magnifierPng(0xff00aadd),bad=magnifierPng(0xffff0033);
+            String root="http://127.0.0.1:"+doc.getLocalPort(),style="http://127.0.0.1:"+css.getLocalPort()+"/style.css";
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><link rel='stylesheet' href='"+style+"'><h1>Native cross-origin search</h1>"
+                +"<form class='search' action='/results' method='get'><input class='query' type='search' name='q' value='seed'><input class='submit icon' type='submit' aria-label='Search' value=''></form>"
+                +"<div class='normal icon'></div><div class='flex'><span class='icon'></span></div><div class='grid'><span class='icon'></span></div><table class='table'><tr><td class='icon'></td></tr></table>";
+            String rules="body{margin:0;background:white}h1{font-size:16px;margin:0;height:24px}"
+                +".icon{background-image:url('/origin.png');background-repeat:no-repeat;background-position:50% 50%;background-size:auto}"
+                +".search{position:absolute;left:10px;top:26px;width:272px;height:40px;box-sizing:border-box;border:1px solid #aaa;border-radius:4px}"
+                +".query{position:absolute;left:12px;top:0;width:140px;height:38px;box-sizing:border-box;appearance:none;border:none}"
+                +".submit{appearance:none;display:block;position:absolute;top:0;bottom:0;right:2px;width:1em;min-width:26px;height:auto;min-height:1.8em;box-sizing:content-box;border:none;font-size:20px;padding:0 .64em;margin:auto;margin-top:-1px;margin-bottom:-1px;margin-right:-3px;border-radius:0 4px 4px 0;background-color:transparent}"
+                +".normal{margin:58px 0 0 10px;width:32px;height:32px}.flex,.grid,.table{position:absolute;top:84px;width:40px;height:40px}"
+                +".flex{left:65px;display:flex}.flex span{flex:1}.grid{left:120px;display:grid;grid-template-columns:1fr;grid-template-rows:1fr}.table{left:175px;border-collapse:collapse;border:1px solid #ddd}td{padding:3px}";
+            Thread docThread=localFixtureHost(doc,stopped,path->{
+                visits.computeIfAbsent(path,key->new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+                if("/page.html".equals(path))return new LocalReply("text/html",page);
+                if("/origin.png".equals(path)){wrong.incrementAndGet();return new LocalReply("image/png",bad);}
+                if("/results?q=seed".equals(path))return new LocalReply("text/html","<!doctype html><h1>Search result by click</h1><a href='/results?q=seed&amp;page=2'>Next</a>");
+                if("/results?q=seed&page=2".equals(path))return new LocalReply("text/html","<!doctype html><h1>Native next result</h1>");
+                if("/results?q=second".equals(path))return new LocalReply("text/html","<!doctype html><h1>Search result by Enter</h1>");
+                return null;
+            });
+            Thread cssThread=localFixtureHost(css,stopped,path->{
+                if("/style.css".equals(path))return new LocalReply("text/css",rules);
+                if("/origin.png".equals(path)){correct.incrementAndGet();return new LocalReply("image/png",good);}
+                return null;
+            });
+            try{
+                owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+                require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser only");
+                waitForSurface(surface,"Local HTML fixture",15);
+                navigateNative(owner,root+"/page.html","Native cross-origin search");
+                Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                SystemClock.sleep(500);
+                int[][] regions={{200,24,84,44},{10,80,32,40},{65,84,40,40},{120,84,40,40},{175,84,40,40}};
+                Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));float density=activity.getResources().getDisplayMetrics().density;
+                android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Real native pixels");
+                int[] cyan=new int[5],red=new int[5];
+                for(int i=0;i<regions.length;i++){
+                    int[] r=regions[i];for(int y=bounds.top+Math.round(r[1]*density);y<bounds.top+Math.round((r[1]+r[3])*density);y++)
+                        for(int x=bounds.left+Math.round(r[0]*density);x<bounds.left+Math.round((r[0]+r[2])*density);x++){
+                            if(x<0||y<0||x>=shot.getWidth()||y>=shot.getHeight())continue;
+                            int rgb=shot.getPixel(x,y)&0xffffff;if(rgb==0x00aadd)cyan[i]++;if(rgb==0xff0033)red[i]++;
+                        }
+                }
+                shot.recycle();phase("NATIVE_MAGNIFIER_PIXELS cyan="+java.util.Arrays.toString(cyan)+" red="+java.util.Arrays.toString(red)+" requests="+correct.get()+"/"+wrong.get()+" baseline="+baseline);
+                require(correct.get()>0&&wrong.get()==0,"Canonical CSS origin fetched; no document-origin decoy");
+                if(baseline){
+                    require(cyan[0]==0&&cyan[1]>30&&cyan[2]==0&&cyan[3]==0,"Exact old missing icon and derived layout source loss");
+                    phase("AURORA_NATIVE_MAGNIFIER_ORIGIN_BASELINE_MISSING");
+                    checkDarkAppearance(owner,null,"magnifier-origin-baseline");
+                }else{
+                    for(int i=0;i<5;i++)require(cyan[i]>30&&red[i]==0,"Native button/block/flex/grid/table source and pixels at "+i);
+                    checkDarkAppearance(owner,null,"magnifier-origin-fixed");
+                    // Physical tap on the painted magnifier, not a DOM submit call.
+                    touchScreen(bounds.left+250*density,bounds.top+46*density);
+                    waitForSurface(surface,"Search result by click",15);
+                    require(visits.get("/results?q=seed").get()==1,"Actual GET from visible magnifier click");
+                    checkDarkAppearance(owner,null,"magnifier-origin-click-result");
+                    tapRenderedText(surface,"Next");waitForSurface(surface,"Native next result",15);
+                    require(visits.get("/results?q=seed&page=2").get()==1,"Actual Next link GET");
+                    navigateNative(owner,root+"/page.html","Native cross-origin search");
+                    close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                    tapRenderedText(surface,"seed");
+                    waitForUi("Native search input focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                    onMainBounded(()->{
+                        android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                        require(input!=null&&input.setSelection(0,4)&&input.commitText("second",1),"Native input edit");
+                    });
+                    waitForSurface(surface,"second",8);
+                    // Prefer the real IME action key on the physical keyboard window.
+                    // If the emulator does not expose it, exercise the actual
+                    // InputConnection action route and report that distinction.
+                    String enterPath=tapNativeImeDone()?"physical-ime-key":"native-editor-action";
+                    if("native-editor-action".equals(enterPath))onMainBounded(()->{
+                        android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                        require(input!=null&&input.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE),"Native editor action");
+                    });
+                    waitForSurface(surface,"Search result by Enter",15);
+                    require(visits.get("/results?q=second").get()==1,"Actual native Enter GET");
+                    phase("NATIVE_MAGNIFIER_ENTER_PATH "+enterPath);
+                    checkDarkAppearance(owner,null,"magnifier-origin-enter-result");
+                    phase("AURORA_NATIVE_MAGNIFIER_ORIGIN_FIXED_OK five layout cases, physical magnifier click, Next and native Enter GET");
+                }
+                resultCode=Activity.RESULT_OK;
+            }finally{stopped.set(true);docThread.join(800);cssThread.join(800);}
+        }catch(Throwable error){phase("magnifier-origin-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(resultCode,result);}
     }
 
     private String comparisonStatus(Activity owner, String field) throws Exception {

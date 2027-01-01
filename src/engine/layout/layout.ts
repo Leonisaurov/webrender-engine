@@ -1,3 +1,4 @@
+import { deriveLayoutStyle } from './derived-style';
 // Layout Engine — cálculo de geometría: flujo normal de bloques, formato
 // inline con líneas de texto, box model, colapso de márgenes, anchos/altos,
 // posicionamiento (relative/absolute/fixed/sticky), overflow y scroll.
@@ -776,7 +777,7 @@ export class LayoutEngine {
     if (hit) return hit;
     const longhands = new Map(st.longhands);
     longhands.set('display', blockifiedDisplay);
-    const cs = new ComputedStyle(el, longhands, st.customProps);
+    const cs = deriveLayoutStyle(st, el, longhands);
     cs.parentFontSize = st.parentFontSize;
     cs.viewportRef = st.viewportRef;
     cs.rootFontSizeRef = st.rootFontSizeRef;
@@ -3874,7 +3875,7 @@ export class LayoutEngine {
       const usedHeight = cs.boxSizing === 'border-box' ? contentHeight + verticalExtras : contentHeight;
       longhands.set('height', `${usedHeight}px`);
       }
-      layoutStyle = new ComputedStyle(el, longhands, cs.customProps);
+      layoutStyle = deriveLayoutStyle(cs, el, longhands);
       layoutStyle.parentFontSize = cs.parentFontSize;
       layoutStyle.parentWeight = cs.parentWeight;
       layoutStyle.viewportRef = cs.viewportRef;
