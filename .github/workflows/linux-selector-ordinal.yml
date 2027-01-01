@@ -1,4 +1,4 @@
-name: Native structural selector profile
+name: Native structural selector GitHub root probe
 on:
   push:
     branches: [diagnostic/linux-v14-selector-ordinal]
@@ -27,24 +27,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
           bun install --frozen-lockfile
-          git fetch --no-tags --depth=1 origin d3b107ed3f93c36fe33621f512b2da07e4e46905
-          git show d3b107ed3f93c36fe33621f512b2da07e4e46905:src/engine/css/matcher.ts > src/engine/css/matcher-legacy.ts
-          bun tests/selector-ordinal-cost.ts
-          rm src/engine/css/matcher-legacy.ts
-          QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          mkdir -p artifacts/selector-paired
-          cp src/engine/css/matcher.ts /tmp/matcher-candidate.ts
-          git show d3b107ed3f93c36fe33621f512b2da07e4e46905:src/engine/css/matcher.ts > src/engine/css/matcher.ts
-          node scripts/build-linux-engine.mjs artifacts/selector-paired/legacy-engine.js
-          cp /tmp/matcher-candidate.ts src/engine/css/matcher.ts
-          git diff --exit-code
-          for workload in structural adjacent; do
-            AURORA_NATIVE_BUNDLE_MODE=source GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-selector-ordinal-cost.py artifacts/aurora-linux/aurora-browser artifacts/selector-paired/legacy-engine.js artifacts/aurora-linux/aurora-engine.js "artifacts/selector-paired/$workload" "$workload"
-          done
-          rm artifacts/selector-paired/legacy-engine.js
+          AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          mkdir -p artifacts/github-final-probe
+          AURORA_NATIVE_BUNDLE_MODE=auto GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-github-final-probe.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/github-final-probe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: native-selector-ordinal-cost
+          name: native-github-final-probe
           path: |
-            artifacts/selector-paired
+            artifacts/github-final-probe
