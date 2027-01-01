@@ -64,7 +64,7 @@ int main(int argc,char **argv){
    int status;if(waitpid(child,&status,0)<0)die("cancel wait");child=-1;
    close(to[1]);close(from[0]);
    if(!WIFSIGNALED(status)&&(!WIFEXITED(status)||WEXITSTATUS(status)==0))fail("cancel did not terminate");
-   printf("TEARDOWN_PASS cancel %llu us\\n",(unsigned long long)(micros()-start));return 0;
+   printf("TEARDOWN_PASS cancel %llu us\n",(unsigned long long)(micros()-start));return 0;
   }
   if(!strcmp(argv[2],"oversize"))send_request(to[1],1,2,CAP+1);
   else if(!strcmp(argv[2],"unknown"))send_request(to[1],1,99,0);
