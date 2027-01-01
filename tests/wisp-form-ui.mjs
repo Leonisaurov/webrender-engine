@@ -42,7 +42,11 @@ try{
   await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:value});
  }
  async function fill(text){
-  await click('q');for(const c of text)await key(c);
+  await click('q');
+  // Canvas keyboard focus is deliberately scheduled after pointer default.
+  // Wait for the real host and virtual input focus before typing, not fixed sleeps.
+  await page.waitForFunction(()=>document.activeElement===document.querySelector('#document-canvas')&&window.__ENGINE__.focusedElement?.id==='q',null,{timeout:10000});
+  for(const c of text)await key(c);
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('q').value),text);
  }
  async function result(id,path,post=true){
