@@ -219,30 +219,46 @@ function typeCount(el: Element): number {
   return count;
 }
 
+// For a fully bounded dense child array, use native indexOf and charge the
+// exact number of visited positions in a single budget operation. A short
+// remaining budget keeps the original incremental failure boundary.
+function selectorSiblingIndex(el: Element, nodes: Element['childNodes'], budget?: SelectorMatchBudget): number {
+  let native = true;
+  for (let current = budget; current; current = current.parent) {
+    if (current.exceeded || current.remaining < nodes.length) { native = false; break; }
+  }
+  if (native) {
+    const index = nodes.indexOf(el);
+    chargeSelectorMatchBudget(budget, index < 0 ? nodes.length : index + 1);
+    return index;
+  }
+  for (let cursor = 0; cursor < nodes.length; cursor++) {
+    const child = nodes[cursor];
+    chargeSelectorMatchBudget(budget);
+    if (child === el) return cursor;
+  }
+  return -1;
+}
 function* previousElementSiblings(el: Element, budget?: SelectorMatchBudget): Generator<Element> {
   const parent = el.parentNode;
   if (!parent) return;
-  let elementIndex = -1;
-  for (let cursor = 0; cursor < parent.childNodes.length; cursor++) {
-    const child = parent.childNodes[cursor];
-    chargeSelectorMatchBudget(budget);
-    if (child === el) { elementIndex = cursor; break; }
-  }
+  const elementIndex = selectorSiblingIndex(el, parent.childNodes, budget);
   for (let cursor = elementIndex - 1; cursor >= 0; cursor--) {
     const child = parent.childNodes[cursor];
     chargeSelectorMatchBudget(budget);
     if (child.nodeType === 1) yield child as Element;
   }
 }
-
 function* nextElementSiblings(el: Element, budget?: SelectorMatchBudget): Generator<Element> {
   const parent = el.parentNode;
   if (!parent) return;
-  let found = false;
-  for (const child of parent.childNodes) {
+  const children = parent.childNodes;
+  const index = selectorSiblingIndex(el, children, budget);
+  if (index < 0) return;
+  for (let cursor=index+1;cursor<children.length;cursor++) {
+    const child = children[cursor];
     chargeSelectorMatchBudget(budget);
-    if (child === el) { found = true; continue; }
-    if (found && child.nodeType === 1) yield child as Element;
+    if (child.nodeType === 1) yield child as Element;
   }
 }
 

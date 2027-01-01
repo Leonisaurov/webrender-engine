@@ -1,0 +1,55 @@
+import http.server, os, pathlib, subprocess, sys, threading, time
+binary,bundle,out=sys.argv[1:]
+dest=pathlib.Path(out);dest.mkdir(parents=True,exist_ok=True)
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path=="/fail":
+            self.send_error(503);return
+        data=b'<html><title>Recovered fixture</title><body><h1>Recovered</h1></body></html>'
+        self.send_response(200);self.send_header("Content-Type","text/html");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+    def log_message(self,*args):pass
+srv=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler);threading.Thread(target=srv.serve_forever,daemon=True).start()
+url=f"http://127.0.0.1:{srv.server_port}"
+def x(*args):
+    return subprocess.check_output(["xdotool",*map(str,args)],text=True).strip()
+def waitlog(log,needle,t=35):
+    deadline=time.monotonic()+t
+    while time.monotonic()<deadline:
+        if needle in log.read_text(errors="replace"):return True
+        time.sleep(.15)
+    return False
+def run(target,kind):
+    evidence=dest/(kind+"-private");log=dest/(kind+".log")
+    evidence.mkdir()
+    with log.open("w") as f:
+        p=subprocess.Popen([binary,bundle,target,"--no-update-check","--evidence-dir",str(evidence)],stdout=f,stderr=subprocess.STDOUT)
+    try:
+        if kind=="fixture":
+            assert waitlog(log,"ERROR_STAGE Network document request"),log.read_text()
+        else:
+            assert waitlog(log,"DOCUMENT_HTTP"),log.read_text()
+            deadline=time.monotonic()+30
+            while time.monotonic()<deadline and not any(v in log.read_text(errors="replace") for v in ("ERROR_STAGE","CHROME_STATUS ready")):time.sleep(.2)
+        data=log.read_text(errors="replace")
+        assert any(v in data for v in ("ERROR_STAGE","CHROME_STATUS ready")),data
+        if "ERROR_STAGE" in data:
+            wid=x("search","--sync","--onlyvisible","--name","Aurora").splitlines()[-1]
+            for y in (78,28,90,18,68):
+                x("mousemove","--window",wid,320,y,"click",1)
+                if waitlog(log,"ERROR_DETAIL_OPENED",1):break
+            assert "ERROR_DETAIL_OPENED" in log.read_text(),log.read_text()
+            subprocess.run(["import","-window",wid,str(dest/(kind+"-error.png"))],check=True)
+            if kind=="fixture":
+                x("key","Escape");time.sleep(.5);x("mousemove","--window",wid,500,250,"click",1);time.sleep(.3);x("windowfocus","--sync",wid);x("key","ctrl+l");time.sleep(.4);x("key","ctrl+a");x("type",url+"/ok");x("key","Return")
+                assert waitlog(log,"CHROME_STATUS ready"),log.read_text()
+        elif kind=="fixture":raise AssertionError(data)
+        print(kind, "error" if "ERROR_STAGE" in data else "rendered")
+    finally:
+        p.terminate()
+        try:p.wait(timeout=3)
+        except subprocess.TimeoutExpired:p.kill();p.wait()
+        # Do not upload page captures/display lists of the live site.
+        import shutil;shutil.rmtree(evidence,ignore_errors=True)
+try:
+    run("https://github.com/","github")
+finally:srv.shutdown()
