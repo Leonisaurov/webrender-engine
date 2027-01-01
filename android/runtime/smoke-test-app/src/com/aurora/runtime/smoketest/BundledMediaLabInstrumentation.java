@@ -66,6 +66,9 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
         String ordinary="f00d"+"0".repeat(60),valid="aurora-media-lab:"+"0".repeat(60);
         for(String id:new String[]{ordinary,valid})require(parse.invoke(null,new JSONArray().put(command.put("imageId",id)).toString())!=null,"valid image namespace "+id);
         JSONObject pattern=new JSONObject().put("imageId",ordinary).put("width",160).put("height",96).put("transform",new JSONArray(java.util.Arrays.asList(1,0,0,1,0,0)));require(parse.invoke(null,new JSONArray().put(command.put("imageId",ordinary).put("pattern",pattern)).toString())!=null,"ordinary pattern retained");boolean blocked=false;try{parse.invoke(null,new JSONArray().put(command.put("pattern",pattern.put("imageId",valid))).toString());}catch(java.lang.reflect.InvocationTargetException e){blocked=e.getCause() instanceof org.json.JSONException;}require(blocked,"tagged pattern denied");command.remove("pattern");
+        JSONObject nested=new JSONObject(command.toString());nested.put("imageId",valid);
+        JSONObject wrapper=new JSONObject(command.toString());wrapper.remove("imageId");wrapper.put("commands",new JSONArray().put(nested));
+        boolean nestedBlocked=false;try{parse.invoke(null,new JSONArray().put(wrapper).toString());}catch(java.lang.reflect.InvocationTargetException e){nestedBlocked=e.getCause() instanceof org.json.JSONException;}require(nestedBlocked,"nested tagged image denied");
         for(String id:new String[]{"aurora-media-lab:","aurora-media-lab:"+"a".repeat(61),"aurora-media-lab:"+"g".repeat(60),"other:"+ "0".repeat(60)}){boolean refused=false;try{parse.invoke(null,new JSONArray().put(command.put("imageId",id)).toString());}catch(java.lang.reflect.InvocationTargetException e){refused=e.getCause() instanceof org.json.JSONException;}require(refused,"malformed tagged image refused");}
     }
     private void videoTap(View surface,float x,float y)throws Exception{float d=activity.getResources().getDisplayMetrics().density;pointer(surface,x*d,y*d);}
@@ -116,7 +119,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             // Real new load in same browser tab; a partial transfer is pending
             // when a physical New Tab action deactivates this owner.
             openLab();await(()->status(first).getBoolean("activatedReady")&&status(first).getString("state").equals("idle")&&!status(first).getBoolean("released"),"new PageLoader media owner",5000);
-            videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("decodedAudioSamples")>0,"actual bundled decoder playback",12000);
+            videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("decodedAudioSamples")>0&&!token(mediaCommand(display(firstSurface))).isEmpty(),"actual bundled decoder playback and current visible tagged frame",12000);
             Object foreignDisplay=display(firstSurface),foreignCmd=mediaCommand(foreignDisplay);require(foreignCmd!=null,"old tab actual native frame");int foreignExpected=pixel(firstSurface,foreignCmd);long firstId=((Number)field(firstTab,"id")).longValue();
             controls();touch("Open browser tabs");touch("New browser tab");Object secondTab=tab();require(secondTab!=firstTab,"actual tab switch");
             await(()->status(first).getBoolean("released")&&status(first).getBoolean("assetReaderTerminated")&&status(first).getInt("held")==0&&noMediaThreads(),"tab-hidden asset reader and decoder release",6000);
@@ -125,7 +128,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             controls();touch("Open browser tabs");touch("Close browser tab "+firstId);await(()->Boolean.TRUE.equals(ui(()->field(firstTab,"closed"))),"actual browser tab close",5000);require(status(first).getBoolean("released"),"tab closed native resources");
             Object secondOwner=owner(secondTab);navigate(AWAY);require(!status(secondOwner).getBoolean("everActivated"),"non-owned document cannot activate native media factory");
             openLab();await(()->status(secondOwner).getBoolean("activatedReady"),"third owned lab",5000);
-            View secondSurface=surface(secondTab);videoTap(secondSurface,16,148);await(()->status(secondOwner).getLong("positionUs")>=250000&&status(secondOwner).getInt("nativeResolved")>0,"third active lab",12000);
+            View secondSurface=surface(secondTab);videoTap(secondSurface,16,148);await(()->status(secondOwner).getLong("positionUs")>=250000&&status(secondOwner).getInt("nativeResolved")>0&&!token(mediaCommand(display(secondSurface))).isEmpty(),"third active lab",12000);
             long secondId=((Number)field(secondTab,"id")).longValue();controls();touch("Open browser tabs");touch("Close browser tab "+secondId);
             await(()->Boolean.TRUE.equals(ui(()->field(secondTab,"closed")))&&status(secondOwner).getBoolean("released")&&status(secondOwner).getBoolean("assetReaderTerminated")&&noMediaThreads(),"active tab close releases both media owners",6000);
             JSONObject closed=status(secondOwner);

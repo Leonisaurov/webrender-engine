@@ -899,6 +899,7 @@ public final class DisplayList {
         if (imageId != null && !imageId.matches("(?:[0-9a-f]{64}|aurora-media-lab:[0-9a-f]{60})")) {
             throw new JSONException("Native image ID is invalid");
         }
+        if(imageId!=null&&imageId.startsWith("aurora-media-lab:")&&depth!=0)throw new JSONException("Native media lab frame must be a direct image command");
         DisplayList image = nested == null ? null : parseArray(nested, depth + 1, budget);
         float sourceX = coordinate(source, "sourceX");
         float sourceY = coordinate(source, "sourceY");

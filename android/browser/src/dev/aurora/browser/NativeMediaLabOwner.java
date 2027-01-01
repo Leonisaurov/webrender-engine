@@ -83,6 +83,7 @@ public final class NativeMediaLabOwner {
         workerStopping=false;workerBusy=false;completed=null;
         if(WORKER){worker=new java.util.concurrent.ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,"AuroraMediaDocumentWorker");mediaThread=t;workerStarts++;return t;});}
         active=generation;everActivated=true;activatedReady=false;released=false;seek=1;state="idle";closedReason="";error="";
+        positionUs=0;frameHandle=null;frameId="";framePts=0;frameColor=0;frameAgeUs=0;maxFrameAgeUs=0;partialPending=false;gestureCommand=false;
         JSONObject info=new JSONObject(evaluate(render,"__auroraNativeMediaLabEnsure()"));require(info.getString("tag").equals("video")&&info.getInt("sessions")==1,"normal PageLoader actual video");
         doc=new JSONObject(evaluate(render,"__auroraNativeMediaLab.state()")).getLong("document");
         String console=evaluate(render,"JSON.stringify(AuroraAndroid.getPageConsole())");
