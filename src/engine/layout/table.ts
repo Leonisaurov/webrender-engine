@@ -1,3 +1,4 @@
+import { deriveLayoutStyle } from './derived-style';
 // Layout de tablas — display:table/row/cell con distribución automática de
 // anchos, modo fijo de primera fila, colspan y border-collapse/spacing.
 
@@ -42,7 +43,7 @@ export function createTableLayout(engine: LayoutEngine) {
     if (pads.every((value, i) => Math.abs(value - computed[i]) < 0.001)) return layout(style);
     // Never mutate the shared computed style: LayoutEngine memoizes box-model
     // values by style identity, and a temporary override would poison that cache.
-    const paddedStyle = new ComputedStyle(style.element, new Map(style.longhands), new Map(style.customProps));
+    const paddedStyle = deriveLayoutStyle(style, style.element, new Map(style.longhands), new Map(style.customProps));
     for (let i = 0; i < props.length; i++) paddedStyle.longhands.set(props[i], `${pads[i]}px`);
     (paddedStyle as any)._winner = (style as any)._winner;
     paddedStyle._rulesUsed = style._rulesUsed;

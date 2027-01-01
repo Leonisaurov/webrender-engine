@@ -75,6 +75,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
+        if("magnifier-v6-live".equals(suite)){runMagnifierV6Live();return;}
         if("svg-image".equals(suite)||"svg-image-baseline".equals(suite)){runSvgImageSuite("svg-image-baseline".equals(suite));return;}
         if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
         if("hidden-input-baseline".equals(suite)||"hidden-input".equals(suite)){runHiddenInputSuite("hidden-input-baseline".equals(suite));return;}
@@ -980,6 +981,130 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    /** One live public HTML DuckDuckGo navigation after prior local qualification.
+     * Read only bounded existing inspector/resource metadata and the actual
+     * native display list. No response body, page source, credentials or query
+     * capture; never retry a denied/challenged request. */
+    private void runMagnifierV6Live(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try{
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser only");
+            waitForSurface(surface,"Local HTML fixture",15);
+            submitNativeAddress(owner,"https://html.duckduckgo.com/");
+            final String[] status={""};long deadline=SystemClock.uptimeMillis()+50000;
+            while(SystemClock.uptimeMillis()<deadline){
+                onMainBounded(()->status[0]=String.valueOf(reflectedField(reflectedField(activity,"activeTab"),"status")));
+                if(status[0].startsWith("Aurora rendered")||status[0].startsWith("Navigation failed:"))break;
+                SystemClock.sleep(250);
+            }
+            boolean rendered=status[0].startsWith("Aurora rendered"),challenge=false,search=false;
+            if(rendered){
+                Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                SystemClock.sleep(300);
+                String text=surfaceText(surface).toLowerCase(java.util.Locale.ROOT);
+                challenge=text.contains("bots use")||text.contains("verify you are human")||text.contains("select all squares")||text.contains("challenge");
+                search=text.contains("duckduckgo")||text.contains("search")||text.contains("privacy");
+            }
+            checkDarkAppearance(owner,null,"magnifier-v6-live");
+            int docStatus=0,engineImages=0,imageOk=0,transportErrors=0;String iconUrl="",iconId="";int iconStatus=0;
+            org.json.JSONObject selection=null;
+            final Object[] loader={null};onMainBounded(()->loader[0]=reflectedField(reflectedField(activity,"activeTab"),"pageLoader"));
+            try{
+                java.util.concurrent.Executor thread=(java.util.concurrent.Executor)reflectedField(loader[0],"runtimeThread");
+                java.util.concurrent.FutureTask<String> task=new java.util.concurrent.FutureTask<>(()->{
+                    Object runtime=reflectedField(loader[0],"runtime");
+                    String query="(()=>{let view=null;const root=AuroraAndroid.inspectTree();if(root){const q=[...root.nodes];for(let i=0;i<q.length&&i<512;i++){const n=q[i];if(n.tag==='input'&&n.label.includes('search__button')){const s=AuroraAndroid.inspectSelect(root.generation,n.id);if(s)view={bounds:s.bounds,computed:s.computed.filter(d=>['background-image','background-position','background-size','background-repeat','visibility','display'].includes(d.name)),sources:s.matched.filter(r=>r.declarations.some(d=>d.name==='background-image'||d.name==='background')).map(r=>String(r.source).split(/[?#]/,1)[0]).slice(0,12)};break}if(n.hasChildren){const p=AuroraAndroid.inspectTree(root.generation,n.id,0);if(p)q.push(...p.nodes.slice(0,64))}}}return JSON.stringify({resources:AuroraAndroid.getResourceDiagnostics(),selection:view})})()";
+                    return (String)runtime.getClass().getMethod("evaluate",String.class,String.class,long.class).invoke(runtime,query,"native-magnifier-observation.js",4000L);
+                });
+                thread.execute(task);org.json.JSONObject info=new org.json.JSONObject(task.get(6,java.util.concurrent.TimeUnit.SECONDS));
+                org.json.JSONArray values=info.getJSONArray("resources");selection=info.optJSONObject("selection");
+                for(int i=0;i<values.length();i++){
+                    org.json.JSONObject item=values.getJSONObject(i);String dest=item.optString("destination");int code=item.optInt("status");
+                    if("document".equals(dest))docStatus=code;
+                    if(item.has("error"))transportErrors++;
+                    if("engine-image".equals(dest)){
+                        engineImages++;if(code>=200&&code<300)imageOk++;
+                        String url=item.optString("url");String lower=url.toLowerCase(java.util.Locale.ROOT);
+                        if(lower.contains("loupe")||lower.contains("magnif")||lower.contains("search-icon")){
+                            iconUrl=url;iconStatus=code;
+                        }
+                    }
+                }
+                if(selection!=null){
+                    // Restrict diagnostics to bounded known CSS properties and
+                    // stylesheet origins. No page-authored text or HTML is logged.
+                    org.json.JSONArray props=selection.optJSONArray("computed"),sources=selection.optJSONArray("sources"),safeProps=new org.json.JSONArray();
+                    if(props!=null)for(int i=0;i<props.length();i++){
+                        org.json.JSONObject p=props.getJSONObject(i);String name=p.optString("name"),value=p.optString("value");
+                        // Resource URL diagnostics never contain query/fragment values.
+                        value=value.replaceAll("[?#][^\\s\\)\\\"']*","");
+                        safeProps.put(new org.json.JSONObject().put("name",name).put("value",value.substring(0,Math.min(300,value.length()))));
+                    }
+                    org.json.JSONObject compact=new org.json.JSONObject();compact.put("bounds",selection.optJSONObject("bounds"));compact.put("computed",safeProps);compact.put("sources",sources);
+                    phase("NATIVE_MAGNIFIER_COMPUTED "+compact.toString().substring(0,Math.min(1800,compact.toString().length())));
+                }
+                if(!iconUrl.isEmpty()){
+                    byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(iconUrl.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    StringBuilder hex=new StringBuilder();for(byte b:hash)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));iconId=hex.toString();
+                }
+            }catch(Exception unavailable){phase("NATIVE_MAGNIFIER_DIAGNOSTICS_UNAVAILABLE "+unavailable.getClass().getSimpleName());}
+            final String expectedId=iconId;final int[] paint={0,0};final StringBuilder geometry=new StringBuilder();
+            if(rendered&&!expectedId.isEmpty())onMainBounded(()->{
+                try{Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);scanMagnifierImages(list,expectedId,0,paint,geometry);}catch(Exception failure){throw new RuntimeException(failure);}
+            });
+            int matching=0,eligible=0,gray=0,green=0;boolean templateMeasured=false;
+            if(rendered&&!iconId.isEmpty()&&selection!=null&&selection.optJSONObject("bounds")!=null){
+                try{
+                    Class<?> runtime=activity.getClassLoader().loadClass("com.aurora.runtime.NativeQuickJsRuntime");
+                    android.graphics.Bitmap asset=(android.graphics.Bitmap)runtime.getMethod("imageBitmap",String.class).invoke(null,iconId);
+                    org.json.JSONObject box=selection.getJSONObject("bounds");float density=activity.getResources().getDisplayMetrics().density;
+                    final int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+                    android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();
+                    if(asset!=null&&shot!=null&&density==1f&&asset.getWidth()<=64&&asset.getHeight()<=64){
+                        int left=Math.max(0,loc[0]+box.optInt("x")+2),top=Math.max(0,loc[1]+box.optInt("y")+2);
+                        int right=Math.min(shot.getWidth(),loc[0]+box.optInt("x")+box.optInt("width")-2),bottom=Math.min(shot.getHeight(),loc[1]+box.optInt("y")+box.optInt("height")-2);
+                        if(right-left<=128&&bottom-top<=128&&right-left>=asset.getWidth()&&bottom-top>=asset.getHeight()){
+                            int w=asset.getWidth(),h=asset.getHeight();
+                            for(int y=0;y<h;y++)for(int x=0;x<w;x++){int p=asset.getPixel(x,y),alpha=p>>>24,r=p>>>16&255,g=p>>>8&255,b=p&255;if(alpha>=128&&Math.min(r,Math.min(g,b))<220)eligible++;}
+                            for(int sy=top;sy+h<=bottom;sy++)for(int sx=left;sx+w<=right;sx++){
+                                int match=0;
+                                for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                                    int p=asset.getPixel(x,y),a=p>>>24,r=p>>>16&255,g=p>>>8&255,b=p&255;
+                                    if(a<128||Math.min(r,Math.min(g,b))>=220)continue;
+                                    int expected=0xff000000|((r*a+255*(255-a))/255<<16)|((g*a+255*(255-a))/255<<8)|((b*a+255*(255-a))/255);
+                                    if(colorDelta(expected,shot.getPixel(sx+x,sy+y))<=30)match++;
+                                }
+                                matching=Math.max(matching,match);
+                            }
+                            for(int y=top;y<bottom;y++)for(int x=left;x<right;x++){int p=shot.getPixel(x,y),r=p>>>16&255,g=p>>>8&255,b=p&255;int hi=Math.max(r,Math.max(g,b)),lo=Math.min(r,Math.min(g,b));if(hi-lo<40&&hi<220&&lo>30)gray++;if(g>r+20&&g>b+20)green++;}
+                            templateMeasured=eligible>0;
+                        }
+                    }
+                    if(shot!=null)shot.recycle();
+                }catch(Exception unavailable){phase("NATIVE_MAGNIFIER_TEMPLATE_UNAVAILABLE "+unavailable.getClass().getSimpleName());}
+            }
+            boolean proof=rendered&&!challenge&&docStatus>=200&&docStatus<300&&iconStatus>=200&&iconStatus<300&&paint[0]>0&&templateMeasured&&matching*100>=eligible*75;
+            phase("AURORA_NATIVE_MAGNIFIER_V6_LIVE rendered="+rendered+" documentStatus="+docStatus+" engineImages="+engineImages+" successfulImageResponses="+imageOk+" transportErrors="+transportErrors+" challenge="+challenge+" searchTextIndicator="+search+" iconResource="+iconUrl+" iconStatus="+iconStatus+" paintMatches="+paint[0]+" scannedCommands="+paint[1]+" iconGeometry="+geometry+" templateMeasured="+templateMeasured+" templateMatching="+matching+"/"+eligible+" grayPixels="+gray+" greenPixels="+green+" iconProof="+proof);
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("magnifier-v6-live-failure:"+error.getClass().getSimpleName());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(resultCode,result);}
+    }
+
+    private void scanMagnifierImages(Object list,String imageId,int depth,int[] counts,StringBuilder geometry)throws Exception{
+        if(list==null||depth>8||counts[1]>=12000)return;
+        for(Object cmd:(Iterable<?>)list.getClass().getMethod("commands").invoke(list)){
+            if(++counts[1]>12000)return;Class<?> c=cmd.getClass();
+            Object id=c.getField("imageId").get(cmd);
+            if(imageId.equals(id)){
+                counts[0]++;
+                if(geometry.length()<200)geometry.append("d").append(depth).append(":").append(c.getField("x").get(cmd)).append(",").append(c.getField("y").get(cmd)).append(",").append(c.getField("width").get(cmd)).append("x").append(c.getField("height").get(cmd)).append(";");
+            }
+            scanMagnifierImages(c.getField("imageCommands").get(cmd),imageId,depth+1,counts,geometry);
+        }
+    }
+
     private void runSvgImageSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){

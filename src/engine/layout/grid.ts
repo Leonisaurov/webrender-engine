@@ -1,3 +1,4 @@
+import { deriveLayoutStyle } from './derived-style';
 // CSS Grid — implementación práctica de grid: pistas con repeat/auto-fill/
 // auto-fit/minmax/fr/px/%/auto, colocación automática y explícita (líneas y
 // spans), gaps y alineación (align-items/justify-items/content).
@@ -193,7 +194,7 @@ function gridLineNames(source: string): string[] {
 }
 
 function gridItemStyleWithWidth(style: ComputedStyle, width: string): ComputedStyle {
-  const adjusted = new ComputedStyle(style.element, new Map(style.longhands), style.customProps);
+  const adjusted = deriveLayoutStyle(style, style.element, new Map(style.longhands));
   adjusted.longhands.set('width', width);
   adjusted.parentFontSize = style.parentFontSize;
   adjusted.viewportRef = style.viewportRef;
@@ -1553,7 +1554,7 @@ export function createGridLayout(engine: LayoutEngine) {
           const height = borderBoxHeight ? fittedHeight : Math.max(0, fittedHeight - padding[0] - padding[2] - borderHeight);
           longhands.set('height', `${height}px`);
         }
-        const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
+        const st2 = deriveLayoutStyle(item.style, item.element, longhands);
         st2.parentFontSize = item.style.parentFontSize;
         st2.viewportRef = item.style.viewportRef;
         st2.rootFontSizeRef = item.style.rootFontSizeRef;
