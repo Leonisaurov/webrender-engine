@@ -34,9 +34,15 @@ static gboolean draw_destination_in(cairo_t*cr,JsonObject*o,cairo_surface_t*img,
     *pixels-=area;
     cairo_surface_t*mask=cairo_image_surface_create(CAIRO_FORMAT_A8,cw,ch);
     if(cairo_surface_status(mask)!=CAIRO_STATUS_SUCCESS){cairo_surface_destroy(mask);return FALSE;}
-    cairo_t*mc=cairo_create(mask);cairo_rectangle(mc,0,0,w,h);cairo_clip(mc);
+    cairo_t*mc=cairo_create(mask);
+    /* Axis-aligned Canvas drawImage fills the destination pixel centers;
+     * no extra antialiased shape edge. Clamp image samples at the source
+     * bounds within that rectangle, rather than leaking transparent pixels
+     * from outside the source on fractional ceil-sized scaling. */
+    cairo_set_antialias(mc,CAIRO_ANTIALIAS_NONE);cairo_rectangle(mc,0,0,w,h);cairo_clip(mc);
     cairo_scale(mc,w/cw,h/ch);cairo_set_source_surface(mc,img,0,0);
     cairo_pattern_set_filter(cairo_get_source(mc),json_object_has_member(o,"imageSmoothingEnabled")&&!boolean(o,"imageSmoothingEnabled")?CAIRO_FILTER_NEAREST:CAIRO_FILTER_BILINEAR);
+    cairo_pattern_set_extend(cairo_get_source(mc),CAIRO_EXTEND_PAD);
     cairo_paint_with_alpha(mc,num(o,"alpha",1));gboolean ok=cairo_status(mc)==CAIRO_STATUS_SUCCESS;
     cairo_destroy(mc);
     if(ok){
