@@ -1739,6 +1739,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     .optInt("mutationObserverActiveRegistrations", -1) != 1)
                 throw new AssertionError("Uninstrumented control unexpectedly disconnected its observer");
 
+            JSONObject runtimeBeforeWorkloadDiagnostics = new JSONObject(js1dRuntimeDiagnostics(browserActivity));
+            JSONArray pageErrorsBeforeWorkload = runtimeBeforeWorkloadDiagnostics.optJSONArray("pageErrors");
+            if (pageErrorsBeforeWorkload == null)
+                throw new AssertionError("Pre-workload page-error snapshot is unavailable: " + runtimeBeforeWorkloadDiagnostics);
             callQualification(browserActivity, "js1dQualificationBegin");
             long endToEndStartedNs = SystemClock.elapsedRealtimeNanos();
             long processCpuStartedMs = android.os.Process.getElapsedCpuTime();
@@ -1765,11 +1769,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     || pendingJobsAfterWorkload.optBoolean("pageGuestPending", true))
                 throw new AssertionError("QuickJS jobs remained pending after workload completion: " + pendingJobsAfterWorkload);
             boolean expectedCallbackExceptionObserved = false;
-            for (int index = 0; index < pageErrorsAfterWorkload.length(); index++)
-                if (pageErrorsAfterWorkload.optString(index).contains("expected callback diagnostic"))
+            for (int index = pageErrorsBeforeWorkload.length(); index < pageErrorsAfterWorkload.length(); index++) {
+                String pageError = pageErrorsAfterWorkload.optString(index);
+                if (pageError.contains("Android guest script threw an exception (Error)")
+                        && pageError.contains("<aurora-event>") && pageError.contains("deliverEvent"))
                     expectedCallbackExceptionObserved = true;
+            }
             if (!expectedCallbackExceptionObserved)
-                throw new AssertionError("Expected ordinary callback exception was not reported: " + pageErrorsAfterWorkload);
+                throw new AssertionError("New ordinary event-callback exception was not reported at the guest event boundary: before="
+                        + pageErrorsBeforeWorkload + " after=" + pageErrorsAfterWorkload);
             JSONObject workloadGuest = afterWorkload.getJSONObject("engineOwnership").getJSONObject("guestOwnership");
             java.util.regex.Matcher marker = java.util.regex.Pattern.compile(
                     "JS1D_NATIVE_CLASSLIST:([^:]+):([^:]*):(\\[[^\\]]*\\]):COLD_MS=([0-9.eE+-]+):REACQUIRED_CLASSLIST_OK=(true|false):CANCELLED_TIMER_RAN=(true|false):WARMUP=(\\d+):GEOMETRY_OK=(true|false):FINAL_STATE=([^:]+):POST_DUE_TIMER_ID=(\\d+)(?::POST_DUE_CANCELLED_TIMER_RAN=(true|false))?")
@@ -1875,6 +1883,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             record.put("replacementGeneration", afterReplacement.getLong("documentGeneration"));
             record.put("staleTimerId", staleTimerId);
             record.put("pendingQuickJsJobsAfterWorkload", pendingJobsAfterWorkload);
+            record.put("pageErrorsBeforeWorkload", pageErrorsBeforeWorkload);
             record.put("pageErrorsAfterWorkload", pageErrorsAfterWorkload);
             record.put("expectedCallbackExceptionObserved", expectedCallbackExceptionObserved);
             record.put("geometryReadPassed", true);
