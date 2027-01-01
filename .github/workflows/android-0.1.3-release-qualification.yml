@@ -1,0 +1,333 @@
+name: Aurora Android 0.1.3 stable release qualification
+on:
+  push:
+    branches: [release/android-0.1.3-qualification]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  quickjs-native:
+    name: Build and instrument QuickJS-NG APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout exact qualified Aurora source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: a819f021399a90fe6a3047bf6032932a2e5068f3
+          persist-credentials: false
+
+      - name: Verify exact integration checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "a819f021399a90fe6a3047bf6032932a2e5068f3"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+
+      - name: Require existing persistent signing secrets without revealing values
+        shell: bash
+        env:
+          AURORA_ANDROID_KEYSTORE_B64: ${{ secrets.AURORA_ANDROID_KEYSTORE_B64 }}
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AURORA_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${AURORA_ANDROID_KEYSTORE_B64:-}" || -z "${AURORA_ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+            echo "::error::Existing persistent signing secrets unavailable; release blocked. No replacement key will be created."
+            exit 1
+          fi
+          echo "Persistent signing inputs available (values not logged)."
+
+      - name: Checkout pinned APKC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          path: apkc-source
+          persist-credentials: false
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up Go for APKC
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: apkc-source/go.sum
+
+      - name: Set up Bun for Aurora engine build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install pinned Aurora JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install explicit CJK font fallback for text conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+          sudo fc-cache -f
+          dpkg-query -W -f='fonts-noto-cjk=${Version}\n' fonts-noto-cjk
+          fc-match -f 'CJK-serif=%{family} style=%{style} file=%{file}\n' 'serif:charset=6f22'
+
+      - name: Verify APKC and its tests
+        working-directory: apkc-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
+
+      - name: Select pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+
+      - name: Build QuickJS-NG and package both APKs with APKC
+        id: package_apks
+        shell: bash
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_NATIVE_LUA_HOST_TEST: "1"
+          AURORA_ANDROID_KEYSTORE_B64: ${{ secrets.AURORA_ANDROID_KEYSTORE_B64 }}
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AURORA_ANDROID_KEYSTORE_PASSWORD }}
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: "1"
+        run: bash scripts/build-android-runtime-smoke.sh
+
+      - name: Verify APK archives and signatures
+        id: verify_apks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in \
+            android/runtime/build/runtime-smoke/aurora-browser-smoke.apk \
+            android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk; do
+            unzip -t "$apk"
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
+            entries="$(unzip -Z1 "$apk")"
+            grep -Fxq "lib/arm64-v8a/libaurora_qjs_jni.so" <<< "$entries"
+            grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
+          done
+          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          entries="$(unzip -Z1 "$browser_apk")"
+          grep -Fxq "assets/aurora-engine.js" <<< "$entries"
+          grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"
+          grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.css" <<< "$entries"
+          grep -Fxq "assets/fixtures/input.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/image.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/animation.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
+          grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
+
+      - name: Verify public v3 identity and same stable signer on signed v4, prepare negative fixture
+        id: stable_identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out=android/runtime/build/runtime-smoke
+          tools="$ANDROID_SDK_ROOT/build-tools/36.1.0"
+          expected=142eb3135d7a0779cafb1724c03b3c55c45c1b991be477c365806b6f3185f4cd
+          candidate="$out/aurora-browser-smoke.apk"
+          grep -Fxq mode=persistent "$out/signing-identity.txt"
+          grep -Fxq "certificate_sha256=$expected" "$out/signing-identity.txt"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            https://leonisaurov.github.io/webrender-engine/android/aurora-3.apk -o "$RUNNER_TEMP/aurora-3.apk"
+          echo "3cba1b83bcf5cc6963315b7f414b330a3054c76494bb15dbe76b22e26436a676  $RUNNER_TEMP/aurora-3.apk" | sha256sum --check
+          test "$(stat -c%s "$RUNNER_TEMP/aurora-3.apk")" = 4741285
+          for entry in "3:$RUNNER_TEMP/aurora-3.apk" "4:$candidate"; do
+            code="${entry%%:*}"; apk="${entry#*:}"
+            "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/release-signer-v$code.txt"
+            sha="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$out/release-signer-v$code.txt" | tr '[:upper:]' '[:lower:]')"
+            test "$sha" = "$expected"
+            test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$out/release-signer-v$code.txt")" = 1
+            "$tools/aapt2" dump badging "$apk" > "$out/release-badging-v$code.txt"
+          done
+          grep -Fq "package: name='dev.aurora.browser' versionCode='3' versionName='0.1.2'" "$out/release-badging-v3.txt"
+          grep -Fq "package: name='dev.aurora.browser' versionCode='4' versionName='0.1.3'" "$out/release-badging-v4.txt"
+          grep -Fq "'arm64-v8a'" "$out/release-badging-v4.txt"; grep -Fq "'x86_64'" "$out/release-badging-v4.txt"
+          # Reuse an existing, already-qualified ephemeral v4 APK solely as a
+          # wrong-signer negative fixture. No new key or certificate is minted.
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/Leonisaurov/webrender-engine/actions/artifacts/18384651948/zip \
+            -o "$RUNNER_TEMP/wrong-signer.zip"
+          echo "445bcd419001ebe7c2f9cd380d1d777aa2d2298fb08411138fb4698220100d55  $RUNNER_TEMP/wrong-signer.zip" | sha256sum --check
+          unzip -p "$RUNNER_TEMP/wrong-signer.zip" aurora-browser-smoke.apk > "$RUNNER_TEMP/wrong-signer.apk"
+          echo "84835bc07385764be6e2f4299b0be120fb39a986f83fc7346f6f4ac637786123  $RUNNER_TEMP/wrong-signer.apk" | sha256sum --check
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/wrong-signer.apk" > "$out/release-wrong-signer.txt"
+          grep -Fq "61e8adc6e74938195ffd689aa2a54540bd838814c587460057f01a41414cb718" "$out/release-wrong-signer.txt"
+          test "$expected" != 61e8adc6e74938195ffd689aa2a54540bd838814c587460057f01a41414cb718
+          echo "STABLE_SIGNER_MATCH_PUBLIC_V3=$expected"
+
+      - name: Prepare physical v3 to v4 upgrade test using isolated emulator only
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/aurora-upgrade-check.sh" <<'BASH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          out=android/runtime/build/runtime-smoke
+          pkg=dev.aurora.browser
+          start_browser() {
+            adb shell am force-stop "$pkg"
+            adb shell am start -W -n "$pkg/.MainActivity"
+          }
+          find_node() {
+            local attr="$1" value="$2"
+            for i in $(seq 1 20); do
+              timeout 10s adb shell uiautomator dump /sdcard/zen-upgrade-window.xml >/dev/null 2>&1 || true
+              timeout 10s adb shell cat /sdcard/zen-upgrade-window.xml > "$out/upgrade-window.xml" 2>/dev/null || true
+              if python3 -c 'import sys,re,xml.etree.ElementTree as ET; r=ET.parse(sys.argv[1]); n=next((n for n in r.iter("node") if n.attrib.get(sys.argv[2])==sys.argv[3]),None); assert n is not None; a=list(map(int,re.findall(r"[0-9]+",n.attrib["bounds"]))); assert a[2]>a[0] and a[3]>a[1]; print((a[0]+a[2])//2,(a[1]+a[3])//2)' "$out/upgrade-window.xml" "$attr" "$value" 2>/dev/null; then return 0; fi
+              sleep 1
+            done
+            echo "Missing physical UI node: $attr=$value" >&2
+            return 1
+          }
+          tap_node() {
+            local coordinates x y
+            coordinates="$(find_node "$1" "$2")"
+            read -r x y <<< "$coordinates"
+            adb shell input tap "$x" "$y"
+          }
+          version() {
+            adb shell dumpsys package "$pkg" | tr -d '\r' | grep -E "versionCode=$1( |$)" >/dev/null
+          }
+          timeout 60s adb install "$RUNNER_TEMP/aurora-3.apk" | tee "$out/upgrade-v3-install.txt"
+          version 3
+          start_browser
+          tap_node content-desc "Aurora screens"
+          tap_node text "Mostrar burbuja DevTools"
+          find_node content-desc "Floating Aurora DevTools" >/dev/null
+          cp "$out/upgrade-window.xml" "$out/upgrade-v3-marker.xml"
+          adb exec-out screencap -p > "$out/upgrade-v3-marker.png"
+          echo "V3_PERSISTENT_DEVTOOLS_MARKER_SET"
+          timeout 60s adb install -r "$out/aurora-browser-smoke.apk" | tee "$out/upgrade-v4-install.txt"
+          version 4
+          start_browser
+          find_node content-desc "Floating Aurora DevTools" >/dev/null
+          cp "$out/upgrade-window.xml" "$out/upgrade-v4-marker.xml"
+          adb exec-out screencap -p > "$out/upgrade-v4-marker.png"
+          echo "V3_TO_V4_SAME_SIGNER_UPGRADE_MARKER_RETAINED"
+          if timeout 60s adb install -r "$RUNNER_TEMP/wrong-signer.apk" > "$out/upgrade-negative-wrong-signer.txt" 2>&1; then
+            echo "Unexpectedly accepted wrong signer" >&2; exit 1
+          fi
+          grep -Fq INSTALL_FAILED_UPDATE_INCOMPATIBLE "$out/upgrade-negative-wrong-signer.txt"
+          version 4
+          start_browser
+          find_node content-desc "Floating Aurora DevTools" >/dev/null
+          if timeout 60s adb install -r "$RUNNER_TEMP/aurora-3.apk" > "$out/upgrade-negative-downgrade.txt" 2>&1; then
+            echo "Unexpectedly accepted downgrade" >&2; exit 1
+          fi
+          grep -Fq INSTALL_FAILED_VERSION_DOWNGRADE "$out/upgrade-negative-downgrade.txt"
+          version 4
+          start_browser
+          find_node content-desc "Floating Aurora DevTools" >/dev/null
+          cp "$out/upgrade-window.xml" "$out/upgrade-negative-marker-retained.xml"
+          echo "OS_NEGATIVE_WRONG_SIGNER_AND_DOWNGRADE_DATA_RETAINED"
+          # Only this isolated AVD, after preserving upgrade evidence. The existing
+          # regular suite intentionally starts with a fresh app preference state.
+          adb shell pm clear "$pkg"
+          BASH
+
+      - name: Enable KVM access
+        if: success() && steps.stable_identity.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+
+      - name: Signed v3 to v4 upgrade, OS negatives and signed regular Zen smoke
+        id: regular_hardware
+        if: success() && steps.stable_identity.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-lab
+          emulator-port: 5556
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 360s bash "$RUNNER_TEMP/aurora-upgrade-check.sh" && timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh regular
+
+      - name: Assemble only verified public candidate and manifest
+        if: success() && steps.stable_identity.outcome == 'success' && steps.regular_hardware.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=android/runtime/build/runtime-smoke
+          grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/lab-instrumentation.log"
+          grep -Fq 'AURORA_ANDROID_UPDATE_FIXTURES_OK' "$out/lab-instrumentation.log"
+          grep -Fq 'AURORA_ANDROID_ZEN_FAVICONS_OK' "$out/lab-instrumentation.log"
+          mkdir -p "$RUNNER_TEMP/qualified-release"
+          cp "$out/aurora-browser-smoke.apk" "$RUNNER_TEMP/qualified-release/aurora-4.apk"
+          python3 - <<'PY'
+          import hashlib,json,pathlib,os
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"qualified-release"
+          apk=root/"aurora-4.apk"
+          manifest={"schema":1,"package":"dev.aurora.browser","versionCode":4,"versionName":"0.1.3","size":apk.stat().st_size,"sha256":hashlib.sha256(apk.read_bytes()).hexdigest(),"apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-4.apk"}
+          (root/"update.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          (root/"source.txt").write_text("a819f021399a90fe6a3047bf6032932a2e5068f3\n")
+          print(json.dumps(manifest))
+          PY
+          cp "$out/signing-identity.txt" "$RUNNER_TEMP/qualified-release/"
+
+      - name: Upload exact signed release candidate (not public)
+        if: success() && steps.stable_identity.outcome == 'success' && steps.regular_hardware.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aurora-android-0.1.3-signed-qualified
+          path: ${{ runner.temp }}/qualified-release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload only diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aurora-android-0.1.3-release-evidence
+          path: |
+            android/runtime/build/runtime-smoke/*.txt
+            android/runtime/build/runtime-smoke/*.log
+            android/runtime/build/runtime-smoke/*.xml
+            android/runtime/build/runtime-smoke/*.png
+          if-no-files-found: ignore
+          retention-days: 30
