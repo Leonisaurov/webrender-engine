@@ -7,7 +7,7 @@ from urllib.parse import urlsplit, parse_qs
 from PIL import Image
 
 binary,bundle,out=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bundle.resolve();out.mkdir(parents=True,exist_ok=True)
-posts=[];gets=[];cross_hits=[]
+posts=[];gets=[];get_origins=[];cross_hits=[]
 lock=threading.Lock()
 style='<style>html,body{margin:0;background:#14213d;color:white;font-family:sans-serif}input[type=text]{position:absolute;left:15px;top:20px;width:245px;height:38px;background:white;color:black}input[type=submit],button{position:absolute;left:15px;top:80px;width:165px;height:40px}</style>'
 def doc(title,body='',head=''):
@@ -38,7 +38,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status);self.send_header('Location',path);self.send_header('Content-Length','0');self.end_headers()
     def do_GET(self):
         path=urlsplit(self.path).path
-        with lock:gets.append(path)
+        with lock:gets.append(path);get_origins.append((path,self.headers.get('Origin')))
         if path=='/enc/header':return self.send_bytes(doc('Header Café €',head='<meta charset="UTF-8">').encode('cp1252'),'text/html; charset="ISO-8859-1"')
         if path=='/enc/bom':return self.send_bytes(b'\xef\xbb\xbf'+doc('BOM café').encode(),'text/html; charset=windows-1252')
         if path=='/enc/meta':return self.send_bytes(doc('Meta Résumé €',head='<!-- <meta charset=utf-8> --><script>let ignored="<meta charset=utf-8>";</script><meta charset="windows-1252">').encode('cp1252'),'text/html')
@@ -74,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
         if length<0 or length>65536:self.send_error(413);return
         raw=self.rfile.read(length)
         record={'path':self.path,'body':raw.decode('ascii'),'fields':parse_qs(raw.decode('ascii'),keep_blank_values=True),
-                'mime':self.headers.get('Content-Type'),'cookie':self.headers.get('Cookie'),'authorization':self.headers.get('Authorization')}
+                'mime':self.headers.get('Content-Type'),'origin':self.headers.get('Origin'),'cookie':self.headers.get('Cookie'),'authorization':self.headers.get('Authorization')}
         with lock:posts.append(record)
         if self.path=='/post/result':return self.send_bytes(result().encode())
         if self.path=='/post/next':return self.send_bytes(doc('Second POST result','<h1>Next page</h1>').encode())
@@ -121,7 +121,7 @@ def prepare(path,query='Pango & Cairo'):
     wait(lambda:next((f for f in reversed(frames()) if f[1]=='text' and f[2]==base+path and json.loads(f[11]).get('value')==query),None),'typed '+query)
 def assert_post(record,path,fields):
     assert record['path']==path and record['fields']==fields,record
-    assert record['mime']=='application/x-www-form-urlencoded' and record['cookie'] is None and record['authorization'] is None,record
+    assert record['mime']=='application/x-www-form-urlencoded' and record['origin']==base and record['cookie'] is None and record['authorization'] is None,record
 
 try:
     wait(lambda:frame('navigate','/start',0),'initial document')
@@ -164,6 +164,7 @@ try:
         post_count=len(posts);get_count=gets.count('/post/get-result')
         before=count();xd('key','ctrl+r');wait(lambda:frame('reload','/post/get-result',before),'GET reload')
         assert len(posts)==post_count and gets.count('/post/get-result')==get_count+1
+        assert all(origin is None for path,origin in get_origins if path=='/post/get-result'),'POST Origin leaked into GET redirect/reload'
     for code in (307,308):
         prepare('/forms/r'+str(code));before=count();xd('key','Return');wait(lambda:frame('key','/post/preserved',before),'preserve '+str(code))
         assert posts[-2]['path']=='/post/r'+str(code) and posts[-1]['path']=='/post/preserved' and posts[-2]['body']==posts[-1]['body'],posts[-2:]
@@ -180,7 +181,7 @@ try:
     wait(lambda:'STOP_REQUESTED' in logs() and 'STALE_RESULT_DISCARDED' in logs(),'POST cancellation')
     time.sleep(.2);assert len(posts)==post_count+1 and not frame('key','/post/slow',before)
     assert '"scriptEvaluations":0' in logs() and '"moduleEvaluations":0' in logs()
-    (out/'transport-results.json').write_text(json.dumps({'postRequests':posts,'getPaths':gets,'crossOriginRequests':cross_hits,'source':'deterministic loopback native UI'},indent=2)+'\n')
+    (out/'transport-results.json').write_text(json.dumps({'postRequests':posts,'getPaths':gets,'getOrigins':get_origins,'crossOriginRequests':cross_hits,'source':'deterministic loopback native UI'},indent=2)+'\n')
     print('NATIVE_POST_ENTRIES_ENTER_CLICK_NEXT_REDIRECTS_HISTORY_CANCEL_NO_RESUBMISSION_OK',flush=True)
     xd('key','ctrl+q');assert process.wait(timeout=15)==0
 finally:

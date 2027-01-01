@@ -90,6 +90,22 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-adaptive.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/adaptive" | tee "$out/adaptive-results.log"
           test -s "$out/adaptive/adaptive-results.json"
+      - name: Qualify authored focus cascade on native controls
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          trap 'git restore -- src/engine/paint/painter.ts src/engine/css/uasheet.ts' EXIT
+          ref=165d70082ae4470edd1b88abdfa2d4be623b8d11
+          for p in src/engine/paint/painter.ts src/engine/css/uasheet.ts; do
+            if ! git cat-file -e "$ref:$p"; then git fetch --no-tags --depth=1 origin "$ref"; fi
+            git show "$ref:$p" > "$p"
+          done
+          node scripts/build-linux-engine.mjs /tmp/aurora-focus-baseline.js
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-focus-outline.py "$out/aurora-browser" /tmp/aurora-focus-baseline.js "$out/focus-baseline" baseline
+          git restore -- src/engine/paint/painter.ts src/engine/css/uasheet.ts
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-focus-outline.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/focus-candidate" candidate
+          npm run test:android-engine-input
+          npm run test:android-canvas-input
       - name: Qualify mandatory line-break intrinsic widths with matched original fixtures
         run: |
           set -euxo pipefail
@@ -146,7 +162,7 @@ jobs:
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-ddg.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/live" --home-only | tee "$out/ddg-observation.log"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-ddg.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/live" --home-only --focus-only | tee "$out/ddg-observation.log"
           test -s "$out/live/qualification.json"
       - name: Verify shared pending URL background and existing web background regressions
         run: |
@@ -230,6 +246,14 @@ jobs:
             artifacts/aurora-linux/origin-candidate/*.png
             artifacts/aurora-linux/origin-candidate/*.json
             artifacts/aurora-linux/origin-candidate/*.log
+            artifacts/aurora-linux/focus-baseline/*.png
+            artifacts/aurora-linux/focus-baseline/report.json
+            artifacts/aurora-linux/focus-baseline/chromium.json
+            artifacts/aurora-linux/focus-baseline/native.log
+            artifacts/aurora-linux/focus-candidate/*.png
+            artifacts/aurora-linux/focus-candidate/report.json
+            artifacts/aurora-linux/focus-candidate/chromium.json
+            artifacts/aurora-linux/focus-candidate/native.log
             artifacts/aurora-linux/break-baseline/*.png
             artifacts/aurora-linux/break-baseline/report.json
             artifacts/aurora-linux/break-candidate/*.png

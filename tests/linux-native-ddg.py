@@ -22,7 +22,7 @@ def wait(fn,timeout=25):
 def evidence(f):
     n=int(f[0]);file=out/f"frame-{n:03}.json";png=out/f"frame-{n:03}.png"
     rows=json.loads(file.read_text());texts=' '.join(str(x.get("text","")) for x in rows if x.get("op")=="text")
-    challenge=bool(re.search(r"captcha|unusual traffic|bots use duckduckgo|complete the following challenge|verify (you are|you're) human",texts,re.I))
+    challenge=bool(re.search(r"captcha|unusual traffic|bots use duckduckgo|complete the following challenge|verify (you are|you're) human|access denied|request blocked",texts,re.I))
     return {"url":f[2],"size":[int(f[3]),int(f[4])],"commands":int(f[5]),"requests":int(f[6]),"images":int(f[7]),"ms":int(f[10]),"challenge":challenge,
             "imageCommands":sum(x.get("op")=="image" for x in rows),"textCommands":sum(x.get("op")=="text" for x in rows),
             "png":png.name,"pngSHA256":hashlib.sha256(png.read_bytes()).hexdigest(),"pixelColors":len(Image.open(png).convert("RGB").getcolors(maxcolors=2**24))}
@@ -65,7 +65,7 @@ try:
         report["native"]={"outcome":"live-load-blocked","error":errors[-1] if errors else "no frame before deadline","documentHTTP":re.findall(r"^DOCUMENT_HTTP (.*)$",logs(),re.M),"paintError":re.findall(r"^Unsupported or malformed paint command.*$",logs(),re.M),"imageMetadata":re.findall(r"^Image metadata:.*$",logs(),re.M)}
         try: full_window("native-home-blocked-window.png")
         except (subprocess.SubprocessError,IndexError):pass
-        if re.search(r"^DOCUMENT_HTTP .*challenge=1$",logs(),re.M) or any(re.search(r"HTTP status (403|429)",x) for x in errors):
+        if re.search(r"^DOCUMENT_HTTP .*challenge=1$",logs(),re.M) or any(re.search(r"HTTP status (401|403|429|451)",x) for x in errors):
             report["reference"]["outcome"]="not-retried-after-access-challenge";report["query"]["outcome"]="not-retried-after-access-challenge"
         else:
             subprocess.run(["node","tests/linux-native-ddg-reference.mjs",str(out),"640","400"],timeout=45,check=True)
@@ -90,7 +90,26 @@ try:
                 report["homeViewportDifference"]=live_diff.compare(out/matched["png"],out/"reference-home.png",out)
             if ref.get("challenge"):
                 report["query"]["outcome"]="not-retried-after-reference-challenge"
-            elif "--home-only" in sys.argv:report["query"]["outcome"]="not-repeated-home-only"
+            elif "--home-only" in sys.argv:
+                report["query"]["outcome"]="not-repeated-home-only"
+                if "--focus-only" in sys.argv and ref.get("outcome")=="actual-home-observed" and area:
+                    x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora — ").splitlines()[-1];xd("windowfocus","--sync",wid)
+                    box=native_input_box(current);focus={"outcome":"native-field-not-located","box":box,"notSubmitted":True}
+                    if box:
+                        n=count();xd("mousemove","--window",wid,int(x+box["x"]+min(40,box["width"]/4)),int(y+box["y"]+box["height"]/2),"click",1)
+                        focused=wait(lambda:after(n,"tap"),5)
+                        if focused:
+                            state=json.loads(focused[11]);focus={"outcome":"actual-focus-frame","box":box,"input":state,"notSubmitted":True,"initial":evidence(focused)}
+                            if state.get("editable"):
+                                settled=wait(lambda:after(int(focused[0]),"settle"),6)
+                                latest=settled or focused
+                                focus["settled"]=evidence(latest);focus["idleRepaint"]=bool(settled)
+                                def image_commands(frame):
+                                    rows=json.loads((out/f"frame-{int(frame[0]):03}.json").read_text())
+                                    return [{k:c.get(k) for k in ("imageId","x","y","width","height")} for c in rows if c.get("op")=="image"]
+                                focus["imagesBefore"]=image_commands(current);focus["imagesAfter"]=image_commands(latest)
+                                full_window("native-home-focused-window.png")
+                    report["focus"]=focus
             elif ref.get("outcome")=="actual-home-observed" and area:
                 x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora — ").splitlines()[-1];xd("windowfocus","--sync",wid)
                 box=native_input_box(current);native["observedNativeInputBox"]=box
@@ -102,7 +121,7 @@ try:
                         if state.get("editable"):
                             n=count();xd("type","Pango Cairo");typed=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>n and f[1]=="text" and json.loads(f[11]).get("value")=="Pango Cairo"),None),6);native["nativeInputTextVerified"]=bool(typed)
                     else:native["searchInputAtReferencePosition"]="no tap frame"
-                native["formSubmission"]={"referenceMethod":(ref.get("form") or {}).get("method"),"nativePostSupported":False,"notSubmitted":True}
+                native["formSubmission"]={"referenceMethod":(ref.get("form") or {}).get("method"),"nativePostSupported":"same-origin URL-encoded only; loopback fixture qualification","notSubmitted":True}
                 n=count();xd("key","ctrl+l");xd("type","--clearmodifiers","? Pango Cairo");xd("key","Return")
                 query=wait(lambda:after(n,"navigate") or ("ERROR" if len(re.findall(r"^ERROR action=navigate",logs(),re.M)) else None))
                 if not query or query=="ERROR":

@@ -36,6 +36,18 @@ static gboolean same_origin(const char*a,const char*b){
     gboolean ok=!g_ascii_strcasecmp(sa,sb)&&!g_ascii_strcasecmp(g_uri_get_host(ua),g_uri_get_host(ub))&&pa==pb;
     g_uri_unref(ua);g_uri_unref(ub);return ok;
 }
+static char* post_origin_header(const char*url){
+    GUri*u=g_uri_parse(url,G_URI_FLAGS_ENCODED,NULL);if(!u)return NULL;
+    char*scheme=g_ascii_strdown(g_uri_get_scheme(u),-1);const char*host=g_uri_get_host(u);int port=g_uri_get_port(u);
+    char*authority=NULL,*ascii=NULL,*header=NULL;
+    if(host&&!strchr(host,'%')){
+        if(strchr(host,':')){if(g_hostname_is_ip_address(host))authority=g_strdup_printf("[%s]",host);}
+        else {ascii=g_hostname_to_ascii(host);if(ascii)authority=g_ascii_strdown(ascii,-1);}
+    }
+    if(authority){int default_port=!strcmp(scheme,"https")?443:80;
+        header=port<0||port==default_port?g_strdup_printf("Origin: %s://%s",scheme,authority):g_strdup_printf("Origin: %s://%s:%d",scheme,authority,port);}
+    g_free(ascii);g_free(authority);g_free(scheme);g_uri_unref(u);return header;
+}
 static gboolean post_body_valid(const char*body){
     if(!body||strlen(body)>POST_BODY_LIMIT)return FALSE;
     for(gsize i=0;body[i];i++){
@@ -56,7 +68,7 @@ static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const ch
         if(cancelled(h)){*err=g_strdup("Request cancelled or deadline reached");break;}
         if(++h->requested>NET_MAX_REQUESTS){*err=g_strdup("Request budget exceeded");break;}
         CURL*c=curl_easy_init();if(!c){*err=g_strdup("HTTP initialization failed");break;}
-        Transfer t={h,g_byte_array_new(),FALSE};
+        Transfer t={h,g_byte_array_new(),FALSE};struct curl_slist*headers=NULL;
         curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"http,https");
         curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
         curl_easy_setopt(c,CURLOPT_PROXY,"");curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_NETRC,CURL_NETRC_IGNORED);
@@ -67,11 +79,16 @@ static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const ch
         curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,net_progress);curl_easy_setopt(c,CURLOPT_XFERINFODATA,h);
         curl_easy_setopt(c,CURLOPT_USERAGENT,"Aurora-Linux-L1");curl_easy_setopt(c,CURLOPT_ACCEPT_ENCODING,"");
         if(posting){
+            char*origin_header=post_origin_header(origin);
+            if(origin_header){headers=curl_slist_append(NULL,origin_header);g_free(origin_header);}
+            struct curl_slist*full=headers?curl_slist_append(headers,"Content-Type: application/x-www-form-urlencoded"):NULL;
+            if(!full){curl_slist_free_all(headers);curl_easy_cleanup(c);g_byte_array_unref(t.body);*err=g_strdup("POST origin header unavailable");break;}
+            headers=full;curl_easy_setopt(c,CURLOPT_HTTPHEADER,headers);
             curl_easy_setopt(c,CURLOPT_POST,1L);curl_easy_setopt(c,CURLOPT_POSTFIELDS,post_body);
             curl_easy_setopt(c,CURLOPT_POSTFIELDSIZE_LARGE,(curl_off_t)strlen(post_body));
         }
         CURLcode code=curl_easy_perform(c);long status=0;char *effective=NULL,*redirect=NULL,*mime=NULL;
-        curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_getinfo(c,CURLINFO_EFFECTIVE_URL,&effective);curl_easy_getinfo(c,CURLINFO_REDIRECT_URL,&redirect);curl_easy_getinfo(c,CURLINFO_CONTENT_TYPE,&mime);
+        curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_getinfo(c,CURLINFO_EFFECTIVE_URL,&effective);curl_easy_getinfo(c,CURLINFO_REDIRECT_URL,&redirect);curl_easy_getinfo(c,CURLINFO_CONTENT_TYPE,&mime);curl_slist_free_all(headers);
         if(code!=CURLE_OK||cancelled(h)){*err=g_strdup(cancelled(h)?"Request cancelled or deadline reached":t.too_large?"Response exceeds byte budget":curl_easy_strerror(code));curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
         if(hop<5&&(status==301||status==302||status==303||status==307||status==308)&&redirect){
             char*next=g_strdup(redirect);gboolean allowed=network_url(next)&&(!secure_url(url)||secure_url(next))&&(!origin||!secure_url(origin)||secure_url(next));
