@@ -1,7 +1,7 @@
 name: External CSS background origin qualification
 on:
   push:
-    branches: [preview/ddg-web-origin-baseline, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative]
+    branches: [preview/ddg-web-origin-baseline, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification]
 permissions:
   contents: read
 jobs:

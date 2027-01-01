@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { buildComparisonInventory } from './comparison-projects.mjs';
+import { copyLinuxReleaseAssets } from './linux-pages-release.mjs';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
 
@@ -223,6 +224,8 @@ if (existsSync('public/android')) {
   if (apk.length !== feed.size || sha !== feed.sha256) throw new Error('Android APK byte count or SHA-256 mismatch');
   console.log('ANDROID_UPDATE_ASSET_BYTES_OK', feed.versionCode, apk.length, sha);
 }
+// Native Linux updater assets are validated and copied independently; Android remains unchanged.
+if (existsSync('public/linux')) await copyLinuxReleaseAssets('public/linux','dist/linux');
 await writeFile('dist/.nojekyll', '');
 await writeFile('dist/preview-build.json', JSON.stringify({
   commit,

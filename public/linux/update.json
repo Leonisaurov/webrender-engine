@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "arch": "x86_64",
+  "versionCode": 6,
+  "versionName": "0.1.6",
+  "sourceRevision": "e71659ef60fbc67dba1a34b02854c5310336083a",
+  "size": 1270063,
+  "sha256": "b8688516c04e19c739d0c1175df167c92d3904c274d19c267a4af1762bd72739",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-6.tar.gz",
+  "notes": "Actualizaciones administradas de Aurora Linux. Conserva las correcciones de navegación, formularios y renderizado L4."
+}

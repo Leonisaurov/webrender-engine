@@ -1,7 +1,7 @@
 name: Web authored focus-outline qualification
 on:
   push:
-    branches: [preview/web-focus-outline-qualification, preview/guest-theme-focus-probe, preview/guest-theme-focus-wisp-cumulative]
+    branches: [preview/web-focus-outline-qualification, preview/guest-theme-focus-probe, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification]
 permissions:
   contents: read
 jobs:
@@ -25,6 +25,9 @@ jobs:
           set -euxo pipefail
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if ! git cat-file -e cb35c8d5d6053580833c58ef69ee72b463097d75:src/engine/paint/painter.ts; then
+            git fetch --no-tags --depth=1 origin cb35c8d5d6053580833c58ef69ee72b463097d75
+          fi
           trap 'git restore -- src/engine/paint/painter.ts src/engine/css/uasheet.ts' EXIT
           for p in src/engine/paint/painter.ts src/engine/css/uasheet.ts; do git show "cb35c8d5d6053580833c58ef69ee72b463097d75:$p" > "$p"; done
           node tests/pages-focus-outline.mjs artifacts/web-focus-baseline baseline
