@@ -29,6 +29,29 @@ def execute(cmd,name):
   after=resource.getrusage(resource.RUSAGE_CHILDREN)
   if p.returncode: raise RuntimeError(name+' exit '+str(p.returncode)+' '+errors[-5000:])
   return {'wall_ms':(time.monotonic()-start)*1000,'cpu_ms':(after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime)*1000,'peak_sampled_pss_kib':peak,'pss_samples':samples,'results':json.loads(next(line[len('BUN_NEBULA_RESULT '):] for line in value.splitlines() if line.startswith('BUN_NEBULA_RESULT ')))}
+def aot_type_overlay():
+  # Diagnostic virtual checkout only: preserve exact originals for JIT modes.
+  # All replacements are erasable TypeScript annotations, not runtime logic.
+  replacements={
+    'android/engine/canvas-recorder.ts':[
+      ('const x = segment[index], y = segment[index + 1];','const x = segment[index] as number, y = segment[index + 1] as number;'),
+      ('current = [segment[segment.length - 2], segment[segment.length - 1]];','current = [segment[segment.length - 2] as number, segment[segment.length - 1] as number];')],
+    'android/engine/text-backend.ts':[
+      ('const nativeFont = (style: FontStyle): NativeMeasurement | null => {',"const nativeFont = (style: FontStyle): ({ kind: 'font' } & NativeTextMetrics) | null => {"),
+      ('const backend: TextBackend = {','const backend: TextBackend & { invalidateCache(): void } = {')]
+  }
+  originals={}
+  for name,pairs in replacements.items():
+    p=pathlib.Path(name); old=p.read_text();new=old
+    for a,b in pairs:
+      assert new.count(a)==1,(name,a)
+      new=new.replace(a,b)
+    originals[p]=old
+    p.write_text(new)
+  diff=subprocess.check_output(['git','diff','--','android/engine/canvas-recorder.ts','android/engine/text-backend.ts'],text=True)
+  (out/'type-only-aot-overlay.diff').write_text(diff)
+  return originals
+
 def attempt(name):
   source='tests/bun-aot/'+name+'.ts'
   rec={'compile':{},'execution':{},'status':'incomplete'}
@@ -37,7 +60,12 @@ def attempt(name):
   for mode,flag in [('jit',['--no-aot']),('aot',['--aot','--disallow-code-generation-from-strings=strict']),('hardened',['--aot','--disallow-code-generation-from-strings=strict','--aot-harden=proof-checks,bounds-checks'])]:
     dst=str(out/(name+'-'+mode))
     cmd=['bun','build','--compile',*flag,source,'--outfile',dst]
-    rec['compile'][mode]=compile_(cmd,name+'-'+mode)
+    originals=aot_type_overlay() if mode!='jit' else {}
+    try:
+      rec['compile'][mode]=compile_(cmd,name+'-'+mode)
+    finally:
+      for p,old in originals.items(): p.write_text(old)
+    assert not subprocess.check_output(['git','diff','--','android/engine/canvas-recorder.ts','android/engine/text-backend.ts'])
     if rec['compile'][mode]['exit']==0:
       rec['compile'][mode]['bytes']=os.path.getsize(dst)
       rec['compile'][mode]['file']=subprocess.check_output(['file',dst],text=True).strip()
