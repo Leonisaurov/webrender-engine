@@ -61,6 +61,7 @@ int main(int argc,char**argv){
     rc=0;
 done:
     if(h.ctx){JS_FreeValue(h.ctx,result);JS_FreeValue(h.ctx,engine);JS_FreeValue(h.ctx,global);JS_FreeContext(h.ctx);}
+    g_clear_object(&h.measure_layout);
     if(h.rt)JS_FreeRuntime(h.rt);
     if(h.surface)cairo_surface_destroy(h.surface);
     if(parser)g_object_unref(parser);

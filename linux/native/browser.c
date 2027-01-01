@@ -164,7 +164,7 @@ static JSValue await_value(Page*p,JSValue v,char**error){
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeValue(h->ctx,p->host_action);JS_FreeContext(h->ctx);}
-    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
+    g_clear_object(&h->measure_layout);if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
 }
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display){
     char*html=NULL;gsize html_len=0;

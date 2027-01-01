@@ -23,6 +23,8 @@ typedef struct {
     cairo_surface_t *surface;
     GMainLoop *loop; gboolean drawn,hard_refresh;
     GHashTable *images; gpointer browser; gint *cancel_epoch; gint epoch;
+    /* Owned by this Page / renderer thread only; never shared between tabs. */
+    PangoLayout *measure_layout; guint measure_fontmap_serial;
 } Host;
 
 static int interrupted(JSContext *ctx, void *opaque) {
@@ -90,8 +92,23 @@ static JSValue measure(JSContext *ctx,JSValueConst self,int argc,JSValueConst *a
     gboolean ok=json_parser_load_from_data(parser,s,(gssize)n,NULL);JS_FreeCString(ctx,s);
     if(!ok||!JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))){g_object_unref(parser);return JS_ThrowTypeError(ctx,"text request JSON");}
     JsonObject *o=json_node_get_object(json_parser_get_root(parser));
-    PangoContext *pc=pango_font_map_create_context(pango_cairo_font_map_get_default());
-    PangoLayout *layout=pango_layout_new(pc);PangoFontDescription *d=font(o,FALSE);
+    /* The measurement request fully replaces font description, text and
+     * attributes below. Keep one layout/context for the document's owning
+     * thread instead of allocating both on every bridge call. Refresh if the
+     * underlying font map changes; no cache of text metrics is introduced. */
+    PangoFontMap *map=pango_cairo_font_map_get_default();
+    guint serial=pango_font_map_get_serial(map);
+    if(h->measure_layout&&(serial!=h->measure_fontmap_serial||
+       pango_context_get_font_map(pango_layout_get_context(h->measure_layout))!=map))
+        g_clear_object(&h->measure_layout);
+    if(!h->measure_layout){
+        PangoContext *context=pango_font_map_create_context(map);
+        h->measure_layout=pango_layout_new(context);g_object_unref(context);
+        h->measure_fontmap_serial=serial;
+    }
+    PangoLayout *layout=h->measure_layout;
+    PangoContext *pc=pango_layout_get_context(layout);
+    PangoFontDescription *d=font(o,FALSE);
     pango_layout_set_font_description(layout,d);
     char buf[512];const char *kind=str(o,"kind","");
     if(!strcmp(kind,"measure")){
@@ -104,7 +121,7 @@ static JSValue measure(JSContext *ctx,JSValueConst self,int argc,JSValueConst *a
         g_snprintf(buf,sizeof buf,"{\"ascent\":%.6f,\"descent\":%.6f,\"lineHeight\":%.6f,\"xHeight\":%.6f,\"tabularDigitAdvance\":%.6f,\"digitWidths\":[%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f]}",a,b,a+b,(double)ink.height/PANGO_SCALE,max,ds[0],ds[1],ds[2],ds[3],ds[4],ds[5],ds[6],ds[7],ds[8],ds[9]);
         pango_font_metrics_unref(m);
     }else g_strlcpy(buf,"{}",sizeof buf);
-    pango_font_description_free(d);g_object_unref(layout);g_object_unref(pc);g_object_unref(parser);
+    pango_font_description_free(d);g_object_unref(parser);
     return JS_NewString(ctx,buf);
 }
 static JSValue blocked(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
