@@ -13,11 +13,16 @@ try {
       :where(.specificity-target.foo.bar.qux) { font-size: 48px; }
       :where(#specificity-root) .specificity-target { color: red; }
       .specificity-target { color: blue; }
+      table.wikitable > * > tr > th { color: red; }
+      table.wikitable > * > tr > td { color: green; }
     `;
     const makeFixture = doc => {
       const root = doc.createElement('div'); root.id = 'specificity-root';
       const target = doc.createElement('span'); target.className = 'specificity-target foo bar qux';
       root.appendChild(target); doc.body.appendChild(root);
+      const table=doc.createElement('table');table.className='wikitable';
+      const body=doc.createElement('tbody'),row=doc.createElement('tr'),header=doc.createElement('th'),cell=doc.createElement('td');
+      header.textContent='header';cell.textContent='cell';row.appendChild(header);row.appendChild(cell);body.appendChild(row);table.appendChild(body);doc.body.appendChild(table);
     };
     const engine = window.__ENGINE__;
     makeFixture(engine.document);
@@ -26,14 +31,14 @@ try {
     makeFixture(document);
     const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
-    const engineValues = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({color:getComputedStyle(document.querySelector('.specificity-target')).color,fontSize:getComputedStyle(document.querySelector('.specificity-target')).fontSize})`));
+    const engineValues = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({color:getComputedStyle(document.querySelector('.specificity-target')).color,fontSize:getComputedStyle(document.querySelector('.specificity-target')).fontSize,header:getComputedStyle(document.querySelector('table.wikitable th')).color,cell:getComputedStyle(document.querySelector('table.wikitable td')).color})`));
     const chromiumStyle = getComputedStyle(document.querySelector('.specificity-target'));
-    const chromiumValues = { color:chromiumStyle.color, fontSize:chromiumStyle.fontSize };
+    const chromiumValues = { color:chromiumStyle.color, fontSize:chromiumStyle.fontSize, header:getComputedStyle(document.querySelector('table.wikitable th')).color, cell:getComputedStyle(document.querySelector('table.wikitable td')).color };
     engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
     return { engineValues, chromiumValues };
   });
-  assert.deepEqual(result.engineValues, { color:'rgb(0, 0, 255)', fontSize:'12px' });
+  assert.deepEqual(result.engineValues, { color:'rgb(0, 0, 255)', fontSize:'12px', header:'rgb(255, 0, 0)', cell:'rgb(0, 128, 0)' });
   assert.deepEqual(result.engineValues, result.chromiumValues);
-  console.log('PASS CSS :where() contributes zero specificity through Aurora style application and matches Chromium');
+  console.log('PASS CSS :where() specificity and table child-combinator application match Chromium');
 } finally { await browser.close(); }
