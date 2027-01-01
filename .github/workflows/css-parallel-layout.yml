@@ -1,0 +1,122 @@
+name: CSS parallel anonymous table layout
+
+on:
+  push:
+    branches: [consolidation/css-fidelity-parallel-visual]
+    paths:
+      - 'src/engine/layout/table.ts'
+      - 'tests/css-float-table-intrinsic.mjs'
+      - 'tests/wiki-visual-fidelity.mjs'
+      - 'css-fidelity/normative-references.json'
+      - '.github/workflows/css-parallel-layout.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  layout-qualification:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record workflow identity
+        run: |
+          set -euo pipefail
+          mkdir -p css-fidelity/parallel-layout
+          {
+            echo "EVENT_SHA=$GITHUB_SHA"
+            echo "CHECKED_OUT_SHA=$(git rev-parse HEAD)"
+            echo "STARTING_LAYOUT_CHECKPOINT=5fe9c56faacf1829143a6bed8080080d42fbbd83"
+            echo "FOUNDATION_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "RUNNER_IMAGE=ubuntu-24.04"
+            echo "NODE_VERSION=$(node --version)"
+            echo "BUN_VERSION=$(bun --version)"
+          } > css-fidelity/parallel-layout/workflow-identity.txt
+      - run: bun install --frozen-lockfile
+      - name: Record Chromium version
+        run: |
+          set -euo pipefail
+          chrome="${CHROMIUM_PATH:-}"
+          if [ -z "$chrome" ]; then
+            for candidate in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+              if [ -x "$candidate" ]; then chrome="$candidate"; break; fi
+            done
+          fi
+          test -n "$chrome"
+          "$chrome" --version > css-fidelity/parallel-layout/chromium-version.txt
+      - name: Build pinned pre-fix renderer
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/css-parallel-layout-baseline"
+          git worktree add --detach "$baseline" 5fe9c56faacf1829143a6bed8080080d42fbbd83
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          npm --prefix "$baseline" run build > css-fidelity/parallel-layout/baseline-build.log 2>&1
+          (cd "$baseline" && node scripts/serve.mjs --port 3001 --dir dist > "$GITHUB_WORKSPACE/css-fidelity/parallel-layout/baseline-server.log" 2>&1) &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3001/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3001/ >/dev/null
+          echo "BASELINE_RENDERER_SHA=5fe9c56faacf1829143a6bed8080080d42fbbd83" >> css-fidelity/parallel-layout/workflow-identity.txt
+          BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_OUT=css-fidelity/parallel-layout/baseline-table node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/baseline-table.log 2>&1
+          set +e
+          BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_ASSERT=1 node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/baseline-assertions.log 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -F 'must have a production layout box' css-fidelity/parallel-layout/baseline-assertions.log
+          WIKI_VISUAL_OUT=css-fidelity/parallel-layout/wiki-before BASE_URL=http://127.0.0.1:3001 node tests/wiki-visual-fidelity.mjs > css-fidelity/parallel-layout/wiki-before.log 2>&1
+      - name: Build candidate renderer
+        run: npm run build > css-fidelity/parallel-layout/candidate-build.log 2>&1
+      - name: Start candidate renderer
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > css-fidelity/parallel-layout/candidate-server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat css-fidelity/parallel-layout/candidate-server.log
+          exit 1
+      - name: Run assertion-enabled paired table regression
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          FLOAT_TABLE_OUT: css-fidelity/parallel-layout/candidate-table
+          FLOAT_TABLE_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/candidate-table.log 2>&1
+      - name: Run focused existing controls and full npm suite
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          npm run typecheck > css-fidelity/parallel-layout/typecheck.log 2>&1
+          node tests/css-float-layout.mjs > css-fidelity/parallel-layout/float-layout.log 2>&1
+          node tests/table-layout-fixed.mjs > css-fidelity/parallel-layout/fixed-table.log 2>&1
+          node tests/intrinsic-inline-size.mjs > css-fidelity/parallel-layout/intrinsic-inline-size.log 2>&1
+          node tests/css-image-color.mjs > css-fidelity/parallel-layout/image-layout.log 2>&1
+          node tests/css-selector-specificity.mjs > css-fidelity/parallel-layout/selector-specificity.log 2>&1
+          npm test > css-fidelity/parallel-layout/npm-test.log 2>&1
+      - name: Measure simplified Wikipedia candidate
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          WIKI_VISUAL_OUT: css-fidelity/parallel-layout/wiki-after
+        run: |
+          set -euo pipefail
+          node tests/wiki-visual-fidelity.mjs > css-fidelity/parallel-layout/wiki-after.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-parallel-layout-${{ github.sha }}
+          path: css-fidelity/parallel-layout/
+          if-no-files-found: error
+          retention-days: 30
