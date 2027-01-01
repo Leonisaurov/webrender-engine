@@ -1,0 +1,65 @@
+name: Native terminal image retry cache qualification
+on:
+  push:
+    branches: [preview/linux-native-terminal-image-cache-qualification]
+permissions:
+  contents: read
+jobs:
+  retry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - name: Build qualified icon baseline and isolated native retry cache candidate
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openssl imagemagick
+          bun install --frozen-lockfile
+          npm run typecheck
+          out="$PWD/artifacts/native-image-retry"
+          old=f0ab1f4e99d12eb60c75ef735fb843a6ac99a8df
+          oldtree="$RUNNER_TEMP/aurora-retry-baseline"
+          git worktree add --detach "$oldtree" "$old"
+          ln -s "$PWD/node_modules" "$oldtree/node_modules"
+          AURORA_LINUX_OUT="$out/old-bin" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          AURORA_LINUX_OUT="$out/candidate-bin" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          "$out/old-bin/aurora-browser" --version | grep "source=$old"
+          "$out/candidate-bin/aurora-browser" --version | grep "source=$GITHUB_SHA"
+      - name: Matched real native terminal/transient and explicit reload plus independent real browser CORS fallback
+        run: |
+          set -euxo pipefail
+          out=artifacts/native-image-retry
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-image-retry.py "$out/old-bin/aurora-browser" "$out/old-bin/aurora-engine.js" "$out/baseline" baseline
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-image-retry.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/candidate" candidate
+      - name: Existing icon and adaptive resource lifecycle gates
+        run: |
+          set -euxo pipefail
+          out=artifacts/native-image-retry
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-favicons.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/icons" candidate --reference
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-adaptive.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/adaptive"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-terminal-image-retry-evidence
+          path: |
+            artifacts/native-image-retry/baseline
+            artifacts/native-image-retry/candidate
+            artifacts/native-image-retry/icons
+            artifacts/native-image-retry/adaptive
+          if-no-files-found: warn

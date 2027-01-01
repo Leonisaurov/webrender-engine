@@ -7,7 +7,7 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending,*frames; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
+typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending,*frames; GHashTable*terminal_images; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
@@ -36,11 +36,12 @@ static JSValue invoke(Page*p,const char *method,int argc,JSValue *args){
 static char* js_string(JSContext*c,JSValue v){size_t n;const char*s=JS_ToCStringLen(c,&n,v);if(!s)return NULL;char*r=n<=MAX_DISPLAY?g_strndup(s,n):NULL;JS_FreeCString(c,s);return r;}
 /* Decode a genuine SVG into an offscreen Cairo image by calling the same
  * Aurora SVG parser/painter. No browser engine or OS SVG renderer is used. */
-static char* svg_descriptor(Page*p,NetResponse*r){
+static char* svg_descriptor(Page*p,NetResponse*r,gboolean*terminal){
+    *terminal=FALSE;
     Host*h=&p->host;JSContext*c=h->ctx;char*id=g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len);
     cairo_surface_t*cached=g_hash_table_lookup(h->images,id);
     if(cached){char*d=g_strdup_printf("{\"id\":\"%s\",\"width\":%d,\"height\":%d}",id,cairo_image_surface_get_width(cached),cairo_image_surface_get_height(cached));g_free(id);return d;}
-    if(g_hash_table_size(h->images)>=IMAGE_MAX_COUNT||JS_IsUndefined(p->svg_decoder)||!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){g_free(id);return NULL;}
+    if(g_hash_table_size(h->images)>=IMAGE_MAX_COUNT||JS_IsUndefined(p->svg_decoder)||!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){*terminal=TRUE;g_free(id);return NULL;}
     JSValue in=JS_NewStringLen(c,(const char*)r->body->data,r->body->len),v=JS_Call(c,p->svg_decoder,JS_UNDEFINED,1,&in);JS_FreeValue(c,in);
     if(JS_IsException(v)){JSValue e=JS_GetException(c);JS_FreeValue(c,e);g_free(id);return NULL;}
     char*raw=js_string(c,v);JS_FreeValue(c,v);if(!raw){g_free(id);return NULL;}
@@ -48,7 +49,8 @@ static char* svg_descriptor(Page*p,NetResponse*r){
     if(json_parser_load_from_data(parser,raw,-1,NULL)&&JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))){
         JsonObject*o=json_node_get_object(json_parser_get_root(parser));double width=num(o,"width",0),height=num(o,"height",0);
         JsonNode*n=json_object_get_member(o,"commands");
-        if(width>=1&&height>=1&&width<=1024&&height<=1024&&floor(width)==width&&floor(height)==height&&image_admit(h,(uint32_t)width,(uint32_t)height)&&n&&JSON_NODE_HOLDS_ARRAY(n)){
+        if(width>=1&&height>=1&&width<=1024&&height<=1024&&floor(width)==width&&floor(height)==height&&n&&JSON_NODE_HOLDS_ARRAY(n)){
+            if(!image_admit(h,(uint32_t)width,(uint32_t)height)){*terminal=TRUE;g_object_unref(parser);g_free(raw);g_free(id);return NULL;}
             cairo_surface_t*image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)width,(int)height);cairo_t*cr=cairo_create(image);
             gboolean ok=replay(cr,json_node_get_array(n),h)&&cairo_surface_status(image)==CAIRO_STATUS_SUCCESS;cairo_destroy(cr);
             if(ok){g_hash_table_insert(h->images,g_strdup(id),image);descriptor=g_strdup_printf("{\"id\":\"%s\",\"width\":%d,\"height\":%d}",id,(int)width,(int)height);}else cairo_surface_destroy(image);
@@ -60,11 +62,16 @@ static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv)
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
     if(argc<3)return JS_ThrowTypeError(c,"Resource arguments");
     const char*url=JS_ToCString(c,argv[0]),*dest=JS_ToCString(c,argv[1]),*method=JS_ToCString(c,argv[2]);
-    JSValue result=JS_UNDEFINED;NetResponse*r=NULL;char*err=NULL,*descriptor=NULL,*decoded=NULL;gsize decoded_len=0;
+    JSValue result=JS_UNDEFINED;NetResponse*r=NULL;char*err=NULL,*descriptor=NULL,*decoded=NULL;gsize decoded_len=0;gboolean image=FALSE,terminal=FALSE;
     if(!url||!dest||!method||strcmp(method,"GET")|| (strcmp(dest,"stylesheet")&&strcmp(dest,"image")&&strcmp(dest,"svg"))){err=g_strdup("Resource kind not supported");goto done;}
+    image=!strcmp(dest,"image");
+    /* Native decoded-image failures which cannot succeed in this Page are
+     * memoized only within the current document. Browser CORS fallback and
+     * transient HTTP/transport/codec failures remain untouched. */
+    if(image&&g_hash_table_contains(p->terminal_images,url)){err=g_strdup("Image previously rejected in this document");goto done;}
     r=fetch_url(&p->host,url,FALSE,p->url,NULL,&err);if(!r)goto done;
     if(r->body->len>NET_LIMIT_PAGE-p->total_bytes){err=g_strdup("Page byte budget exceeded");goto done;}p->total_bytes+=r->body->len;
-    if(!strcmp(dest,"image")){descriptor=mime_type_is(r->mime,"image/svg+xml")?svg_descriptor(p,r):raster_descriptor(&p->host,r);if(!descriptor){err=g_strdup("Unsupported or oversized image");goto done;}}
+    if(image){descriptor=mime_type_is(r->mime,"image/svg+xml")?svg_descriptor(p,r,&terminal):raster_descriptor(&p->host,r,&terminal);if(!descriptor){if(terminal&&g_hash_table_size(p->terminal_images)<NET_MAX_REQUESTS)g_hash_table_add(p->terminal_images,g_strdup(url));err=g_strdup("Unsupported or oversized image");goto done;}}
     else if(!strcmp(dest,"stylesheet")){decoded=decode_text(r->body->data,r->body->len,r->mime,FALSE,&decoded_len,&err);if(!decoded)goto done;}
     else if(!mime_type_is(r->mime,"image/svg+xml")||!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){err=g_strdup("SVG resource requires UTF-8 image/svg+xml");goto done;}
     result=JS_NewObject(c);JS_SetPropertyStr(c,result,"status",JS_NewInt32(c,(int)r->status));JS_SetPropertyStr(c,result,"statusText",JS_NewString(c,"OK"));
@@ -130,13 +137,14 @@ static JSValue await_value(Page*p,JSValue v,char**error){
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeContext(h->ctx);}
-    if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
+    if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
 }
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display){
     char*html=NULL;gsize html_len=0;
     Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->svg_decoder=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));p->frames=g_array_new(FALSE,FALSE,sizeof(int32_t));
     h->browser=p;h->cancel_epoch=&a->epoch;h->epoch=cmd->epoch;h->deadline=g_get_monotonic_time()+18000000;
     h->images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)cairo_surface_destroy);
+    p->terminal_images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
     p->width=cmd->w;p->height=cmd->h;
     NetResponse*r=fetch_url(h,url,TRUE,origin,post_body,error);if(!r)goto fail;
     if(a->evidence){char*mime=g_strescape(r->mime,NULL);g_print("DOCUMENT_RESPONSE status=%ld mime=%.200s bytes=%u\n",r->status,mime,r->body->len);g_free(mime);fflush(stdout);}

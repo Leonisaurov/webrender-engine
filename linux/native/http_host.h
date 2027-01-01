@@ -217,13 +217,14 @@ static cairo_surface_t* decode_icon_dib(const IconFrame*f){
     }
     g_clear_error(&error);g_object_unref(l);return surface;
 }
-static char* raster_descriptor(Host*h,NetResponse*r){
+static char* raster_descriptor(Host*h,NetResponse*r,gboolean*terminal){
+    *terminal=FALSE;
     const guint8*p=r->body->data;gsize n=r->body->len;uint32_t w=0,height=0;IconFrame icon={0};
     gboolean is_png=png_dimensions(p,n,&w,&height);
-    if(!is_png){if(!select_icon_frame(p,n,&icon))return NULL;w=icon.w;height=icon.h;}
+    if(!is_png){if(!select_icon_frame(p,n,&icon)){*terminal=TRUE;return NULL;}w=icon.w;height=icon.h;}
     char*id=g_compute_checksum_for_data(G_CHECKSUM_SHA256,p,n);cairo_surface_t*surface=g_hash_table_lookup(h->images,id);
     if(!surface){
-        if(!image_admit(h,w,height)){g_free(id);return NULL;}
+        if(!image_admit(h,w,height)){*terminal=TRUE;g_free(id);return NULL;}
         surface=is_png?decode_png(p,n,w,height):icon.png?decode_png(icon.bytes,icon.len,w,height):decode_icon_dib(&icon);
         if(!surface){g_free(id);return NULL;}
         g_hash_table_insert(h->images,g_strdup(id),surface);
