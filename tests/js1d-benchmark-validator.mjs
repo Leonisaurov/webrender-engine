@@ -8,7 +8,12 @@ const stages = ['before-document', 'initialized', 'after-uninstrumented-workload
 const finalState = 'hit js1d-bench';
 const finalStateSha256 = createHash('sha256').update(finalState).digest('hex');
 const counters = Object.fromEntries(['guestExecutionNs', 'hostWallNs', 'cpuNs', 'guestHostCrossings', 'jniCrossings', 'requestBytes', 'responseBytes', 'bridgeCopyOperations', 'bridgeCopiedBytes', 'guestMemoryBytes', 'engineMemoryBytes', 'processMemoryBytes', 'ownedReferences', 'schedulerRegistrations'].map(key => [key, { status: 'measured', value: 1 }]));
-const route = name => ({ route: name, sourceSha: sha, runtime: { identity: 'quickjs-pin+toolchain+abi' }, artifactHashes: { bundle: sha }, workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256, observedFinalState: finalState }, timing: { p50Ms: 1, p95Ms: 2 }, resources: structuredClone(counters), ownershipSnapshots: stages.map(stage => ({ stage })) });
+const route = name => ({ route: name, sourceSha: sha, runtime: { identity: 'quickjs-pin+toolchain+abi' }, artifactHashes: { bundle: sha }, workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256, observedFinalState: finalState }, timing: { p50Ms: 1, p95Ms: 2 }, resources: structuredClone(counters), ownershipQualification: { complete: false }, ownershipSnapshots: stages.map(stage => ({ stage,
+  ownedGuestReferenceCount: stage === 'before-document'
+    ? { status: 'not-applicable', reason: 'No guest document exists.' }
+    : stage === 'after-disposal'
+      ? { status: 'unavailable', reason: 'Runtime context was destroyed before guest maps could be queried.' }
+      : { status: 'measured', value: 1, scope: 'test fixture live-context count' } })) });
 const block = blockId => {
   const snap = (stage, guestTimers = 0, timerIds = []) => ({ stage, closed: stage === 'after-disposal',
     pendingTimerCount: stage === 'after-disposal' ? 0 : undefined,
@@ -26,7 +31,7 @@ const block = blockId => {
 };
 const rawSamples = ['legacy', 'shared'].flatMap(routeName => [true, false].flatMap(diagnosticsEnabled =>
   Array.from({ length: 42 }, (_, sampleIndex) => ({ route: routeName, diagnosticsEnabled, sampleIndex, guestMs: 1 }))));
-const sample = () => ({ schemaVersion: 2, level: 'paired-resource', platform: 'android-native', workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256, observedFinalState: finalState }, routes: { legacy: route('legacy'), shared: route('shared') }, measurement: { clock: 'monotonic', order: ['legacy', 'shared'], warmupCount: 3, sampleCount: 168, rawSamples }, blocks: Array.from({ length: 4 }, (_, index) => block(`block-${index + 1}`)), qualification: { verified: true, notes: [] } });
+const sample = () => ({ schemaVersion: 2, level: 'paired-resource', platform: 'android-native', workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256, observedFinalState: finalState }, routes: { legacy: route('legacy'), shared: route('shared') }, measurement: { clock: 'monotonic', order: ['legacy', 'shared'], warmupCount: 3, sampleCount: 168, rawSamples }, blocks: Array.from({ length: 4 }, (_, index) => block(`block-${index + 1}`)), qualification: { verified: true, complete: false, notes: [] } });
 
 assert.deepEqual(validateBenchmark(sample()), []);
 const diagnostic = sample();
@@ -44,6 +49,9 @@ rejects(record => { record.routes.shared.workload.operations++; }, 'route worklo
 rejects(record => { record.routes.shared.runtime.identity = 'other-runtime'; }, 'runtime identities differ');
 rejects(record => { record.routes.shared.resources.processMemoryBytes = { status: 'unavailable', value: 0 }; }, 'unavailable or invalid');
 rejects(record => { record.routes.shared.ownershipSnapshots = []; }, 'ownership snapshot missing');
+rejects(record => { delete record.routes.shared.ownershipSnapshots.at(-1).ownedGuestReferenceCount; }, 'guest-reference measurement status is missing');
+rejects(record => { record.routes.shared.ownershipSnapshots.at(-1).ownedGuestReferenceCount.value = 0; }, 'unavailable guest-reference count needs a reason');
+rejects(record => { record.qualification.complete = true; }, 'cannot be complete while post-disposal ownership is unavailable');
 rejects(record => { record.measurement.rawSamples = record.measurement.rawSamples.filter(sample => sample.route === 'legacy'); }, 'shared route has fewer than two');
 rejects(record => { record.routes.shared.workload.observedFinalState = 'hit'; }, 'same observed final DOM state');
 rejects(record => { record.blocks[0].ownershipSnapshots.find(snapshot => snapshot.stage === 'after-workload').engineOwnership.schedulerOwnership.timerIds = []; }, 'post-due timer is not the sole measured guest timer');

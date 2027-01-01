@@ -13,15 +13,15 @@
     "prState": "open-draft"
   },
   "changes": {
-    "executableCandidate": null,
-    "documentaryHead": null,
+    "executableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
+    "documentaryHead": "pending documentation checkpoint",
     "qualificationBuildRoute": {
       "control": "AURORA_JS1D_QUALIFICATION_BUILD=1 plus AURORA_JS1D_QUALIFICATION_ROUTE=legacy|shared",
       "productionDefault": "shared",
       "guestVisible": false,
       "androidLegacyFacadeSource": "bounded reconstruction of historical 9170dbec0534d3f5959b0bdd0a02389f045c8935 facade against current host RPC contract",
       "verifiedByLocalBuild": true,
-      "verifiedByBrowserOrEmulator": false
+      "verifiedByBrowserOrEmulator": true
     },
     "schemaVersion": 2,
     "validatorRegression": "passed",
@@ -76,16 +76,171 @@
   },
   "benchmarks": {
     "nativeAndroid": {
-      "level": "implemented-not-executed",
-      "legacySamples": 0,
-      "sharedSamples": 0,
-      "workflowRun": null,
-      "job": null,
-      "artifact": null,
-      "protocol": "same-source routes shared/legacy/legacy/shared on one emulator; 21 instrumented and 21 uninstrumented warm samples per block; 3 warmups; 81 operations per batch; same fixture and native library"
+      "level": "paired-resource",
+      "status": "paired timing and measured resource dimensions validated; after-disposal guest-map ownership incomplete",
+      "executableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
+      "integrationCheckout": "8f4a58ce3c843373dcc3d9647051d6b716beb79f",
+      "integrationTreeMatchesExecutableCandidate": true,
+      "workflowRun": "53205840814",
+      "job": "164763252447",
+      "artifact": "18428925648",
+      "artifactSha256": "d79be82abcac094699628ba33b3a87fc7fafad3037d4aaf2ff9be0e3aa4cd1b8",
+      "legacySamples": 42,
+      "sharedSamples": 42,
+      "uninstrumentedSamplesPerRoute": 42,
+      "warmSamplesTotal": 168,
+      "warmupsPerBlock": 3,
+      "measuredBatchesPerBlock": 21,
+      "operationsPerBatch": 81,
+      "measurementOrder": [
+        "shared",
+        "legacy",
+        "legacy",
+        "shared"
+      ],
+      "runtime": {
+        "quickjsNgSha": "6ec23107805f2bec02cd06d70eceee037c6095b9",
+        "abi": "x86_64",
+        "apiLevel": 35,
+        "emulatorFingerprint": "google/sdk_gphone64_x86_64/emu64xa:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+        "nativeLibrarySha256": "836bad801eabaab0b6fe42c0d987524a8675b9ef93030896ce55e5c4e1775439"
+      },
+      "routes": {
+        "legacy": {
+          "apkSha256": "08be8b3e90e9916469c004caab253542cedea84e42bfe0beb48e06f672def4b9",
+          "engineBundleSha256": "68cdd8c3b6e705d1d401ffb055a1dd5b5f9464b2019b78ceb83aa18e9fff901b",
+          "guestMs": {
+            "sampleCount": 42,
+            "p50": 12.0,
+            "p95": 19.0,
+            "populationStddev": 3.3651542369628102
+          },
+          "uninstrumentedGuestMs": {
+            "sampleCount": 42,
+            "p50": 15.0,
+            "p95": 34.0,
+            "populationStddev": 6.63858883182296
+          },
+          "coldLifecycleNs": {
+            "sampleCount": 2,
+            "p50": 566195568,
+            "p95": 629820276
+          },
+          "hostWallNs": {
+            "sampleCount": 2,
+            "p50": 1300977926,
+            "p95": 1625140966
+          },
+          "processCpuMs": {
+            "sampleCount": 2,
+            "p50": 1462,
+            "p95": 1488
+          }
+        },
+        "shared": {
+          "apkSha256": "6b2581ebdf1f6b5be2ea8e73c985895b54bc14fe7639b71e0cccacb05e956cec",
+          "engineBundleSha256": "db6eb7ae0dca9af4cb549968954723f7d247eec1dd18ba2274aaf137ba8d2d78",
+          "guestMs": {
+            "sampleCount": 42,
+            "p50": 12.0,
+            "p95": 32.0,
+            "populationStddev": 7.364844173858359
+          },
+          "uninstrumentedGuestMs": {
+            "sampleCount": 42,
+            "p50": 13.0,
+            "p95": 27.0,
+            "populationStddev": 4.6601631067384215
+          },
+          "coldLifecycleNs": {
+            "sampleCount": 2,
+            "p50": 548475337,
+            "p95": 611220429
+          },
+          "hostWallNs": {
+            "sampleCount": 2,
+            "p50": 1295463305,
+            "p95": 2549510256
+          },
+          "processCpuMs": {
+            "sampleCount": 2,
+            "p50": 1445,
+            "p95": 1543
+          }
+        }
+      },
+      "resourceCounters": {
+        "legacy": {
+          "guestExecutionNs": 768631334,
+          "hostWallNs": 2964655063,
+          "cpuNs": 2327256028,
+          "guestHostCrossings": 4112,
+          "jniCrossings": 409,
+          "requestBytes": 315897,
+          "responseBytes": 22889,
+          "bridgeCopyOperations": 16448,
+          "bridgeCopiedBytes": 677572,
+          "guestMemoryBytes": 1330787,
+          "engineMemoryBytes": 8968883,
+          "processMemoryBytes": 82581504,
+          "ownedReferencesMaxMeasured": 6,
+          "schedulerRegistrationsMax": 2
+        },
+        "shared": {
+          "guestExecutionNs": 993575757,
+          "hostWallNs": 3853929856,
+          "cpuNs": 2363831632,
+          "guestHostCrossings": 4112,
+          "jniCrossings": 409,
+          "requestBytes": 315898,
+          "responseBytes": 22888,
+          "bridgeCopyOperations": 16448,
+          "bridgeCopiedBytes": 677572,
+          "guestMemoryBytes": 1339733,
+          "engineMemoryBytes": 8968995,
+          "processMemoryBytes": 82285568,
+          "ownedReferencesMaxMeasured": 6,
+          "schedulerRegistrationsMax": 2
+        }
+      },
+      "lifecycle": {
+        "snapshotsPerBlock": 8,
+        "activeOwnershipMaxRefs": 6,
+        "afterWorkloadExpectedTimerObserved": true,
+        "postDueCancellationSuppressed": true,
+        "staleTimerArmedAndAbsentAfterReplacement": true,
+        "replacementDocumentPositiveCallback": true,
+        "afterDisposalHostClosed": true,
+        "afterDisposalPendingTimers": 0,
+        "afterDisposalPendingFrames": 0,
+        "afterDisposalGuestOwnership": {
+          "status": "unavailable",
+          "reason": "The QuickJS context is destroyed before the post-disposal guest-map query; not counted as zero"
+        }
+      },
+      "fixtureSha256": "b1dccb04c6e6d85e20839a704fd93ce3ed316c154c248a4338aa74982e3465b9",
+      "observedFinalState": "hit js1d-bench",
+      "finalStateSha256": "0b203d15e121b5082a707bd020304ec534247a553e5ddbf2a5d0c5aba6a0e25f",
+      "previousIncompleteAttempts": [
+        {
+          "run": "53201325271",
+          "artifact": "18425639939",
+          "rootCause": "instrumentation selector passed as string but read only as Bundle boolean"
+        },
+        {
+          "run": "53202899357",
+          "artifact": "18426643741",
+          "rootCause": "surface display-list text wrapping split final classList state"
+        },
+        {
+          "run": "53204222259",
+          "artifact": "18428565097",
+          "rootCause": "collector expected stdout marker instead of Android INSTRUMENTATION_STATUS bundle"
+        }
+      ]
     },
     "productionWasm": {
-      "level": "not-executed",
+      "level": "not-qualified",
       "legacySamples": 0,
       "sharedSamples": 0,
       "workflowRun": null,
@@ -115,13 +270,13 @@
       "ownedReferences",
       "schedulerRegistrations"
     ],
-    "measured": [],
+    "measured": [
+      "Android guest execution, host monotonic wall, CPU, RPC/JNI crossings, bytes/copies, QuickJS memory, PSS/native heap, live guest references and scheduler registrations on the same-emulator paired routes"
+    ],
     "missing": [
-      "actual Actions-built APK and native instrumentation execution",
-      "raw counterbalanced Android benchmark artifact and independent validation",
-      "measured Android resource values and post-disposal ownership evidence",
+      "post-disposal guest ownership map (context destroyed before diagnostics; host closed and zero scheduler registrations measured instead)",
       "production WASM resource instrumentation and paired execution",
-      "applicable final exact-candidate cumulative qualification gates"
+      "applicable final exact-candidate cumulative qualification gates and coordinator disposition"
     ],
     "implemented": [
       "guest execution and monotonic host wall time",
@@ -135,7 +290,56 @@
     ]
   },
   "qualificationRuns": {
-    "newExactCandidateRuns": [],
+    "newExactCandidateRuns": [
+      {
+        "run": "53205840814",
+        "workflow": "Android native runtime smoke",
+        "job": "164763252447",
+        "result": "passed",
+        "artifact": "18428925648"
+      },
+      {
+        "run": "53205840807",
+        "workflow": "JS-1D shared bindings and portable ABI",
+        "result": "passed"
+      },
+      {
+        "run": "53205840857",
+        "workflow": "JS-1C script isolation and runtime failures",
+        "result": "passed"
+      },
+      {
+        "run": "53205840796",
+        "workflow": "JS fidelity inventory validation",
+        "result": "passed"
+      },
+      {
+        "run": "53205840806",
+        "workflow": "Aurora Graphics Phase X-A/X-B/X-C/X-D",
+        "result": "passed"
+      },
+      {
+        "run": "53205840888",
+        "workflow": "Aurora Media Phase XI",
+        "result": "passed"
+      },
+      {
+        "run": "53205840872",
+        "workflow": "Aurora integration core qualification",
+        "result": "passed after targeted retry; 31/31 distinct jobs, npm 152/152",
+        "failedJob": "css-grid-vertical-writing",
+        "job": "164763844418",
+        "reason": "Chromium did not expose DevTools within the existing 20-second startup deadline",
+        "retryJob": "164770926129"
+      },
+      {
+        "run": "53205840843",
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "result": "507 passed / 29 failed across 536 variants; 0 timeouts / omissions",
+        "artifact": "18427917986",
+        "checkout": "8f4a58ce3c843373dcc3d9647051d6b716beb79f"
+      }
+    ],
     "historicalAcceptedAndroidCorrectnessRuns": [
       "53056720773",
       "53058239338"
@@ -161,12 +365,35 @@
       "unsupportedPrerequisites": 1,
       "executionFailures": 0,
       "omissions": 0,
-      "timeouts": 0
+      "timeouts": 0,
+      "exactCandidateRerun": "outstanding"
     },
     "coreLuaPreviouslyIncomplete": [
       "53058232212",
       "53058239280"
-    ]
+    ],
+    "latestAndroidAggregate": {
+      "run": "53205840814",
+      "status": "passed",
+      "webFont": "passed; historical timer-budget failure run 53087739715 is preserved",
+      "intersectionObserver": "passed",
+      "nativePilotAndLifecycle": "passed"
+    },
+    "historicalPssFailure": {
+      "run": "53199418804",
+      "artifact": "18425697152",
+      "valueKiB": 98894,
+      "limitKiB": 98304,
+      "status": "preserved historical failure; latest Android run passed aggregate"
+    },
+    "coreLuaTargetedRetry": {
+      "workflowRun": "53205840872",
+      "retryJob": "164770926129",
+      "result": "passed",
+      "distinctJobs": 31,
+      "npm": "152/152",
+      "originalFailure": "css-grid-vertical-writing failed before suite execution because Chromium did not expose DevTools within 20 seconds"
+    }
   },
-  "smallestRemainingBlocker": "The implementation is locally checked but has not yet been built or executed by GitHub Actions. Push this exact source candidate and resolve any native/Java/APK or emulator failures until the same-emulator paired artifact contains four valid blocks and passes the evidence validator; then complete the mandatory WASM resource pair and remaining exact-candidate cumulative gates."
+  "smallestRemainingBlocker": "The native paired artifact exists and exact-candidate Android, Core/Lua (31/31 after targeted retry), npm 152/152, JS-1D, JS-1C, inventory, Graphics, Media, and Test262 all have evidence. Remaining: post-disposal guest ownership maps are inaccessible after context destruction and need coordinator disposition; frozen WPT exact-candidate differential and production WASM resource qualification remain outstanding."
 }

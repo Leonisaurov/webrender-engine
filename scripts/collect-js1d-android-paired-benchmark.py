@@ -79,12 +79,16 @@ def measured(value: float, scope: str) -> dict:
     return {"status": "measured", "value": value, "scope": scope}
 
 
-def guest_owned_references(snapshot: dict) -> int:
+def guest_owned_references(snapshot: dict) -> int | None:
     ownership = snapshot.get("engineOwnership") or {}
     guest = ownership.get("guestOwnership") or {}
+    if not guest:
+        return None
     keys = ["retainedNodeReferences", "retainedEventReferences", "eventListeners", "windowListeners",
             "queuedGuestCallbacks", "guestTimers", "mutationObserverHandles", "fetchRequests",
             "cssReplacementCallbacks", "canvasReferences", "imageDecodeCallbacks", "textDecoderReferences"]
+    if any(key not in guest for key in keys):
+        return None
     return sum(int(guest.get(key, 0)) for key in keys)
 
 
@@ -178,6 +182,25 @@ def main() -> int:
             for snapshot in record["ownershipSnapshots"]:
                 if snapshot.get("stage") not in STAGES:
                     raise ValueError(f"unknown ownership stage {snapshot.get('stage')}")
+                owned_count = guest_owned_references(snapshot)
+                if owned_count is None:
+                    if snapshot.get("stage") == "before-document" and snapshot.get("pageLoaded") is False:
+                        snapshot["ownedGuestReferenceCount"] = {
+                            "status": "not-applicable", "reason": "No guest document exists at this lifecycle stage."}
+                    elif snapshot.get("stage") == "after-disposal" and snapshot.get("closed") is True:
+                        snapshot["ownedGuestReferenceCount"] = {
+                            "status": "unavailable",
+                            "reason": ("The loader closes and destroys the QuickJS runtime context before the post-disposal snapshot; "
+                                       "guest ownership maps cannot be queried after context teardown."),
+                        }
+                    else:
+                        snapshot["ownedGuestReferenceCount"] = {
+                            "status": "unavailable", "reason": "Guest ownership map was absent from a live-context snapshot."}
+                else:
+                    snapshot["ownedGuestReferenceCount"] = {
+                        "status": "measured", "value": owned_count,
+                        "scope": "sum of explicitly owned guest map entries in this live-context snapshot",
+                    }
                 snapshots.append({**snapshot, "route": route_name, "blockId": record["blockId"]})
         if {snapshot["stage"] for snapshot in snapshots} != set(STAGES):
             raise ValueError(f"{route_name} route missing lifecycle snapshot stages")
@@ -185,6 +208,10 @@ def main() -> int:
         if not pss_bytes or max(pss_bytes) <= 0:
             raise ValueError(f"{route_name} process PSS was not measured")
         refs = [guest_owned_references(snapshot) for snapshot in snapshots]
+        measured_refs = [value for value in refs if value is not None]
+        if not measured_refs:
+            raise ValueError(f"{route_name} has no live guest ownership snapshots")
+        after_disposal = next(snapshot for snapshot in snapshots if snapshot["stage"] == "after-disposal")
         scheduler = [int((snapshot.get("hostScheduler") or {}).get("pendingTimerCount", 0))
                      + int((snapshot.get("hostScheduler") or {}).get("pendingFrameCount", 0)) for snapshot in snapshots]
         resources = {
@@ -200,7 +227,7 @@ def main() -> int:
             "guestMemoryBytes": measured(max(int(c["guestMemoryAfter"]) for c in native_counters), "peak QuickJS guest memory_used_size at native counter stop"),
             "engineMemoryBytes": measured(max(int(c["engineMemoryAfter"]) for c in native_counters), "peak trusted-engine QuickJS memory_used_size at native counter stop"),
             "processMemoryBytes": measured(max(pss_bytes), "peak Android Debug.getPss across six lifecycle snapshots; bytes"),
-            "ownedReferences": measured(max(refs), "maximum sum of explicitly owned Android guest map entries in a lifecycle snapshot; categories preserved in snapshots"),
+            "ownedReferences": measured(max(measured_refs), "maximum sum of explicitly owned Android guest map entries in live-context snapshots; post-disposal guest map is unavailable after context destruction"),
             "schedulerRegistrations": measured(max(scheduler), "maximum native loader pending timer plus frame registrations; engine-loop ownership is split in snapshots"),
         }
         route_records[route_name] = {
@@ -208,6 +235,14 @@ def main() -> int:
             "runtime": {"identity": runtime_identity, "quickjsNgSourceSha": "6ec23107805f2bec02cd06d70eceee037c6095b9", **device},
             "artifactHashes": {"apkSha256": app_native["apk"], "nativeLibrarySha256": app_native["native"],
                                "engineBundleSha256": app_native["bundle"], "fixtureSha256": fixture_hash},
+            "ownershipQualification": {
+                "complete": after_disposal.get("ownedGuestReferenceCount", {}).get("status") == "measured",
+                "afterDisposal": after_disposal.get("ownedGuestReferenceCount"),
+                "closestMeasuredAlternative": {
+                    "stage": "after-replacement",
+                    "evidence": "The armed stale timer ID is absent from the replacement generation; the stale callback did not run; after runtime disposal the host reports closed=true with zero pending timers and frames.",
+                },
+            },
             "workload": {"name": "trusted MotionEvent DOMTokenList toggle and geometry", "operations": 81,
                          "fixtureSha256": fixture_hash,
                          "observedFinalState": blocks[0]["classListFinalState"],
@@ -251,11 +286,14 @@ def main() -> int:
                                     "rawValuesAreGuestMilliseconds": True}},
         "emulator": device,
         "blocks": records,
-        "qualification": {"verified": True, "notes": [
+        "qualification": {"verified": True,
+                          "complete": all(route["ownershipQualification"]["complete"] for route in route_records.values()),
+                          "notes": [
             "Same emulator and same native QuickJS-NG library; source-identical APKs differ only in trusted DOMTokenList binding route and bundle hash.",
             "Block order was shared, legacy, legacy, shared; each block included 3 warm-up and 21 measured 80-toggle-plus-one-geometry batches.",
             "Trusted MotionEvent delivery, final DOM state, geometry, post-due cancellation, document replacement and disposal were asserted in every block.",
             "Bridge copied-byte counters cover explicit C string conversions and cross-context QuickJS string construction, not internal VM/allocator copies.",
+            "Post-disposal guest ownership is explicitly unavailable because the runtime context is destroyed before host diagnostics can query its guest maps; host closure and zero pending scheduler registrations are measured, and the missing guest map is not counted as zero.",
         ]},
     }
     output_path = output_dir / "js1d-android-paired-benchmark.json"

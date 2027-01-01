@@ -44,6 +44,30 @@ export function validateBenchmark(record) {
       }
       const stages = new Set(route.ownershipSnapshots.map(snapshot => snapshot.stage));
       for (const stage of ownershipStages) if (!stages.has(stage)) fail(`${routeName} ownership snapshot missing ${stage}`);
+      for (const snapshot of route.ownershipSnapshots) {
+        const owned = snapshot.ownedGuestReferenceCount;
+        if (!owned || !['measured', 'unavailable', 'not-applicable'].includes(owned.status)) {
+          fail(`${routeName} ${snapshot.stage} guest-reference measurement status is missing`);
+        } else if (owned.status === 'measured'
+            && (!Number.isInteger(owned.value) || owned.value < 0 || typeof owned.scope !== 'string')) {
+          fail(`${routeName} ${snapshot.stage} measured guest-reference count is invalid`);
+        } else if ((owned.status === 'unavailable' || owned.status === 'not-applicable')
+            && (Object.hasOwn(owned, 'value') || typeof owned.reason !== 'string' || !owned.reason)) {
+          fail(`${routeName} ${snapshot.stage} unavailable guest-reference count needs a reason and no value`);
+        }
+      }
+      for (const snapshot of route.ownershipSnapshots) {
+        const owned = snapshot.ownedGuestReferenceCount;
+        if (!owned || !['measured', 'unavailable', 'not-applicable'].includes(owned.status)) {
+          fail(`${routeName} ${snapshot.stage} guest-reference measurement status is missing`);
+        } else if (owned.status === 'measured'
+            && (!Number.isInteger(owned.value) || owned.value < 0 || typeof owned.scope !== 'string')) {
+          fail(`${routeName} ${snapshot.stage} measured guest-reference count is invalid`);
+        } else if ((owned.status === 'unavailable' || owned.status === 'not-applicable')
+            && (Object.hasOwn(owned, 'value') || typeof owned.reason !== 'string' || !owned.reason)) {
+          fail(`${routeName} ${snapshot.stage} unavailable guest-reference count needs a reason and no value`);
+        }
+      }
       for (const key of requiredCounters) {
         const counter = route.resources?.[key];
         if (!counter || counter.status !== 'measured' || !Number.isFinite(counter.value) || counter.value < 0) {
@@ -108,6 +132,14 @@ export function validateBenchmark(record) {
         if (disposed?.closed !== true || disposed?.pendingTimerCount !== 0 || disposed?.pendingFrameCount !== 0) {
           fail(`${block.blockId ?? 'Android block'} disposal ownership snapshot is incomplete`);
         }
+      }
+      if (record.qualification?.complete === true
+          && ['legacy', 'shared'].some(routeName => routes?.[routeName]?.ownershipQualification?.complete !== true)) {
+        fail('resource qualification cannot be complete while post-disposal ownership is unavailable');
+      }
+      if (record.qualification?.complete === true
+          && ['legacy', 'shared'].some(routeName => routes?.[routeName]?.ownershipQualification?.complete !== true)) {
+        fail('resource qualification cannot be complete while post-disposal ownership is unavailable');
       }
     }
   }
