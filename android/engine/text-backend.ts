@@ -16,6 +16,8 @@ type NativeMeasurement = { kind: 'font' } & NativeTextMetrics | { kind: 'measure
 interface AndroidTextBackendLimits {
   /** Exposed for deterministic boundary tests; production uses the fixed default. */
   maxNativeCalls?: number;
+  /** Diagnostic-only cumulative counters; no text/request content retained. */
+  profile?: Record<string,number>;
 }
 
 const MAX_NATIVE_CALLS = 16_384;
@@ -95,6 +97,9 @@ export function createAndroidTextBackend(
   nativeMeasure?: NativeTextMeasure,
   limits: AndroidTextBackendLimits = {},
 ): TextBackend & { invalidateCache(): void } {
+  const profile=limits.profile;
+  const add=(key:string,value=1)=>{if(profile)profile[key]=(profile[key]??0)+value;};
+  const cacheState=()=>{if(profile){profile.textJsCacheEntries=cache.size;profile.textJsCacheKeyChars=cacheKeyChars;profile.textJsPeakEntries=Math.max(profile.textJsPeakEntries??0,cache.size);profile.textJsPeakKeyChars=Math.max(profile.textJsPeakKeyChars??0,cacheKeyChars);}};
   const maxNativeCalls = Math.max(0, Math.min(MAX_NATIVE_CALLS, limits.maxNativeCalls ?? MAX_NATIVE_CALLS));
   const cache = new Map<string, NativeMeasurement | null>();
   let cacheKeyChars = 0;
@@ -115,23 +120,32 @@ export function createAndroidTextBackend(
       if (oldestKey === undefined) break;
       cache.delete(oldestKey);
       cacheKeyChars -= oldestKey.length;
+      add('textJsEvictions');
     }
+    cacheState();
   };
 
   const measure = (request: string): NativeMeasurement | null => {
+    add('textJsQueries');
     const cached = cache.get(request);
     if (cached !== undefined || cache.has(request)) {
       cache.delete(request);
       cache.set(request, cached ?? null);
+      add('textJsHits');
       return cached ?? null;
     }
 
+    add('textJsMisses');
     let result: NativeMeasurement | null = null;
     if (!bridgeUnavailable && nativeMeasure && request.length <= MAX_REQUEST_UTF8_BYTES &&
         utf8Length(request) <= MAX_REQUEST_UTF8_BYTES && nativeCalls < maxNativeCalls) {
       nativeCalls++;
+      add('textNativeCalls');
+      add('textNativeRequestChars',request.length);
+      const started=profile?performance.now():0;
       try {
         const response = nativeMeasure(request);
+        if(typeof response==='string')add('textNativeResponseChars',response.length);
         if (typeof response === 'string' && response.length <= 512) {
           const parsed: unknown = JSON.parse(response);
           const kind = JSON.parse(request).kind as 'font' | 'measure';
@@ -142,8 +156,10 @@ export function createAndroidTextBackend(
       } catch {
         // Fall through to an estimate. A bridge failure disables further JNI traffic.
       }
-      if (result === null) bridgeUnavailable = true;
+      if(profile)add('textNativeRoundtripMs',performance.now()-started);
+      if (result === null) {bridgeUnavailable = true;add('textNativeFailures');}
     }
+    if(result===null)add('textJsFallbacks');
     remember(request, result);
     return result;
   };
@@ -193,6 +209,7 @@ export function createAndroidTextBackend(
     invalidateCache() {
       cache.clear();
       cacheKeyChars = 0;
+      add('textJsInvalidations');cacheState();
     },
   };
   return Object.freeze(backend);
