@@ -14,6 +14,6 @@ function run() {
 }
 const baseline=run().geometry;
 for(let i=0;i<2;i++)run();
-const times=[];
+const times: {parse:number;cascade:number;layout:number;total:number}[]=[];
 for(let i=0;i<8;i++){const r=run();if(JSON.stringify(baseline)!==JSON.stringify(r.geometry))throw new Error('semantic drift');times.push({parse:r.parse,cascade:r.cascade,layout:r.layout,total:r.total});}
 console.log(JSON.stringify([{name:'CSS parser + shorthand only',geometry:baseline,times}]));
