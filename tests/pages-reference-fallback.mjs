@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdir,mkdtemp,symlink,rm,writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join,resolve } from 'node:path';
+import pw from './cdp.mjs';
+const root=await mkdtemp(join(tmpdir(),'aurora-reference-'));
+const out='artifacts/reference-fallback';
+await mkdir(out,{recursive:true});await symlink(resolve('dist'),join(root,'webrender-engine'));
+const base='http://127.0.0.1:18404/webrender-engine/';
+const host=spawn('python3',['-m','http.server','18404','--bind','127.0.0.1','--directory',root],{stdio:'ignore'});
+let requests=0;
+const external=createServer((req,res)=>{requests++;res.writeHead(200,{'Content-Type':'text/html','Access-Control-Allow-Origin':'*','X-Frame-Options':'DENY','Content-Security-Policy':"frame-ancestors 'none'"});res.end('<!doctype html><html><body style="margin:0;height:2400px;background:#123456"><h1>Original external fixture</h1></body></html>');});
+await new Promise(r=>external.listen(18405,'127.0.0.1',r));
+const url='http://127.0.0.1:18405/denied';
+let browser;
+try{
+ for(let i=0;i<60;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ browser=await pw.chromium.launch();
+ const page=await browser.newPage({viewport:{width:1280,height:900}});
+ await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
+ await page.waitForFunction(()=>window.__ENGINE__?.ready&&document.querySelector('[data-compare-mode="wipe"]').disabled===false,null,{timeout:30000});
+ const mode=async m=>page.evaluate(m=>document.querySelector('[data-compare-mode="'+m+'"]').click(),m);
+ const state=()=>page.evaluate(()=>{const q=x=>document.querySelector(x),w=q('.canvas-wrap'),e=window.__ENGINE__;
+  return {mode:w.dataset.comparisonMode,linked:w.dataset.referenceLinked,frame:q('#reference-frame').getAttribute('src'),srcdoc:q('#reference-frame').hasAttribute('srcdoc'),frameHidden:q('#reference-frame').hidden,
+   disabled:q('[data-compare-mode="wipe"]').disabled,note:q('#comparison-note').textContent,status:q('#reference-image-status').textContent,
+   image:q('#reference-image').getAttribute('src'),imageHidden:q('#reference-image').hidden,width:q('#reference-image').naturalWidth,height:q('#reference-image').naturalHeight,
+   openHidden:q('#comparison-open-reference').hidden,open:q('#comparison-open-reference').href,divider:q('#comparison-divider').hidden,scroll:e.rootScroll.y,revoked:window.__revoked||[]};});
+ await mode('wipe');await page.waitForFunction(()=>document.querySelector('.canvas-wrap').dataset.referenceLinked==='true',null,{timeout:30000});
+ const same=await state();assert.equal(same.mode,'wipe');assert.equal(same.linked,'true');assert.ok(same.frame.includes('/reference/target-sites/'));
+ await page.evaluate(async url=>{const r=await fetch(url);if(r.headers.get('X-Frame-Options')==='ALLOW')throw Error('unexpected');await window.__ENGINE__.loadDocument(await r.text(),url);},url);
+ await page.waitForFunction(()=>document.querySelector('[data-compare-mode="wipe"]').disabled&&document.querySelector('.canvas-wrap').dataset.comparisonMode==='aurora',null,{timeout:30000});
+ await mode('wipe');await new Promise(r=>setTimeout(r,500));
+ const denied=await state();assert.equal(denied.mode,'aurora');assert.equal(denied.frame,null);assert.equal(denied.frameHidden,true);assert.equal(denied.divider,true);assert.equal(denied.disabled,true);assert.equal(denied.open,url);assert.equal(denied.openHidden,false);assert.match(denied.note,/Referencia no disponible incrustada/);assert.equal(requests,1,'no iframe or probing request');
+ await page.screenshot({path:out+'/blocked.png'});
+ await page.evaluate(()=>{window.__revoked=[];const original=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=u=>{window.__revoked.push(u);original(u);};});
+ const makeImage=async (name,type,width,height)=>{
+   const encoded=await page.evaluate(({type,width,height})=>{const c=document.createElement('canvas');c.width=width;c.height=height;const x=c.getContext('2d');x.fillStyle='#e34a18';x.fillRect(0,0,width,height);return c.toDataURL(type).split(',')[1];},{type,width,height});
+   const path=join(root,name);await writeFile(path,Buffer.from(encoded,'base64'));return path;
+ };
+ const viewport=await page.evaluate(()=>window.__ENGINE__.viewport);
+ const png=await makeImage('ref.png','image/png',viewport.width,viewport.height);
+ const jpg=await makeImage('ref.jpg','image/jpeg',200,100);
+ const webp=await makeImage('ref.webp','image/webp',200,100);
+ const invalid=join(root,'invalid.png');await writeFile(invalid,'<svg xmlns="http://www.w3.org/2000/svg"/>');
+ const huge=join(root,'oversize.png');await writeFile(huge,Buffer.alloc(8*1024*1024+1));
+ await page.send('DOM.enable');
+ const {root:dom}=await page.send('DOM.getDocument');
+ const {nodeId}=await page.send('DOM.querySelector',{nodeId:dom.nodeId,selector:'#reference-image-input'});
+ const upload=async file=>page.send('DOM.setFileInputFiles',{nodeId,files:[file]});
+ await upload(png);await page.waitForFunction(()=>document.getElementById('reference-image').naturalWidth>0&&document.querySelector('.canvas-wrap').dataset.comparisonMode==='side',null,{timeout:10000});
+ const local=await state();assert.equal(local.imageHidden,false);assert.equal(local.linked,'false');assert.equal(local.frame,null);assert.equal(local.width,viewport.width);assert.match(local.note,/sin sincronización de scroll/);assert.doesNotMatch(local.note,/No coincide/);assert.equal(local.disabled,false);
+ await mode('wipe');const wipe=await state();assert.equal(wipe.divider,false);assert.equal(wipe.mode,'wipe');assert.equal(wipe.linked,'false');
+ await page.screenshot({path:out+'/static-wipe.png'});
+ await page.evaluate(()=>document.getElementById('reference-image-input').dispatchEvent(new Event('cancel')));
+ assert.equal((await state()).image,local.image);
+ await upload(invalid);await page.waitForFunction(()=>document.getElementById('reference-image-status').textContent.includes('Solo se aceptan'),null,{timeout:10000});
+ assert.equal((await state()).image,local.image);
+ await upload(huge);await page.waitForFunction(()=>document.getElementById('reference-image-status').textContent.includes('hasta 8 MB'),null,{timeout:10000});
+ assert.equal((await state()).image,local.image);
+ await upload(jpg);await page.waitForFunction(()=>document.getElementById('reference-image').naturalWidth===200,null,{timeout:10000});
+ const mismatch=await state();assert.match(mismatch.note,/No coincide/);assert.ok(mismatch.revoked.includes(local.image));
+ await upload(webp);await page.waitForFunction(previous=>document.getElementById('reference-image').getAttribute('src')!==previous&&document.getElementById('reference-image').naturalWidth===200,mismatch.image,{timeout:10000});
+ const replaced=await state();assert.ok(replaced.revoked.includes(mismatch.image));
+ await page.evaluate(()=>document.getElementById('reference-image-clear').click());
+ const cleared=await state();assert.equal(cleared.image,null);assert.equal(cleared.mode,'aurora');assert.equal(cleared.disabled,true);assert.ok(cleared.revoked.includes(replaced.image));
+ await upload(png);await page.waitForFunction(()=>document.getElementById('reference-image').naturalWidth>0,null,{timeout:10000});
+ const beforeNav=await state();
+ await page.evaluate(()=>{const p=document.getElementById('demo-picker');p.value='/webrender-engine/target/index.html';p.dispatchEvent(new Event('change'));});
+ await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl.endsWith('/target/index.html')&&document.getElementById('reference-image').getAttribute('src')===null,null,{timeout:30000});
+ const navigated=await state();assert.ok(navigated.revoked.includes(beforeNav.image));
+ await mode('wipe');await page.waitForFunction(()=>document.querySelector('.canvas-wrap').dataset.referenceLinked==='true',null,{timeout:30000});
+ assert.equal((await state()).disabled,false);
+ await upload(png);await page.waitForFunction(()=>document.getElementById('reference-image').naturalWidth>0,null,{timeout:10000});
+ const beforeReload=await state();
+ await page.evaluate(()=>document.getElementById('reload-button').click());
+ await page.waitForFunction(()=>document.getElementById('reference-image').getAttribute('src')===null,null,{timeout:10000});
+ assert.ok((await state()).revoked.includes(beforeReload.image));
+ assert.equal(requests,1);
+ await writeFile(out+'/result.json',JSON.stringify({same,denied,local,wipe,mismatch,cleared,navigated,externalRequests:requests},null,2)+'\n');
+ console.log('REFERENCE_FALLBACK_STATIC_LOCAL_OK');
+}finally{await browser?.close();host.kill();external.close();await rm(root,{recursive:true,force:true});}
