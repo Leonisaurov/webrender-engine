@@ -36,7 +36,32 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.command!='HEAD':self.wfile.write(body)
         self.close_connection=True
+    def method_reply(self):
+        n=int(self.headers.get('Content-Length','0'))
+        body=self.rfile.read(n) if n else b''
+        log('method-test',method=self.command,path=self.path,body=body.decode('utf8'),content_type=self.headers.get('Content-Type'),origin=self.headers.get('Origin'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'))
+        if self.path=='/method-test/head-large':
+            self.send_response(200);self.send_header('Content-Type','text/plain');self.send_header('Content-Length','99999999');self.send_header('Connection','close');self.end_headers();self.close_connection=True;return
+        if self.path=='/method-test/redirect':
+            self.respond(307,extra={'Location':'/method-test/final?fixture_token=should-not-display#fragment'});return
+        if self.path=='/method-test/slow':
+            time.sleep(4)
+            try:self.respond(200,b'late')
+            except (BrokenPipeError,ssl.SSLError,ConnectionResetError):pass
+            return
+        if self.command=='OPTIONS':
+            self.respond(204,extra={'Allow':'GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE'});return
+        if self.path=='/method-test/large':
+            self.respond(200,b'Z'*10000,'text/plain');return
+        self.respond(200,(self.command+':').encode('ascii')+body,'text/plain')
+    def do_HEAD(self):self.method_reply()
+    def do_OPTIONS(self):self.method_reply()
+    def do_PUT(self):self.method_reply()
+    def do_PATCH(self):self.method_reply()
+    def do_DELETE(self):self.method_reply()
     def do_GET(self):
+        if self.path.startswith('/method-test/'):
+            self.method_reply();return
         log('target',method='GET',path=self.path,host=self.headers.get('Host'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'),origin=self.headers.get('Origin'))
         if self.path=='/start':
             self.respond(302,extra={'Location':'/actual/index.html'});return
@@ -115,6 +140,8 @@ document.getElementById('boundary').textContent=JSON.stringify(checks);console.l
             self.respond(200,b'X'*(8*1024*1024+1),'application/octet-stream');return
         self.respond(404,b'not found')
     def do_POST(self):
+        if self.path.startswith('/method-test/'):
+            self.method_reply();return
         n=int(self.headers.get('Content-Length','0'))
         body=self.rfile.read(n)
         log('target',method='POST',path=self.path,host=self.headers.get('Host'),body=body.decode('utf8'),content_type=self.headers.get('Content-Type'),origin=self.headers.get('Origin'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'))

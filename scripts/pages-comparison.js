@@ -2,6 +2,13 @@
 const wrap = document.querySelector('.canvas-wrap');
 const canvas = document.getElementById('document-canvas');
 const frame = document.getElementById('reference-frame');
+const image = document.getElementById('reference-image');
+const imageInput = document.getElementById('reference-image-input');
+const imageClear = document.getElementById('reference-image-clear');
+const openReference = document.getElementById('comparison-open-reference');
+const imageStatus = document.getElementById('reference-image-status');
+let screenshot = null, imageGeneration = 0;
+const maxImageBytes=8*1024*1024, maxImageSide=4096, maxImagePixels=16*1024*1024;
 const divider = document.getElementById('comparison-divider');
 const toolbar = document.getElementById('comparison-toolbar');
 const stage = document.getElementById('stage');
@@ -18,10 +25,64 @@ let mode = 'aurora', position = 50, loadedUrl = '', trusted = false, staticSnaps
 let lastX = NaN, lastY = NaN, dragging = false, engine = null;
 let expectedRefX = NaN, expectedRefY = NaN, unbindNativeFrame = null;
 const linked = () => mode === 'wipe' || mode === 'side';
+function currentReferenceUrl(){
+  try{
+    const value=engine?.currentUrl;
+    const url=new URL(value || '',location.href);
+    return value && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url : null;
+  }catch{return null;}
+}
+function embedAllowed(url){
+  return !!url && url.origin===location.origin && (owned.has(url.pathname) ||
+      (available.has(url.pathname) && /\/target-sites\//.test(url.pathname)));
+}
+function imageActive(){return screenshot && screenshot.urlKey===engine?.currentUrl && screenshot.document===engine?.document;}
+function imageExplanation(){
+  const size=engine?.viewport;
+  const matched=size && screenshot.width===size.width && screenshot.height===size.height;
+  return 'Referencia estática local · '+screenshot.width+' × '+screenshot.height+' px · sin sincronización de scroll.'+
+     (matched?'':' No coincide con el viewport de Aurora; la imagen se ajusta sin deformarse.');
+}
+function updateReferenceControls(){
+  const url=currentReferenceUrl();
+  const captured=!!privateCapture && engine?.currentUrl===captureUrl;
+  const availableReference=!!imageActive()||captured||embedAllowed(url);
+  const external=!!url&&!embedAllowed(url);
+  openReference.hidden=!external;
+  if(external){openReference.href=url.href;refLink.href=url.href;}
+  imageInput.disabled=!engine?.currentUrl;
+  imageClear.hidden=!imageActive();
+  document.querySelector('.compare-badge.reference').textContent=imageActive()?'Captura local':'Referencia';
+  for(const button of toolbar.querySelectorAll('[data-compare-mode]')){
+    button.disabled=button.dataset.compareMode!=='aurora'&&!availableReference;
+    if(button.disabled)button.title='Referencia no disponible incrustada; abre el sitio o carga una captura local.';
+    else button.removeAttribute('title');
+  }
+  if(!availableReference&&mode!=='aurora')setMode('aurora');
+  return availableReference;
+}
+function disposeImage(){
+  imageGeneration++;
+  if(screenshot)URL.revokeObjectURL(screenshot.url);
+  screenshot=null;image.hidden=true;image.removeAttribute('src');imageClear.hidden=true;
+  wrap.dataset.referenceImage='false';
+}
+function resetFrame(){
+  unbindNativeFrame?.();unbindNativeFrame=null;
+  frame.hidden=true;frameReady=false;nativeBound=false;referenceY=NaN;loadedUrl='';
+  frame.removeAttribute('src');frame.removeAttribute('srcdoc');
+}
+function switchReferenceState(){
+  if(screenshot&&!imageActive()){disposeImage();imageStatus.textContent='Captura eliminada al cambiar de documento.';}
+  updateReferenceControls();
+  if(mode==='aurora')note.textContent=auroraOnlyNote();
+  else syncDocument();
+}
 function updateStatus() {
   if (!status) return;
   status.hidden = !linked();
   if (!linked()) return;
+  if(imageActive()){status.textContent=imageExplanation();return;}
   const a = engine?.rootScroll?.y;
   const ref = Number.isFinite(referenceY) ? Math.round(referenceY) : '—';
   const state = !trusted && !staticSnapshot ? 'No sincronizable (origen externo)' : !frameReady ? 'Cargando referencia' : !nativeBound ? 'Referencia no accesible' : Number.isFinite(a) && Number.isFinite(referenceY) && Math.abs(a-referenceY)<2 ? 'Sincronizado' : 'Posiciones distintas';
@@ -29,7 +90,7 @@ function updateStatus() {
   if(status.textContent!==value) status.textContent=value;
 }
 function updateFrameLink() {
-  const enabled=linked() && frameReady && nativeBound;
+  const enabled=linked() && !imageActive() && frameReady && nativeBound;
   wrap.dataset.referenceLinked = String(enabled);
   wrap.dataset.referenceStatic = String(staticSnapshot);
   updateStatus();
@@ -130,6 +191,8 @@ function resizeReference() {
   const set=(element,name,value)=>{if(element.style.getPropertyValue(name)!==value)element.style.setProperty(name,value);};
   set(canvas,'width',width+'px');set(canvas,'height',height+'px');
   set(frame,'width',width+'px');set(frame,'height',height+'px');
+  set(image,'width',width+'px');set(image,'height',height+'px');
+  if(imageActive()&&mode!=='aurora'){note.textContent=imageExplanation();updateStatus();}
   set(wrap,'width',(columns*displayedWidth+gap)+'px');set(wrap,'height',displayedHeight+'px');
   set(wrap,'--comparison-scale',String(scale));
   set(wrap,'--comparison-frame-left',(displayedWidth+gap)+'px');
@@ -149,6 +212,10 @@ let privateCapture = null;
 const captureNote = 'Captura estática local verificada de DuckDuckGo HTML (no en vivo): sin scripts, sin envío del formulario, sin subida al servidor.';
 const localSearchNote = 'Objetivo: DuckDuckGo HTML oficial. Su servidor bloquea la carga externa y la referencia incrustada; se muestra una prueba local original sin scripts, no una copia ni una prueba visual del sitio oficial.';
 function auroraOnlyNote() {
+  if(imageActive())return imageExplanation();
+  const url=currentReferenceUrl();
+  if(url&&!embedAllowed(url))return 'Referencia no disponible incrustada. Abre la referencia en otra pestaña o carga una captura local.';
+
   if (privateCapture && engine?.currentUrl === captureUrl) return privateCapture.note;
   try {
     const url = new URL(engine?.currentUrl || document.getElementById('document-url').value, location.href);
@@ -163,12 +230,12 @@ function explain(url) {
   if (!url) return 'Carga una página HTTP(S) para compararla; los archivos y el portapapeles aún no tienen una URL de referencia.';
   if (/\/lua-(?:polyglot|grimorio)\.html$/.test(url.pathname)) return 'El navegador convencional no ejecuta scripts Lua de página: esa diferencia es intencional.';
   if (staticSnapshot) return 'Desplazamiento conjunto en ambas mitades. La copia estática no ejecuta scripts; la referencia sigue la misma coordenada hasta su límite.';
-  if (!trusted) return 'Referencia aislada; algunos sitios bloquean iframes y el desplazamiento entre orígenes no puede sincronizarse. Usa Referencia ↗ si no carga.';
+  if (!trusted) return 'Referencia no disponible incrustada. Abre la referencia en otra pestaña o carga una captura local.';
   if (mode === 'wipe' || mode === 'side') return 'Desplázate sobre cualquiera de las dos mitades. Ambas siguen la misma posición en píxeles y el mismo viewport.';
   return 'Referencia interactiva del navegador anfitrión.';
 }
 function syncScroll() {
-  if (!frameReady || !nativeBound || !engine || (mode !== 'wipe' && mode !== 'side')) return;
+  if (imageActive() || !frameReady || !nativeBound || !engine || (mode !== 'wipe' && mode !== 'side')) return;
   const {x,y} = engine.rootScroll;
   if (x === lastX && y === lastY) {updateStatus();return;}
   lastX=x;lastY=y;
@@ -183,6 +250,13 @@ function syncScroll() {
 function syncDocument() {
   if (mode === 'aurora') return;
   const value = engine?.currentUrl;
+  if(imageActive()){
+    resetFrame();trusted=false;staticSnapshot=false;
+    wrap.dataset.referenceAvailable='true';wrap.dataset.referenceImage='true';
+    image.hidden=false;image.src=screenshot.url;
+    note.textContent=imageExplanation();resizeReference();updateFrameLink();return;
+  }
+  image.hidden=true;wrap.dataset.referenceImage='false';
   if (privateCapture && value === captureUrl) {
     trusted=false;staticSnapshot=true;
     note.textContent=privateCapture.note;
@@ -204,9 +278,9 @@ function syncDocument() {
   trusted = !!url && url.origin === location.origin && owned.has(url.pathname);
   staticSnapshot = !!url && url.origin === location.origin && available.has(url.pathname) && /\/target-sites\//.test(url.pathname);
   note.textContent = engine?.ready ? explain(url) : 'Esperando a que Aurora cargue el documento…';
-  if (!url || officialDdg(url)) {
-    frameReady=false;loadedUrl='';frame.hidden=true;frame.removeAttribute('src');updateFrameLink();
-    wrap.dataset.referenceAvailable='false';
+  if (!embedAllowed(url)) {
+    resetFrame();wrap.dataset.referenceAvailable='false';updateFrameLink();
+    updateReferenceControls();
     return;
   }
   wrap.dataset.referenceAvailable='true';
@@ -233,6 +307,7 @@ frame.addEventListener('load', () => {
 });
 function setMode(next) {
   if (!['aurora','reference','side','wipe'].includes(next)) return;
+  if(next!=='aurora'&&!imageActive()&&!(privateCapture&&engine?.currentUrl===captureUrl)&&!embedAllowed(currentReferenceUrl()))return;
   mode=next;
   wrap.dataset.comparisonMode=next;
   for (const button of toolbar.querySelectorAll('[data-compare-mode]')) {
@@ -241,7 +316,7 @@ function setMode(next) {
   divider.hidden=next!=='wipe';
   resizeReference();
   if (next==='aurora') {
-    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;nativeBound=false;referenceY=NaN;loadedUrl='';frame.removeAttribute('src');frame.removeAttribute('srcdoc');updateFrameLink();
+    resetFrame();image.hidden=true;wrap.dataset.referenceImage='false';updateFrameLink();
     note.textContent=auroraOnlyNote();
   } else {
     lastX=NaN;lastY=NaN;
@@ -268,6 +343,11 @@ for (const name of ['pointerup','pointercancel','lostpointercapture']) {
 // Capture before the canvas InputController can scroll a nested element.
 wrap.addEventListener('wheel', event => {
   if (!linked() || !engine) return;
+  if(imageActive()){
+    // Only the live Aurora surface scrolls; the uploaded viewport stays fixed.
+    if(event.target===image){event.preventDefault();event.stopImmediatePropagation();}
+    return;
+  }
   event.preventDefault();
   event.stopImmediatePropagation();
   let source='Aurora';
@@ -287,7 +367,11 @@ bindTouchPan(wrap,event=>!!engine && mode!=='reference' && !event.target.closest
     const rect=canvas.getBoundingClientRect();
     if(rect.width<=0||rect.height<=0)return;
     const kx=engine.viewport.width/rect.width,ky=engine.viewport.height/rect.height;
-    if(linked()){
+    if(linked()&&imageActive()){
+      if(touch.clientX<rect.left+rect.width && touch.clientX>=rect.left &&
+        (mode==='side'||touch.clientX<rect.left+rect.width*position/100))
+        engine.scrollAt((touch.clientX-rect.left)*kx,(touch.clientY-rect.top)*ky,dx*kx,dy*ky);
+    }else if(linked()){
       const r=frame.getBoundingClientRect();
       const onReference=staticSnapshot&&frameReady&&touch.clientX>=r.left&&touch.clientX<r.right&&
         touch.clientY>=r.top&&touch.clientY<r.bottom&&(mode==='side'||touch.clientX>=r.left+r.width*position/100);
@@ -308,11 +392,73 @@ function bindEngine() {
   engine=window.__ENGINE__;
   if (!engine) { if (++tries < 300) requestAnimationFrame(bindEngine); return; }
   resizeReference();
-  engine.on('ready', () => { resizeReference(); if (mode!=='aurora') syncDocument(); else note.textContent=auroraOnlyNote(); });
+  engine.on('ready', () => { resizeReference(); switchReferenceState(); });
   engine.on('painted', () => { if (mode!=='aurora') syncScroll(); });
-  if(mode!=='aurora') syncDocument();
+  switchReferenceState();
 }
-document.getElementById('reload-button').addEventListener('click', () => { if(mode!=='aurora'){loadedUrl='';frameReady=false;} });
+document.getElementById('reload-button').addEventListener('click', () => { disposeImage();imageStatus.textContent='';updateReferenceControls();if(mode!=='aurora'){loadedUrl='';frameReady=false;} });
+window.addEventListener('pagehide',disposeImage);
+window.addEventListener('pageshow',event=>{if(event.persisted)switchReferenceState();});
+imageClear.addEventListener('click',()=>{disposeImage();imageStatus.textContent='Captura eliminada.';switchReferenceState();});
+imageInput.addEventListener('change',async()=>{
+  const file=imageInput.files?.[0];
+  imageInput.value='';
+  if(!file||!engine?.currentUrl)return;
+  const generation=++imageGeneration,documentUrl=engine.currentUrl,document=engine.document;
+  let objectUrl='';
+  try{
+    if(!file.size||file.size>maxImageBytes)throw Error('Usa un archivo de hasta 8 MB.');
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    const ascii=(offset,length)=>String.fromCharCode(...bytes.subarray(offset,offset+length));
+    const png=bytes.length>=24&&ascii(1,3)==='PNG'&&bytes[0]===137&&ascii(12,4)==='IHDR';
+    const jpeg=bytes.length>=4&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
+    const webp=bytes.length>=16&&ascii(0,4)==='RIFF'&&ascii(8,4)==='WEBP';
+    const mime=png?'image/png':jpeg?'image/jpeg':webp?'image/webp':'';
+    const view=new DataView(bytes.buffer);
+    let headerWidth=0,headerHeight=0;
+    if(png){headerWidth=view.getUint32(16);headerHeight=view.getUint32(20);
+      for(let i=8;i+12<=bytes.length;){const len=view.getUint32(i);if(len>bytes.length-i-12)throw Error('PNG inválido.');
+        if(ascii(i+4,4)==='acTL')throw Error('La captura debe ser estática.');i+=12+len;}
+    }else if(jpeg){
+      for(let i=2;i+4<=bytes.length;){
+        if(bytes[i++]!==255)break;
+        while(bytes[i]===255)i++;
+        const marker=bytes[i++];if(marker===0xda||marker===0xd9)break;
+        if(i+2>bytes.length)break;
+        const len=view.getUint16(i);if(len<2||i+len>bytes.length)break;
+        if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)&&len>=7){
+          headerHeight=view.getUint16(i+3);headerWidth=view.getUint16(i+5);break;
+        }i+=len;
+      }
+    }else if(webp){
+      for(let i=12;i+8<=bytes.length;){
+        const kind=ascii(i,4),len=view.getUint32(i+4,true),p=i+8;
+        if(len>bytes.length-p)throw Error('WebP inválido.');
+        if(kind==='ANIM'||kind==='ANMF')throw Error('La captura debe ser estática.');
+        if(kind==='VP8X'&&len>=10){
+          if(bytes[p]&2)throw Error('La captura debe ser estática.');
+          headerWidth=1+bytes[p+4]+(bytes[p+5]<<8)+(bytes[p+6]<<16);
+          headerHeight=1+bytes[p+7]+(bytes[p+8]<<8)+(bytes[p+9]<<16);
+        }else if(kind==='VP8 '&&len>=10&&!headerWidth){headerWidth=view.getUint16(p+6,true)&0x3fff;headerHeight=view.getUint16(p+8,true)&0x3fff;}
+        else if(kind==='VP8L'&&len>=5&&!headerWidth){const bits=view.getUint32(p+1,true);headerWidth=1+(bits&0x3fff);headerHeight=1+((bits>>>14)&0x3fff);}
+        i=p+len+(len&1);
+      }
+    }
+    if(mime&&(!headerWidth||!headerHeight||headerWidth>maxImageSide||headerHeight>maxImageSide||headerWidth*headerHeight>maxImagePixels))throw Error('Dimensiones de captura inválidas o superiores a 4096 × 4096 píxeles.');
+    if(!mime)throw Error('Solo se aceptan PNG, JPEG y WebP.');
+    objectUrl=URL.createObjectURL(new Blob([bytes],{type:mime}));
+    const decoded=new Image();
+    decoded.src=objectUrl;await decoded.decode();
+    const width=decoded.naturalWidth,height=decoded.naturalHeight;
+    if(!width||!height||width>maxImageSide||height>maxImageSide||width*height>maxImagePixels)throw Error('La captura excede 4096 × 4096 píxeles.');
+    if(generation!==imageGeneration||documentUrl!==engine.currentUrl||document!==engine.document)return;
+    if(screenshot)URL.revokeObjectURL(screenshot.url);
+    screenshot={url:objectUrl,width,height,urlKey:documentUrl,document};objectUrl='';
+    imageInput.removeAttribute('aria-invalid');imageStatus.textContent='Captura cargada solo en esta pestaña.';
+    updateReferenceControls();setMode('side');
+  }catch(error){if(generation===imageGeneration){imageInput.setAttribute('aria-invalid','true');imageStatus.textContent='Captura no cargada: '+error.message;}}
+  finally{if(objectUrl)URL.revokeObjectURL(objectUrl);}
+});
 captureInput?.addEventListener('change',async () => {
   const file=captureInput.files?.[0];
   if(!file||!engine)return;
@@ -325,6 +471,7 @@ captureInput?.addEventListener('change',async () => {
     const isReal=hash===document.body.dataset.auroraPrivateCaptureSha256;
     const isLocal=hash===document.body.dataset.auroraLocalFixtureSha256;
     if(!isReal&&!isLocal)throw new Error('Archivo no reconocido; usa la captura privada exacta entregada o la prueba local original. No se ejecutó ni cargó su contenido.');
+    disposeImage();imageStatus.textContent='';
     privateCapture={html:new TextDecoder('utf-8',{fatal:true}).decode(bytes),note:isReal?captureNote:localSearchNote};
     engine.pageScripting={javascript:false,lua:false};engine.mediaFeatures.scripting='none';
     document.getElementById('document-url').value=captureUrl;picker.value='';
@@ -340,4 +487,5 @@ captureInput?.addEventListener('change',async () => {
 });
 setPosition(50);
 setMode('aurora');
+updateReferenceControls();
 bindEngine();

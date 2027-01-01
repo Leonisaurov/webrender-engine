@@ -1,0 +1,80 @@
+name: CSS compatibility laboratory measurements
+on:
+  push:
+    branches: [preview/css-compatibility-measurement, preview/css-compatibility-lab, preview/css-compatibility-ui-probe, preview/css-compatibility-cumulative]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: node --check tests/pages-css-lab-measure.mjs
+      - run: node scripts/build.mjs --minify
+      - name: Matched actual Aurora and Chromium, same CSS source
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:18476
+          mkdir -p artifacts/css-compatibility-lab
+          node scripts/serve.mjs --port 18476 --dir dist > artifacts/css-compatibility-lab/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do curl -fsS "$BASE_URL/" >/dev/null && break; sleep .1; done
+          node tests/pages-css-lab-measure.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-compatibility-lab-measurements
+          path: artifacts/css-compatibility-lab
+          if-no-files-found: warn
+  pages-ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Reproduce exact pinned master projection
+        run: |
+          set -euo pipefail
+          master=5f5c554678efb74f04c23cd6d4b2a3bcebe83cca
+          git fetch --no-tags --depth=1 origin "$master"
+          mkdir -p "$RUNNER_TEMP/css-fidelity-pinned"
+          for file in inventory.json fidelity-matrix.json evidence-cases.json lab-cases.json source-surface-manifest.json; do
+            git show "$master:css-fidelity/$file" > "$RUNNER_TEMP/css-fidelity-pinned/$file"
+          done
+          CSS_LAB_CHECK=1 node scripts/freeze-css-compatibility-evidence.mjs "$RUNNER_TEMP/css-fidelity-pinned"
+      - name: Check source syntax and build actual project Pages
+        run: |
+          node --check scripts/build-css-compatibility-lab.mjs
+          node --check tests/pages-css-lab-ui.mjs
+          node --check public/target/css-compatibility/measure.js
+          node --check public/target/css-compatibility/search.js
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
+          node scripts/build-pages-preview.mjs
+      - name: Real local visual comparison, inventory and search navigation
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-css-lab-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-compatibility-pages-ui
+          path: artifacts/css-compatibility-pages
+          if-no-files-found: warn

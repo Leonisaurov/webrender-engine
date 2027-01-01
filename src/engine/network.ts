@@ -61,10 +61,63 @@ export function networkResponseText(response: NetworkResponse): string {
   return typeof response.body === 'string' ? response.body : new TextDecoder().decode(response.body);
 }
 
+/** Shared HTTP admission for bounded guest Fetch/XHR adapters. Unknown
+ * extension methods retain their case, as HTTP method tokens are case-sensitive.
+ * No method grants an adapter capability: WISP/native policies still apply. */
+export function normalizeHttpMethod(raw: string = 'GET'): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 64 ||
+      !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(raw)) {
+    throw new TypeError('Invalid HTTP method');
+  }
+  const upper = raw.toUpperCase();
+  if (['CONNECT', 'TRACE', 'TRACK'].includes(upper)) throw new TypeError('Forbidden HTTP method');
+  return ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'].includes(upper) ? upper : raw;
+}
+
+export const MAX_GUEST_HTTP_REQUEST_BYTES = 512 * 1024;
+
+export function validateGuestHttpRequest(method: string | undefined, headers: readonly (readonly [string, string])[], body: string | Uint8Array | null | undefined): string {
+  const canonical = normalizeHttpMethod(method);
+  if ((canonical === 'GET' || canonical === 'HEAD') && body != null) {
+    throw new TypeError('GET and HEAD cannot have a body');
+  }
+  if (body != null && (typeof body === 'string'
+      ? body.length > MAX_GUEST_HTTP_REQUEST_BYTES || new TextEncoder().encode(body).byteLength > MAX_GUEST_HTTP_REQUEST_BYTES
+      : body.byteLength > MAX_GUEST_HTTP_REQUEST_BYTES)) {
+    throw new TypeError('HTTP request body exceeds 512 KiB');
+  }
+  if (headers.length > 32) throw new TypeError('Too many HTTP request headers');
+  let total = 0;
+  for (const entry of headers) {
+    if (!Array.isArray(entry) || entry.length !== 2 ||
+        typeof entry[0] !== 'string' || typeof entry[1] !== 'string') throw new TypeError('Invalid HTTP request header');
+    const [rawName, value] = entry;
+    const name = rawName.toLowerCase();
+    if (name.length > 128 || value.length > 2048 ||
+        !/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name) || /[\x00-\x08\x0a-\x1f\x7f]/.test(value)) {
+      throw new TypeError('Invalid HTTP request header');
+    }
+    if (['accept-charset', 'accept-encoding', 'access-control-request-headers', 'access-control-request-method',
+         'connection', 'content-length', 'cookie', 'cookie2', 'date', 'dnt', 'expect', 'host', 'keep-alive',
+         'origin', 'referer', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'via'].includes(name) ||
+        name.startsWith('proxy-') || name.startsWith('sec-') ||
+        (['x-http-method', 'x-http-method-override', 'x-method-override'].includes(name) &&
+          value.split(',').some(v => /^(connect|trace|track)$/i.test(v.trim())))) {
+      throw new TypeError('Forbidden HTTP request header');
+    }
+    total += name.length + value.length;
+    if (total > 16 * 1024) throw new TypeError('HTTP request header metadata exceeds 16 KiB');
+  }
+  return canonical;
+}
+
 /** Default adapter that preserves the existing browser-host fetch behavior. */
 export const browserFetchNetworkBackend: NetworkBackend = {
   async request(request) {
-    const { url, method, headers, body, signal } = request;
+    const { url, headers, body, signal } = request;
+    const method = request.destination === 'fetch'
+      ? validateGuestHttpRequest(request.method, Object.entries(headers ?? {}), body)
+      : normalizeHttpMethod(request.method);
     const response = await globalThis.fetch(url, {
       method,
       headers,

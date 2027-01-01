@@ -8,10 +8,25 @@ import pw from './cdp.mjs';
 const root=resolve('dist');
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.lua':'text/plain','.woff2':'font/woff2','.png':'image/png'};
 let posts=0, slowStarted=0, slowClosed=0, denied=0;
+const methodRequests=[];
 const route='/webrender-engine/';
 const server=createServer(async(req,res)=>{
   try{
     const pathname=new URL(req.url,'http://localhost').pathname;
+    if(pathname.startsWith(route+'http-method/')){
+      let body='';for await(const chunk of req)body+=chunk;
+      methodRequests.push({method:req.method,path:pathname,body,origin:req.headers.origin??null,requestedMethod:req.headers['access-control-request-method']??null});
+      if(pathname.endsWith('/redirect')) { res.writeHead(303,{Location:route+'http-method/echo'});res.end();return; }
+      if(pathname.endsWith('/preserve')) { res.writeHead(307,{Location:route+'http-method/echo'});res.end();return; }
+      if(pathname.endsWith('/cors-denied')) {res.writeHead(403);res.end('denied');return;}
+      if(pathname.endsWith('/cors-allowed')) {
+        const headers={'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'X-Method','Access-Control-Allow-Methods':'PATCH','Access-Control-Allow-Headers':'content-type'};
+        if(req.method==='OPTIONS'&&req.headers['access-control-request-method']) {res.writeHead(204,headers);res.end();return;}
+        res.writeHead(200,{...headers,'X-Method':req.method,'Content-Type':'text/plain'});res.end(body);return;
+      }
+      res.writeHead(202,{'X-Method':req.method,'Content-Type':'text/plain','Cache-Control':'no-store'});
+      res.end(req.method==='HEAD'?'':req.method+':'+body);return;
+    }
     if(pathname===route+'raw-fixture/bytes'){
       let body='';for await(const chunk of req)body+=chunk;
       if(req.method==='POST'){assert.equal(req.headers['x-test'],'raw');assert.equal(body,'payload');posts++;}
@@ -103,6 +118,47 @@ try {
   console.log('RAW_FETCH_XHR_'+lang.toUpperCase()+'_OK');
  }
  assert.equal(posts,2);
+ // Real HTTP method and preflight qualification: no network outside our fixture.
+ const cross=base.replace('127.0.0.1','localhost');
+ const methodScript=`async function methods(){
+  for(const m of ['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']){
+    const r=await fetch('http-method/echo',{method:m,...(m==='GET'||m==='HEAD'?{}:{body:'p-'+m})});
+    console.log('METHOD:'+m+':'+r.status+':'+r.headers.get('x-method')+':'+await r.text());
+  }
+  for(const [name,init] of [
+   ['CONNECT',{method:'CONNECT'}],['TRACE',{method:'trace'}],['TRACK',{method:'TrAcK'}],
+   ['NEWLINE',{method:'GET\\r\\n'}],['GETBODY',{method:'GET',body:''}],['HEADBODY',{method:'HEAD',body:'x'}],
+   ['HEADER',{method:'POST',headers:{'X-Injection':'x\\r\\ny'}}],
+   ['COOKIE',{method:'POST',headers:{Cookie:'private'}}],['TOOBIG',{method:'POST',body:'x'.repeat(524289)}]
+  ]){try{await fetch('http-method/echo',init);console.log('METHOD:BAD:'+name)}catch(e){console.log('METHOD:rejected:'+name)}}
+  let r=await fetch('http-method/redirect',{method:'POST',body:'redirect'});
+  console.log('METHOD:303:'+await r.text());
+  r=await fetch('http-method/preserve',{method:'PUT',body:'keep'});
+  console.log('METHOD:307:'+await r.text());
+  try{await fetch('http-method/redirect',{method:'POST',body:'once',redirect:'error'});console.log('METHOD:BAD:redirect')}catch(e){console.log('METHOD:rejected:redirect')}
+  try{await fetch(${JSON.stringify(cross+'http-method/cors-denied')},{method:'PATCH',body:'no'});console.log('METHOD:BAD:cors')}catch(e){console.log('METHOD:rejected:cors')}
+  r=await fetch(${JSON.stringify(cross+'http-method/cors-allowed')},{method:'PATCH',body:'yes'});
+  console.log('METHOD:cors:'+r.status+':'+r.headers.get('x-method')+':'+await r.text());
+  await new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('PATCH','http-method/echo');x.onload=()=>{console.log('METHOD:xhr:'+x.status+':'+x.responseText);resolve()};x.onerror=reject;x.send('xhr')});
+  await new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('GET','http-method/echo');x.onload=()=>{console.log('METHOD:xhrget:'+x.status+':'+x.responseText);resolve()};x.onerror=reject;x.send('ignored')});
+  console.log('METHOD:done');
+ }
+ methods().catch(e=>console.log('METHOD:BAD:'+e.message));`;
+ await load(methodScript,'javascript');await until('METHOD:done');
+ const methodMessages=(await logs()).map(x=>x.message).filter(x=>x.startsWith('METHOD:'));
+ const expectedMethods=['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'];
+ assert.deepEqual(methodMessages.slice(0,7),expectedMethods.map(m=>'METHOD:'+m+':202:'+m+':'+(m==='HEAD'?'':m+':'+(m==='GET'?'':'p-'+m))));
+ for(const name of ['CONNECT','TRACE','TRACK','NEWLINE','GETBODY','HEADBODY','HEADER','COOKIE','TOOBIG','redirect','cors']) assert.ok(methodMessages.includes('METHOD:rejected:'+name),name);
+ for(const value of ['METHOD:303:GET:','METHOD:307:PUT:keep','METHOD:cors:200:PATCH:yes','METHOD:xhr:202:PATCH:xhr','METHOD:xhrget:202:GET:']) assert.ok(methodMessages.includes(value),value);
+ assert.ok(!methodMessages.some(x=>x.startsWith('METHOD:BAD:')));
+ assert.deepEqual(methodRequests.map(r=>[r.method,r.path.split('/').at(-1),r.body,r.requestedMethod]),[
+ ...expectedMethods.map(m=>[m,'echo',m==='GET'||m==='HEAD'?'':'p-'+m,null]),
+ ['POST','redirect','redirect',null],['GET','echo','',null],['PUT','preserve','keep',null],['PUT','echo','keep',null],
+ ['POST','redirect','once',null],['OPTIONS','cors-denied','','PATCH'],['OPTIONS','cors-allowed','','PATCH'],['PATCH','cors-allowed','yes',null],
+ ['PATCH','echo','xhr',null],['GET','echo','',null]
+ ]);
+ console.log('HTTP_METHODS_REAL_FETCH_XHR_REDIRECT_PREFLIGHT_OK',JSON.stringify(methodRequests));
+
  await load(`task.spawn(function()
   local function rejected(url)
     local ok,e=pcall(function() return task.await(fetch(url)) end)

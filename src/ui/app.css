@@ -557,3 +557,16 @@ body[data-aurora-playground=true] #tab-styles .decl-add:not([hidden]) { flex-wra
 #wisp-script-url {overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;}
 #wisp-script-dialog :is(input,button):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 #wisp-script-experiment:disabled {opacity:.55;cursor:not-allowed;}
+
+#wisp-http-test-dialog {
+  max-width:min(580px,90vw);color-scheme:dark;background:var(--panel-2);color:var(--text);
+  border:1px solid #666;border-radius:10px;padding:18px;
+}
+#wisp-http-test-dialog label {display:block;margin:6px 0}
+#wisp-http-test-dialog :is(input[type=url],select,textarea) {
+  display:block;width:100%;margin:4px 0;padding:6px 10px;border:1px solid #666;border-radius:7px;
+  background:#1b1b20;color:var(--text);font:inherit;
+}
+#wisp-http-test-dialog :is(input,select,textarea,button):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#wisp-http-test-dialog :disabled {opacity:.65;cursor:not-allowed;}
+#wisp-http-output {max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:12px/1.4 var(--mono);}

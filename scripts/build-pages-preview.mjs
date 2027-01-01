@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { buildComparisonInventory } from './comparison-projects.mjs';
+import { buildCssCompatibilityLab } from './build-css-compatibility-lab.mjs';
 import { copyLinuxReleaseAssets } from './linux-pages-release.mjs';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
@@ -45,7 +46,9 @@ const privateCaptureDigest = '1ac8e417890ab9c01e7bdd9a1f4d3a92311569e3df13378d52
 html = html.replace('<body>', '<body data-aurora-comparison-default="' + base + searchFixture + '" data-aurora-local-fixture-sha256="' + localFixtureDigest + '" data-aurora-private-capture-sha256="' + privateCaptureDigest + '">');
 const anchor = 'Referencia ↗\n        </a>';
 if (!html.includes(anchor)) throw new Error('Preview links anchor missing');
+const cssLab = await buildCssCompatibilityLab('dist');
 const labels = {
+  ...cssLab.labels,
   'target/index.html': 'Nebula Labs',
   'target/lua-grimorio.html': 'Grimorio Lua',
   'target/lua-polyglot.html': 'Ritual de enfoque (Lua)',
@@ -81,12 +84,12 @@ async function htmlDocuments(dir) {
 }
 const available = [...await htmlDocuments('dist/target'), ...await htmlDocuments('dist/target-sites')];
 const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const groupFor = path => path === searchFixture ? 'Compatibilidad por defecto' : path.startsWith('target-sites/') ? 'Sitios de referencia'
+const groupFor = path => path === searchFixture ? 'Compatibilidad por defecto' : path.startsWith('target/css-compatibility/') ? 'Laboratorio CSS' : path.startsWith('target-sites/') ? 'Sitios de referencia'
   : path.startsWith('target/media-test/') ? 'Multimedia'
   : path.startsWith('target/graphics-') ? 'Gráficos'
   : path.startsWith('target/lua-') ? 'Lua'
   : 'Demostraciones';
-const groups = ['Compatibilidad por defecto','Demostraciones','Lua','Gráficos','Multimedia','Sitios de referencia'];
+const groups = ['Compatibilidad por defecto','Laboratorio CSS','Demostraciones','Lua','Gráficos','Multimedia','Sitios de referencia'];
 const options = groups.map(group => {
   const items = available.filter(p => groupFor(p) === group);
   if (!items.length) return '';
@@ -112,7 +115,7 @@ function syncPicker(value) {
   try {
     const url = new URL(value, location.href);
     picker.value = url.origin === location.origin && choices.has(url.pathname) ? url.pathname : '';
-    if(copyLink){const root=new URL('.',location.href),path=picker.value.startsWith(root.pathname)?picker.value.slice(root.pathname.length):'';copyLink.hidden=!path;const next=new URL('playground.html',root);if(path)next.searchParams.set('comparison',path);copyLink.href=next.href;}
+    if(copyLink){const root=new URL('.',location.href),path=picker.value.startsWith(root.pathname)?picker.value.slice(root.pathname.length):'';copyLink.hidden=!path||path.startsWith('target/css-compatibility/');const next=new URL('playground.html',root);if(path)next.searchParams.set('comparison',path);copyLink.href=next.href;}
   } catch { picker.value = '';if(copyLink)copyLink.hidden=true; }
 }
 syncPicker(new URL(location.href).searchParams.get('doc') || input.value);
@@ -137,12 +140,18 @@ html = html.replace(wrapMarkup, `<div id="comparison-toolbar" aria-label="Modo d
             <button type="button" class="ghost" data-compare-mode="reference" aria-pressed="false">Referencia</button>
             <button type="button" class="ghost" data-compare-mode="side" aria-pressed="false">Lado a lado</button>
             <button type="button" class="ghost" data-compare-mode="wipe" aria-pressed="false">Deslizador</button>
+            <a id="comparison-open-reference" class="ghost" target="_blank" rel="noopener noreferrer" hidden>Abrir referencia ↗</a>
+            <label for="reference-image-input" class="ghost">Captura de referencia (PNG, JPEG, WebP · ≤ 8 MB)</label>
+            <input type="file" id="reference-image-input" accept="image/png,image/jpeg,image/webp" aria-describedby="reference-image-status">
+            <button id="reference-image-clear" type="button" class="ghost" hidden>Quitar captura</button>
+            <span id="reference-image-status" role="status"></span>
             <span id="comparison-note" role="status"></span>
             <output id="comparison-scroll-status" data-build="${version}" hidden></output>
           </div>
           <div class="canvas-wrap" data-comparison-mode="aurora">
             <canvas id="document-canvas"></canvas>
             <iframe id="reference-frame" title="Referencia del navegador anfitrión" referrerpolicy="no-referrer" sandbox="allow-scripts" hidden></iframe>
+            <img id="reference-image" alt="Captura estática local de referencia" hidden>
             <span class="compare-badge aurora">Aurora</span>
             <span class="compare-badge reference">Referencia</span>
             <div id="comparison-divider" tabindex="0" role="slider" aria-label="Separación Aurora y referencia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-orientation="horizontal" hidden><span>↔</span></div>
@@ -197,7 +206,8 @@ async function rewrite(dir) {
 }
 await rewrite('dist/target');
 await rewrite('dist/target-sites');
-const comparisonInventory=await buildComparisonInventory(available,labels,base);
+// Diagnostic pages are render comparisons, not editable conversion projects.
+const comparisonInventory=await buildComparisonInventory(available.filter(path=>!path.startsWith('target/css-compatibility/')),labels,base);
 await writeFile('dist/assets/pages-comparison-projects.json',JSON.stringify(comparisonInventory));
 console.log('COMPARISON_SOURCE_INVENTORY',JSON.stringify(comparisonInventory.entries.map(({project,...entry})=>entry)));
 // The original fixtures remain untouched. Static reference copies are script-disabled by the iframe sandbox.

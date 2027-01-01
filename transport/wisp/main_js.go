@@ -64,16 +64,23 @@ func (c ConfigWISP) ValidarDestino(host string, port uint16) error {
  return nil
 }
 
-func retrieve(relay, raw, method string, body []byte, mode string, hosts []string, userAgent string, formOrigin string) (map[string]any,error) {
+func retrieve(relay, raw, method string, body []byte, mode string, hosts []string, userAgent string, formOrigin string, trusted bool, contentType string, bodyPresent bool) (map[string]any,error) {
  u,err:=url.Parse(raw)
  if err!=nil || u.Scheme!="https" || u.User!=nil || (u.Port()!="" && u.Port()!="443") || !validHost(u.Hostname()) || len(raw)>8192 || u.Fragment!="" {
   return nil,errors.New("HTTPS target rejected")
  }
- if method!="GET" && method!="POST" && method!="HEAD" { return nil,errors.New("HTTP method unsupported") }
- if len(body)>maxPost || (method!="POST" && len(body)>0) {return nil,errors.New("HTTP body rejected")}
- if method=="POST" {
-  if formOrigin!="https://"+strings.ToLower(u.Hostname()) || !urlEncodedForm.Match(body) {return nil,errors.New("WISP form origin or body rejected")}
- } else if formOrigin!="" {return nil,errors.New("WISP form origin rejected")}
+ if len(body)>maxPost || (!bodyPresent && len(body)>0) || ((method=="GET" || method=="HEAD") && bodyPresent){return nil,errors.New("HTTP body rejected")}
+ if trusted {
+  switch method {case "GET","HEAD","OPTIONS","POST","PUT","PATCH","DELETE":default:return nil,errors.New("WISP trusted method rejected")}
+  if formOrigin!="" {return nil,errors.New("WISP trusted origin rejected")}
+  if contentType!="" && (!bodyPresent || (contentType!="text/plain; charset=utf-8" && contentType!="application/json" && contentType!="application/x-www-form-urlencoded")){return nil,errors.New("WISP trusted content type rejected")}
+ } else {
+  if method!="GET" && method!="POST" && method!="HEAD" { return nil,errors.New("HTTP method unsupported") }
+  if contentType!="" {return nil,errors.New("WISP content type rejected")}
+  if method=="POST" {
+   if !bodyPresent || formOrigin!="https://"+strings.ToLower(u.Hostname()) || !urlEncodedForm.Match(body) {return nil,errors.New("WISP form origin or body rejected")}
+  } else if formOrigin!="" || bodyPresent {return nil,errors.New("WISP form origin rejected")}
+ }
  if userAgent!="aurora" && userAgent!="firefox-compatible"{return nil,errors.New("WISP User-Agent profile rejected")}
  cfg:=ConfigWISP{Relay:relay,host:u.Hostname(),mode:mode,hosts:hosts}
  if err:=cfg.Validar();err!=nil{return nil,err}
@@ -101,7 +108,7 @@ func retrieve(relay, raw, method string, body []byte, mode string, hosts []strin
  }
  req.Header.Set("Accept-Encoding","identity")
  req.Header.Set("Accept","*/*")
- if method=="POST"{req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.Header.Set("Origin",formOrigin)}
+ if trusted && contentType!=""{req.Header.Set("Content-Type",contentType)} else if !trusted && method=="POST"{req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.Header.Set("Origin",formOrigin)}
  req.Close=true
  if err:=req.Write(conn);err!=nil{return nil,errors.New("HTTP write failed")}
  reader:=bufio.NewReader(io.LimitReader(conn,maxWire))
@@ -110,7 +117,7 @@ func retrieve(relay, raw, method string, body []byte, mode string, hosts []strin
  defer resp.Body.Close()
  if resp.StatusCode<200||resp.StatusCode>599{return nil,errors.New("unsupported HTTP interim response")}
  if e:=resp.Header.Get("Content-Encoding");e!=""&&!strings.EqualFold(e,"identity"){return nil,errors.New("unsupported HTTP content encoding")}
- if resp.ContentLength>maxBody{return nil,errors.New("HTTP response exceeds limit")}
+ if method!="HEAD" && resp.ContentLength>maxBody{return nil,errors.New("HTTP response exceeds limit")}
  payload,err:=io.ReadAll(io.LimitReader(resp.Body,maxBody+1))
  if err!=nil{return nil,errors.New("HTTP response incomplete")}
  if len(payload)>maxBody{return nil,errors.New("HTTP response exceeds limit")}
@@ -131,12 +138,14 @@ func retrieve(relay, raw, method string, body []byte, mode string, hosts []strin
 func main(){
  // This bridge is exposed in a private host worker only, never the guest.
  request:=js.FuncOf(func(_ js.Value,args []js.Value)any{
-  if len(args)!=9 {return nil}
+  if len(args)!=12 {return nil}
   relay,raw,method:=args[0].String(),args[1].String(),args[2].String()
-  input,callback:=args[3],args[8]
+  input,callback:=args[3],args[11]
   mode:=args[4].String()
   userAgent:=args[6].String()
   formOrigin:=args[7].String()
+  if args[8].Type()!=js.TypeBoolean || args[10].Type()!=js.TypeBoolean {callback.Invoke("WISP request kind rejected",js.Null());return nil}
+  trusted:=args[8].Bool();contentType:=args[9].String();bodyPresent:=args[10].Bool()
   list:=args[5]
   if !js.Global().Get("Array").Call("isArray",list).Bool() || list.Length()>16 {callback.Invoke("WISP host list rejected",js.Null());return nil}
   hosts:=make([]string,list.Length())
@@ -147,13 +156,13 @@ func main(){
   js.CopyBytesToGo(body,input)
   go func(){
    defer func(){if recover()!=nil{callback.Invoke("WISP request failed",js.Null())}}()
-   result,err:=retrieve(relay,raw,method,body,mode,hosts,userAgent,formOrigin)
+   result,err:=retrieve(relay,raw,method,body,mode,hosts,userAgent,formOrigin,trusted,contentType,bodyPresent)
    if err!=nil{callback.Invoke(err.Error(),js.Null());return}
    callback.Invoke(js.Null(),js.ValueOf(result))
   }()
   return nil
  })
- js.Global().Set("auroraWispVersion",4)
+ js.Global().Set("auroraWispVersion",5)
  js.Global().Set("auroraWispRequest",request)
  select{}
 }

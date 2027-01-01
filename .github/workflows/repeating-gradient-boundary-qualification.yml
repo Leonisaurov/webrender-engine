@@ -1,0 +1,54 @@
+name: Repeating CSS gradient boundary qualification
+on:
+  push:
+    branches: [preview/repeating-gradient-boundary-qualification, preview/css-compatibility-cumulative]
+permissions:
+  contents: read
+jobs:
+  boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Matched old and corrected source, exact original and shifted stop cases
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          git show b47becb6421ab5e8b94b60e9522a49cd3558f9d5:src/engine/css/values.ts > src/engine/css/values.ts
+          git hash-object src/engine/css/values.ts
+          GRADIENT_MODE=baseline node tests/pages-repeating-gradient-boundary.mjs
+          git show 81ade5721d3442d743cd74c8cc6ec2f223e54e82:src/engine/css/values.ts > src/engine/css/values.ts
+          git hash-object src/engine/css/values.ts
+          GRADIENT_MODE=endpoint-only node tests/pages-repeating-gradient-boundary.mjs
+          git checkout HEAD -- src/engine/css/values.ts
+          git hash-object src/engine/css/values.ts
+          node tests/pages-repeating-gradient-boundary.mjs
+      - name: Existing gradient average and SVG paint regressions
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:18476
+          node scripts/build.mjs --minify
+          node scripts/serve.mjs --port 18476 --dir dist > artifacts/repeating-gradient-boundary/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS "$BASE_URL/" >/dev/null && break; sleep 1; done
+          node tests/css-repeating-gradient-average.mjs
+          node tests/css-svg-gradient-stops.mjs
+          node tests/css-svg-gradient-mask.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repeating-gradient-boundary-evidence
+          path: artifacts/repeating-gradient-boundary
+          if-no-files-found: error

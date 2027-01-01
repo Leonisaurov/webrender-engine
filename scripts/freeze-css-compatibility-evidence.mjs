@@ -1,0 +1,17 @@
+// Reproduce the frozen master projection from an authorized local CSS master
+// checkout. No network or arbitrary source discovery. Annotations are retained
+// from the committed compact manifest; source files are byte-identity checked.
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+const root=process.argv[2];if(!root)throw Error('Usage: node scripts/freeze-css-compatibility-evidence.mjs <css-fidelity-directory> [output-manifest]');
+const target=process.argv[3]||'public/target/css-compatibility/manifest.json';
+const existing=JSON.parse(await readFile(target,'utf8'));
+const read=async(name,expected)=>{const b=await readFile(join(root,name));const hash=createHash('sha1').update('blob '+b.length+'\\0'.replace('\\0','\0')).update(b).digest('hex');if(expected&&hash!==expected)throw Error('Unexpected pinned blob '+name+': '+hash);return JSON.parse(b);};
+const i=await read('inventory.json',existing.source.inventoryBlob),m=await read('fidelity-matrix.json',existing.source.matrixBlob),e=await read('evidence-cases.json',existing.source.evidenceBlob),l=await read('lab-cases.json','cfe0ce7db3c9f0ff0973b76a91e49e1926044458'),s=await read('source-surface-manifest.json','d84ea1cfb425b9440ebc9c5b448a76d3e9466037');
+const keys=['UNTESTED','PARTIAL','QUALIFIED','FAIL','NOT_APPLICABLE'];
+const by=new Map();for(const row of m.rows){const a=by.get(row.inventoryId)||new Map();a.set(row.dimension,row);by.set(row.inventoryId,a);}
+const items=[...i.properties,...i.nonPropertySurfaces].map(p=>{const id=p.id||p.category+':'+p.name,x=by.get(id);if(!x||x.size!==m.dimensions.length)throw Error(id);return {id,n:p.name,c:p.category,d:m.dimensions.map(d=>keys.indexOf(x.get(d).status)),current:m.dimensions.map(d=>x.get(d).currentSubcases.map(s=>s.assertionId)),stale:m.dimensions.map(d=>x.get(d).staleSubcases.map(s=>s.assertionId)),historic:m.dimensions.map(d=>x.get(d).historicalSubcases.map(s=>s.assertionId))};});
+const result={schemaVersion:1,source:existing.source,counts:{...i.counts,dimensions:m.dimensions.length,rows:m.rows.length,statuses:Object.fromEntries(keys.map(k=>[k,m.rows.filter(r=>r.status===k).length])),assertionGroups:m.assertionCount,evidenceRecords:m.evidenceCaseCount,currentSubcases:m.rows.reduce((n,r)=>n+r.currentSubcases.length,0),staleSubcases:m.rows.reduce((n,r)=>n+r.staleSubcases.length,0)},states:keys,dimensions:m.dimensions,categories:i.categories,items,limitations:i.limitations,sourceGroups:s.groups.map(g=>({id:g.id,area:g.area,auditStatus:g.auditStatus,notes:g.notes,files:g.files.map(f=>f.path)})),evidence:e.records.map(r=>({caseId:r.caseId,fixture:r.fixture,fixtureRevision:r.fixtureRevision,fixtureSha256:r.fixtureSha256,historical:r.historical,execution:r.execution,assertions:r.assertions.map(a=>({id:a.id,inventoryIds:a.inventoryIds,dimension:a.dimension,status:a.status,assertionExecuted:a.assertionExecuted,assertionPassed:a.assertionPassed,expected:a.expected,observed:a.observed,limitations:a.limitations}))})),differential:{denominator:l.cases.length,cases:l.cases.map(c=>({id:c.id,group:c.group,comparison:c.comparison,dimensions:c.dimensions})),masterLatest:existing.differential.masterLatest},extraObservations:existing.extraObservations};
+const output=JSON.stringify(result);
+if(process.env.CSS_LAB_CHECK==='1'){if(output!==await readFile(target,'utf8'))throw Error('Frozen CSS lab projection differs');console.log('CSS_LAB_MANIFEST_REPRODUCIBLE',items.length,m.rows.length);}else await writeFile(target,output);

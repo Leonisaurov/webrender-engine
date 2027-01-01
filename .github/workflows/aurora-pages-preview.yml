@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification, preview/css-compatibility-cumulative, preview/http-method-contract-qualification, preview/wisp-trusted-http-qualification, preview/reference-image-fallback-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -87,6 +87,27 @@ jobs:
         id: pages_build
         env:
           AURORA_WISP_BUILD: '1'
+      - name: Real guest Fetch XHR HTTP methods, redirect and preflight
+        run: |
+          set -o pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/http-method-contract
+          node tests/pages-native-raw-network.mjs 2>&1 | tee artifacts/http-method-contract/real-http.log
+      - name: Retain HTTP method evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-http-method-evidence
+          path: artifacts/http-method-contract
+          if-no-files-found: warn
+      - name: External reference denial and local static screenshot fallback
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-reference-fallback.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-reference-fallback-evidence
+          path: artifacts/reference-fallback
       - name: Verify exact native Linux feed, archive and served project subpath
         run: node tests/pages-linux-release.mjs
       - name: Verify opt-in WISP module in actual Pages distribution

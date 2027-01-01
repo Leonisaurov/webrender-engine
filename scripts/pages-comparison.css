@@ -11,14 +11,14 @@
 #comparison-toolbar{max-width:100%;min-width:0}
 #comparison-note,#comparison-scroll-status{min-width:0;overflow-wrap:anywhere}
 .canvas-wrap[data-comparison-mode]{position:relative;flex:0 0 auto;max-width:100%;overflow:hidden;overflow:clip;--comparison-position:50%;--comparison-scale:1;--comparison-frame-left:0px}
-.canvas-wrap[data-comparison-mode] #document-canvas,#reference-frame{position:absolute;inset:0 auto auto 0;transform:scale(var(--comparison-scale));transform-origin:top left}
-#reference-frame{border:0;display:block;background:white;z-index:2}
+.canvas-wrap[data-comparison-mode] #document-canvas,:is(#reference-frame,#reference-image){position:absolute;inset:0 auto auto 0;transform:scale(var(--comparison-scale));transform-origin:top left}
+:is(#reference-frame,#reference-image){border:0;display:block;background:white;z-index:2}
 .canvas-wrap:not([data-comparison-mode="reference"]){touch-action:none}
-#reference-frame[hidden],#comparison-divider[hidden]{display:none!important}
+:is(#reference-frame,#reference-image)[hidden],#comparison-divider[hidden]{display:none!important}
 .canvas-wrap[data-comparison-mode="reference"][data-reference-available="true"] #document-canvas{visibility:hidden}
-.canvas-wrap[data-comparison-mode="wipe"] #reference-frame{clip-path:inset(0 0 0 var(--comparison-position));pointer-events:none}
+.canvas-wrap[data-comparison-mode="wipe"] :is(#reference-frame,#reference-image){clip-path:inset(0 0 0 var(--comparison-position));pointer-events:none}
 .canvas-wrap[data-comparison-mode="side"]{background:transparent}
-.canvas-wrap[data-comparison-mode="side"] #reference-frame{left:var(--comparison-frame-left);pointer-events:none;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.canvas-wrap[data-comparison-mode="side"] :is(#reference-frame,#reference-image){left:var(--comparison-frame-left);pointer-events:none;box-shadow:0 18px 50px rgba(0,0,0,.45)}
 @media(max-width:760px){
   .app:has(#comparison-toolbar) .body{flex-direction:column}
   .app:has(#comparison-toolbar) .panel{width:100%;flex:0 0 min(32dvh,270px);border-left:0;border-top:1px solid var(--line)}
@@ -36,10 +36,16 @@
 .canvas-wrap[data-reference-available="false"] .compare-badge.reference,.canvas-wrap[data-reference-available="false"] #comparison-divider{display:none}
 @media (max-width:600px){#comparison-toolbar{justify-content:flex-start}#comparison-note{text-align:left}}
 
-.canvas-wrap[data-reference-linked="true"]:is([data-comparison-mode="side"],[data-comparison-mode="wipe"]) #reference-frame{pointer-events:auto}
+.canvas-wrap[data-reference-linked="true"]:is([data-comparison-mode="side"],[data-comparison-mode="wipe"]) :is(#reference-frame,#reference-image){pointer-events:auto}
 
 #comparison-scroll-status{flex-basis:100%;text-align:center;font:11px/1.4 system-ui;color:var(--muted);font-variant-numeric:tabular-nums}
 #comparison-scroll-status[hidden]{display:none}
 
 /* A script-disabled static reference receives its wheel from the parent, including browsers that block sandboxed frame scripts. */
-.canvas-wrap[data-reference-static="true"]:is([data-comparison-mode="side"],[data-comparison-mode="wipe"]) #reference-frame{pointer-events:none}
+.canvas-wrap[data-reference-static="true"]:is([data-comparison-mode="side"],[data-comparison-mode="wipe"]) :is(#reference-frame,#reference-image){pointer-events:none}
+
+#reference-image{object-fit:contain;object-position:left top;pointer-events:auto!important}
+#reference-image-input{font:inherit;max-width:min(210px,100%)}
+#reference-image-status{color:var(--muted);font-size:11px;max-width:100%;overflow-wrap:anywhere}
+#comparison-open-reference[hidden],#reference-image-clear[hidden],#reference-image[hidden]{display:none!important}
+#comparison-toolbar button:disabled{opacity:.45;cursor:not-allowed}
