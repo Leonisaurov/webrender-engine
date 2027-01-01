@@ -49,6 +49,12 @@ const mpd='<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schem
 routes.set('/adaptive.mpd',['application/dash+xml',Buffer.from(mpd)]);
 const requestLog=[],counts=new Map();let early=false;
 const server=createServer((req,res)=>{
+ if(req.url.startsWith('/retry-proof-')){
+  const kind=req.url.slice(13),status=kind==='not-found'?404:503;
+  requestLog.push({url:req.url,status,requestMs:Date.now()});
+  res.writeHead(status,{'Cache-Control':'no-store',...(kind==='retry-after'?{'Retry-After':'120'}:{})}).end('temporary fixture response');return;
+ }
+
  if(rangeMode&&req.url.startsWith('/range-proof-')){
   const kind=req.url.slice(13),headers={'Cache-Control':'no-store','Content-Type':'application/octet-stream'};
   if(kind==='ignored'){res.writeHead(200,headers).end(Buffer.alloc(16));return;}
@@ -65,9 +71,13 @@ const server=createServer((req,res)=>{
  const ordinal=(counts.get(label)??0)+1;counts.set(label,ordinal);
  const event={url:label,resource:req.url,range:req.headers.range??null,ordinal,requestMs:Date.now(),sentMs:0,bytes:item[1].length,aborted:false};requestLog.push(event);
  res.on('close',()=>{if(!res.writableEnded)event.aborted=true;});
+ const recoverySegment=!early&&(label===segments[2].uri||label===segments[7].uri);
+ if(recoverySegment&&ordinal<=2){
+  event.status=ordinal===1?503:label===segments[2].uri?502:504;event.sentMs=Date.now();res.writeHead(event.status,{'Cache-Control':'no-store'}).end('temporary fixture response');return;
+ }
  const send=()=>{if(res.destroyed){event.aborted=true;return;}event.sentMs=Date.now();const payload=!early&&ordinal===3&&label===segments[3].uri?Buffer.from(item[1]):item[1];if(payload!==item[1]){payload[payload.length-1]^=1;event.mutated=true;}res.writeHead(br?206:200,{'Content-Type':item[0],'Cache-Control':'no-store',...(br?{'Content-Range':'bytes '+br.start+'-'+br.end+'/'+blobLength,'Content-Length':payload.length}: {})}).end(payload);};
  if(early&&ordinal===1&&label==='/segment-0-3.m4s')setTimeout(send,900);
- else if(!early&&ordinal===1&&(label===segments[2].uri||label===segments[7].uri))setTimeout(send,1450);
+ else if(recoverySegment&&ordinal===3)setTimeout(send,1450);
  else if(!early&&ordinal===2&&label===segments[5].uri)setTimeout(send,900);
  else send();
 });
@@ -106,10 +116,19 @@ try{
  const refs=paths.map((p,i)=>({w:i?320:160,h:i?180:90,bytes:execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-i',dir+p,'-an','-fps_mode','passthrough','-pix_fmt','yuv420p','-f','rawvideo','-'],{maxBuffer:64*1024*1024})}));
  let exactBytes=0;const original=r.frames.filter(f=>f.epoch===1);assert.equal(original.length,frameOrdinal);
  for(const f of r.frames){const idx=frameIndex.get(f.timestamp);assert.ok(idx,'indexed video timestamp');const ref=refs[idx.variant],size=ref.w*ref.h*3/2;assert.equal(f.w,ref.w);assert.equal(f.h,ref.h);assert.equal(f.digest,createHash('sha256').update(ref.bytes.subarray(idx.ordinal*size,(idx.ordinal+1)*size)).digest('hex'));exactBytes+=size;}
- const req=requestLog.filter(x=>x.url.startsWith('/segment-'));assert.deepEqual(req.slice(0,segments.length).map(x=>x.url),segments.map(s=>s.uri));assert.ok(req[1].requestMs-req[0].sentMs>=200);
+ const req=requestLog.filter(x=>x.url.startsWith('/segment-')&&!x.status);assert.deepEqual(req.slice(0,segments.length).map(x=>x.url),segments.map(s=>s.uri));
+ for(const i of [2,7]){
+  const recovered=requestLog.filter(x=>x.url===segments[i].uri).slice(0,3);
+  assert.deepEqual(recovered.map(x=>x.status??200),[503,i===2?502:504,200]);
+  assert.ok(recovered[1].requestMs-recovered[0].sentMs>=200&&recovered[2].requestMs-recovered[1].sentMs>=450,'bounded retry spacing');
+  assert.ok(recovered[2].sentMs-recovered[2].requestMs>=1350,'original network stall still exercised');
+  assert.ok(recovered.every(q=>q.range===recovered[0].range),'identical range preserved across retry');
+ }
+ assert.equal(r.ended.admitted,segments.length,'temporary failures never admit a fragment twice');
+ console.log('PORTABLE_HTTP_TRANSIENT_RECOVERY_OK '+JSON.stringify({kind,rangeMode,retryStatuses:requestLog.filter(x=>x.status).map(x=>x.status),epoch:r.ended.decoderEpochs,admitted:r.ended.admitted,waits:r.ended.waits,resumes:r.ended.resumes}));assert.ok(req[1].requestMs-req[0].sentMs>=200);
  assert.ok(req.some(q=>q.url===segments[5].uri&&q.ordinal===2&&q.aborted),'stale delayed request actually aborted');
  assert.ok(req.some(q=>q.url===segments[r.seekPos.first].uri&&q.ordinal===2),'evicted seek refetched preroll');
- assert.ok(req.some(q=>q.url===segments[r.againPos.first].uri&&q.ordinal===2),'second evicted seek refetched preroll');
+ assert.ok(req.some(q=>q.url===segments[r.againPos.first].uri&&q.ordinal===4),'second evicted seek refetched preroll');
  console.log('PORTABLE_MANIFEST_'+kind.toUpperCase()+(rangeMode?'_BYTE_RANGE':'')+'_INDEXED_SEEK_OK '+JSON.stringify({seconds:programEndTick/44100,fragments:segments.length,fullFrames:frameOrdinal,exactFrames:r.frames.length,exactBytes,pcmFull:s1.count,pcmMaxError:s1.maxError,seekPCMChecked:[s2.checked,s3.checked],seekPCMMaxError:[s2.maxError,s3.maxError],prerollMaxError:[s2.prerollMaxError,s3.prerollMaxError],peakFrames:r.ended.highFrames,peakPCM:r.ended.highPcmTicks,evictedFrames:r.ended.evictedFrames,waits:r.ended.waits,resumes:r.ended.resumes,refetches:r.again.refetches,retainedSeeks:r.again.retainedSeeks,staleRejected:r.staleRejected,maxFrameAgeUs:r.ended.maxFrameAgeUs}));
  if(rangeMode){assert.ok(requestLog.every(q=>!q.invalid));assert.ok(requestLog.filter(q=>q.resource?.startsWith('/single-')).every(q=>q.range&&q.bytes<=4*1024*1024));}
  await page.close();
@@ -131,5 +150,11 @@ try{
  assert.ok(earlyRequests[3].aborted);assert.ok(earlyRequests[1].requestMs-earlyRequests[0].sentMs>=200);
  console.log('PORTABLE_MANIFEST_'+kind.toUpperCase()+(rangeMode?'_BYTE_RANGE':'')+'_EARLY_SPARSE_SEEK_OK '+JSON.stringify({frames:er.frames.length,bytes:earlyBytes,epochs:er.stats.map(([e,s])=>({epoch:e,checked:s.checked,maxError:s.maxError,prerollMaxError:s.prerollMaxError})),staleRejected:er.staleRejected,staleCallbacks:er.staleCallbacks,knownSegments:er.disposed.knownSegments,peakFrames:Math.max(...er.events.map(e=>e.highFrames)),peakPCM:Math.max(...er.events.map(e=>e.highPcmTicks)),requestLog:earlyRequests}));
  if(rangeMode&&kind==='dash'){const proof=await ep.evaluate(()=>window.runPortableRangeRefusals());writeFileSync(out+'/portable-range-http-refusals.json',JSON.stringify(proof,null,2));console.log('PORTABLE_BYTE_RANGE_HTTP_OBSERVED '+JSON.stringify(proof));assert.deepEqual(proof.valid,[2,3,4,5]);assert.equal(Object.keys(proof.errors).length,8);assert.match(proof.errors.ignored,/expected 206/);assert.match(proof.errors['wrong-start'],/Content-Range/);assert.match(proof.errors['unknown-total'],/Content-Range/);assert.match(proof.errors.short,/Truncated|byte-range body read failed/);assert.match(proof.errors.long,/too large|byte-range body read failed/);assert.match(proof.errors['wrong-length'],/length mismatch/);assert.match(proof.errors.encoded,/Encoded range|byte-range request failed before response/);assert.match(proof.errors['unexpected-partial'],/expected 200/);writeFileSync(out+'/portable-range-http-refusals.json',JSON.stringify(proof,null,2));console.log('PORTABLE_BYTE_RANGE_HTTP_REFUSALS_OK '+JSON.stringify(proof));}
+ if(kind==='dash'){
+  const proof=await ep.evaluate(()=>window.runPortableRetryRefusals());const calls=requestLog.filter(q=>q.url.startsWith('/retry-proof-'));
+  assert.match(proof.errors.exhausted,/got 503/);assert.match(proof.errors['retry-after'],/got 503/);assert.match(proof.errors['not-found'],/got 404/);assert.equal(proof.errors.abort,'AbortError');assert.equal(proof.responses,1);
+  for(const [name,n] of [['exhausted',3],['retry-after',1],['not-found',1],['abort',1]])assert.equal(calls.filter(q=>q.url==='/retry-proof-'+name).length,n,'exact bounded attempts '+name);
+  writeFileSync(out+'/portable-http-retry'+artifactSuffix+'.json',JSON.stringify({proof,calls},null,2));console.log('PORTABLE_HTTP_RETRY_REFUSALS_OK '+JSON.stringify({proof,calls}));
+ }
  await ep.close();}
 }finally{try{if(browser)await browser.close();}finally{server.close();}}

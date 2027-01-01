@@ -8,10 +8,30 @@ import {mediaTimeUs} from './fragmented-avc-decode.ts';
 import {PortableStreamingPlayback,type StreamingDiagnostics} from './portable-streaming-playback.ts';
 import {validatePortableStreamIndex,locatePortableSeek,type PortableStreamIndex} from './portable-stream-index.ts';
 import {MAX_PORTABLE_RESOURCE as MAX_RESOURCE,validateByteRange,validateContentRange,type HttpByteRange} from './portable-media-byte-range.ts';
+// Only retry explicit temporary gateway/server responses before any accepted body
+// enters the demuxer. All requests are same-origin GET; redirects, rejected
+// ranges, body failures, codec errors and server Retry-After are never retried.
+const TEMPORARY_MEDIA_STATUS=new Set([502,503,504]);
+function retryDelay(ms:number,signal:AbortSignal):Promise<void>{
+ signal.throwIfAborted();
+ return new Promise((resolve,reject)=>{
+  const finish=()=>{signal.removeEventListener('abort',abort);resolve();};
+  const timer=setTimeout(finish,ms);
+  const abort=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort);reject(signal.reason);};
+  signal.addEventListener('abort',abort,{once:true});
+ });
+}
 export async function fetchBoundedStreamResource(uri:string,signal:AbortSignal,range?:HttpByteRange):Promise<Uint8Array>{
  const url=new URL(uri,location.href);if(url.origin!==location.origin||!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Cross-origin or non-HTTP stream resource');
  const requested=range?validateByteRange(range):undefined;
- let r:Response;try{r=await fetch(url,{signal,redirect:'error',credentials:'same-origin',...(requested?{headers:{Range:'bytes='+requested.start+'-'+requested.end}}:{})});}catch(e){signal.throwIfAborted();if(requested&&e instanceof TypeError)throw new Error('HTTP byte-range request failed before response',{cause:e});throw e;}
+ let r:Response;
+ for(let attempt=0;;attempt++){
+  signal.throwIfAborted();
+  try{r=await fetch(url,{signal,redirect:'error',credentials:'same-origin',...(requested?{headers:{Range:'bytes='+requested.start+'-'+requested.end}}:{})});}catch(e){signal.throwIfAborted();if(requested&&e instanceof TypeError)throw new Error('HTTP byte-range request failed before response',{cause:e});throw e;}
+  signal.throwIfAborted();
+  if(!TEMPORARY_MEDIA_STATUS.has(r.status)||r.headers.has('Retry-After')||attempt>=2)break;
+  await r.body?.cancel().catch(()=>{});await retryDelay(250*2**attempt,signal);
+ }
  if(!r.body||r.status!==(requested?206:200)){await r.body?.cancel().catch(()=>{});throw Error('Stream resource fetch failed: expected '+(requested?206:200)+', got '+r.status);}
  let expected:number|undefined;try{if(requested){const encoding=r.headers.get('Content-Encoding');if(encoding&&encoding!=='identity')throw new RangeError('Encoded range response refused');expected=validateContentRange(r.headers.get('Content-Range'),requested);}
  const len=r.headers.get('Content-Length');if(len!==null&&(!/^\d+$/.test(len)||Number(len)>MAX_RESOURCE||(expected!==undefined&&Number(len)!==expected)))throw new RangeError('Stream resource length mismatch or too large');}catch(e){await r.body.cancel().catch(()=>{});throw e;}
