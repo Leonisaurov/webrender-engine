@@ -1,0 +1,43 @@
+name: Matched headless web performance
+on:
+  push:
+    branches: [preview/matched-web-performance]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.0'
+          cache: false
+      - run: bun install --frozen-lockfile
+      - name: Build exact public source (test-only successor)
+        env:
+          AURORA_WISP_BUILD: '1'
+        run: |
+          git diff --exit-code b8aa9180275dd070adc9eeeaf9e19aa67d265347 HEAD -- src public scripts
+          node scripts/build-pages-preview.mjs
+      - name: Repeat same static guest workloads against bare Chromium
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node --check tests/pages-matched-web-performance.mjs
+          node tests/pages-matched-web-performance.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matched-web-performance
+          path: artifacts/matched-web-performance
+          if-no-files-found: warn
