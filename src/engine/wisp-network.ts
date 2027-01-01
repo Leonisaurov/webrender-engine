@@ -1,7 +1,8 @@
 import { browserFetchNetworkBackend, type NetworkBackend, type NetworkRequest, type NetworkResponse } from './network';
 
 export type WispHostMode = 'exact' | 'public';
-export interface WispSettings { relay: string; hosts: string[]; mode: WispHostMode; }
+export type WispUserAgent = 'aurora' | 'firefox-compatible';
+export interface WispSettings { relay: string; hosts: string[]; mode: WispHostMode; userAgent: WispUserAgent; }
 const maxHosts=16, maxConcurrent=2, maxQueued=32, maxPost=64*1024, maxBody=8*1024*1024;
 const timeoutMs=45000;
 const allowedDestinations=new Set(['document','stylesheet','svg','image']);
@@ -38,8 +39,10 @@ export function normalizeWispHost(raw:string):string {
     throw new Error('Solo HTTPS en el puerto 443, sin credenciales');
   return canonicalHost(url.hostname);
 }
-export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:WispHostMode}):WispSettings {
+export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:WispHostMode;userAgent?:WispUserAgent}):WispSettings {
   const mode=raw?.mode===undefined?'exact':raw.mode;
+  const userAgent=raw?.userAgent===undefined?'aurora':raw.userAgent;
+  if(userAgent!=='aurora'&&userAgent!=='firefox-compatible')throw new Error('Perfil User-Agent no válido');
   if(mode!=='exact'&&mode!=='public')throw new Error('Modo WISP no válido');
   if(typeof raw?.relay!=='string'||!Array.isArray(raw.hosts)||raw.hosts.length>maxHosts||
     (mode==='exact'&&raw.hosts.length<1))
@@ -48,7 +51,7 @@ export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:Wisp
   if(relay.protocol!=='wss:'||relay.username||relay.password||relay.search||relay.hash||relay.pathname!=='/wisp-general/'||raw.relay.includes('?')||raw.relay.includes('#'))
     throw new Error('El relay debe ser WSS /wisp-general/ sin credenciales ni parámetros');
   const hosts=[...new Set(raw.hosts.map(normalizeWispHost))];
-  return {relay:relay.href,hosts,mode};
+  return {relay:relay.href,hosts,mode,userAgent};
 }
 
 interface WorkerReply {status:number;statusText:string;headers:Record<string,string>;body:Uint8Array;url:string;}
@@ -83,7 +86,7 @@ function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array
       }
       settle(undefined,result);
     };
-    worker.postMessage({relay:settings.relay,url:url.href,method,body,mode:settings.mode,hosts:settings.hosts});
+    worker.postMessage({relay:settings.relay,url:url.href,method,body,mode:settings.mode,hosts:settings.hosts,userAgent:settings.userAgent});
   });
 }
 

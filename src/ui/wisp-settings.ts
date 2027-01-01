@@ -1,4 +1,4 @@
-import { WispNetworkBackend, normalizeWispHost, validateWispSettings, type WispSettings } from '../engine/wisp-network';
+import { WispNetworkBackend, normalizeWispHost, validateWispSettings, type WispSettings, type WispUserAgent } from '../engine/wisp-network';
 
 const KEY='aurora/experimental-wisp-session-v1';
 // Suggested endpoint only: no activation, allowlist or network request is implied.
@@ -48,6 +48,14 @@ export function installWispSettings(active:WispSettings|null):void {
   };
   hosts.addEventListener('input',updateHosts);
   hosts.addEventListener('change',()=>{try{const next=parseHosts();if(next.length<=16)hosts.value=next.join(', ');}catch{}updateHosts();});
+  const uaLabel=document.createElement('label');uaLabel.textContent='Perfil User-Agent (solo cabecera HTTP) ';
+  const ua=document.createElement('select');ua.id='wisp-user-agent';
+  for(const [value,text] of [['aurora','Aurora (predeterminado)'],['firefox-compatible','Compatible con Firefox (experimental)']]){
+    const option=document.createElement('option');option.value=value;option.textContent=text;ua.append(option);
+  }
+  ua.value=active?.userAgent??'aurora';uaLabel.append(ua);
+  const uaHelp=document.createElement('p');uaHelp.id='wisp-ua-help';uaHelp.textContent='Solo cambia la cabecera HTTP declarada para comparar renderizado; Aurora no convierte su motor en Firefox ni modifica huellas del navegador.';
+  ua.setAttribute('aria-describedby','wisp-ua-help');
   const consentLabel=document.createElement('label');
   const consent=document.createElement('input');consent.id='wisp-consent';consent.type='checkbox';consent.required=true;
   const consentText=document.createTextNode('');consentLabel.append(consent,consentText);
@@ -60,14 +68,14 @@ export function installWispSettings(active:WispSettings|null):void {
   const submit=document.createElement('button');submit.type='submit';submit.id='wisp-enable';submit.className='primary';submit.textContent='Activar en esta pestaña';
   const disable=document.createElement('button');disable.type='button';disable.id='wisp-disable';disable.className='ghost';disable.textContent='Desactivar y recargar';disable.hidden=!active;
   disable.addEventListener('click',()=>{sessionStorage.removeItem(KEY);location.reload();});
-  form.append(label,publicLabel,hostsLabel,hostHelp,consentLabel,status,cancel,disable,submit);
+  form.append(label,publicLabel,hostsLabel,hostHelp,uaLabel,uaHelp,consentLabel,status,cancel,disable,submit);
   dialog.append(heading,explain,form);document.body.append(dialog);
   toggle.addEventListener('click',()=>{consent.checked=false;dialog.showModal();});
   form.addEventListener('submit',async(event)=>{
     event.preventDefault();if(!form.reportValidity())return;
     submit.disabled=true;
     try{
-      const cfg=validateWispSettings({relay:relay.value.trim(),hosts:publicMode.checked?retainedHosts:parseHosts(),mode:publicMode.checked?'public':'exact'});
+      const cfg=validateWispSettings({relay:relay.value.trim(),hosts:publicMode.checked?retainedHosts:parseHosts(),mode:publicMode.checked?'public':'exact',userAgent:ua.value as WispUserAgent});
       hosts.value=cfg.hosts.join(', ');
       // The asset is present only in a qualified opt-in WISP build.
       const probe=await fetch(new URL('assets/wisp-worker.js',location.href),{credentials:'same-origin',cache:'no-store'});

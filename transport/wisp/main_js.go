@@ -63,13 +63,14 @@ func (c ConfigWISP) ValidarDestino(host string, port uint16) error {
  return nil
 }
 
-func retrieve(relay, raw, method string, body []byte, mode string, hosts []string) (map[string]any,error) {
+func retrieve(relay, raw, method string, body []byte, mode string, hosts []string, userAgent string) (map[string]any,error) {
  u,err:=url.Parse(raw)
  if err!=nil || u.Scheme!="https" || u.User!=nil || (u.Port()!="" && u.Port()!="443") || !validHost(u.Hostname()) || len(raw)>8192 || u.Fragment!="" {
   return nil,errors.New("HTTPS target rejected")
  }
  if method!="GET" && method!="POST" && method!="HEAD" { return nil,errors.New("HTTP method unsupported") }
  if len(body)>maxPost || (method!="POST" && len(body)>0) {return nil,errors.New("HTTP body rejected")}
+ if userAgent!="aurora" && userAgent!="firefox-compatible"{return nil,errors.New("WISP User-Agent profile rejected")}
  cfg:=ConfigWISP{Relay:relay,host:u.Hostname(),mode:mode,hosts:hosts}
  if err:=cfg.Validar();err!=nil{return nil,err}
  roots:=x509.NewCertPool()
@@ -89,7 +90,11 @@ func retrieve(relay, raw, method string, body []byte, mode string, hosts []strin
  if err!=nil{return nil,errors.New("invalid HTTP request")}
  // No host cookies, Authorization, Referer, proxy credentials, or browser Origin
  // are forwarded. The operator's relay sees TCP destination, not HTTPS plaintext.
- req.Header.Set("User-Agent","Aurora/0.3 (WISP experimental transport)")
+ switch userAgent {
+ case "aurora": req.Header.Set("User-Agent","Aurora/0.3 (WISP experimental transport)")
+ case "firefox-compatible": req.Header.Set("User-Agent","Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 Aurora/0.3")
+ default: return nil,errors.New("WISP User-Agent profile rejected")
+ }
  req.Header.Set("Accept-Encoding","identity")
  req.Header.Set("Accept","*/*")
  if method=="POST"{req.Header.Set("Content-Type","application/x-www-form-urlencoded")}
@@ -122,10 +127,11 @@ func retrieve(relay, raw, method string, body []byte, mode string, hosts []strin
 func main(){
  // This bridge is exposed in a private host worker only, never the guest.
  request:=js.FuncOf(func(_ js.Value,args []js.Value)any{
-  if len(args)!=7 {return nil}
+  if len(args)!=8 {return nil}
   relay,raw,method:=args[0].String(),args[1].String(),args[2].String()
-  input,callback:=args[3],args[6]
+  input,callback:=args[3],args[7]
   mode:=args[4].String()
+  userAgent:=args[6].String()
   list:=args[5]
   if !js.Global().Get("Array").Call("isArray",list).Bool() || list.Length()>16 {callback.Invoke("WISP host list rejected",js.Null());return nil}
   hosts:=make([]string,list.Length())
@@ -136,13 +142,13 @@ func main(){
   js.CopyBytesToGo(body,input)
   go func(){
    defer func(){if recover()!=nil{callback.Invoke("WISP request failed",js.Null())}}()
-   result,err:=retrieve(relay,raw,method,body,mode,hosts)
+   result,err:=retrieve(relay,raw,method,body,mode,hosts,userAgent)
    if err!=nil{callback.Invoke(err.Error(),js.Null());return}
    callback.Invoke(js.Null(),js.ValueOf(result))
   }()
   return nil
  })
- js.Global().Set("auroraWispVersion",2)
+ js.Global().Set("auroraWispVersion",3)
  js.Global().Set("auroraWispRequest",request)
  select{}
 }

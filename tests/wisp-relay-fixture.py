@@ -54,6 +54,10 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.respond(302,extra={'Location':'https://127.0.0.1/blocked'});return
         if self.path=='/denied-redirect':
             self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
+        if self.path=='/ua-variant':
+            ua=self.headers.get('User-Agent','')
+            variant='firefox-compatible' if 'Firefox/128.0' in ua and 'Aurora/0.3' in ua else 'aurora' if ua=='Aurora/0.3 (WISP experimental transport)' else 'unexpected'
+            self.respond(200,variant.encode('ascii'),'text/plain',{'X-Fixture-UA':variant});return
         if self.path=='/status':
             self.respond(429,b'busy','text/plain',{'Retry-After':'30','X-Fixture':'status'});return
         if self.path=='/slow':
