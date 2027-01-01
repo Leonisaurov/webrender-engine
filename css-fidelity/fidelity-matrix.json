@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "ad2a395eccf4e5efe84ba2d02a7f06b8f3b151db2e20a361b236c971cfc278b4",
+  "sourceDigest": "d123e467298ac5facaf31ca70b9126a81620388691a07536094b6d30c085287a",
   "evidenceCaseCount": 32,
   "assertionCount": 88,
   "dimensions": [
@@ -15075,29 +15075,8 @@
     {
       "inventoryId": "canonical-longhand:font-stretch",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "CSS1L-FONT-STRETCH-VAR-SUPPORTS-005",
-          "caseId": "current:run-53081341175:font-stretch-var-supports-followup",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": {
-            "balancedVarSyntaxAcceptedByWebAndEngineSupports": true,
-            "malformedVarRejected": true,
-            "declarationValidatorAgrees": true
-          },
-          "observed": {
-            "fontStretchVar": "web true, engine true, declaration true",
-            "fontStretchFallbackVar": "web true, engine true, declaration true",
-            "malformedVar": "web false, engine false, declaration false"
-          },
-          "limitations": [
-            "This is limited to font-stretch var() support and balanced syntax; no generalized variable handling was added."
-          ]
-        }
-      ],
+      "status": "UNTESTED",
+      "currentSubcases": [],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -15185,6 +15164,26 @@
           },
           "limitations": [
             "The direct percentage computed-value comparison retains two Chromium serialization observations as non-normative differences; see CSS1L-FONT-STRETCH-COMPUTED-002."
+          ]
+        },
+        {
+          "assertionId": "CSS1L-FONT-STRETCH-VAR-SUPPORTS-005",
+          "caseId": "current:run-53081341175:font-stretch-var-supports-followup",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "balancedVarSyntaxAcceptedByWebAndEngineSupports": true,
+            "malformedVarRejected": true,
+            "declarationValidatorAgrees": true
+          },
+          "observed": {
+            "fontStretchVar": "web true, engine true, declaration true",
+            "fontStretchFallbackVar": "web true, engine true, declaration true",
+            "malformedVar": "web false, engine false, declaration false"
+          },
+          "limitations": [
+            "This is limited to font-stretch var() support and balanced syntax; no generalized variable handling was added."
           ]
         }
       ],
@@ -28455,8 +28454,10 @@
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "cascade-precedence",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "CSS1M-TEXT-INDENT-CSSOM-005",
           "caseId": "current:run-53081341175:text-indent-values",
@@ -28479,15 +28480,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "CSS1M-TEXT-INDENT-COMPUTED-002",
           "caseId": "current:run-53081341175:text-indent-values",
@@ -28540,8 +28541,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -28565,8 +28564,10 @@
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "inheritance-defaults",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "CSS1M-TEXT-INDENT-INHERITANCE-003",
           "caseId": "current:run-53081341175:text-indent-values",
@@ -28594,8 +28595,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -28628,8 +28627,10 @@
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "CSS1M-TEXT-INDENT-GRAMMAR-001",
           "caseId": "current:run-53081341175:text-indent-values",
@@ -28669,8 +28670,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -32911,31 +32910,8 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "CSS1M-TEXT-INDENT-VARIABLES-004",
-          "caseId": "current:run-53081341175:text-indent-values",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": {
-            "validAndFallbackSubstitutionsCompute": true,
-            "invalidAtComputedValueTimeUsesInheritedValue": true,
-            "supportsAcceptsBalancedVarSyntax": true
-          },
-          "observed": {
-            "valid": "calc(10% + 2px)",
-            "fallback": "20%",
-            "invalidAurora": "12px inherited parent value",
-            "invalidChromium": "12px inherited parent value",
-            "supportsInput": true
-          },
-          "limitations": [
-            "Only selected valid, fallback and invalid substituted declarations were measured."
-          ]
-        }
-      ],
+      "status": "UNTESTED",
+      "currentSubcases": [],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -33757,6 +33733,28 @@
           },
           "limitations": [
             "Only selected registered/unregistered variable cases and one fallback were measured; variable dependency cycles and registered font-size cycles were not expanded."
+          ]
+        },
+        {
+          "assertionId": "CSS1M-TEXT-INDENT-VARIABLES-004",
+          "caseId": "current:run-53081341175:text-indent-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validAndFallbackSubstitutionsCompute": true,
+            "invalidAtComputedValueTimeUsesInheritedValue": true,
+            "supportsAcceptsBalancedVarSyntax": true
+          },
+          "observed": {
+            "valid": "calc(10% + 2px)",
+            "fallback": "20%",
+            "invalidAurora": "12px inherited parent value",
+            "invalidChromium": "12px inherited parent value",
+            "supportsInput": true
+          },
+          "limitations": [
+            "Only selected valid, fallback and invalid substituted declarations were measured."
           ]
         }
       ],

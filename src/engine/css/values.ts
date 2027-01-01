@@ -1718,10 +1718,11 @@ export function parseGradient(raw: string, currentColor?: Color, colorScheme = '
   for (let i = startIdx; i < parts.length; i++) {
     const p = parts[i].trim();
     const colorMatch = p.match(/^(.*?)(?:\s+([-+]?(?:\d*\.)?\d+(?:%|(?:px|em|rem|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)|deg|rad|turn|grad)))?$/);
-    const color = parseColor(colorMatch![1] || p, currentColor, colorScheme, colorProperty);
+    const zeroStop = kind === 'conic' ? null : p.match(/^(.*?)\s+[-+]?(?:0+|0*\.0+)$/);
+    const color = parseColor((zeroStop?.[1] ?? colorMatch![1]) || p, currentColor, colorScheme, colorProperty);
     if (!color) continue;
     const posRaw = colorMatch![2];
-    let pos: number | null = null;
+    let pos: number | null = zeroStop ? 0 : null;
     let length: number | undefined;
     let lengthUnit: string | undefined;
     if (posRaw) {
@@ -1863,11 +1864,14 @@ export function normalizedGradientStops(stops: GradientStop[], lineLength: numbe
   };
   const atPosition = (position: number) => repeated.filter(stop => Math.abs(stop.pos - position) <= 1e-12);
   const output: Array<{ color: Color; pos: number }> = [];
-  const atZero = atPosition(0);
+  const atZeroCandidates = atPosition(0);
+  const atZero = atZeroCandidates.map(stop => ({ ...stop, pos: 0 }));
   if (atZero.length) output.push(...atZero);
   else output.push({ color: sampleAt(0), pos: 0 });
-  for (const stop of repeated) if (stop.pos > 0 && stop.pos < 1) output.push(stop);
-  const atOne = atPosition(1);
+  const atOneCandidates = atPosition(1);
+  const atOne = atOneCandidates.map(stop => ({ ...stop, pos: 1 }));
+  const endpointStops = new Set([...atZeroCandidates, ...atOneCandidates]);
+  for (const stop of repeated) if (!endpointStops.has(stop) && stop.pos > 0 && stop.pos < 1) output.push(stop);
   if (atOne.length) output.push(...atOne);
   else output.push({ color: sampleAt(1), pos: 1 });
   return output;

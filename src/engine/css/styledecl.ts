@@ -11,6 +11,7 @@ import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapR
 import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue, expandPhysicalBorderValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { acceptsFontStretchValue } from './resolved-font-values';
 import { acceptsTextIndentValue, canonicalTextIndentValue } from './text-indent';
+import { acceptsTextAlignment } from './text-alignment';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -79,6 +80,11 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
     return acceptsTextIndentValue(value);
   }
+  if (property === 'text-align' || property === 'text-align-last') {
+    if (cssWide.test(value.trim())) return true;
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsTextAlignment(property, value);
+  }
   if (isGapRuleProperty(property)) {
     return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);
   }
@@ -126,7 +132,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'font' || name === 'text-indent' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = name === 'font' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
         if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {

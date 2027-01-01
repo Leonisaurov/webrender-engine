@@ -5,64 +5,215 @@
       "id": "property-registry",
       "area": "Property declarations, defaults, shorthands, CSS.supports and gap aliases",
       "auditStatus": "reviewed-source-paths",
-      "files": ["src/engine/css/cascade.ts", "src/engine/css/supports.ts", "src/engine/css/styledecl.ts", "src/engine/css/font-shorthand.ts", "src/engine/css/text-indent.ts", "src/engine/css/background.ts", "src/engine/css/gap-rules.ts", "src/engine/css/uasheet.ts", "src/engine/css/unicode-bidi.ts"],
-      "symbols": ["INITIAL_VALUES", "SHORTHANDS", "expandShorthand", "expandWideDeclaration", "hasSupportedProperty", "supportsDeclaration", "supportsEngineDeclaration", "parseFontShorthand", "acceptsFontShorthand", "parseTextIndentValue", "acceptsTextIndentValue", "canonicalTextIndentValue", "acceptsBackgroundValue", "expandBackgroundShorthand", "canonicalGapProperty", "gapRuleShorthands", "UA_STYLESHEET_CSS", "strongBidiDirection"],
+      "files": [
+        "src/engine/css/background.ts",
+        "src/engine/css/cascade.ts",
+        "src/engine/css/font-shorthand.ts",
+        "src/engine/css/gap-rules.ts",
+        "src/engine/css/styledecl.ts",
+        "src/engine/css/supports.ts",
+        "src/engine/css/text-alignment.ts",
+        "src/engine/css/text-indent.ts",
+        "src/engine/css/uasheet.ts",
+        "src/engine/css/unicode-bidi.ts"
+      ],
+      "symbols": [
+        "INITIAL_VALUES",
+        "SHORTHANDS",
+        "UA_STYLESHEET_CSS",
+        "acceptsBackgroundValue",
+        "acceptsFontShorthand",
+        "acceptsTextAlignment",
+        "acceptsTextIndentValue",
+        "canonicalGapProperty",
+        "canonicalTextIndentValue",
+        "expandBackgroundShorthand",
+        "expandShorthand",
+        "expandWideDeclaration",
+        "gapRuleShorthands",
+        "hasSupportedProperty",
+        "parseFontShorthand",
+        "parseTextIndentValue",
+        "resolveMatchParentAlignment",
+        "strongBidiDirection",
+        "supportsDeclaration",
+        "supportsEngineDeclaration"
+      ],
       "notes": "Name, shorthand, UA stylesheet and bidi support paths are fingerprinted. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts."
     },
     {
       "id": "tokenization-parsing-selectors",
       "area": "Tokenization, stylesheet/declaration parsing, selector parsing and matching",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/css/tokenizer.ts", "src/engine/css/parser.ts", "src/engine/css/counter-styles.ts", "src/engine/css/selector.ts", "src/engine/css/matcher.ts", "src/engine/css/supports.ts", "src/engine/css/language-registry.ts", "src/engine/css/language.ts"],
-      "symbols": ["tokenizeCss", "parseStylesheet", "parseCounterStyleRule", "parseSelectorList", "parseComplex", "matchForStyle", "selectorPseudoClasses", "selectorPseudoElements", "parseCssLanguageRanges", "LANGUAGE_PREFERRED_VALUES"],
+      "files": [
+        "src/engine/css/tokenizer.ts",
+        "src/engine/css/parser.ts",
+        "src/engine/css/counter-styles.ts",
+        "src/engine/css/selector.ts",
+        "src/engine/css/matcher.ts",
+        "src/engine/css/supports.ts",
+        "src/engine/css/language-registry.ts",
+        "src/engine/css/language.ts"
+      ],
+      "symbols": [
+        "tokenizeCss",
+        "parseStylesheet",
+        "parseCounterStyleRule",
+        "parseSelectorList",
+        "parseComplex",
+        "matchForStyle",
+        "selectorPseudoClasses",
+        "selectorPseudoElements",
+        "parseCssLanguageRanges",
+        "LANGUAGE_PREFERRED_VALUES"
+      ],
       "notes": "Conditional/nested rule and language-range paths are fingerprinted. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here."
     },
     {
       "id": "value-grammars",
       "area": "Value parsing, resolution, functions, units, colors, images and environment values",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/css/values.ts", "src/engine/css/font-shorthand.ts", "src/engine/css/text-indent.ts", "src/engine/css/background.ts", "src/engine/css/resolved-sizing.ts", "src/engine/css/resolved-font-values.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts", "src/engine/css/preserve-3d.ts"],
-      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "resolvedSizingCssomValue", "resolvedFontCssomValue", "parseFontShorthand", "acceptsFontShorthand", "parseTextIndentValue", "acceptsTextIndentValue", "canonicalTextIndentValue", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction", "acceptsBackgroundValue", "expandBackgroundShorthand", "hasPreserved3DContext"],
+      "files": [
+        "src/engine/css/background.ts",
+        "src/engine/css/clip-path.ts",
+        "src/engine/css/environment.ts",
+        "src/engine/css/font-shorthand.ts",
+        "src/engine/css/image-functions.ts",
+        "src/engine/css/image-set.ts",
+        "src/engine/css/preserve-3d.ts",
+        "src/engine/css/resolved-font-values.ts",
+        "src/engine/css/resolved-sizing.ts",
+        "src/engine/css/shape-function.ts",
+        "src/engine/css/text-alignment.ts",
+        "src/engine/css/text-indent.ts",
+        "src/engine/css/values.ts"
+      ],
+      "symbols": [
+        "acceptsBackgroundValue",
+        "acceptsFontShorthand",
+        "acceptsTextAlignment",
+        "acceptsTextIndentValue",
+        "canonicalTextIndentValue",
+        "environmentFunctions",
+        "expandBackgroundShorthand",
+        "hasPreserved3DContext",
+        "parseCalcExpression",
+        "parseColor",
+        "parseCssShapeFunction",
+        "parseFontShorthand",
+        "parseGradient",
+        "parseImageSet",
+        "parseLengthValue",
+        "parseTextIndentValue",
+        "parseTransform",
+        "parseTransformProperties",
+        "resolveCalc",
+        "resolveLength",
+        "resolveMatchParentAlignment",
+        "resolvedFontCssomValue",
+        "resolvedSizingCssomValue"
+      ],
       "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing and supported font values delegate to CSS-owned helpers. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed."
     },
     {
       "id": "cssom-registration-exposure",
       "area": "CSSOM exposure, registered custom properties and engine style entry points",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/scripting/web-idl.ts", "src/engine/js/runtime.ts", "src/engine/engine.ts", "src/engine/dom/nodes.ts", "android/engine/guest-runtime.ts"],
-      "symbols": ["CSSStyleDeclaration", "registerProperty", "getComputedStyle", "computedStyleValue", "computedStyle", "styleEngine", "computeStyle"],
+      "files": [
+        "src/engine/scripting/web-idl.ts",
+        "src/engine/js/runtime.ts",
+        "src/engine/engine.ts",
+        "src/engine/dom/nodes.ts",
+        "android/engine/guest-runtime.ts"
+      ],
+      "symbols": [
+        "CSSStyleDeclaration",
+        "registerProperty",
+        "getComputedStyle",
+        "computedStyleValue",
+        "computedStyle",
+        "styleEngine",
+        "computeStyle"
+      ],
       "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Web and Android computed-style adapters delegate sizing and supported font CSSOM resolution to CSS-owned helpers; descriptors, RPC request keys, and raw engine diagnostics remain unchanged. Runtime method wiring and invalidation have additional dynamic dispatch."
     },
     {
       "id": "layout-consumers",
       "area": "Layout and geometry consumers",
       "auditStatus": "path-inventoried-not-property-complete",
-      "files": ["src/engine/layout/layout.ts", "src/engine/layout/box.ts", "src/engine/layout/flexbox.ts", "src/engine/layout/grid.ts", "src/engine/layout/table.ts", "src/engine/layout/replaced.ts", "src/engine/layout/inner-text.ts", "src/engine/css/containing-block.ts", "src/engine/layout/client-rects.ts", "src/engine/layout/scroll-anchoring.ts"],
-      "symbols": ["LayoutEngine", "layoutFlex", "layoutGrid", "ClientRectGeometry", "innerTextFor"],
+      "files": [
+        "src/engine/layout/layout.ts",
+        "src/engine/layout/box.ts",
+        "src/engine/layout/flexbox.ts",
+        "src/engine/layout/grid.ts",
+        "src/engine/layout/table.ts",
+        "src/engine/layout/replaced.ts",
+        "src/engine/layout/inner-text.ts",
+        "src/engine/css/containing-block.ts",
+        "src/engine/layout/client-rects.ts",
+        "src/engine/layout/scroll-anchoring.ts"
+      ],
+      "symbols": [
+        "LayoutEngine",
+        "layoutFlex",
+        "layoutGrid",
+        "ClientRectGeometry",
+        "innerTextFor"
+      ],
       "notes": "Consumer modules are identified and fingerprinted. A complete property-to-consumer call graph has not been built."
     },
     {
       "id": "painting-svg-consumers",
       "area": "Painting and SVG style/geometry consumers",
       "auditStatus": "path-inventoried-not-property-complete",
-      "files": ["src/engine/paint/painter.ts", "src/engine/svg/svgrender.ts", "src/engine/svg/geometry.ts", "src/engine/svg/path-bounds.ts", "src/engine/css/svg-reference.ts"],
-      "symbols": ["PaintEngine", "renderSvgElement", "SVG_FILTER_STYLE_PROPERTIES", "resolveSvgCssReference"],
+      "files": [
+        "src/engine/paint/painter.ts",
+        "src/engine/svg/svgrender.ts",
+        "src/engine/svg/geometry.ts",
+        "src/engine/svg/path-bounds.ts",
+        "src/engine/css/svg-reference.ts"
+      ],
+      "symbols": [
+        "PaintEngine",
+        "renderSvgElement",
+        "SVG_FILTER_STYLE_PROPERTIES",
+        "resolveSvgCssReference"
+      ],
       "notes": "SVG CSS relationship paths and consumer modules are indexed; the property-to-consumer map is incomplete."
     },
     {
       "id": "dynamic-animation-consumers",
       "area": "Dynamic invalidation, animation and scheduling",
       "auditStatus": "path-inventoried-not-property-complete",
-      "files": ["src/engine/animation/animation.ts", "src/engine/engine.ts", "src/engine/scheduler.ts", "src/engine/dom/mutation.ts"],
-      "symbols": ["AnimationEngine", "invalidate", "schedule"],
+      "files": [
+        "src/engine/animation/animation.ts",
+        "src/engine/engine.ts",
+        "src/engine/scheduler.ts",
+        "src/engine/dom/mutation.ts"
+      ],
+      "symbols": [
+        "AnimationEngine",
+        "invalidate",
+        "schedule"
+      ],
       "notes": "Module paths are fingerprinted. Per-property animation and invalidation participation is not yet fully indexed."
     },
     {
       "id": "font-and-text-consumers",
       "area": "Font descriptors, text shaping/metrics and text painting",
       "auditStatus": "path-inventoried-not-property-complete",
-      "files": ["src/engine/text/metrics.ts", "src/engine/text/text-transform.ts", "src/engine/text/white-space-trim.ts", "src/engine/paint/painter.ts", "src/engine/css/parser.ts"],
-      "symbols": ["parseFontFace", "TextMetrics", "text-transform"],
+      "files": [
+        "src/engine/text/metrics.ts",
+        "src/engine/text/text-transform.ts",
+        "src/engine/text/white-space-trim.ts",
+        "src/engine/paint/painter.ts",
+        "src/engine/css/parser.ts"
+      ],
+      "symbols": [
+        "parseFontFace",
+        "TextMetrics",
+        "text-transform"
+      ],
       "notes": "@font-face descriptor acceptance and text consumers are indexed. Property-to-text-consumer coverage remains incomplete."
     }
   ]

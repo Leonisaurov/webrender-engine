@@ -14,6 +14,7 @@ import { acceptsBackgroundValue } from './background';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 import { acceptsFontStretchValue } from './resolved-font-values';
 import { acceptsTextIndentValue } from './text-indent';
+import { acceptsTextAlignment } from './text-alignment';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -606,7 +607,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
   switch (property) {
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
-    case 'text-align': return /^(start|end|left|right|center|justify|match-parent|justify-all)$/.test(value);
+    case 'text-align': case 'text-align-last': return acceptsTextAlignment(property, value);
     case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);
     case 'text-decoration-skip-ink': return /^(auto|none|all)$/.test(value);
     case 'text-decoration-line': {
@@ -1029,7 +1030,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   // A well-balanced var() value is deferred until computed-value time; do not
   // send it through a concrete length parser or the host browser's grammar.
   if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
-  if ((name === 'font-stretch' || name === 'text-indent') && /\bvar\(/i.test(value)) {
+  if ((name === 'font-stretch' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last') && /\bvar\(/i.test(value)) {
     return isValidVarSubstitutionSyntax(value);
   }
   // Keep engine-implemented grammars independent of the host browser's feature
@@ -1038,7 +1039,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (!scrollSnapValue && name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
-      name !== 'text-align' && name !== 'text-justify' && name !== 'text-indent' &&
+      name !== 'text-align' && name !== 'text-align-last' && name !== 'text-justify' && name !== 'text-indent' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       name !== 'border-image' && name !== 'border-image-source' && name !== 'border-image-slice' &&
       name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&
@@ -1080,7 +1081,7 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
     return isValidDeclarationValue(name, value);
   }
   if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
-  if ((name === 'font-stretch' || name === 'text-indent') && /\bvar\(/i.test(value)) {
+  if ((name === 'font-stretch' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last') && /\bvar\(/i.test(value)) {
     return isValidVarSubstitutionSyntax(value);
   }
   return engineAcceptsValue(name, value);

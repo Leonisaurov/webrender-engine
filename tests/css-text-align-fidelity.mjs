@@ -1,4 +1,5 @@
 import pw from './cdp.mjs';
+import assert from 'node:assert/strict';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -136,7 +137,7 @@ try {
   await auroraPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const stylesheet = [
     '.align-sheet-valid { text-align: center; text-align-last: justify; }',
-    '.align-sheet-invalidRecovery { text-align: left; text-align-last: right; text-align: justify-everything; }',
+    '.align-sheet-invalidRecovery { text-align: left; text-align-last: right; text-align: justify-everything; text-align-last: center left; }',
     '.align-sheet-important { text-align: center !important; }',
     '.align-sheet-inline-important { text-align: center !important; }',
   ].join('\n');
@@ -182,6 +183,42 @@ try {
   }
   console.log('CSS_TEXT_ALIGN_MEASUREMENT=' + JSON.stringify({ aurora, chromium }));
   console.log(`MEASURED CSS text alignment: ${aurora.parentAlignments.length} parent/child pairs plus values, resets, recovery, variables and CSSOM`);
+  if (process.env.CSS_TEXT_ALIGN_ASSERT === '1') {
+    assert.equal(aurora.alignValues['justify-all'].supports, true, 'retain Aurora justify-all support');
+    assert.equal(aurora.lastValues['match-parent'].supports, true);
+    assert.equal(aurora.shorthand.matchParent.last, 'auto', 'match-parent shorthand resets last via parent computed auto');
+    assert.equal(aurora.shorthand.ordinaryReset.last, 'auto');
+    assert.equal(aurora.shorthand.justifyAll.last, 'justify');
+    assert.equal(aurora.shorthand.important.priorityAlign, 'important');
+    assert.equal(aurora.rootMatchParent.align, 'start');
+    assert.equal(aurora.rootMatchParent.last, 'start');
+    assert.equal(aurora.variables.valid.alignSupports, true);
+    assert.equal(aurora.variables.valid.lastSupports, true);
+    assert.equal(aurora.variables.valid.align, 'justify');
+    assert.equal(aurora.variables.fallback.align, 'end');
+    assert.equal(aurora.variables.invalidAtComputed.align, 'center');
+    assert.equal(aurora.variables.invalidAtComputed.last, 'right');
+    for (const [id, row] of Object.entries(aurora.recovery)) {
+      assert.equal(row.supports, false, `${id} support rejection`);
+      assert.equal(row.declaredAlign, 'center', `${id} preserves text-align`);
+      assert.equal(row.declaredLast, 'right', `${id} preserves text-align-last`);
+      assert.equal(row.cssTextRecovery.declaredAlign, 'center', `${id} cssText recovery`);
+      assert.equal(row.cssTextRecovery.declaredLast, 'right', `${id} cssText preserves prior declaration`);
+    }
+    for (const row of aurora.parentAlignments) {
+      const expected = row.parentAlign === 'start' ? (row.direction === 'rtl' ? 'right' : 'left')
+        : row.parentAlign === 'end' ? (row.direction === 'rtl' ? 'left' : 'right') : row.parentAlign;
+      assert.equal(row.child.align, expected, `match-parent ${row.direction}/${row.parentAlign}/${row.childDirection}`);
+      assert.equal(row.child.last, expected, `text-align-last match-parent ${row.direction}/${row.parentAlign}/${row.childDirection}`);
+    }
+    assert.equal(aurora.stylesheet.invalidRecovery?.align, 'left');
+    assert.equal(aurora.stylesheet.invalidRecovery?.last, 'right');
+    assert.equal(aurora.stylesheet.important?.align, 'center');
+    assert.equal(aurora.stylesheet.inlineImportant?.align, 'center');
+    assert.equal(aurora.cssom.removed, 'right');
+    assert.equal(aurora.cssom.afterRemove.declaredAlign, '');
+    console.log('PASS CSS text alignment production-path assertions');
+  }
 } finally {
   await browser.close();
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "ad2a395eccf4e5efe84ba2d02a7f06b8f3b151db2e20a361b236c971cfc278b4",
+  "sourceDigest": "d123e467298ac5facaf31ca70b9126a81620388691a07536094b6d30c085287a",
   "groups": [
     {
       "id": "property-registry",
@@ -15,8 +15,8 @@
         },
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "877642457fde3b31750ae81369b2bbb2f24ccb595c989027bf1d264906b0431d",
-          "bytes": 156497
+          "sha256": "f15db2463813f64ab25b693f64ea11bfb0322e191b821a992a05b24d2ee93bf7",
+          "bytes": 157283
         },
         {
           "path": "src/engine/css/font-shorthand.ts",
@@ -30,13 +30,18 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "9e28c73044583b821d0747a0377fe6ea4828eab1b3c01a722ae42fc0c9e1ca64",
-          "bytes": 31913
+          "sha256": "5a5d01fe491e3fe60110c76878877b693375112e2c76751a44862a3d9e07aa7c",
+          "bytes": 32300
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "fc8a1c73950ffd81c899798d63207353e0372b683885b93938941c8b0abc2862",
-          "bytes": 63422
+          "sha256": "d05624b741eb70fa93bb3fcf8f7ef64a26d10876d3db08dec9a911826c4963d0",
+          "bytes": 63602
+        },
+        {
+          "path": "src/engine/css/text-alignment.ts",
+          "sha256": "7852598fa12ed03112ad907169cab384fc793793521f060b487827d4d94aa5de",
+          "bytes": 1250
         },
         {
           "path": "src/engine/css/text-indent.ts",
@@ -54,7 +59,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "919985cc9903ed1d10bac00b353076650589e248aa007f4d623362dd87db8bd3"
+      "fingerprint": "12912d4c742a564e14ca5b306e219f363760d716ace2ff79b45e43f1ea5e63f9"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -94,8 +99,8 @@
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "fc8a1c73950ffd81c899798d63207353e0372b683885b93938941c8b0abc2862",
-          "bytes": 63422
+          "sha256": "d05624b741eb70fa93bb3fcf8f7ef64a26d10876d3db08dec9a911826c4963d0",
+          "bytes": 63602
         },
         {
           "path": "src/engine/css/tokenizer.ts",
@@ -103,7 +108,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "02e2d7d5a84020f147a3ba3b1d4a127f58d158c36434a4c5b8ed7577af0b462a"
+      "fingerprint": "28daaa544569cc9097e3635b6b1278c163ff138e4e603974c77eb23454280e55"
     },
     {
       "id": "value-grammars",
@@ -162,17 +167,22 @@
           "bytes": 10069
         },
         {
+          "path": "src/engine/css/text-alignment.ts",
+          "sha256": "7852598fa12ed03112ad907169cab384fc793793521f060b487827d4d94aa5de",
+          "bytes": 1250
+        },
+        {
           "path": "src/engine/css/text-indent.ts",
           "sha256": "86e200153487c35fb1b1a377785998fcfdc3d656ab9af022c80bb04ac330b4b9",
           "bytes": 2105
         },
         {
           "path": "src/engine/css/values.ts",
-          "sha256": "0078296a59060ad62aaad69514279abe6d9910b24a165fd7eadccb8325628f4b",
-          "bytes": 131706
+          "sha256": "0dc388244a64f36b750e35c9a52843276efe11d1c4679921e8b08743ef3e8c5e",
+          "bytes": 132090
         }
       ],
-      "fingerprint": "969a06900fd2f7beee4fe33d9da66ab94e5f4fed2560b2b2e080a6badbc33716"
+      "fingerprint": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde"
     },
     {
       "id": "cssom-registration-exposure",

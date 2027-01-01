@@ -154,9 +154,11 @@
       "path": "css-text-3/Overview.bs",
       "anchors": [
         "#line-sizing",
+        "#text-align-last-property",
+        "#text-align-property",
         "#text-indent-property"
       ],
-      "usedFor": "Text line formatting and text-indent grammar, inheritance, computed length-percentage values, and supported flags.",
+      "usedFor": "Text line formatting and text-indent grammar, inheritance, computed length-percentage values, and supported flags. Text alignment shorthand and longhand grammar, match-parent computation, root behavior, and inheritance.",
       "execution": "reference-only"
     },
     {
@@ -686,6 +688,78 @@
       "usedFor": "Adapted in tests/css-text-indent-values.mjs for computed relative lengths, unresolved percentages, length-percentage calculations, and flag serialization.",
       "execution": "adapted-execution",
       "adaptation": "Selected computed values and inheritance cases run through Aurora's production QuickJS guest and independent Chromium; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-valid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-valid.html",
+      "blob": "e67f4f6f1679baa83d5fd034acafb6b353eb755d",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Supported text-align keywords including justify-all and match-parent declaration parsing.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-invalid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-invalid.html",
+      "blob": "38a56d914cdaa3a5f17b12717b992ab056de4391",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Invalid text-align values and declaration rejection.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-computed-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-computed.html",
+      "blob": "30c231be66f6d297cf6bbf75e59a9b5dd2bded53",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Computed alignment keywords and match-parent values.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-last-valid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-last-valid.html",
+      "blob": "c64e7d8a39e0eaee49e456b56cb44e14216030c",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Supported text-align-last keywords including match-parent.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-last-invalid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-last-invalid.html",
+      "blob": "c16e9a6c13365408c7f6049bdc687e11f23a7319",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Invalid text-align-last values and declaration rejection.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-last-computed-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-last-computed.html",
+      "blob": "3e8d0f52d0911f56be8f5814b516f82376b3ac03",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Computed text-align-last keywords and match-parent values.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]

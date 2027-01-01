@@ -104,17 +104,24 @@ jobs:
         env:
           BASE_URL: http://127.0.0.1:3000
           GRADIENT_OUT: css-fidelity/artifacts/repeating-gradient-boundary
-          GRADIENT_MODE: baseline
+          CSS_TEXT_ALIGN_ASSERT: '1'
         run: |
           set -euo pipefail
           echo 'CASE=tests/css-text-align-fidelity.mjs' | tee -a css-fidelity/case-results.log
           node tests/css-text-align-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'CSS_TEXT_ALIGN_MEASUREMENT=' css-fidelity/case-results.log
-          echo 'OUTCOME=MEASURED CASE=tests/css-text-align-fidelity.mjs' | tee -a css-fidelity/case-results.log
-          echo 'CASE=tests/pages-repeating-gradient-boundary.mjs GRADIENT_MODE=baseline' | tee -a css-fidelity/case-results.log
-          node tests/pages-repeating-gradient-boundary.mjs 2>&1 | tee -a css-fidelity/case-results.log
-          grep -F 'REPEATING_GRADIENT_BOUNDARY' css-fidelity/case-results.log
-          echo 'OUTCOME=MEASURED CASE=tests/pages-repeating-gradient-boundary.mjs GRADIENT_MODE=baseline' | tee -a css-fidelity/case-results.log
+          grep -F 'PASS CSS text alignment production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-text-align-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          baseline_file=src/engine/css/values-css1o-baseline.ts
+          trap 'rm -f "$baseline_file"' EXIT
+          git show 0ee09080d8a36894a8687b1e46ee0bd83c110068:src/engine/css/values.ts > "$baseline_file"
+          echo 'CASE=tests/pages-repeating-gradient-boundary.mjs exact-pre-fix-baseline' | tee -a css-fidelity/case-results.log
+          GRADIENT_MODE=baseline GRADIENT_VALUES_ENTRY="$baseline_file" node tests/pages-repeating-gradient-boundary.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/pages-repeating-gradient-boundary.mjs exact-pre-fix-baseline' | tee -a css-fidelity/case-results.log
+          echo 'CASE=tests/pages-repeating-gradient-boundary.mjs candidate-comparison' | tee -a css-fidelity/case-results.log
+          GRADIENT_MODE=candidate node tests/pages-repeating-gradient-boundary.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'REPEATING_GRADIENT_MATCHED_VALID_ZERO' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/pages-repeating-gradient-boundary.mjs candidate-comparison' | tee -a css-fidelity/case-results.log
       - name: Measure font shorthand production paths
         shell: bash
         env:

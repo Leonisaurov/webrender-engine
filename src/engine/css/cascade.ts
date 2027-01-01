@@ -18,6 +18,7 @@ import { environmentFunctions } from './environment';
 import { parseFontShorthand } from './font-shorthand';
 import { computedFontStretchValue } from './resolved-font-values';
 import { parseTextIndentValue, serializeTextIndentValue } from './text-indent';
+import { acceptsTextAlignment, resolveMatchParentAlignment } from './text-alignment';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
@@ -266,7 +267,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     case 'text-align': {
       const normalized = s.toLowerCase();
       if (normalized === 'justify-all') out.push(['text-align', 'justify-all'], ['text-align-last', 'justify']);
-      else if (normalized === 'match-parent') out.push(['text-align', 'match-parent']);
+      else if (normalized === 'match-parent') out.push(['text-align', 'match-parent'], ['text-align-last', 'match-parent']);
       else out.push(['text-align', value], ['text-align-last', 'auto']);
       break;
     }
@@ -1549,6 +1550,7 @@ export class StyleEngine {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
         hasVariableReference: findVarFunction(d.value, 0) !== null,
+        sourceProp: d.prop, sourceValue: value,
         scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
@@ -1591,6 +1593,7 @@ export class StyleEngine {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
         hasVariableReference: findVarFunction(d.value, 0) !== null,
+        sourceProp: d.prop, sourceValue: value,
         scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
@@ -1641,10 +1644,15 @@ export class StyleEngine {
       } else if (!CSS_WIDE_KEYWORDS.has(value)) {
         if (prop === 'font-stretch' && item.hasVariableReference && computedFontStretchValue(value) === null) {
           value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? 'normal';
+        } else if ((prop === 'text-align' || prop === 'text-align-last') && item.hasVariableReference &&
+            ((item.sourceProp === 'text-align' && !acceptsTextAlignment('text-align', item.sourceValue ?? '')) ||
+             (item.sourceProp === 'text-align-last' && !acceptsTextAlignment('text-align-last', item.sourceValue ?? '')))) {
+          value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '';
         } else if (prop === 'text-indent' && item.hasVariableReference && parseTextIndentValue(value) === null) {
           value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '0px';
         } else {
-          value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
+          value = this.computeValue(prop, value, resolveCtx, computed, parentStyle, false,
+            el === el.ownerDocument?.documentElement);
         }
         if (item.hasVariableReference &&
             (prop === 'color' || prop.endsWith('color')) &&
@@ -1787,7 +1795,7 @@ export class StyleEngine {
 
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>,
-    parentStyle: ComputedStyle | null, gapListEntry = false): string {
+    parentStyle: ComputedStyle | null, gapListEntry = false, isRoot = false): string {
     if (prop === 'font-stretch') return computedFontStretchValue(value) ?? value;
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (!gapListEntry && isGapRuleProperty(prop)) {
@@ -1811,8 +1819,8 @@ export class StyleEngine {
     }
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
     if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';
-    if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {
-      return parentStyle?.get('direction') === 'rtl' ? 'right' : 'left';
+    if (prop === 'text-align' || prop === 'text-align-last') {
+      return resolveMatchParentAlignment(value, parentStyle?.get(prop), parentStyle?.get('direction'), isRoot);
     }
     if (prop === 'text-indent') {
       const parsed = parseTextIndentValue(value);
@@ -2444,6 +2452,8 @@ interface CascadeCandidate {
   inlineOrder: number;
   layerIndex: number | null;
   hasVariableReference?: boolean;
+  sourceProp?: string;
+  sourceValue?: string;
   scopeProximity?: number;
   sheetUrl?: string | null;
 }
