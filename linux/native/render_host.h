@@ -19,12 +19,13 @@
 #define MAX_COMMANDS 10000u
 
 typedef struct ReplayMemo ReplayMemo;
+typedef struct NativePrefixState NativePrefixState;
 typedef struct {
     JSRuntime *rt; JSContext *ctx; gint64 deadline; unsigned calls, requested;
     cairo_surface_t *surface;
     GMainLoop *loop; gboolean drawn,hard_refresh;
     GHashTable *images; gpointer browser; gint *cancel_epoch; gint epoch;
-    uint64_t blur_work_remaining; ReplayMemo *replay_memo;
+    uint64_t blur_work_remaining; ReplayMemo *replay_memo;NativePrefixState *prefix;
 } Host;
 
 static int interrupted(JSContext *ctx, void *opaque) {
@@ -218,6 +219,7 @@ static gboolean transform(cairo_t*cr,JsonObject*o){
 #include "image_blur.h"
 #include "image_mask.h"
 #include "image_memo.h"
+#include "image_prefix_snapshot.h"
 static gboolean replay_level(cairo_t*,JsonArray*,Host*,unsigned,unsigned*,uint64_t*);
 static gboolean matrix_field(JsonObject*o,const char*name,cairo_matrix_t*m){
     JsonNode*n=json_object_get_member(o,name);if(!n||!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
@@ -271,6 +273,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
     *commands-=ncommands;
     unsigned depth=0;
     for(guint i=0;i<json_array_get_length(a);i++){
+        if(level==0&&host->prefix)host->prefix->index=i;
         JsonNode*n=json_array_get_element(a,i);if(!JSON_NODE_HOLDS_OBJECT(n)){fprintf(stderr,"Replay non-object at level=%u index=%u\n",level,i);return FALSE;}
         JsonObject*o=json_node_get_object(n);const char*op=str(o,"op","");
         if(!strcmp(op,"save")){if(++depth>128){fprintf(stderr,"Replay save overflow level=%u index=%u\n",level,i);return FALSE;}cairo_save(cr);continue;}
@@ -316,8 +319,9 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                     if(cw>=1&&ch>=1&&cw<=2048&&ch<=2048&&floor(cw)==cw&&floor(ch)==ch)area=(uint64_t)cw*(uint64_t)ch;
                     if(!area||level>=6)ok=FALSE;
                     else{
-                        ReplayMemo*m=host->replay_memo;RasterMemoEntry*e=memo_source(m,child,(int)cw,(int)ch);
-                        owned=memo_take(m,e,level,commands,&ok);
+                        owned=prefix_copy(host->prefix,cr,child,o,level,commands,pixels);
+                        ReplayMemo*m=host->replay_memo;RasterMemoEntry*e=NULL;
+                        if(!owned){e=memo_source(m,child,(int)cw,(int)ch);owned=memo_take(m,e,level,commands,&ok);}
                         if(owned)img=owned;
                         else if(ok&&area<=*pixels){
                             *pixels-=area;unsigned before=*commands;
@@ -348,7 +352,9 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
 static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){
     unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;host->blur_work_remaining=16u*1024u*1024u;
     ReplayMemo memo={0};memo_prepare(&memo,a);host->replay_memo=&memo;
-    gboolean ok=replay_level(cr,a,host,0,&commands,&pixels);host->replay_memo=NULL;
+    NativePrefixState prefix={0};if(prefix_clear_start(a,cr,memo.entries!=NULL)){prefix.root=a;prefix.target=cairo_get_target(cr);host->prefix=&prefix;}
+    gboolean ok=replay_level(cr,a,host,0,&commands,&pixels);host->replay_memo=NULL;host->prefix=NULL;
+    if(g_getenv("AURORA_NATIVE_REPLAY_DIAGNOSTICS"))fprintf(stderr,"NATIVE_PREFIX_PROOF hits=%u logical=%u avoidedSourcePixels=%llu\n",prefix.hits,prefix.logical,(unsigned long long)prefix.avoided_pixels);
     if(g_getenv("AURORA_NATIVE_REPLAY_DIAGNOSTICS"))fprintf(stderr,"NATIVE_REPLAY_MEMO hits=%u savedPixels=%llu peakRetainedPixels=%llu evictions=%u logicalCharged=%u pixelsRemaining=%llu blurWorkRemaining=%llu success=%d\n",memo.hits,(unsigned long long)memo.saved_pixels,(unsigned long long)memo.peak,memo.evictions,memo.logical_charged,(unsigned long long)pixels,(unsigned long long)host->blur_work_remaining,ok);
     if(memo.entries)g_hash_table_unref(memo.entries);return ok;
 }
