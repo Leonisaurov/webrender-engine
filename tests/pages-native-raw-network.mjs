@@ -9,6 +9,7 @@ const root=resolve('dist');
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.lua':'text/plain','.woff2':'font/woff2','.png':'image/png'};
 let posts=0, slowStarted=0, slowClosed=0, denied=0;
 const methodRequests=[];
+const cacheProbeStats={};
 const route='/webrender-engine/';
 const server=createServer(async(req,res)=>{
   try{
@@ -46,6 +47,15 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'application/json'});res.end('{"answer":42}');return;
     }
     if(pathname===route+'async-fixture/missing'){res.writeHead(404,{'Content-Type':'text/plain'});res.end('missing');return;}
+    // These independent host-browser controls intentionally withhold response
+    // headers to expose any native same-cache-key coalescing.
+    if(pathname===route+'coalescing-probe/slow'){
+      const key=new URL(req.url,'http://localhost').searchParams.get('scenario')||'unknown';
+      const stats=cacheProbeStats[key]??={started:0,closed:0};
+      stats.started++;
+      const timer=setTimeout(()=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('late');},10000);
+      res.on('close',()=>{clearTimeout(timer);if(!res.writableEnded)stats.closed++;});return;
+    }
     if(pathname===route+'async-fixture/slow'){
       slowStarted++; const timer=setTimeout(()=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('late');},10000);
       res.on('close',()=>{clearTimeout(timer);if(!res.writableEnded)slowClosed++;});return;
@@ -179,11 +189,63 @@ end)`,'lua');
  assert.equal(denied,0,'redirect never reaches denied endpoint');
  assert.deepEqual((await logs()).filter(x=>x.level==='error'),[]);
  console.log('RAW_FETCH_CAP_AND_POLICY_OK');
+ // Native Chromium is the transport for Lua fetch. Distinct retry/cancel
+ // sockets require distinct cache identities; test the same URL separately
+ // rather than inferring two sockets from two logical request invocations.
+ const waitProbe=async(scenario,field,minimum)=>{
+  for(let i=0;i<150&&(cacheProbeStats[scenario]?.[field]??0)<minimum;i++)await new Promise(r=>setTimeout(r,20));
+  assert.ok((cacheProbeStats[scenario]?.[field]??0)>=minimum,scenario+' '+field+' admission/close bound');
+ };
+ const nativeProbe=async(scenario,unique)=>{
+  await page.evaluate(({base,scenario,unique})=>{
+   const controllers=[new AbortController(),new AbortController()];window.__nativeProbeControllers=controllers;
+   window.__nativeProbeCalls=controllers.map((controller,i)=>fetch(base+'coalescing-probe/slow?scenario='+scenario+(unique?'&id='+i:''),{method:'GET',mode:'cors',credentials:'omit',redirect:'error',signal:controller.signal}).catch(()=>null));
+  },{base,scenario,unique});
+  await waitProbe(scenario,'started',unique?2:1);
+  await new Promise(r=>setTimeout(r,400)); // sample while both response headers are deliberately held
+  const started=cacheProbeStats[scenario].started;
+  await page.evaluate(()=>{window.__nativeProbeControllers.forEach(c=>c.abort());});
+  await waitProbe(scenario,'closed',started);
+  return {started,closed:cacheProbeStats[scenario].closed};
+ };
+ const sameNative=await nativeProbe('native-same',false);
+ const distinctNative=await nativeProbe('native-distinct',true);
+ assert.equal(distinctNative.started,2);assert.equal(distinctNative.closed,2);
+ // Instrument only the host invocation boundary; delegate using original
+ // native fetch and preserve the request URL/options/signal without alteration.
+ await page.evaluate(()=>{
+  window.__luaProbeCalls=[];
+  const original=window.fetch;
+  window.fetch=function(input,init){
+   const url=typeof input==='string'?input:input?.url??String(input);
+   if(url.includes('/coalescing-probe/slow?scenario=lua-same'))window.__luaProbeCalls.push({url,method:init?.method,signal:!!init?.signal});
+   return original.call(this,input,init);
+  };
+ });
+ await load(`local a=XMLHttpRequest.new();local b=XMLHttpRequest.new()
+ a:open("GET","coalescing-probe/slow?scenario=lua-same")
+ b:open("GET","coalescing-probe/slow?scenario=lua-same")
+ a.onabort=function() print("RAW:coalesce a") end;b.onabort=function() print("RAW:coalesce b") end
+ a.onload=function() error("coalescing probe a loaded") end;b.onload=function() error("coalescing probe b loaded") end
+ a:send();b:send()
+ function __rawAbortPair() a:abort();b:abort() end`,'lua');
+ await page.waitForFunction(()=>window.__luaProbeCalls.length===2,null,{timeout:3000});
+ await waitProbe('lua-same','started',1);
+ await new Promise(r=>setTimeout(r,400));
+ const luaStarted=cacheProbeStats['lua-same'].started;
+ const logicalCalls=await page.evaluate(()=>window.__luaProbeCalls);
+ assert.equal(logicalCalls.length,2);assert.ok(logicalCalls.every(c=>c.method==='GET'&&c.signal));assert.equal(logicalCalls[0].url,logicalCalls[1].url);
+ assert.equal(await page.evaluate(()=>window.__ENGINE__.luaRuntime.execute('__rawAbortPair()', '<raw-coalescing-test>')),true);
+ await until('RAW:coalesce a');await until('RAW:coalesce b');await waitProbe('lua-same','closed',luaStarted);
+ const coalescing={nativeSame:sameNative,nativeDistinct:distinctNative,luaSame:{logicalCalls,started:luaStarted,closed:cacheProbeStats['lua-same'].closed}};
+ console.log('RAW_HOST_CACHE_IDENTITY_CONTROL',JSON.stringify(coalescing));
+ if(luaStarted<2)assert.equal(sameNative.started,1,'same-URL single-socket behavior must be reproduced in native transport, not attributed to Lua silently');
+
  const timeoutStartedAt=Date.now();
  await load(`local n=0
  local x=XMLHttpRequest.new()
  x:addEventListener("readystatechange",function() n=n+1;print("RAW:once:"..x.readyState) end,{once=true})
- x:open("GET","async-fixture/slow")
+ x:open("GET","async-fixture/slow?probe=abort")
  x.onabort=function() assert(x.readyState==4 and x.status==0);print("RAW:abort") end
  x.onload=function() error("aborted XHR loaded") end
  x.onloadend=function() print("RAW:abort end") end
@@ -191,7 +253,7 @@ end)`,'lua');
  function __rawAbortNow() x:abort();assert(x.readyState==0 and n==1) end
  local fast=XMLHttpRequest.new();fast:open("GET","raw-fixture/bytes")
  fast.onload=function() print("RAW:fast") end;fast:send()
- local timed=XMLHttpRequest.new();timed:open("GET","async-fixture/slow");timed.timeout=5000
+ local timed=XMLHttpRequest.new();timed:open("GET","async-fixture/slow?probe=timeout");timed.timeout=5000
  timed.ontimeout=function() assert(timed.readyState==4 and timed.status==0);print("RAW:timeout") end
  timed.onload=function() error("timed out XHR loaded") end
  timed.onloadend=function() print("RAW:timeout end") end;timed:send()
