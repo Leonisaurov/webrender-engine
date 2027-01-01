@@ -121,7 +121,7 @@ try {
     engine.computeAllStyles();
   });
   const aurora = await auroraPage.evaluate(script => {
-    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return eval(${JSON.stringify(script)})}catch(error){return {__guestError:String(error)}}})())`);
+    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${script})}catch(error){return {__guestError:String(error)}}})())`);
     if (typeof result !== 'string') {
       const probe = window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify({guest:true})');
       const evalProbe = window.__ENGINE__.scriptRuntime.evalScript("JSON.stringify((()=>{try{return eval('1+1')}catch(error){return String(error)}})())");
