@@ -1,0 +1,27 @@
+name: Original flex pull-tab composition probe
+on:
+  push:
+    branches: [preview/original-pull-tab-composition-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-original-pull-tab-composition.mjs artifacts/original-pull-tab
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: original-pull-tab-composition
+          path: artifacts/original-pull-tab
