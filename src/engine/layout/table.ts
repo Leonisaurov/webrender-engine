@@ -151,6 +151,8 @@ export function createTableLayout(engine: LayoutEngine) {
             textOwner.childNodes = [child];
             textOwner._elChildren = null;
             textOwner._computedStyle = anonymousStyle(textOwner, parentStyle, 'inline');
+            (textOwner as any)._isAnonymousText = true;
+            (textOwner as any)._owner = container;
             nodes.push(textOwner);
           }
           continue;
