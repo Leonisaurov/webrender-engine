@@ -312,7 +312,9 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                     double cw=num(o,"canvasWidth",0),ch=num(o,"canvasHeight",0);
                     uint64_t area=0;
                     if(cw>=1&&ch>=1&&cw<=2048&&ch<=2048&&floor(cw)==cw&&floor(ch)==ch)area=(uint64_t)cw*(uint64_t)ch;
-                    if(!area||area>*pixels||level>=6)ok=FALSE;
+                    if(!area||area>*pixels||level>=6){
+                        fprintf(stderr,"Native nested image admission refused level=%u area=%llu pixelsRemaining=%llu depthBudget=%d\n",level,(unsigned long long)area,(unsigned long long)*pixels,level>=6);ok=FALSE;
+                    }
                     else{*pixels-=area;owned=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)cw,(int)ch);
                         cairo_t*offscreen=cairo_create(owned);ok=replay_level(offscreen,json_node_get_array(child),host,level+1,commands,pixels)&&cairo_surface_status(owned)==CAIRO_STATUS_SUCCESS;
                         cairo_destroy(offscreen);if(ok)img=owned;}

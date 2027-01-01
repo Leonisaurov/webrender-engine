@@ -35,11 +35,11 @@ const invoke=async(bin,fixture,png,w,h)=>{
  let stdout='',stderr='',peakPssKiB=0,samples=0;
  const p=spawn(bin,[fixture,png,String(w),String(h)],{encoding:'utf8'});
  p.stdout.on('data',v=>stdout+=String(v));p.stderr.on('data',v=>stderr+=String(v));
- const sample=()=>{try{const line=fs.readFileSync('/proc/'+p.pid+'/smaps_rollup','utf8').match(/^Pss:\\s+(\\d+) kB$/m);if(line){peakPssKiB=Math.max(peakPssKiB,Number(line[1]));samples++;}}catch{}};
+ const sample=()=>{try{const line=fs.readFileSync('/proc/'+p.pid+'/smaps_rollup','utf8').match(/^Pss:\s+(\d+) kB$/m);if(line){peakPssKiB=Math.max(peakPssKiB,Number(line[1]));samples++;}}catch{}};
  const timer=setInterval(sample,5),killer=setTimeout(()=>p.kill('SIGKILL'),25000);
  const result=await new Promise((resolve,reject)=>{p.on('error',reject);p.on('close',(status,signal)=>resolve({status,signal}));});
  clearInterval(timer);clearTimeout(killer);sample();
- const metricsLine=stdout.split('\\n').find(s=>s.startsWith('NATIVE_REPLAY_METRICS '));
+ const metricsLine=stdout.split(/\r?\n/).find(s=>s.startsWith('NATIVE_REPLAY_METRICS '));
  return {...result,stdout,stderr,peakPssKiB,samples,metrics:metricsLine?JSON.parse(metricsLine.slice('NATIVE_REPLAY_METRICS '.length)):null};
 };
 const report={scenes:[],refusals:[]};const browser=await pw.chromium.launch();

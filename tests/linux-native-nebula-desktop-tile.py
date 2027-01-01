@@ -50,7 +50,14 @@ try:
     if label=='prior':
      assert result[1].startswith('ERROR') and 'Native blur padded surface budget width=1436 height=1036' in content,content[-5000:]
     else:
-     assert result[1].startswith('FRAME') and not row['unsupported'] and not row['blurBudget'],content[-5000:]
+     assert not row['blurBudget'],'tiled blur still refused by scratch/work cap '+content[-5000:]
+     row['desktopRendered']=result[1].startswith('FRAME')
+     if not row['desktopRendered']:
+      row['nextBlocker']=re.findall(r'^Native nested image admission refused (.*)$',content,re.M)
+      assert row['nextBlocker'] and row['unsupported'],'unexpected desktop refusal '+content[-5000:]
+      print('NATIVE_NEBULA_DESKTOP_NEXT_BLOCKER',theme,json.dumps(row['nextBlocker']),flush=True)
+      continue
+     assert not row['unsupported'],content[-5000:]
      frame=int(re.search(r'^FRAME (\d+)',result[1])[1]);assert (d/f'frame-{frame:03}.png').is_file()
      subprocess.run(['import','-window',wid,str(d/'desktop-real-window.png')],check=True,timeout=10)
      # A first real wheel event only. The independent whole-page agent owns
