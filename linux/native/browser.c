@@ -31,7 +31,7 @@ struct App {
 struct Shell {
     GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*side_button;
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater;
-    const char*bundle,*evidence; guint next_tab,sidebar_probe_source,chrome_probe_source,chrome_hide_source,sidebar_hide_source; gboolean closing,sidebar_pinned,sidebar_right,immersive,chrome_revealed;
+    const char*bundle,*evidence; guint next_tab,sidebar_probe_source,chrome_probe_source,chrome_hide_source,sidebar_hide_source,chrome_probe_attempts,sidebar_probe_attempts; gboolean closing,sidebar_pinned,sidebar_right,immersive,chrome_revealed;
 };
 #define MAX_OPEN_TABS 8
 static App*app_ref(App*a){g_atomic_int_inc(&a->refs);return a;}
@@ -642,10 +642,14 @@ static void style_chrome(void){
 
 /* Evidence coordinates come from the live GTK widget hierarchy, not the
  * authored layout's assumed row or header heights. */
+
 static gboolean shell_probe_sidebar(gpointer opaque){
-    Shell*s=opaque;s->sidebar_probe_source=0;
-    if(s->closing||!gtk_revealer_get_reveal_child(GTK_REVEALER(s->sidebar)))return G_SOURCE_REMOVE;
-    graphene_rect_t r;for(guint i=0;i<s->tabs->len;i++){App*a=g_ptr_array_index(s->tabs,i);
+    Shell*s=opaque;
+    if(s->closing||!gtk_revealer_get_reveal_child(GTK_REVEALER(s->sidebar))){s->sidebar_probe_source=0;return G_SOURCE_REMOVE;}
+    graphene_rect_t r;gboolean ready=gtk_revealer_get_child_revealed(GTK_REVEALER(s->sidebar))&&gtk_widget_get_mapped(s->side_button)&&gtk_widget_compute_bounds(s->side_button,s->window,&r)&&r.origin.x>=0&&r.origin.y>=0;
+    if(!ready){if(++s->sidebar_probe_attempts<40)return G_SOURCE_CONTINUE;s->sidebar_probe_source=0;g_printerr("SIDEBAR_PROBE_TIMEOUT\n");return G_SOURCE_REMOVE;}
+    s->sidebar_probe_source=0;
+    for(guint i=0;i<s->tabs->len;i++){App*a=g_ptr_array_index(s->tabs,i);
         if(gtk_widget_get_mapped(a->tab_open)&&gtk_widget_compute_bounds(a->tab_open,s->window,&r))
             g_print("TAB_OPEN_BOUNDS id=%u %d %d %d %d\n",a->tab_id,(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);}
     if(gtk_widget_get_mapped(s->side_button)&&gtk_widget_compute_bounds(s->side_button,s->window,&r))
@@ -657,7 +661,7 @@ static void shell_show_sidebar(Shell*s,gboolean show){
     if(show&&s->active)gtk_widget_set_margin_top(s->sidebar,s->chrome_revealed?56:8);
     gtk_widget_set_can_target(s->sidebar,show);gtk_revealer_set_reveal_child(GTK_REVEALER(s->sidebar),show);
     if(changed&&s->evidence){g_print("TAB_SIDEBAR_VISIBLE %d\n",show);fflush(stdout);}
-    if(s->evidence){if(s->sidebar_probe_source){g_source_remove(s->sidebar_probe_source);s->sidebar_probe_source=0;}if(show)s->sidebar_probe_source=g_timeout_add(240,shell_probe_sidebar,s);}
+    if(s->evidence){if(s->sidebar_probe_source){g_source_remove(s->sidebar_probe_source);s->sidebar_probe_source=0;}if(show){s->sidebar_probe_attempts=0;s->sidebar_probe_source=g_timeout_add(90,shell_probe_sidebar,s);}}
 }
 static void toggle_sidebar(GtkButton*button,gpointer opaque){(void)button;Shell*s=opaque;s->sidebar_pinned=!s->sidebar_pinned;shell_show_sidebar(s,s->sidebar_pinned);}
 static void hide_sidebar(GtkButton*b,gpointer opaque){(void)b;Shell*s=opaque;s->sidebar_pinned=FALSE;shell_show_sidebar(s,FALSE);if(s->active)gtk_widget_grab_focus(s->active->area);}
@@ -668,12 +672,18 @@ static void shell_side(GtkButton*button,gpointer opaque){
     if(s->evidence){g_print("TAB_SIDEBAR side=%s\n",s->sidebar_right?"right":"left");fflush(stdout);}
 }
 
+
 static gboolean shell_probe_chrome(gpointer opaque){
-    Shell*s=opaque;s->chrome_probe_source=0;if(s->closing||!s->chrome_revealed||!s->active)return G_SOURCE_REMOVE;
-    App*a=s->active;graphene_rect_t bounds;
-    for(int i=0;i<ICON_COUNT;i++)if(a->icons[i]&&gtk_widget_get_mapped(a->icons[i])&&gtk_widget_compute_bounds(a->icons[i],a->window,&bounds))
+    Shell*s=opaque;if(s->closing||!s->chrome_revealed||!s->active){s->chrome_probe_source=0;return G_SOURCE_REMOVE;}
+    App*a=s->active;graphene_rect_t bounds;int width=gtk_widget_get_width(a->window),height=gtk_widget_get_height(a->window);
+    gboolean ready=gtk_revealer_get_child_revealed(GTK_REVEALER(a->bar));
+    for(int i=0;i<ICON_COUNT&&ready;i++)ready=a->icons[i]&&gtk_widget_get_mapped(a->icons[i])&&gtk_widget_compute_bounds(a->icons[i],a->window,&bounds)&&bounds.origin.x>=0&&bounds.origin.y>=0&&bounds.origin.x+bounds.size.width<=width&&bounds.origin.y+bounds.size.height<=height;
+    if(ready&&s->updater.button)ready=gtk_widget_get_mapped(s->updater.button)&&gtk_widget_compute_bounds(s->updater.button,a->window,&bounds)&&bounds.origin.x>=0&&bounds.origin.y>=0&&bounds.origin.x+bounds.size.width<=width&&bounds.origin.y+bounds.size.height<=height;
+    if(!ready){if(++s->chrome_probe_attempts<40)return G_SOURCE_CONTINUE;s->chrome_probe_source=0;g_printerr("CHROME_PROBE_TIMEOUT\n");return G_SOURCE_REMOVE;}
+    s->chrome_probe_source=0;
+    for(int i=0;i<ICON_COUNT;i++)if(gtk_widget_compute_bounds(a->icons[i],a->window,&bounds))
         g_print("CHROME_ICON %s %d %d %d %d\n",icon_names[i],(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
-    if(s->updater.button&&gtk_widget_get_mapped(s->updater.button)&&gtk_widget_compute_bounds(s->updater.button,a->window,&bounds))
+    if(s->updater.button&&gtk_widget_compute_bounds(s->updater.button,a->window,&bounds))
         g_print("CHROME_UPDATE_BUTTON %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
     g_print("CHROME_VIEWPORT id=%u size=%dx%d\n",a->tab_id,gtk_widget_get_width(a->area),gtk_widget_get_height(a->area));fflush(stdout);return G_SOURCE_REMOVE;
 }
@@ -684,9 +694,11 @@ static void shell_show_chrome(Shell*s,gboolean show){
     if(s->active->toast)gtk_widget_set_margin_top(s->active->toast,show?58:8);
     if(gtk_revealer_get_reveal_child(GTK_REVEALER(s->sidebar)))gtk_widget_set_margin_top(s->sidebar,show?56:8);
     if(s->evidence&&changed){g_print("CHROME_REVEALED %d\n",show);fflush(stdout);}
-    if(s->evidence){if(s->chrome_probe_source){g_source_remove(s->chrome_probe_source);s->chrome_probe_source=0;}if(show)s->chrome_probe_source=g_timeout_add(260,shell_probe_chrome,s);}
+    if(s->evidence){if(s->chrome_probe_source){g_source_remove(s->chrome_probe_source);s->chrome_probe_source=0;}if(show){s->chrome_probe_attempts=0;s->chrome_probe_source=g_timeout_add(90,shell_probe_chrome,s);}}
 }
-static void shell_update_reveal(gpointer opaque){shell_show_chrome(opaque,TRUE);}
+static void shell_update_reveal(gpointer opaque){Shell*s=opaque;if(!s->active)return;
+    gtk_revealer_set_transition_duration(GTK_REVEALER(s->active->bar),0);shell_show_chrome(s,TRUE);gtk_revealer_set_transition_duration(GTK_REVEALER(s->active->bar),180);
+}
 static void shell_set_immersive(Shell*s,gboolean enabled){
     s->immersive=enabled;if(enabled)gtk_window_fullscreen(GTK_WINDOW(s->window));else gtk_window_unfullscreen(GTK_WINDOW(s->window));
     s->sidebar_pinned=FALSE;shell_show_sidebar(s,FALSE);shell_show_chrome(s,FALSE);
@@ -781,7 +793,7 @@ static void shell_new_tab(Shell*s,const char*initial){
     g_signal_connect(minimize,"clicked",G_CALLBACK(shell_minimize),s);g_signal_connect(maximize,"clicked",G_CALLBACK(shell_maximize),s);g_signal_connect(close_window,"clicked",G_CALLBACK(shell_close_window),s);
     gtk_box_append(GTK_BOX(bar),minimize);gtk_box_append(GTK_BOX(bar),maximize);gtk_box_append(GTK_BOX(bar),close_window);
     GtkWidget*handle=gtk_window_handle_new();gtk_window_handle_set_child(GTK_WINDOW_HANDLE(handle),bar);
-    a->bar=gtk_revealer_new();gtk_revealer_set_transition_duration(GTK_REVEALER(a->bar),180);gtk_revealer_set_transition_type(GTK_REVEALER(a->bar),GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);gtk_revealer_set_child(GTK_REVEALER(a->bar),handle);
+    a->bar=gtk_revealer_new();gtk_revealer_set_transition_duration(GTK_REVEALER(a->bar),180);gtk_revealer_set_transition_type(GTK_REVEALER(a->bar),GTK_REVEALER_TRANSITION_TYPE_CROSSFADE);gtk_revealer_set_child(GTK_REVEALER(a->bar),handle);
     gtk_widget_set_halign(a->bar,GTK_ALIGN_FILL);gtk_widget_set_valign(a->bar,GTK_ALIGN_START);gtk_widget_set_margin_start(a->bar,8);gtk_widget_set_margin_end(a->bar,8);gtk_widget_set_margin_top(a->bar,7);
     a->area=gtk_drawing_area_new();gtk_widget_set_hexpand(a->area,TRUE);gtk_widget_set_vexpand(a->area,TRUE);gtk_widget_set_focusable(a->area,TRUE);
     GtkEventController*focus=gtk_event_controller_focus_new();g_signal_connect(focus,"enter",G_CALLBACK(page_focus_enter),a);g_signal_connect(focus,"leave",G_CALLBACK(page_focus_leave),a);gtk_widget_add_controller(a->area,focus);
