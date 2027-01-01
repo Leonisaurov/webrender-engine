@@ -1,7 +1,7 @@
 name: Existing CSS background position visual characterization
 on:
   push:
-    branches: [preview/css-background-position-legacy-baseline, preview/css-background-integration]
+    branches: [preview/css-background-position-legacy-baseline, preview/css-background-integration, preview/css-js1c-cumulative-qualification]
 permissions:
   contents: read
 jobs:
