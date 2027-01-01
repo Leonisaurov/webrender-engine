@@ -44,3 +44,19 @@ if(AURORA_BUILD_UPDATE_TEST)
   target_compile_options(aurora-browser-update-test-next PRIVATE -Wall -Wextra -Werror=return-type)
   target_compile_definitions(aurora-browser-update-test-next PRIVATE AURORA_SOURCE_SHA="${AURORA_SOURCE_SHA}" AURORA_UPDATE_TESTING=1 AURORA_TEST_NEXT_VERSION=1)
 endif()
+
+# Diagnostic-only: compile authenticated build output with the same qjs target.
+set(AURORA_EMBEDDED_ENGINE "" CACHE FILEPATH "Exact build-generated engine JS (diagnostic only)")
+if(AURORA_EMBEDDED_ENGINE)
+  add_executable(aurora-compile-bundle compile_bundle.c)
+  target_link_libraries(aurora-compile-bundle PRIVATE qjs PkgConfig::HOST m)
+  target_include_directories(aurora-compile-bundle PRIVATE "${QUICKJS_NG_SOURCE_DIR}")
+  set(embedded_header "${CMAKE_CURRENT_BINARY_DIR}/embedded_bundle.h")
+  add_custom_command(OUTPUT "${embedded_header}"
+    COMMAND aurora-compile-bundle "${AURORA_EMBEDDED_ENGINE}" "${embedded_header}"
+    DEPENDS aurora-compile-bundle "${AURORA_EMBEDDED_ENGINE}"
+    VERBATIM)
+  target_sources(aurora-browser PRIVATE "${embedded_header}")
+  target_include_directories(aurora-browser PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(aurora-browser PRIVATE AURORA_EMBEDDED_BUNDLE=1)
+endif()

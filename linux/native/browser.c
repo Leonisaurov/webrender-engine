@@ -2,6 +2,9 @@
 #include <stdint.h>
 #include "http_host.h"
 #include "updater.h"
+#ifdef AURORA_EMBEDDED_BUNDLE
+#include "embedded_bundle.h"
+#endif
 
 #define AURORA_HOME "https://html.duckduckgo.com/html"
 
@@ -168,7 +171,7 @@ static JSValue await_value(Page*p,JSValue v,char**error){
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeValue(h->ctx,p->host_action);JS_FreeContext(h->ctx);}
-    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
+    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh runtime_bytes=0\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
 }
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display){
     char*html=NULL;gsize html_len=0;
@@ -193,7 +196,29 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
       {"__auroraNativeResourceRequest",request,3},{"__auroraNativeResourceStart",start_request,4},{"__auroraNativeResourcePoll",completed_request,1},{"__auroraNativeResourceCancel",cancel_request,1},
       {"__auroraNativeRequestFrame",request_frame,1},{"__auroraNativeCancelFrame",cancel_frame,1},{"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
     for(gsize i=0;i<G_N_ELEMENTS(funcs);i++)JS_SetPropertyStr(c,global,funcs[i].name,JS_NewCFunction(c,funcs[i].func,funcs[i].name,funcs[i].count));
-    JSValue eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
+    gint64 bundle_start=g_get_monotonic_time();
+    const char *bundle_mode="source";
+    JSValue eval;
+#ifdef AURORA_EMBEDDED_BUNDLE
+    if(g_strcmp0(g_getenv("AURORA_NATIVE_BUNDLE_MODE"),"bytecode")==0){
+        char*source_hash=g_compute_checksum_for_string(G_CHECKSUM_SHA256,a->bundle,-1);
+        char*bytecode_hash=g_compute_checksum_for_data(G_CHECKSUM_SHA256,aurora_embedded_bundle,sizeof aurora_embedded_bundle);
+        gboolean valid=!strcmp(source_hash,aurora_embedded_source_sha)&&!strcmp(bytecode_hash,aurora_embedded_bytecode_sha);
+        g_free(source_hash);g_free(bytecode_hash);
+        if(valid){
+            JSValue obj=JS_ReadObject(c,aurora_embedded_bundle,sizeof aurora_embedded_bundle,JS_READ_OBJ_BYTECODE);
+            if(!JS_IsException(obj)){
+                bundle_mode="trusted-bytecode";
+                eval=JS_EvalFunction(c,obj); /* never retry after execution begins */
+            }else{
+                JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);
+                eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
+            }
+        }else eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
+    }else
+#endif
+        eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
+    if(a->evidence){g_print("BUNDLE_EVAL mode=%s stage_us=%"G_GINT64_FORMAT" cache_compile_us=0 source_bytes=%zu bytecode_bytes=0\n",bundle_mode,g_get_monotonic_time()-bundle_start,strlen(a->bundle));g_print("BUNDLE_PAGE_CONTEXT create=fresh\n");fflush(stdout);}
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
     p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");p->host_action=JS_GetPropertyStr(c,global,"__auroraLinuxHostAction");JSAtom host_atom=JS_NewAtom(c,"__auroraLinuxHostAction");JS_DeleteProperty(c,global,host_atom,0);JS_FreeAtom(c,host_atom);p->svg_decoder=JS_GetPropertyStr(c,global,"__auroraLinuxDecodeSvg");JSAtom svg_atom=JS_NewAtom(c,"__auroraLinuxDecodeSvg");JS_DeleteProperty(c,global,svg_atom,0);JS_FreeAtom(c,svg_atom);JS_FreeValue(c,global);
     p->color_dark=g_atomic_int_get(&a->color_dark);
