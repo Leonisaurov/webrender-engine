@@ -41,7 +41,7 @@ try{
  for(const id of ['font','line-height','position','sizing','box','control']){
   console.log('CSS_LAB_VISUAL_SECTION',id);
   await page.send('Page.bringToFront');
-  const image=await page.evaluate(id=>{const e=window.cssLabEngine;e.flushLayout();const box=e.document.getElementById(id)._primaryBox;e.rootScroll.y=Math.max(0,box.y-8);e.paint();return e.canvas.toDataURL('image/png').split(',')[1]},id);
+  const image=await page.evaluate(id=>{const e=window.cssLabEngine;e.flushLayout();const box=e.document.getElementById(id)._primaryBox;e.setRootScroll(0,Math.max(0,box.y-8),{behavior:'instant'});e.paint();return e.canvas.toDataURL('image/png').split(',')[1]},id);
   const aurora=PNG.sync.read(Buffer.from(image,'base64'));
   await reference.send('Page.bringToFront');
   await reference.evaluate(id=>window.scrollTo(0,Math.max(0,document.getElementById(id).getBoundingClientRect().top+window.scrollY-8)),id);
@@ -56,7 +56,7 @@ try{
  for(const id of ['bg-positive','bg-invalid'])for(const field of ['width','height','background-color'])assert.equal(report.aurora.values[id].style[field],report.reference.values[id].style[field],id+' '+field);
  const selected={};
  for(const [id,properties] of Object.entries({
- 'font-order':['font-size','font-style','font-weight','font-family'],'font-slash':['font-size','line-height','font-family'],'font-reset':['font-variant-numeric'],'font-negative':['font-size','line-height'],'stretch-condensed':['font-stretch'],'stretch-expanded':['font-stretch'],'stretch-calc':['font-stretch'],'stretch-49':['font-stretch'],'stretch-200':['font-stretch'],'stretch-infinity':['font-stretch'],'lh-percent':['line-height'],'lh-number':['line-height'],'lh-calc':['line-height'],'lh-child':['line-height'],'calc-width':['width'],'variable-width':['width'],'invalid-width':['width'],'var-case':['width','--Size','--size'],'var-cycle':['width','--a','--b'],'var-color':['color'],'registered-parent':['--lab-length'],'registered-child':['--lab-length','width'],'registered-frac':['--lab-length','width'],'input-box':['width','height'],'margin-recovery':['margin-top'],'padding-negative':['padding-top'],'border-recovery':['border-top-width','border-top-style'],'border-image-reset':['border-image-source'],'bg-positive':['background-size'],'bg-invalid':['background-color'],...Object.fromEntries(Array.from({length:8},(_,i)=>['pos-'+i,['background-position']]))
+ 'font-order':['font-size','font-style','font-weight','font-family'],'font-slash':['font-size','line-height','font-family'],'font-reset':['font-variant-numeric'],'font-negative':['font-size','line-height'],'stretch-condensed':['font-stretch'],'stretch-expanded':['font-stretch'],'stretch-calc':['font-stretch'],'stretch-49':['font-stretch'],'stretch-200':['font-stretch'],'stretch-infinity':['font-stretch'],'lh-percent':['line-height'],'lh-number':['line-height'],'lh-calc':['line-height'],'lh-child':['line-height'],'calc-width':['width'],'variable-width':['width'],'invalid-width':['width'],'var-case':['width','--Size','--size'],'var-cycle':['width','--a','--b'],'var-color':['color'],'registered-parent':['--lab-length'],'registered-child':['--lab-length','width'],'registered-frac':['--lab-length','width'],'input-box':['width','height','box-sizing'],'input-default':['width','height','box-sizing'],'input-invalid-type':['width','height','box-sizing'],'input-text':['width','height','box-sizing'],'input-email':['width','height','box-sizing'],'input-password':['width','height','box-sizing'],'input-textarea':['width','height','box-sizing'],'input-search':['width','height','box-sizing'],'margin-recovery':['margin-top'],'padding-negative':['padding-top'],'border-recovery':['border-top-width','border-top-style'],'border-image-reset':['border-image-source'],'bg-positive':['background-size'],'bg-invalid':['background-color'],...Object.fromEntries(Array.from({length:8},(_,i)=>['pos-'+i,['background-position']]))
  })){
   const a=report.aurora.values[id],r=report.reference.values[id];selected[id]={aurora:Object.fromEntries(properties.map(p=>[p,a.style[p]])),reference:Object.fromEntries(properties.map(p=>[p,r.style[p]])),geometry:{aurora:[a.rect.width,a.rect.height],reference:[r.rect.width,r.rect.height]}};
  }
@@ -68,6 +68,14 @@ try{
   const source=(await(await fetch(base+filename)).text()).replace('</head>','<style>.lines{background:repeating-linear-gradient(0deg,#fff 0,#fff 29px,#cbd5e1 29px,#cbd5e1 30px)}</style></head>');
   let section='load';try{await e.loadDocument(source,base+filename);e.flushLayout();for(section of ['font','line-height','position']){e.rootScroll.y=Math.max(0,e.document.getElementById(section)._primaryBox.y-8);e.paint();}return {observed:false};}catch(error){return {observed:true,section,error:String(error)};}finally{e.destroy();}
  },{base,filename,size});
+ report.gradientMinimal=await page.evaluate(async({base,size})=>{
+  const cases=[];for(const height of [21,23.25,90,31,13.5,100])for(const top of [0,8,17.6]){
+   const c=document.createElement('canvas'),e=new window.__ENGINE__.constructor({canvas:c,viewport:size,dpr:1,pageScripting:{javascript:false,lua:false},showScrollbars:false});
+   const html='<html><body style="margin:0"><div style="position:absolute;left:0;top:'+top+'px;width:140px;height:'+height+'px;background:repeating-linear-gradient(0deg,#fff 0,#fff 29px,#cbd5e1 29px,#cbd5e1 30px)"></div></body></html>';
+   try{await e.loadDocument(html,base+'/gradient-minimal.html');e.flushLayout();e.paint();cases.push({height,top,observed:false});}catch(error){cases.push({height,top,observed:true,error:String(error)});}finally{e.destroy();}
+  }
+  return cases;
+ },{base,size});
  report.supportDifferences=Object.keys(report.aurora.support).filter(k=>report.aurora.support[k]!==report.reference.support[k]).map(k=>({case:k,aurora:report.aurora.support[k],reference:report.reference.support[k]}));
- console.log('CSS_LAB_MEASURE',JSON.stringify({executedCheckout:report.executedCheckout,fontControls:report.fontControls,gradientProbe:report.gradientProbe,visual:report.visual,selected:report.selected,supportDifferences:report.supportDifferences,support:{aurora:report.aurora.support,reference:report.reference.support}}));
+ console.log('CSS_LAB_MEASURE',JSON.stringify({executedCheckout:report.executedCheckout,fontControls:report.fontControls,gradientProbe:report.gradientProbe,gradientMinimal:report.gradientMinimal,visual:report.visual,selected:report.selected,supportDifferences:report.supportDifferences,support:{aurora:report.aurora.support,reference:report.reference.support}}));
 }finally{writeFileSync(out+'/measurements.json',JSON.stringify(report,null,2)+'\n');await browser.close();}
