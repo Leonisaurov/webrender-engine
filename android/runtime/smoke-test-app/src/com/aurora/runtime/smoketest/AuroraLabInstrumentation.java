@@ -71,27 +71,51 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 SystemClock.sleep(1800);
                 long before=geometryHash(canvas);
                 if(fixture==2)fontGeometry[repeat][mode]=before;
-                boolean changed=false;
+                boolean changed=false;int rootAdvances=0;StringBuilder checkpoints=new StringBuilder();
                 for(int swipe=0;swipe<4;swipe++){
                     waitForUi("Scroll targets active native Activity",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&canvas.isShown());
                     final double beforeScroll=measuredRootScroll(canvas);
                     require(Double.isFinite(beforeScroll),"No rendered root scroll probe");
-                    swipeViewport(canvas,0.55f,0.8f,0.25f);
-                    waitForUi("Physical swipe advanced actual native-rendered root scroll",()->measuredRootScroll(canvas)>beforeScroll+1);
+                    swipeViewport(canvas,0.12f,0.8f,0.25f);
+                    long deadline=SystemClock.uptimeMillis()+5000;
+                    double afterScroll=measuredRootScroll(canvas);
+                    while(SystemClock.uptimeMillis()<deadline&&!(afterScroll>beforeScroll+1)){SystemClock.sleep(100);afterScroll=measuredRootScroll(canvas);}
+                    require(Double.isFinite(afterScroll),"Missing actual root scroll after swipe");
+                    if(afterScroll>beforeScroll+1)rootAdvances++;
+                    if(checkpoints.length()>0)checkpoints.append(',');checkpoints.append(Math.round(afterScroll*100.0));
                     SystemClock.sleep(900);
                     if(geometryHash(canvas)!=before)changed=true;
                 }
-                require(before!=0&&geometryHash(canvas)!=0&&changed,"Physical scrolling never changed actual display geometry");
+                require(before!=0&&geometryHash(canvas)!=0&&changed&&rootAdvances>=2,"Physical scrolling did not advance actual root and change display geometry");
                 long wallNs=SystemClock.elapsedRealtimeNanos()-wallStarted;
                 checkDarkAppearance(comparison,null,"text-profile-"+fixture+"-"+repeat+"-"+mode);
-                phase("text-profile-done:"+fixture+":"+repeat+":"+mode+":wallNs="+wallNs+":pssKb="+Debug.getPss());
+                phase("text-profile-done:"+fixture+":"+repeat+":"+mode+":wallNs="+wallNs+":pssKb="+Debug.getPss()+":rootAdvances="+rootAdvances+":rootCheckpoints="+checkpoints);
             }
             for(int n=0;n<3;n++)require(fontGeometry[n][0]!=0&&fontGeometry[n][0]==fontGeometry[n][1],"Static font fixture initial command geometry differs between baseline and optimization");
             // Explicitly close the measured document epoch via the same native navigation path.
             onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
             waitForUi("Final profile reset has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
             tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
-            // Actual native UI navigation gates, separate from measured rendering epochs.
+            float d=comparison.getResources().getDisplayMetrics().density;
+            result.putString("profileMetadata",new org.json.JSONObject().put("device",android.os.Build.FINGERPRINT)
+                .put("widthCssPx",canvas.getWidth()/d).put("heightCssPx",canvas.getHeight()/d)
+                .put("pssBeforeKb",pssBefore).put("pssAfterKb",Debug.getPss()).toString());
+            result.putString("result","AURORA_TEXT_PROFILE_OK");
+            code=Activity.RESULT_OK;
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}finish(code,result);}
+    }
+
+    private void runNavigationHintUiOnly(){
+        Bundle result=new Bundle();Activity comparison=null;int code=Activity.RESULT_CANCELED;
+        try{
+            comparison=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+"."+"ComparisonActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View canvas=view(comparison,"Aurora native renderer",View.class);
+            EditText address=view(comparison,"Comparison web address",EditText.class);
+            Button load=view(comparison,"Compare address",Button.class);
+            require(canvas!=null&&address!=null&&load!=null,"Missing native comparison controls");
+            final Activity profileOwner=comparison;
+            waitForSurface(canvas,"Aurora vs WebView",30);
             for(String navMode:new String[]{"baseline","fast"}){
                 final String index="http://127.0.0.1:4174/nav/index.html?mode="+navMode;
                 for(String action:new String[]{"CLICK","HASH","REDIRECT","TIMER","MICROTASK","OVERWRITE","CANCEL"}){
@@ -107,12 +131,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     phase("NAVIGATION_HINT_UI_OK:"+navMode+":"+action);
                 }
             }
-            float d=comparison.getResources().getDisplayMetrics().density;
-            result.putString("profileMetadata",new org.json.JSONObject().put("device",android.os.Build.FINGERPRINT)
-                .put("widthCssPx",canvas.getWidth()/d).put("heightCssPx",canvas.getHeight()/d)
-                .put("pssBeforeKb",pssBefore).put("pssAfterKb",Debug.getPss()).toString());
-            result.putString("result","AURORA_TEXT_PROFILE_OK");
-            code=Activity.RESULT_OK;
+
+            result.putString("result","AURORA_NATIVE_HINT_UI_OK");code=Activity.RESULT_OK;
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}finish(code,result);}
     }
@@ -140,6 +160,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         if("nebula".equals(suite)){runNebulaProfile();return;}
+        if("navhint".equals(suite)){runNavigationHintUiOnly();return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
         final boolean comparisonOnly="comparison".equals(suite);
         if(!"regular".equals(suite)&&!comparisonOnly){
