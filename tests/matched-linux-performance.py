@@ -120,6 +120,11 @@ try:
         with tempfile.TemporaryDirectory(prefix='aurora-chrome-calibrate-') as td:
             temp=Path(td);url,k=next_url('flex-48');p,log,t=start('chromium',url,temp)
             try:_,_,size=wait_image(p,k,t,require_size=False)
+            except:
+                screen().save(output/'calibration-screen.png');shutil.copy(temp/'process.log',output/'calibration.log')
+                print('CALIBRATION_EXPECTED_COLORS',colors(k),'found',*[locate(screen(),c) for c in colors(k)],flush=True)
+                print('CALIBRATION_WINDOW_LIST',xd('search','--onlyvisible','--name','.*'),flush=True)
+                raise
             finally:stop(p,log)
             if size==(W,H):break
             chrome_size[0]+=W-size[0];chrome_size[1]+=H-size[1]
