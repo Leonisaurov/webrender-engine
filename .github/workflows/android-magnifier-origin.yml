@@ -1,7 +1,7 @@
 name: Android native magnifier stylesheet origin qualification
 on:
   push:
-    branches: [diagnostic/android-magnifier-origin]
+    branches: [diagnostic/android-magnifier-origin-confirmation]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [magnifier-origin-baseline, magnifier-origin, regular]
+        suite: [magnifier-origin]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 

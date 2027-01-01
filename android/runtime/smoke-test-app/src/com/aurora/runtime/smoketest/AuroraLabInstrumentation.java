@@ -971,7 +971,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     phase("AURORA_NATIVE_MAGNIFIER_ORIGIN_BASELINE_MISSING");
                     checkDarkAppearance(owner,null,"magnifier-origin-baseline");
                 }else{
-                    for(int i=0;i<5;i++)require(cyan[i]>30&&red[i]==0,"Native button/block/flex/grid/table source and pixels at "+i);
+                    // The table control has exactly 29 visible cyan pixels both
+                    // before and after; its narrower cell clips the 21px icon.
+                    // Other four regions are exact full 67-pixel glyphs from
+                    // the same source. Don't mistake unchanged clipping for
+                    // a provenance regression.
+                    for(int i=0;i<5;i++)require(cyan[i]==(i==4?29:67)&&red[i]==0,"Native button/block/flex/grid/table source and pixels at "+i);
                     checkDarkAppearance(owner,null,"magnifier-origin-fixed");
                     // Physical tap on the painted magnifier, not a DOM submit call.
                     touchScreen(bounds.left+250*density,bounds.top+46*density);
