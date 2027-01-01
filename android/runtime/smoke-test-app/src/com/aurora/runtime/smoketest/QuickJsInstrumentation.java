@@ -80,7 +80,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
     public void onStart() {
         super.onStart();
         phase("start");
-        if (instrumentationArguments.getBoolean("js1dBenchmarkOnly", false)) {
+        // `am instrument -e` stores shell-provided arguments as strings. Reading
+        // this trusted qualification switch only with getBoolean silently
+        // selected the aggregate suite for every paired block.
+        boolean pairedBenchmarkOnly = instrumentationArguments.getBoolean("js1dBenchmarkOnly", false)
+                || Boolean.parseBoolean(instrumentationArguments.getString("js1dBenchmarkOnly", "false"));
+        if (pairedBenchmarkOnly) {
+            phase("js1d-paired-route-" + instrumentationArguments.getString("js1dRoute", "missing"));
             runJs1dPairedNativeBenchmark();
             return;
         }
