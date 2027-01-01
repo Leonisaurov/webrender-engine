@@ -32,14 +32,14 @@ public final class PortablePageLoaderMediaInstrumentation extends Instrumentatio
     private View lookup(String d)throws Exception{return (View)ui(()->find(activity.getWindow().getDecorView(),d));}
     private void pointer(View v,float x,float y)throws Exception{require(v!=null,"actual native control");int[] at=(int[])ui(()->{int[] p=new int[2];v.getLocationOnScreen(p);return p;});long t=SystemClock.uptimeMillis();MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,at[0]+x,at[1]+y,0),up=MotionEvent.obtain(t,t+50,MotionEvent.ACTION_UP,at[0]+x,at[1]+y,0);try{sendPointerSync(down);sendPointerSync(up);}finally{down.recycle();up.recycle();}waitForIdleSync();}
     private void touch(String d)throws Exception{View v=lookup(d);require(v!=null,"missing physical control "+d);pointer(v,v.getWidth()/2f,v.getHeight()/2f);}
-    private void controls()throws Exception{if(lookup("Web address")==null)touch("Open browser controls");}
+    private void controls()throws Exception{if(lookup("Browser tabs panel")!=null)touch("Close browser tabs");if(lookup("Web address")==null)touch("Open browser controls");await(()->lookup("Web address")!=null,"actual browser address control visible",3000);}
     private interface Check{boolean ok()throws Exception;}
     private void await(Check c,String reason,long ms)throws Exception{long until=SystemClock.elapsedRealtime()+ms;while(SystemClock.elapsedRealtime()<until){if(c.ok())return;SystemClock.sleep(25);}throw new AssertionError("timeout "+reason);}
     private Object tab()throws Exception{return ui(()->field(activity,"activeTab"));}
     private Object owner(Object tab)throws Exception{return ui(()->field(field(tab,"pageLoader"),"diagnosticMedia"));}
     private View surface(Object tab)throws Exception{return (View)ui(()->field(tab,"surfaceView"));}
     private JSONObject status(Object owner)throws Exception{JSONObject value=(JSONObject)ui(()->owner.getClass().getMethod("diagnostics").invoke(owner));require(value.getString("error").isEmpty(),"PageLoader media failure "+value);return value;}
-    private void navigate(String url)throws Exception{controls();EditText e=(EditText)lookup("Web address");runOnMainSync(()->e.setText(url));touch("Load the HTTP or HTTPS address with Aurora");await(()->("Aurora rendered "+url).equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual PageLoader rendered "+url,15000);}
+    private void navigate(String url)throws Exception{controls();EditText e=(EditText)lookup("Web address");require(e!=null,"actual address control");runOnMainSync(()->e.setText(url));touch("Load the HTTP or HTTPS address with Aurora");await(()->("Aurora rendered "+url).equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual PageLoader rendered "+url,15000);}
     private void videoTap(View surface,float x,float y)throws Exception{float d=activity.getResources().getDisplayMetrics().density;pointer(surface,x*d,y*d);}
     private Object display(View v)throws Exception{return ui(()->field(v,"displayList"));}
     private Object mediaCommand(Object display)throws Exception{for(Object c:(List<?>)display.getClass().getMethod("commands").invoke(display)){String id=(String)c.getClass().getField("imageId").get(c);if(id!=null&&id.startsWith("f00d"))return c;}return null;}
