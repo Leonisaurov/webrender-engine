@@ -160,6 +160,14 @@ export function hasMutationObservers(): boolean {
   return false;
 }
 
+/** Qualification ownership for one observer handle; not exposed to page guests. */
+export function mutationObserverOwnership(id: number): { activeRegistrations: number; queuedRecords: number; deliveryQueued: boolean } {
+  const observer = observers.get(id);
+  return observer
+    ? { activeRegistrations: observer.registrations.size, queuedRecords: observer.records.length, deliveryQueued: observer.deliveryQueued }
+    : { activeRegistrations: 0, queuedRecords: 0, deliveryQueued: false };
+}
+
 function matchesTarget(registration: Registration, target: DomNode): boolean {
   return registration.target === target || (!!registration.options.subtree && registration.target.contains(target));
 }

@@ -70,6 +70,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
     public void onStart() {
         super.onStart();
         phase("start");
+        if (getArguments() != null && getArguments().getBoolean("js1dBenchmarkOnly", false)) {
+            runJs1dPairedNativeBenchmark();
+            return;
+        }
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
@@ -1200,6 +1204,21 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 dispatchTouch(surface, domTokenInputTime, domTokenInputTime + 1,
                         MotionEvent.ACTION_UP, 40 * domTokenDensity, 25 * domTokenDensity);
             });
+            if (!waitForSurfaceText(surface, "JS1D_UNINSTRUMENTED_CLASSLIST:", 20)) {
+                throw new AssertionError("JS-1D uninstrumented trusted-input control did not complete: " + surfaceTextSummary(surface));
+            }
+            String uninstrumentedClassList = surfaceTextSummary(surface);
+            if (!uninstrumentedClassList.contains(":WARMUP=3:GEOMETRY_OK=true:FINAL_STATE=")
+                    || !uninstrumentedClassList.contains("js1d-bench")) {
+                throw new AssertionError("JS-1D uninstrumented workload state, warm-up or geometry assertion failed: " + uninstrumentedClassList);
+            }
+            long measuredInputTime = android.os.SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, measuredInputTime, measuredInputTime,
+                        MotionEvent.ACTION_DOWN, 40 * domTokenDensity, 25 * domTokenDensity);
+                dispatchTouch(surface, measuredInputTime, measuredInputTime + 1,
+                        MotionEvent.ACTION_UP, 40 * domTokenDensity, 25 * domTokenDensity);
+            });
             String domTokenResult = "JS1D_NATIVE_CLASSLIST:";
             if (!waitForSurfaceText(surface, domTokenResult, 20)) {
                 String scheduler = js1dSchedulerDiagnostics(browserActivity);
@@ -1214,9 +1233,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     || !domTokenSummary.contains("CANCELLED_TIMER_RAN=false")) {
                 throw new AssertionError("JS-1D native classList mutation, Promise/queueMicrotask order or benchmark evidence was missing: " + domTokenSummary);
             }
+            if (!waitForSurfaceText(surface, "POST_DUE_CANCELLED_TIMER_RAN=false", 5)) {
+                throw new AssertionError("Cancelled timer was not observed beyond its due time: " + surfaceTextSummary(surface));
+            }
             result.putString("js1dDomTokenList", "JS1D_NATIVE_DOM_TOKEN_LIST_OK trusted-input class-mutation callback-exception promise-microtask timer");
             result.putString("js1dClassListIdentity", "JS1D_CLASSLIST_IDENTITY_OK");
             result.putString("js1dAndroidBenchmark", domTokenSummary);
+            result.putString("js1dAndroidUninstrumentedBenchmark", uninstrumentedClassList);
             result.putString("js1dSchedulerDiagnostics", js1dSchedulerDiagnostics(browserActivity));
             phase("js1d-dom-token-list-complete");
             String staleSourceUrl = "http://127.0.0.1:4174/js1d-stale-source.html";
@@ -1601,6 +1624,193 @@ public final class QuickJsInstrumentation extends Instrumentation {
             sendStatus(Activity.RESULT_CANCELED, result);
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void runJs1dPairedNativeBenchmark() {
+        Bundle result = new Bundle();
+        try {
+            String requestedRoute = getArguments().getString("js1dRoute", "");
+            String blockId = getArguments().getString("js1dBlock", "");
+            if (!("legacy".equals(requestedRoute) || "shared".equals(requestedRoute)))
+                throw new AssertionError("Missing trusted legacy/shared route argument");
+            Intent launch = new Intent();
+            launch.setComponent(new android.content.ComponentName("dev.aurora.browser", "dev.aurora.browser.MainActivity"));
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            Activity browserActivity = startActivitySync(launch);
+            if (browserActivity == null) throw new AssertionError("Aurora Activity did not start");
+            JSONObject routeIdentity;
+            try (InputStream input = getTargetContext().getAssets().open("js1d-qualification-route.json")) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[2048]; int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                routeIdentity = new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+            if (!requestedRoute.equals(routeIdentity.optString("route")))
+                throw new AssertionError("Installed engine route does not match requested route: " + routeIdentity);
+
+            EditText address = findView(browserActivity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(browserActivity.getWindow().getDecorView(), "Load the HTTP or HTTPS address with Aurora", Button.class);
+            TextView status = findView(browserActivity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            View surface = findView(browserActivity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
+            if (address == null || load == null || status == null || surface == null)
+                throw new AssertionError("Qualification Activity controls are unavailable");
+
+            callQualification(browserActivity, "js1dQualificationClearDocument");
+            JSONObject beforeDocument = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "before-document"));
+            if (beforeDocument.optBoolean("pageLoaded")
+                    || beforeDocument.optJSONObject("engineOwnership") == null
+                    || beforeDocument.getJSONObject("engineOwnership").optBoolean("pageActive"))
+                throw new AssertionError("before-document snapshot still owns a page: " + beforeDocument);
+            String fixtureUrl = "http://127.0.0.1:4174/js1d-dom-token-list.html";
+            long pageLoadStartedNs = SystemClock.elapsedRealtimeNanos();
+            runOnMainSync(() -> { address.setText(fixtureUrl); load.performClick(); });
+            String pageStatus = waitForStatus(status, "Aurora rendered " + fixtureUrl, 120);
+            if (!pageStatus.equals("Aurora rendered " + fixtureUrl)) throw new AssertionError("Fixture navigation failed: " + pageStatus);
+            if (!waitForSurfaceText(surface, "JS1D_CLASSLIST_IDENTITY_OK", 20))
+                throw new AssertionError("Route-specific DOMTokenList fixture failed its identity marker: " + surfaceTextSummary(surface));
+            long pageInitializationNs = SystemClock.elapsedRealtimeNanos() - pageLoadStartedNs;
+            JSONObject initialized = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "initialized"));
+            String activeRoute = initialized.getJSONObject("engineOwnership")
+                    .getJSONObject("guestOwnership").getString("route");
+            if (!requestedRoute.equals(activeRoute)) throw new AssertionError("Executed guest route does not match installed route: " + activeRoute);
+            JSONObject initializedEngine = initialized.getJSONObject("engineOwnership");
+            JSONObject initializedGuest = initializedEngine.getJSONObject("guestOwnership");
+            if (initializedGuest.optInt("mutationObserverActiveRegistrations", -1) != 1)
+                throw new AssertionError("Initial fixture observer registration was not measured: " + initializedGuest);
+            if (!initializedEngine.optBoolean("renderLoopRunning")
+                    || !initializedEngine.optBoolean("renderLoopRegistrationPresent"))
+                throw new AssertionError("Active RenderEngine loop ownership was not identified: " + initializedEngine);
+
+            float density = surface.getResources().getDisplayMetrics().density;
+            long firstDownTime = SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, firstDownTime, firstDownTime, MotionEvent.ACTION_DOWN, 40 * density, 25 * density);
+                dispatchTouch(surface, firstDownTime, firstDownTime + 1, MotionEvent.ACTION_UP, 40 * density, 25 * density);
+            });
+            if (!waitForSurfaceText(surface, "JS1D_UNINSTRUMENTED_CLASSLIST:", 20))
+                throw new AssertionError("Uninstrumented trusted-input control did not complete: " + surfaceTextSummary(surface));
+            String uninstrumentedSummary = surfaceTextSummary(surface);
+            java.util.regex.Matcher uninstrumented = java.util.regex.Pattern.compile(
+                    "JS1D_UNINSTRUMENTED_CLASSLIST:(\\[[^\\]]*\\]):COLD_MS=([0-9.eE+-]+):WARMUP=(\\d+):GEOMETRY_OK=(true|false):FINAL_STATE=([^:|]+)")
+                    .matcher(uninstrumentedSummary);
+            if (!uninstrumented.find()) throw new AssertionError("Uninstrumented samples did not match schema: " + uninstrumentedSummary);
+            JSONArray rawUninstrumented = new JSONArray(uninstrumented.group(1));
+            if (rawUninstrumented.length() != 21 || !"3".equals(uninstrumented.group(3))
+                    || !"true".equals(uninstrumented.group(4)) || !uninstrumented.group(5).contains("js1d-bench"))
+                throw new AssertionError("Uninstrumented warm-up/count/state/geometry assertions failed: " + uninstrumentedSummary);
+            JSONObject afterUninstrumented = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-uninstrumented-workload"));
+            if (afterUninstrumented.getJSONObject("engineOwnership").getJSONObject("guestOwnership")
+                    .optInt("mutationObserverActiveRegistrations", -1) != 1)
+                throw new AssertionError("Uninstrumented control unexpectedly disconnected its observer");
+
+            callQualification(browserActivity, "js1dQualificationBegin");
+            long endToEndStartedNs = SystemClock.elapsedRealtimeNanos();
+            long processCpuStartedMs = android.os.Process.getElapsedCpuTime();
+            long downTime = SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 40 * density, 25 * density);
+                dispatchTouch(surface, downTime, downTime + 1, MotionEvent.ACTION_UP, 40 * density, 25 * density);
+            });
+            if (!waitForSurfaceText(surface, "JS1D_NATIVE_CLASSLIST:", 20))
+                throw new AssertionError("Trusted-input workload did not complete: " + surfaceTextSummary(surface));
+            long endToEndWallNs = SystemClock.elapsedRealtimeNanos() - endToEndStartedNs;
+            long processCpuMs = android.os.Process.getElapsedCpuTime() - processCpuStartedMs;
+            String workloadSummary = surfaceTextSummary(surface);
+            JSONObject nativeCounters = new JSONObject((String) callQualification(browserActivity, "js1dQualificationEnd"));
+            JSONObject afterWorkload = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-workload"));
+            JSONObject workloadGuest = afterWorkload.getJSONObject("engineOwnership").getJSONObject("guestOwnership");
+            if (workloadGuest.optInt("guestTimers", -1) != 0 || workloadGuest.optInt("mutationObserverActiveRegistrations", -1) != 0
+                    || workloadGuest.optInt("mutationObserverQueuedRecords", -1) != 0
+                    || workloadGuest.optInt("queuedGuestCallbacks", -1) != 0)
+                throw new AssertionError("Workload left timer, observer or queued callback ownership: " + workloadGuest);
+            if (!waitForSurfaceText(surface, "POST_DUE_CANCELLED_TIMER_RAN=false", 5))
+                throw new AssertionError("Cancelled timer ran or lacked a post-due negative observation: " + surfaceTextSummary(surface));
+            JSONObject afterCancelDisconnect = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-cancel-disconnect"));
+            JSONObject disconnectedGuest = afterCancelDisconnect.getJSONObject("engineOwnership").getJSONObject("guestOwnership");
+            if (disconnectedGuest.optInt("guestTimers", -1) != 0 || disconnectedGuest.optInt("mutationObserverActiveRegistrations", -1) != 0
+                    || disconnectedGuest.optInt("mutationObserverQueuedRecords", -1) != 0)
+                throw new AssertionError("Cancellation/disconnect left guest registrations: " + disconnectedGuest);
+            if (workloadSummary.contains("CANCELLED_TIMER_RAN=true")) throw new AssertionError("Cancelled timer fired before the batch completed");
+
+            String replacementUrl = "http://127.0.0.1:4174/js1d-replacement.html";
+            runOnMainSync(() -> { address.setText(replacementUrl); load.performClick(); });
+            String replacementStatus = waitForStatus(status, "Aurora rendered " + replacementUrl, 120);
+            if (!replacementStatus.equals("Aurora rendered " + replacementUrl)
+                    || !waitForSurfaceText(surface, "JS1D_NEW_CALLBACK_OK", 20))
+                throw new AssertionError("Replacement document callback did not run: " + surfaceTextSummary(surface));
+            SystemClock.sleep(1100);
+            String replacementSummary = surfaceTextSummary(surface);
+            if (!replacementSummary.contains("JS1D_NEW_CALLBACK_OK") || replacementSummary.contains("JS1D_STALE_CALLBACK_RAN"))
+                throw new AssertionError("Stale callback altered the replacement document: " + replacementSummary);
+            JSONObject afterReplacement = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-replacement"));
+            JSONObject afterDisposal = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationDisposeAndSnapshot"));
+            if (!afterDisposal.optBoolean("closed") || afterDisposal.optInt("pendingTimerCount", -1) != 0
+                    || afterDisposal.optInt("pendingFrameCount", -1) != 0)
+                throw new AssertionError("Explicit runtime disposal retained scheduler registrations: " + afterDisposal);
+
+            java.util.regex.Matcher marker = java.util.regex.Pattern.compile(
+                    "JS1D_NATIVE_CLASSLIST:([^:]+):([^:]*):(\\[[^\\]]*\\]):COLD_MS=([0-9.eE+-]+):REACQUIRED_CLASSLIST_OK=(true|false):CANCELLED_TIMER_RAN=(true|false):WARMUP=(\\d+):GEOMETRY_OK=(true|false):FINAL_STATE=([^:]+)")
+                    .matcher(workloadSummary);
+            if (!marker.find()) throw new AssertionError("Workload summary did not match the paired evidence schema: " + workloadSummary);
+            JSONArray rawSamples = new JSONArray(marker.group(3));
+            if (rawSamples.length() != 21) throw new AssertionError("Expected 21 warm samples, received " + rawSamples.length());
+            if (!"3".equals(marker.group(7)) || !"true".equals(marker.group(8))
+                    || !"true".equals(marker.group(5)) || !"false".equals(marker.group(6)))
+                throw new AssertionError("Warm-up, geometry, reacquisition, or cancellation assertion failed: " + workloadSummary);
+
+            JSONArray snapshots = new JSONArray();
+            for (JSONObject snapshot : new JSONObject[] {beforeDocument, initialized, afterWorkload,
+                    afterCancelDisconnect, afterReplacement, afterDisposal}) snapshots.put(snapshot);
+            JSONObject record = new JSONObject();
+            record.put("route", requestedRoute);
+            record.put("blockId", blockId);
+            record.put("sourceSha", routeIdentity.getString("sourceSha"));
+            record.put("engineBundleSha256", routeIdentity.getString("engineBundleSha256"));
+            record.put("workloadName", "trusted MotionEvent; 3 warm-up batches; 21 measured batches; each batch is 80 toggles plus one geometry read");
+            record.put("warmupCount", 3);
+            record.put("operationsPerBatch", 81);
+            record.put("rawUninstrumentedGuestMs", rawUninstrumented);
+            record.put("rawGuestMs", rawSamples);
+            record.put("coldClassListAcquisitionMs", Double.parseDouble(marker.group(4)));
+            record.put("pageInitializationNs", pageInitializationNs);
+            record.put("endToEndTrustedInputWallNs", endToEndWallNs);
+            record.put("androidProcessCpuMs", processCpuMs);
+            record.put("nativeCounters", nativeCounters);
+            record.put("ownershipAfterUninstrumented", afterUninstrumented);
+            record.put("ownershipSnapshots", snapshots);
+            record.put("classListFinalState", marker.group(9));
+            record.put("geometryReadPassed", true);
+            record.put("cancelledTimerStillSuppressedAfterDue", true);
+            record.put("trustedPointerDelivered", true);
+            System.out.println("JS1D_PAIRED_NATIVE_RESULT " + record.toString());
+            System.out.flush();
+            result.putString("js1dPairedNative", record.toString());
+            result.putString("result", "JS1D_PAIRED_NATIVE_OK");
+            phase("js1d-paired-native-complete route=" + requestedRoute + " block=" + blockId);
+            sendStatus(Activity.RESULT_OK, result);
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            result.putString("result", "JS1D_PAIRED_NATIVE_FAILED");
+            result.putString("failure", failure.toString());
+            phase("js1d-paired-native-failed: " + failure);
+            sendStatus(Activity.RESULT_CANCELED, result);
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private static Object callQualification(Activity activity, String name, Object... args) throws Exception {
+        for (java.lang.reflect.Method method : activity.getClass().getMethods()) {
+            if (!method.getName().equals(name) || method.getParameterTypes().length != args.length) continue;
+            return method.invoke(activity, args);
+        }
+        throw new NoSuchMethodException(name);
     }
 
     private static void phase(String value) {

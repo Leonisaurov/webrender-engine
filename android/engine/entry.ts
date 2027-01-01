@@ -1035,6 +1035,26 @@ host.AuroraAndroid = Object.freeze({
       recentLoads: completedStylesheetLoadDiagnostics.slice(-8),
     };
   },
+  qualificationOwnershipSnapshot() {
+    const schedulerOwnership = androidScheduler.qualificationDiagnostics();
+    const engine = activeEngine as any;
+    const engineLoopFrameId = Number.isInteger(engine?.frameHandle) ? engine.frameHandle : null;
+    const engineLoopRegistrationPresent = engineLoopFrameId !== null && schedulerOwnership.frameIds.includes(engineLoopFrameId);
+    return {
+      pageActive: !!activeEngine,
+      renderLoopRunning: engine?.running === true,
+      renderLoopFrameId: engineLoopFrameId,
+      renderLoopRegistrationPresent: engineLoopRegistrationPresent,
+      schedulerOwnership: {
+        engineFrameRegistrations: engineLoopRegistrationPresent ? 1 : 0,
+        otherFrameRegistrations: Math.max(0, schedulerOwnership.guestFrameRegistrations - (engineLoopRegistrationPresent ? 1 : 0)),
+        timerRegistrations: schedulerOwnership.guestTimerRegistrations,
+        frameIds: schedulerOwnership.frameIds,
+        timerIds: schedulerOwnership.timerIds,
+      },
+      guestOwnership: activeGuestRuntime?.qualificationOwnershipSnapshot() ?? null,
+    };
+  },
   setVisibilityState(state: 'visible' | 'hidden'): string {
     if (state !== 'visible' && state !== 'hidden') throw new TypeError('Document visibility state must be visible or hidden');
     pageVisibilityState = state;

@@ -45,6 +45,31 @@ public final class MainActivity extends Activity {
                 : pageLoader.schedulerDiagnostics();
     }
 
+    public String js1dQualificationSnapshot(String stage) throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationSnapshot(stage);
+    }
+
+    public String js1dQualificationBegin() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationBegin();
+    }
+
+    public String js1dQualificationClearDocument() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationClearDocument();
+    }
+
+    public String js1dQualificationEnd() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationEnd();
+    }
+
+    public String js1dQualificationDisposeAndSnapshot() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationDisposeAndSnapshot();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "assignment": "JS-1D.1e",
+  "status": "incomplete",
+  "repository": "Leonisaurov/webrender-engine",
+  "branch": "consolidation/js-fidelity",
+  "starting": {
+    "remoteHead": "e4d04c842acfad9e47821edd58ccbabf457d4bf3",
+    "localHead": "e4d04c842acfad9e47821edd58ccbabf457d4bf3",
+    "previousExecutableCandidate": "eb6be7e6514ee61b053595b3e02de617cec94d05",
+    "commonFoundation": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+    "pr": 9,
+    "prState": "open-draft"
+  },
+  "changes": {
+    "executableCandidate": null,
+    "documentaryHead": null,
+    "qualificationBuildRoute": {
+      "control": "AURORA_JS1D_QUALIFICATION_BUILD=1 plus AURORA_JS1D_QUALIFICATION_ROUTE=legacy|shared",
+      "productionDefault": "shared",
+      "guestVisible": false,
+      "androidLegacyFacadeSource": "bounded reconstruction of historical 9170dbec0534d3f5959b0bdd0a02389f045c8935 facade against current host RPC contract",
+      "verifiedByLocalBuild": true,
+      "verifiedByBrowserOrEmulator": false
+    },
+    "schemaVersion": 2,
+    "validatorRegression": "passed",
+    "validatorCases": [
+      "missing paired legacy route",
+      "mismatched route workload",
+      "incompatible runtime identity",
+      "fabricated value attached to unavailable counter",
+      "missing ownership snapshots",
+      "incomplete per-route sample denominator"
+    ],
+    "nativeInstrumentation": {
+      "status": "implemented-awaiting-actions-execution",
+      "boundaries": [
+        "native_guest_rpc crossings, UTF-8 request/response bytes and explicit C-string/cross-context copies",
+        "Java-to-native evaluation JNI entries and native-to-Java callbacks",
+        "guest JS_Eval and pending-job execution nanoseconds",
+        "CLOCK_MONOTONIC host wall time",
+        "CLOCK_THREAD_CPUTIME_ID on QuickJS owner thread",
+        "JS_ComputeMemoryUsage trusted-engine and guest snapshots",
+        "Android PSS/native heap and generation-scoped scheduler/guest ownership snapshots"
+      ],
+      "scope": "trusted host-only qualification begin/end methods; existing limits, owner-thread checks, guest API and production shared default retained"
+    }
+  },
+  "localBuildEvidence": {
+    "sourceTreeBaseSha": "e4d04c842acfad9e47821edd58ccbabf457d4bf3",
+    "sourceTreeWasModified": true,
+    "webWasmRouteBuilds": {
+      "legacy": {
+        "appBundleSha256": "5deb5855d0a2b22b1fe8d45d21733945ab0d2f455551d72a307d0024b2680c47"
+      },
+      "shared": {
+        "appBundleSha256": "d0bd129819f71d09d61d07ac847e1bcf665f652df430b049d053ddb9243f564a"
+      },
+      "wasmRuntime": "existing pinned shipped QuickJS WASM copied by production build; no runtime replacement"
+    },
+    "androidEngineBundleBuilds": {
+      "legacy": {
+        "bundleSha256": "d66de8a1e54434b70c7e0a6071cdcbc76b9c41c68a0f670cc4b5f5585133d7e3"
+      },
+      "shared": {
+        "bundleSha256": "db9fc1954f94eb66d526df19c39adb8d0c9eea6dcd429679a21547a19e90ee2a"
+      },
+      "apkBuilt": false
+    },
+    "checks": {
+      "benchmarkValidator": "passed",
+      "typecheck": "passed",
+      "diffCheck": "passed"
+    }
+  },
+  "benchmarks": {
+    "nativeAndroid": {
+      "level": "implemented-not-executed",
+      "legacySamples": 0,
+      "sharedSamples": 0,
+      "workflowRun": null,
+      "job": null,
+      "artifact": null,
+      "protocol": "same-source routes shared/legacy/legacy/shared on one emulator; 21 instrumented and 21 uninstrumented warm samples per block; 3 warmups; 81 operations per batch; same fixture and native library"
+    },
+    "productionWasm": {
+      "level": "not-executed",
+      "legacySamples": 0,
+      "sharedSamples": 0,
+      "workflowRun": null,
+      "job": null,
+      "artifact": null,
+      "historicalRawPairsPreserved": [
+        "53052758325",
+        "53056720689",
+        "53058239265"
+      ]
+    }
+  },
+  "resourceQualification": {
+    "requiredCounters": [
+      "guestExecutionNs",
+      "hostWallNs",
+      "cpuNs",
+      "guestHostCrossings",
+      "jniCrossings",
+      "requestBytes",
+      "responseBytes",
+      "bridgeCopyOperations",
+      "bridgeCopiedBytes",
+      "guestMemoryBytes",
+      "engineMemoryBytes",
+      "processMemoryBytes",
+      "ownedReferences",
+      "schedulerRegistrations"
+    ],
+    "measured": [],
+    "missing": [
+      "actual Actions-built APK and native instrumentation execution",
+      "raw counterbalanced Android benchmark artifact and independent validation",
+      "measured Android resource values and post-disposal ownership evidence",
+      "production WASM resource instrumentation and paired execution",
+      "applicable final exact-candidate cumulative qualification gates"
+    ],
+    "implemented": [
+      "guest execution and monotonic host wall time",
+      "QuickJS owner-thread CPU time",
+      "JNI and guest-host RPC crossings",
+      "request/response bytes and explicit bridge-copy operations/bytes",
+      "trusted-engine and guest QuickJS memory snapshots",
+      "Android process PSS and native heap",
+      "guest reference/observer/timer ownership and host scheduler registrations",
+      "six lifecycle ownership snapshots with active RenderEngine frame distinguished"
+    ]
+  },
+  "qualificationRuns": {
+    "newExactCandidateRuns": [],
+    "historicalAcceptedAndroidCorrectnessRuns": [
+      "53056720773",
+      "53058239338"
+    ],
+    "historicalTest262": {
+      "run": "53058232200",
+      "artifact": "18369170261",
+      "selectedFiles": 272,
+      "executedVariants": 536,
+      "passed": 507,
+      "failed": 29,
+      "omissions": 0,
+      "timeouts": 0
+    },
+    "historicalWptDifferential": {
+      "run": "53058232240",
+      "artifact": "18368277188",
+      "selectedCases": 35,
+      "measuredCases": 34,
+      "measuredAssertions": 119,
+      "passed": 101,
+      "failed": 18,
+      "unsupportedPrerequisites": 1,
+      "executionFailures": 0,
+      "omissions": 0,
+      "timeouts": 0
+    },
+    "coreLuaPreviouslyIncomplete": [
+      "53058232212",
+      "53058239280"
+    ]
+  },
+  "smallestRemainingBlocker": "The implementation is locally checked but has not yet been built or executed by GitHub Actions. Push this exact source candidate and resolve any native/Java/APK or emulator failures until the same-emulator paired artifact contains four valid blocks and passes the evidence validator; then complete the mandatory WASM resource pair and remaining exact-candidate cumulative gates."
+}

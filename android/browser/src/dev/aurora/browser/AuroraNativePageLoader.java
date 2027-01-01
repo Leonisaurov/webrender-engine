@@ -5,6 +5,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.Debug;
 import android.util.Log;
 import android.view.Choreographer;
 
@@ -28,6 +29,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.ArrayDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeoutException;
 
 /** Loads bundled Aurora JavaScript and a local HTML page on one confined QuickJS thread. */
 final class AuroraNativePageLoader implements AutoCloseable {
@@ -622,10 +625,92 @@ final class AuroraNativePageLoader implements AutoCloseable {
             snapshot.put("pageLoaded", pageLoaded);
             snapshot.put("pendingTimerCount", pendingTimers.size());
             snapshot.put("pendingFrameCount", pendingFrameCallbacks.size());
+            long currentGeneration = pageGeneration.get();
+            int currentTimers = 0;
+            for (ScheduledTimer timer : pendingTimers.values()) if (timer.generation == currentGeneration) currentTimers++;
+            snapshot.put("currentGenerationTimerCount", currentTimers);
+            snapshot.put("generationScoped", true);
             snapshot.put("events", events);
         } catch (org.json.JSONException ignored) {
             return "{\"schemaVersion\":1,\"error\":\"diagnostic serialization failed\"}";
         }
+        return snapshot.toString();
+    }
+
+    String qualificationBegin() throws Exception {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            if (runtime == null || !pageLoaded) throw new IllegalStateException("No loaded page for qualification measurement");
+            runtime.beginQualificationMeasurement(pageGeneration.get());
+            return "generation=" + pageGeneration.get();
+        });
+        runtimeThread.execute(task);
+        return task.get(10, TimeUnit.SECONDS);
+    }
+
+    String qualificationClearDocument() throws Exception {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            if (runtime == null) throw new IllegalStateException("Native runtime is unavailable");
+            runtime.evaluate("AuroraAndroid.close()", "js1d-qualification-clear-document.js", EVALUATION_BUDGET_MS);
+            pageLoaded = false;
+            return schedulerDiagnostics();
+        });
+        runtimeThread.execute(task);
+        return task.get(10, TimeUnit.SECONDS);
+    }
+
+    String qualificationEnd() throws Exception {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            if (runtime == null) throw new IllegalStateException("Native runtime is unavailable");
+            return runtime.endQualificationMeasurement();
+        });
+        runtimeThread.execute(task);
+        return task.get(10, TimeUnit.SECONDS);
+    }
+
+    String qualificationSnapshot(String stage) throws Exception {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            JSONObject snapshot = new JSONObject();
+            snapshot.put("stage", stage);
+            snapshot.put("documentGeneration", pageGeneration.get());
+            snapshot.put("closed", closed.get());
+            snapshot.put("pageLoaded", pageLoaded);
+            snapshot.put("hostScheduler", new JSONObject(schedulerDiagnostics()));
+            if (runtime != null) {
+                String ownership = runtime.evaluate("JSON.stringify(AuroraAndroid.qualificationOwnershipSnapshot())",
+                        "js1d-qualification-ownership.js", EVALUATION_BUDGET_MS);
+                if (ownership == null || ownership.length() > 16384) throw new IllegalStateException("Ownership snapshot is missing or oversized");
+                snapshot.put("engineOwnership", new JSONObject(ownership));
+                snapshot.put("quickJsMemory", runtime.memoryUsage());
+                snapshot.put("nativeHeapAllocatedBytes", Debug.getNativeHeapAllocatedSize());
+                snapshot.put("processPssKb", Debug.getPss());
+            } else {
+                snapshot.put("engineOwnership", JSONObject.NULL);
+                snapshot.put("quickJsMemory", JSONObject.NULL);
+                snapshot.put("nativeHeapAllocatedBytes", Debug.getNativeHeapAllocatedSize());
+                snapshot.put("processPssKb", Debug.getPss());
+            }
+            return snapshot.toString();
+        });
+        runtimeThread.execute(task);
+        return task.get(10, TimeUnit.SECONDS);
+    }
+
+    String qualificationDisposeAndSnapshot() throws Exception {
+        close();
+        if (!runtimeThread.awaitTermination(10, TimeUnit.SECONDS)) throw new TimeoutException("Runtime disposal did not finish");
+        CountDownLatch mainThreadBarrier = new CountDownLatch(1);
+        mainHandler.post(mainThreadBarrier::countDown);
+        if (!mainThreadBarrier.await(10, TimeUnit.SECONDS)) throw new TimeoutException("Main-thread scheduler disposal did not finish");
+        JSONObject snapshot = new JSONObject();
+        snapshot.put("stage", "after-disposal");
+        snapshot.put("documentGeneration", pageGeneration.get());
+        snapshot.put("closed", closed.get());
+        snapshot.put("pageLoaded", pageLoaded);
+        snapshot.put("pendingTimerCount", pendingTimers.size());
+        snapshot.put("pendingFrameCount", pendingFrameCallbacks.size());
+        snapshot.put("engineOwnership", JSONObject.NULL);
+        snapshot.put("nativeHeapAllocatedBytes", Debug.getNativeHeapAllocatedSize());
+        snapshot.put("processPssKb", Debug.getPss());
         return snapshot.toString();
     }
 

@@ -434,6 +434,18 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         return nativeMemoryUsage(handle);
     }
 
+    /** Starts bounded owner-thread counters for a trusted qualification harness. */
+    public void beginQualificationMeasurement(long documentGeneration) {
+        requireOwnerAndOpen();
+        nativeBeginQualification(handle, documentGeneration);
+    }
+
+    /** Stops and returns JSON counters; this is not exposed to page guest code. */
+    public String endQualificationMeasurement() {
+        requireOwnerAndOpen();
+        return nativeEndQualification(handle);
+    }
+
     /** Bounded host-only counters for native instrumentation failure reports. */
     public String pageResourceDiagnostics() {
         requireOwnerAndOpen();
@@ -1797,5 +1809,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                                            long guestTimeBudgetMs);
     private static native String nativeEvaluate(long handle, String source, String filename, long timeBudgetMs, boolean awaitPromise);
     private static native String nativeMemoryUsage(long handle);
+    private static native void nativeBeginQualification(long handle, long generation);
+    private static native String nativeEndQualification(long handle);
     private static native void nativeDestroy(long handle);
 }

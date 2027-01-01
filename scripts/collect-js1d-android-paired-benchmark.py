@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Validate and combine counterbalanced native Android qualification blocks."""
+
+import hashlib
+import json
+import math
+import re
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ORDER = ["shared", "legacy", "legacy", "shared"]
+STAGES = ["before-document", "initialized", "after-workload", "after-cancel-disconnect", "after-replacement", "after-disposal"]
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def prop(name: str) -> str:
+    return subprocess.check_output(["adb", "shell", "getprop", name], text=True, timeout=8).strip()
+
+
+def read_apk(path: Path) -> dict:
+    apk_bytes = path.read_bytes()
+    with zipfile.ZipFile(path) as apk:
+        route = json.loads(apk.read("assets/js1d-qualification-route.json"))
+        native = apk.read("lib/x86_64/libaurora_qjs_jni.so")
+        bundle = apk.read("assets/aurora-engine.js")
+    if route.get("engineBundleSha256") != sha256(bundle):
+        raise ValueError(f"route manifest bundle hash mismatch in {path}")
+    return {"path": str(path), "apk": sha256(apk_bytes), "native": sha256(native),
+            "bundle": sha256(bundle), "sourceSha": route["sourceSha"], "route": route["route"]}
+
+
+def parse_log(path: Path) -> dict:
+    log = path.read_text(encoding="utf-8", errors="replace")
+    matches = re.findall(r"^JS1D_PAIRED_NATIVE_RESULT (\{.*\})$", log, re.MULTILINE)
+    if len(matches) != 1:
+        raise ValueError(f"{path} must contain one native result line, found {len(matches)}")
+    result = json.loads(matches[0])
+    if result.get("result") == "JS1D_PAIRED_NATIVE_FAILED":
+        raise ValueError(f"instrumentation failed in {path}: {result.get('failure')}")
+    return result
+
+
+def percentile(values: list[float], fraction: float) -> float:
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
+
+
+def measured(value: float, scope: str) -> dict:
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"invalid measured counter {scope}: {value}")
+    return {"status": "measured", "value": value, "scope": scope}
+
+
+def guest_owned_references(snapshot: dict) -> int:
+    ownership = snapshot.get("engineOwnership") or {}
+    guest = ownership.get("guestOwnership") or {}
+    keys = ["retainedNodeReferences", "retainedEventReferences", "eventListeners", "windowListeners",
+            "queuedGuestCallbacks", "guestTimers", "mutationObserverHandles", "fetchRequests",
+            "cssReplacementCallbacks", "canvasReferences", "imageDecodeCallbacks", "textDecoderReferences"]
+    return sum(int(guest.get(key, 0)) for key in keys)
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print("usage: collect-js1d-android-paired-benchmark.py OUTPUT_DIR FIXTURE_URL", file=sys.stderr)
+        return 2
+    output_dir = Path(sys.argv[1])
+    fixture_url = sys.argv[2]
+    records = []
+    for block in range(4):
+        record = parse_log(output_dir / f"js1d-pair-{block + 1}.log")
+        if record.get("route") != ORDER[block] or record.get("blockId") != f"block-{block + 1}":
+            raise ValueError(f"counterbalanced order mismatch at block {block + 1}")
+        if (len(record.get("rawGuestMs", [])) != 21 or len(record.get("rawUninstrumentedGuestMs", [])) != 21
+                or record.get("warmupCount") != 3 or record.get("operationsPerBatch") != 81):
+            raise ValueError(f"incomplete workload denominator in block {block + 1}")
+        if not record.get("trustedPointerDelivered") or not record.get("geometryReadPassed"):
+            raise ValueError(f"trusted-input or geometry assertion failed in block {block + 1}")
+        records.append(record)
+
+    route_apks = {
+        "legacy": read_apk(output_dir / "aurora-browser-legacy.apk"),
+        "shared": read_apk(output_dir / "aurora-browser-shared.apk"),
+    }
+    if any(route_apks[name]["route"] != name for name in route_apks):
+        raise ValueError("APK route identity does not match its filename")
+    if route_apks["legacy"]["sourceSha"] != route_apks["shared"]["sourceSha"]:
+        raise ValueError("route builds do not share one source revision")
+    if route_apks["legacy"]["native"] != route_apks["shared"]["native"]:
+        raise ValueError("route builds do not share one native library")
+    fixture = urllib.request.urlopen(fixture_url, timeout=8).read()
+    fixture_hash = sha256(fixture)
+    device = {"abi": prop("ro.product.cpu.abi"), "apiLevel": prop("ro.build.version.sdk"),
+              "fingerprint": prop("ro.build.fingerprint"), "emulatorName": prop("ro.product.model")}
+    runtime_identity = "|".join(["quickjs-ng=6ec23107805f2bec02cd06d70eceee037c6095b9",
+                                 f"native={route_apks['shared']['native']}", f"abi={device['abi']}",
+                                 f"api={device['apiLevel']}", f"device={device['fingerprint']}"])
+    route_records = {}
+    all_samples = []
+    for route_name in ("legacy", "shared"):
+        blocks = [record for record in records if record["route"] == route_name]
+        guest_ms = [float(sample) for record in blocks for sample in record["rawGuestMs"]]
+        uninstrumented_guest_ms = [float(sample) for record in blocks for sample in record["rawUninstrumentedGuestMs"]]
+        if len(guest_ms) != 42:
+            raise ValueError(f"{route_name} route has {len(guest_ms)} raw samples, expected 42")
+        if len(uninstrumented_guest_ms) != 42:
+            raise ValueError(f"{route_name} route has {len(uninstrumented_guest_ms)} uninstrumented raw samples, expected 42")
+        if any(not math.isfinite(sample) or sample < 0 for sample in guest_ms):
+            raise ValueError(f"{route_name} route has invalid raw sample")
+        if any(not math.isfinite(sample) or sample < 0 for sample in uninstrumented_guest_ms):
+            raise ValueError(f"{route_name} route has invalid uninstrumented raw sample")
+        mean = sum(guest_ms) / len(guest_ms)
+        stddev = (sum((sample - mean) ** 2 for sample in guest_ms) / len(guest_ms)) ** 0.5
+        app_native = route_apks[route_name]
+        native_counters = [record["nativeCounters"] for record in blocks]
+        snapshots = []
+        for record in blocks:
+            for snapshot in record["ownershipSnapshots"]:
+                if snapshot.get("stage") not in STAGES:
+                    raise ValueError(f"unknown ownership stage {snapshot.get('stage')}")
+                snapshots.append({**snapshot, "route": route_name, "blockId": record["blockId"]})
+        if {snapshot["stage"] for snapshot in snapshots} != set(STAGES):
+            raise ValueError(f"{route_name} route missing lifecycle snapshot stages")
+        pss_bytes = [int(snapshot["processPssKb"]) * 1024 for snapshot in snapshots]
+        if not pss_bytes or max(pss_bytes) <= 0:
+            raise ValueError(f"{route_name} process PSS was not measured")
+        refs = [guest_owned_references(snapshot) for snapshot in snapshots]
+        scheduler = [int((snapshot.get("hostScheduler") or {}).get("pendingTimerCount", 0))
+                     + int((snapshot.get("hostScheduler") or {}).get("pendingFrameCount", 0)) for snapshot in snapshots]
+        resources = {
+            "guestExecutionNs": measured(sum(int(c["guestExecutionNs"]) for c in native_counters), "sum of native guest evaluation boundaries across two route blocks"),
+            "hostWallNs": measured(sum(int(c["hostWallNs"]) for c in native_counters), "native monotonic begin/end window across two route blocks"),
+            "cpuNs": measured(sum(int(c["runtimeThreadCpuNs"]) for c in native_counters), "CLOCK_THREAD_CPUTIME_ID on the QuickJS owner thread"),
+            "guestHostCrossings": measured(sum(int(c["guestHostRpcCrossings"]) for c in native_counters), "native_guest_rpc callback entries"),
+            "jniCrossings": measured(sum(int(c["javaToNativeEntries"]) + int(c["nativeToJavaEntries"]) for c in native_counters), "counted nativeEvaluate JNI entries plus C-to-Java callback invocations"),
+            "requestBytes": measured(sum(int(c["requestBytes"]) for c in native_counters), "UTF-8 bytes at native_guest_rpc request conversion boundary"),
+            "responseBytes": measured(sum(int(c["responseBytes"]) for c in native_counters), "UTF-8 bytes at native_guest_rpc response conversion boundary"),
+            "bridgeCopyOperations": measured(sum(int(c["bridgeCopyOperations"]) for c in native_counters), "explicit C-string conversion and cross-context JS string construction only"),
+            "bridgeCopiedBytes": measured(sum(int(c["bridgeCopiedBytes"]) for c in native_counters), "sum of measured request and response bytes at the four explicit bridge-copy operations"),
+            "guestMemoryBytes": measured(max(int(c["guestMemoryAfter"]) for c in native_counters), "peak QuickJS guest memory_used_size at native counter stop"),
+            "engineMemoryBytes": measured(max(int(c["engineMemoryAfter"]) for c in native_counters), "peak trusted-engine QuickJS memory_used_size at native counter stop"),
+            "processMemoryBytes": measured(max(pss_bytes), "peak Android Debug.getPss across six lifecycle snapshots; bytes"),
+            "ownedReferences": measured(max(refs), "maximum sum of explicitly owned Android guest map entries in a lifecycle snapshot; categories preserved in snapshots"),
+            "schedulerRegistrations": measured(max(scheduler), "maximum native loader pending timer plus frame registrations; engine-loop ownership is split in snapshots"),
+        }
+        route_records[route_name] = {
+            "route": route_name, "sourceSha": app_native["sourceSha"],
+            "runtime": {"identity": runtime_identity, "quickjsNgSourceSha": "6ec23107805f2bec02cd06d70eceee037c6095b9", **device},
+            "artifactHashes": {"apkSha256": app_native["apk"], "nativeLibrarySha256": app_native["native"],
+                               "engineBundleSha256": app_native["bundle"], "fixtureSha256": fixture_hash},
+            "workload": {"name": "trusted MotionEvent DOMTokenList toggle and geometry", "operations": 81,
+                         "fixtureSha256": fixture_hash, "finalStateSha256": sha256(b"hit js1d-bench; nonempty geometry")},
+            "timing": {"coldClassListAcquisitionMs": [r["coldClassListAcquisitionMs"] for r in blocks],
+                       "coldClassListAcquisitionInterpretation": "Guest performance.now() samples are retained verbatim; a zero sample is below the clock's effective resolution and is not evidence of zero-cost acquisition.",
+                       "coldLifecycleInitializationNs": [r["pageInitializationNs"] for r in blocks],
+                       "p50GuestMs": percentile(guest_ms, 0.50), "p95GuestMs": percentile(guest_ms, 0.95),
+                       "populationStddevGuestMs": stddev, "rawGuestMs": guest_ms,
+                       "diagnosticOverheadControl": {
+                           "instrumented": {"sampleCount": len(guest_ms), "rawGuestMs": guest_ms,
+                                            "p50GuestMs": percentile(guest_ms, 0.50),
+                                            "p95GuestMs": percentile(guest_ms, 0.95)},
+                           "uninstrumented": {"sampleCount": len(uninstrumented_guest_ms), "rawGuestMs": uninstrumented_guest_ms,
+                                              "p50GuestMs": percentile(uninstrumented_guest_ms, 0.50),
+                                              "p95GuestMs": percentile(uninstrumented_guest_ms, 0.95)},
+                       },
+                       "hostWallNs": [r["endToEndTrustedInputWallNs"] for r in blocks],
+                       "processCpuMs": [r["androidProcessCpuMs"] for r in blocks]},
+            "resources": resources, "ownershipSnapshots": snapshots,
+        }
+        all_samples.extend({"route": route_name, "blockId": record["blockId"], "sampleIndex": index,
+                            "guestMs": float(value), "diagnosticsEnabled": True}
+                           for record in blocks for index, value in enumerate(record["rawGuestMs"]))
+        all_samples.extend({"route": route_name, "blockId": record["blockId"], "sampleIndex": index,
+                            "guestMs": float(value), "diagnosticsEnabled": False}
+                           for record in blocks for index, value in enumerate(record["rawUninstrumentedGuestMs"]))
+
+    output = {
+        "schemaVersion": 2, "level": "paired-resource", "platform": "android-native",
+        "workload": {"name": "trusted MotionEvent DOMTokenList toggle and geometry", "operations": 81,
+                     "fixtureSha256": fixture_hash, "finalStateSha256": sha256(b"hit js1d-bench; nonempty geometry")},
+        "routes": route_records,
+        "measurement": {"clock": "guest performance.now() monotonic; host SystemClock.elapsedRealtimeNanos(); native CLOCK_MONOTONIC",
+                        "order": ORDER, "warmupCount": 3, "sampleCount": len(all_samples), "rawSamples": all_samples,
+                        "summary": {"instrumentedSamplesPerRoute": 42, "uninstrumentedSamplesPerRoute": 42,
+                                    "rawValuesAreGuestMilliseconds": True}},
+        "emulator": device,
+        "blocks": records,
+        "qualification": {"verified": True, "notes": [
+            "Same emulator and same native QuickJS-NG library; source-identical APKs differ only in trusted DOMTokenList binding route and bundle hash.",
+            "Block order was shared, legacy, legacy, shared; each block included 3 warm-up and 21 measured 80-toggle-plus-one-geometry batches.",
+            "Trusted MotionEvent delivery, final DOM state, geometry, post-due cancellation, document replacement and disposal were asserted in every block.",
+            "Bridge copied-byte counters cover explicit C string conversions and cross-context QuickJS string construction, not internal VM/allocator copies.",
+        ]},
+    }
+    output_path = output_dir / "js1d-android-paired-benchmark.json"
+    output_path.write_text(json.dumps(output, indent=2) + "\n", encoding="utf-8")
+    print(f"JS1D_ANDROID_PAIRED_RESOURCE_OK order={','.join(ORDER)} legacySamples=42 sharedSamples=42 artifact={output_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

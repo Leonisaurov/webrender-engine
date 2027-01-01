@@ -24,6 +24,7 @@ import {
 } from '../dom/mutation';
 import { SELECTION_API_SOURCE } from './selection';
 import { dispatchDomTokenList, DOM_TOKEN_LIST_GUEST_FACADE_SOURCE } from './shared/dom-token-list';
+declare const __AURORA_JS1D_QUALIFICATION_ROUTE__: 'legacy' | 'shared';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
@@ -1742,7 +1743,9 @@ export class ScriptRuntime {
     // Guest-side Proxy traps keep DOMStringMap and DOMTokenList properties
     // live while delegating reads and writes to the engine's node wrappers.
     this.taskStartTime = performance.now();
-    const factories = ctx.evalCode(`${DOM_TOKEN_LIST_GUEST_FACADE_SOURCE}\n({
+    const route = typeof __AURORA_JS1D_QUALIFICATION_ROUTE__ === 'undefined'
+      ? 'shared' : __AURORA_JS1D_QUALIFICATION_ROUTE__;
+    const factories = ctx.evalCode(`${route === 'shared' ? DOM_TOKEN_LIST_GUEST_FACADE_SOURCE : ''}\n({
       dataset(el) {
         const toAttr = key => 'data-' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase());
         const toKey = attr => attr.slice(5).replace(/-([a-z])/g, (_m, c) => c.toUpperCase());
@@ -1776,13 +1779,13 @@ export class ScriptRuntime {
           }
         });
       },
-      classList(list) {
+      classList: ${route === 'shared' ? `(list) {
         return createAuroraDomTokenList(list, {
           get: key => Reflect.get(list, key, list),
           set: value => Reflect.set(list, 'value', value, list),
           call: (method, args) => Reflect.get(list, method, list)(...args),
         }, { iterableHelpers: true, reflectTarget: true });
-      }
+      }` : 'list => list'}
     })`, '<aurora-live-dom-collections>');
     this.domProxyFactories = ctx.unwrapResult(factories);
 

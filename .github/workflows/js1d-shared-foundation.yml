@@ -7,10 +7,13 @@ on:
       - '.github/workflows/js1d-shared-foundation.yml'
       - 'src/engine/js/shared/**'
       - 'src/engine/js/runtime.ts'
+      - 'src/engine/dom/mutation.ts'
       - 'android/engine/guest-runtime.ts'
       - 'experiments/js1d/**'
       - 'tests/js1d-dom-token-list.mjs'
       - 'tests/js1d-production-web.mjs'
+      - 'tests/js1d-benchmark-validator.mjs'
+      - 'scripts/validate-js1d-benchmark.mjs'
       - 'tests/js-fidelity-inventory-validator.mjs'
       - 'android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/QuickJsInstrumentation.java'
       - 'scripts/android-fixture-server.py'
@@ -22,10 +25,13 @@ on:
       - '.github/workflows/js1d-shared-foundation.yml'
       - 'src/engine/js/shared/**'
       - 'src/engine/js/runtime.ts'
+      - 'src/engine/dom/mutation.ts'
       - 'android/engine/guest-runtime.ts'
       - 'experiments/js1d/**'
       - 'tests/js1d-dom-token-list.mjs'
       - 'tests/js1d-production-web.mjs'
+      - 'tests/js1d-benchmark-validator.mjs'
+      - 'scripts/validate-js1d-benchmark.mjs'
       - 'tests/js-fidelity-inventory-validator.mjs'
       - 'android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/QuickJsInstrumentation.java'
       - 'scripts/android-fixture-server.py'
@@ -59,6 +65,7 @@ jobs:
       - run: node scripts/validate-js-fidelity-inventory.mjs
       - run: npm run typecheck
       - run: npm run test:js1d-dom-token-list
+      - run: npm run test:js1d-benchmark-validator
       - run: npm run test:android-guest-runtime
       - name: Build and measure the qualified legacy WASM baseline
         run: |

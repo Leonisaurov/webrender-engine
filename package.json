@@ -152,6 +152,7 @@
     "test:android-guest-runtime": "node tests/android-guest-runtime.mjs",
     "test:js1d-dom-token-list": "node tests/js1d-dom-token-list.mjs",
     "test:js1d-production-web": "node tests/js1d-production-web.mjs",
+    "test:js1d-benchmark-validator": "node tests/js1d-benchmark-validator.mjs",
     "test:android-canvas-element": "node tests/android-canvas-element.mjs",
     "test:android-scripting-disabled": "node tests/android-scripting-disabled.mjs",
     "test:android-canvas-input": "node tests/android-canvas-input.mjs",

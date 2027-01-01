@@ -1,17 +1,42 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Aurora JS-1D paired runtime benchmark record",
+  "title": "Aurora JS-1D benchmark evidence",
   "type": "object",
-  "required": ["schemaVersion", "sourceSha", "runtime", "platform", "route", "workload", "samples", "resourceCounts", "qualification"],
+  "required": ["schemaVersion", "level", "platform", "workload", "routes", "measurement", "qualification"],
   "properties": {
-    "schemaVersion": {"const": 1},
-    "sourceSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "runtime": {"type": "object", "required": ["enginePin", "artifactSha256"], "properties": {"enginePin": {"type": "string"}, "artifactSha256": {"type": "string"}}},
+    "schemaVersion": {"const": 2},
+    "level": {"enum": ["candidate-only-diagnostic", "paired-timing", "paired-resource"]},
     "platform": {"enum": ["web-wasm", "android-native"]},
-    "route": {"enum": ["legacy", "shared"]},
-    "workload": {"type": "object", "required": ["name", "iterations", "inputFixtureSha256"]},
-    "samples": {"type": "object", "required": ["coldMs", "warmMs", "p50Ms", "p95Ms", "rawMs"]},
-    "resourceCounts": {"type": "object", "required": ["liveGuestReferencesBefore", "liveGuestReferencesAfter", "liveSchedulerRegistrationsBefore", "liveSchedulerRegistrationsAfter"]},
-    "qualification": {"type": "object", "required": ["verified", "notes"], "properties": {"verified": {"type": "boolean"}, "notes": {"type": "array", "items": {"type": "string"}}}}
+    "workload": {"type": "object", "required": ["name", "operations", "fixtureSha256", "finalStateSha256"]},
+    "routes": {
+      "type": "object",
+      "properties": {
+        "legacy": {"$ref": "#/$defs/route"},
+        "shared": {"$ref": "#/$defs/route"}
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "measurement": {"type": "object", "required": ["clock", "order", "warmupCount", "sampleCount", "rawSamples", "summary"]},
+    "qualification": {"type": "object", "required": ["verified", "notes"]}
+  },
+  "allOf": [
+    {"if": {"properties": {"level": {"enum": ["paired-timing", "paired-resource"]}}, "required": ["level"]}, "then": {"properties": {"routes": {"required": ["legacy", "shared"]}}}},
+    {"if": {"properties": {"level": {"const": "paired-resource"}}, "required": ["level"]}, "then": {"properties": {"routes": {"additionalProperties": {"required": ["resources", "ownershipSnapshots"]}}}}
+  ],
+  "$defs": {
+    "route": {
+      "type": "object",
+      "required": ["sourceSha", "route", "runtime", "artifactHashes", "timing"],
+      "properties": {
+        "sourceSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "route": {"enum": ["legacy", "shared"]},
+        "runtime": {"type": "object"},
+        "artifactHashes": {"type": "object"},
+        "timing": {"type": "object"},
+        "resources": {"type": "object"},
+        "ownershipSnapshots": {"type": "array", "minItems": 6}
+      }
+    }
   }
 }

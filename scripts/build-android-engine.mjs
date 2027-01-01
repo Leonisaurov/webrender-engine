@@ -6,6 +6,10 @@ import { build } from 'esbuild';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.resolve(process.argv[2] ?? path.join(repoRoot, 'android/browser/assets/aurora-engine.js'));
 await mkdir(path.dirname(output), { recursive: true });
+const qualificationBuild = process.env.AURORA_JS1D_QUALIFICATION_BUILD === '1';
+const requestedRoute = process.env.AURORA_JS1D_QUALIFICATION_ROUTE;
+if (requestedRoute && !qualificationBuild) throw new Error('Qualification route requires AURORA_JS1D_QUALIFICATION_BUILD=1');
+if (requestedRoute && requestedRoute !== 'legacy' && requestedRoute !== 'shared') throw new Error(`Unsupported route: ${requestedRoute}`);
 
 const androidPageRuntimeStub = {
   name: 'android-page-runtime-boundary',
@@ -33,6 +37,7 @@ await build({
   platform: 'browser',
   format: 'iife',
   target: 'es2020',
+  define: { __AURORA_JS1D_QUALIFICATION_ROUTE__: JSON.stringify(qualificationBuild ? (requestedRoute ?? 'shared') : 'shared') },
   legalComments: 'none',
   plugins: [androidPageRuntimeStub],
   logLevel: 'info',
