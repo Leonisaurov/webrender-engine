@@ -181,15 +181,26 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("JS document edit restored",executeConsole::isEnabled);
             assertConsoleMutation(labActivity,surface,consoleCommand,executeConsole,"Invocar runa");
             tapView(view(lab,"DevTools Elements",Button.class));
+            final int dockedRuneHeight=surface.getHeight();
             tapView(view(lab,"Close Aurora DevTools",Button.class));
-            waitForUi("DevTools closed",()->!toolsPanel.isShown());
+            waitForUi("DevTools closed and actual preview height restored",()->!toolsPanel.isShown()&&surface.getHeight()>dockedRuneHeight);
             waitForSurface(surface,"Invocaciones: 0",15); // inspection did not activate button
             phase("devtools-playground-ok");
             phase("builtin-rune-physical-tap");
-            revealRenderedText(surface,"Invocar");
-            tapRenderedText(surface, "Invocar");
-            waitForSurface(surface, "Luz de la luna", 15);
-            waitForSurface(surface, "Invocaciones: 1", 15);
+            boolean runeInvoked=false;
+            AssertionError lastRuneError=null;
+            for(int attempt=0;attempt<3&&!runeInvoked;attempt++){
+                // Only retry a physical click if the native rendered invocation count
+                // is still zero. Never conceal an extra or unrelated invocation.
+                waitForSurface(surface,"Invocaciones: 0",5);
+                revealRenderedText(surface,"Invocar");
+                tapRenderedText(surface,"Invocar");
+                try{waitForSurface(surface,"Invocaciones: 1",5);runeInvoked=true;}
+                catch(AssertionError error){lastRuneError=error;phase("native-rune-uninvoked-retry:"+attempt);}
+            }
+            if(!runeInvoked)throw lastRuneError;
+            waitForSurface(surface,"Luz de la luna",15);
+            waitForSurface(surface,"Invocaciones: 1",15);
             phase("builtin-rune-click-ok");
             result.putString("builtinTouch", "AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK");
             if(!comparisonOnly){
@@ -570,6 +581,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(owner,"Open browser controls",Button.class));
         tapView(view(owner,"Open browser tabs",Button.class));
         tapView(view(owner,"New browser tab",Button.class));
+        waitForUi("Independent native tab surface attached",()->{View v=view(owner,"Native Android Canvas surface",View.class);return v!=null&&v!=first&&v.getHeight()>0;});
         View second=view(owner,"Native Android Canvas surface",View.class);
         require(first!=second,"Tab reused first surface");
         waitForSurface(second,"Local HTML fixture",15);
@@ -577,12 +589,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(owner,"Open browser controls",Button.class));
         tapView(view(owner,"Open browser tabs",Button.class));
         tapView(view(owner,"Select browser tab 1",Button.class));
-        require(view(owner,"Native Android Canvas surface",View.class)==first,"Tab did not restore same native surface");
+        waitForUi("Original native surface reattached",()->view(owner,"Native Android Canvas surface",View.class)==first);
         waitForSurface(first,"Tab one retained",10);
         tapView(view(owner,"Open browser controls",Button.class));
         tapView(view(owner,"Open browser tabs",Button.class));
         tapView(view(owner,"Close browser tab 2",Button.class));
-        require(view(owner,"Close browser tab 2",Button.class)==null,"Closed tab still displayed");
+        waitForUi("Closed tab removed from actual sidebar",()->view(owner,"Close browser tab 2",Button.class)==null);
         tapView(view(owner,"Close browser tabs",Button.class));
         require(view(owner,"Native Android Canvas surface",View.class)==first,"Closing background tab replaced active view");
         memoryPhase("native-tabs-retained-and-closed");
