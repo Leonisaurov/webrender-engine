@@ -1,10 +1,11 @@
-name: Native Android text boundary profile
+name: Native Android host evaluation profile
 on:
   push:
     branches:
       - preview/android-nebula-profile-baseline
       - preview/android-nebula-profile-candidate
       - diagnostic/android-text-boundary
+      - diagnostic/android-host-evaluation
 
 permissions:
   contents: read
@@ -172,6 +173,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: aurora-text-native-profile
+          name: aurora-host-eval-native-profile
           path: android/runtime/build/runtime-smoke/nebula-*
           if-no-files-found: error
