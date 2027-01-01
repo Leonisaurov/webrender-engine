@@ -10,20 +10,33 @@ test "$(git rev-parse "$source^{commit}")" = "$source"
 git archive "$source" public/target | tar -x -C "$fixture"
 mv "$fixture/public/target" "$fixture/nebula"
 printf '%s\n' '<!doctype html><html><body>PROFILE_RESET_READY</body></html>' > "$fixture/reset.html"
+python3 - "$fixture/font-rich.html" <<'PYSOURCE'
+from pathlib import Path
+import sys,html
+words=['Latin office affine 0123456789 Café Ångström naïve','Español mañana corazón áéíóú','日本語 漢字 かな カナ','العربية مرحبا بالعالم','हिन्दी नमस्ते दुनिया','Emoji 🙂 👩‍💻 🚀 e\u0301 é']
+rows=[]
+for i in range(72):
+    suffix=f' unique-{i:03d}' if i>=24 else ' repeated'
+    rows.append(f'<p class="s{i%4}"><b>{i%12:02d}</b> '+html.escape(words[i%len(words)]+suffix)+'</p>')
+Path(sys.argv[1]).write_text('<!doctype html><html lang="es"><head><meta charset="utf-8"><style>@font-face{font-family:ProfileNative;src:local("sans-serif")}body{margin:0;padding:12px;background:#101827;color:#eef2ff;font-family:ProfileNative,sans-serif}h1{font-size:18px}p{padding:6px;border-bottom:1px solid #556677;margin:2px 0;line-height:1.4}.s0{font:400 16px sans-serif}.s1{font:700 19px serif}.s2{font:italic 17px ProfileNative,sans-serif;letter-spacing:1px}.s3{font:400 16px monospace;font-variant-numeric:tabular-nums}</style></head><body><h1>TEXT_PROFILE_READY</h1>'+''.join(rows)+'</body></html>')
+PYSOURCE
+sha256sum "$fixture/font-rich.html" > "$out/nebula-font-rich-sha256.txt"
 (cd "$fixture";find nebula -type f -print0 | sort -z | xargs -0 sha256sum) > "$out/nebula-fixture-sha256.txt"
 python3 -m http.server 4174 --bind 127.0.0.1 --directory "$fixture" > "$out/nebula-server.log" 2>&1 &
 server=$!
 adb wait-for-device
+timeout 5s adb shell input keyevent KEYCODE_WAKEUP || true
+timeout 5s adb shell wm dismiss-keyguard || true
 adb reverse tcp:4174 tcp:4174
 adb install "$out/aurora-browser-smoke.apk"
 adb install "$out/aurora-runtime-smoke-test.apk"
 adb logcat -c
-timeout 240s adb shell am instrument -w -r -e suite nebula com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation | tee "$out/nebula-instrumentation.log"
+timeout 480s adb shell am instrument -w -r -e suite nebula com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation | tee "$out/nebula-instrumentation.log"
 adb logcat -d -v brief -s AuroraNebulaProbe:I > "$out/nebula-frames.log"
-for repeat in 0 1 2;do adb pull "/data/local/tmp/aurora-dark-nebula-profile-$repeat.png" "$out/nebula-profile-$repeat.png" || true;done
+for fixture_id in 1 2;do for repeat in 0 1 2;do adb pull "/data/local/tmp/aurora-dark-text-profile-$fixture_id-$repeat.png" "$out/nebula-text-profile-$fixture_id-$repeat.png";done;done
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/nebula-instrumentation.log"
-grep -Fq 'AURORA_NEBULA_PROFILE_OK' "$out/nebula-instrumentation.log"
-for repeat in 0 1 2;do python3 scripts/verify-android-theme-png.py "$out/nebula-profile-$repeat.png";done
+grep -Fq 'AURORA_TEXT_PROFILE_OK' "$out/nebula-instrumentation.log"
+for fixture_id in 1 2;do for repeat in 0 1 2;do python3 scripts/verify-android-theme-png.py "$out/nebula-text-profile-$fixture_id-$repeat.png";done;done
 python3 - "$out" <<'PY'
 import json,sys,re,statistics,pathlib
 root=pathlib.Path(sys.argv[1]);samples={};rendered={};groups={}
@@ -32,22 +45,39 @@ for line in (root/'nebula-frames.log').read_text().splitlines():
     row=json.loads(line[line.index('{'):])
     if row['reachedCanvas']: rendered[row['id']]=row
     else: samples[row['id']]=row
-assert len(samples)>=18 and len(rendered)>=15,(len(samples),len(rendered))
 assert all(k in samples for k in rendered)
 for row in rendered.values():
     assert row['bridgeNs']>0 and row['parseNs']>0 and row['drawNs']>0 and row['commands']>0
-    groups.setdefault(row['kind'],[]).append(row)
-assert len(groups.get('load',[]))==3 and len(groups.get('scroll',[]))>=12, {k:len(v) for k,v in groups.items()}
+    assert row['textFixture'] in (1,2),row
+    assert row['textJsQueries']==row['textJsHits']+row['textJsMisses'],row
+    assert row['textNativeCalls']<=row['textJsMisses'],row
+    assert row['textJniCalls']==row['textNativeCalls'],row
+    assert row['textJniJavaCalls']==row['textJavaCalls'],row
+    assert row['textJavaCalls']==row['textJavaCacheHits']+row['textJavaPaintMeasurements']+row['textJavaFailures'],row
+    assert row['textJniTotalNs']>=row['textJniJavaNs']>=row['textJavaMeasureNs'],row
+    assert row['textJsPeakEntries']<=2048 and row['textJsPeakKeyChars']<=256*1024,row
+    assert row['textJavaCacheEntries']<=512 and row['textJavaCacheChars']<=128*1024,row
+    groups.setdefault((row['textFixture'],row['kind']),[]).append(row)
+for fixture in (1,2):
+    assert len(groups.get((fixture,'load'),[]))==3,(fixture,groups.keys())
+    assert len(groups.get((fixture,'scroll'),[]))>=6,(fixture,groups.keys())
+    for row in groups[(fixture,'load')]:
+        assert row['textJsQueries']>0 and row['textNativeCalls']>0 and row['textJavaPaintMeasurements']>0,row
+        row['textJniFractionOfLoadBridge']=row['textJniTotalNs']/row['bridgeNs']
+        row['textJavaFractionOfLoadBridge']=row['textJavaMeasureNs']/row['bridgeNs']
+        row['textNonJavaJniNs']=row['textJniTotalNs']-row['textJniJavaNs']
 summary={}
-for kind,rows in groups.items():
+for (fixture,kind),rows in groups.items():
     summ={'count':len(rows)}
-    for name in ('documentRequestParseMs','documentNetworkMs','domParseMs','postParseMs','stylesheetsMs','fontsMs','initialStyleMs','initialLayoutMs','postLayoutMs','scriptExecutionAndReadyMs','imagesMs','layoutMs','paintMs','callbackMs','encodeMs','bridgeNs','parseNs','drawNs','payloadBytes','commands','flatList','gcBoundaryCalls','gcBoundaryMs','gcCollections','gcReclaimedBytes','styleVisited','styleComputed'):
-        values=sorted(r[name] for r in rows if name in r)
-        if values:summ[name]={'p50':statistics.median(values),'p95':values[max(0,int(.95*len(values)+.999)-1)]}
-    summary[kind]=summ
+    names=set().union(*(row.keys() for row in rows))
+    for name in sorted(names):
+        if name.startswith('text') and name!='textFixture' or name in ('bridgeNs','parseNs','drawNs','initialStyleMs','initialLayoutMs','layoutMs','gcBoundaryMs','gcCollections','commands'):
+            values=sorted(r[name] for r in rows if name in r)
+            if values:summ[name]={'p50':statistics.median(values),'p95':values[max(0,int(.95*len(values)+.999)-1)]}
+    summary[str(fixture)+'/'+kind]=summ
 metadata=re.search(r'INSTRUMENTATION_RESULT: profileMetadata=(\{.*\})',(root/'nebula-instrumentation.log').read_text())
 assert metadata
-data={'fixtureCommit':'cc973f15517fd8142350bc81ff9ea72fb8d9356f','frames':list(rendered.values()),'emittedNotObservedCanvas':sorted(set(samples)-set(rendered)),'meta':json.loads(metadata.group(1)),'summary':summary,'gpuPresentation':None,'notes':'JS performance.now millisecond clock; callback aggregates scheduled engine/guest work; bridge includes evaluation and extra trace envelope; parse includes JSON envelope; synchronous Canvas not GPU presentation'}
-(root/'nebula-profile.json').write_text(json.dumps(data,indent=2))
-print(json.dumps(summary,indent=2))
+data={'fixtureCommit':'cc973f15517fd8142350bc81ff9ea72fb8d9356f','frames':list(rendered.values()),'emittedNotObservedCanvas':sorted(set(samples)-set(rendered)),'meta':json.loads(metadata.group(1)),'summary':summary,'gpuPresentation':None,'notes':'Counters cumulative per document; load ratios measured from same actual load. Java timing inside monitor; native total includes conversion and Java roundtrip. No raw text or requests retained.'}
+(root/'nebula-text-profile.json').write_text(json.dumps(data,indent=2))
+print('TEXT_PROFILE_OK',json.dumps(summary))
 PY
