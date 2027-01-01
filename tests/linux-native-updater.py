@@ -185,6 +185,16 @@ try:
     assert 4000<=timeout['elapsed']<=6500,timeout
     auto.close()
 
+    # Fresh hidden Settings: cancel the manual request before its popup maps.
+    # A pending reveal is part of the same user action, not a page Escape.
+    started,release=set_mode('slow-cancel');early=Run('cancel-before-popup',disabled=True);runs.append(early);early.draw()
+    offset=len(early.text());early.key('ctrl+shift+u');assert started.wait(5)
+    assert 'UPDATE_POPOVER_MAPPED' not in early.text()[offset:],'fixture did not reach the pre-map cancellation window'
+    early.key('Escape');cancel=early.result('cancelled',offset);release.set()
+    assert 'UPDATE_CANCEL_REQUESTED' in early.text()[offset:]
+    time.sleep(.45);assert 'UPDATE_POPOVER_MAPPED' not in early.text()[offset:],'cancelled update popup appeared after Escape'
+    report['states'].append(cancel);report['cancelBeforePopup']=True;early.close()
+
     # Actual disconnected TCP endpoint and untrusted TLS; both render the
     # page before/independently of the update outcome, and no link is shown.
     dead=socket.socket();dead.bind(('127.0.0.1',0))

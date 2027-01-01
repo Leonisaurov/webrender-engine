@@ -540,7 +540,7 @@ static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModi
     if((mods&GDK_ALT_MASK)&&val==GDK_KEY_Left){back(NULL,a);return TRUE;}
     if((mods&GDK_ALT_MASK)&&val==GDK_KEY_Right){forward(NULL,a);return TRUE;}
     if((mods&GDK_ALT_MASK)&&val==GDK_KEY_Home){home(NULL,a);return TRUE;}
-    if(val==GDK_KEY_Escape){if(gtk_widget_get_mapped(s->updater.popover)){if(s->updater.busy)update_cancel(&s->updater);else gtk_menu_button_popdown(GTK_MENU_BUTTON(s->updater.button));shell_show_chrome(s,FALSE);return TRUE;}
+    if(val==GDK_KEY_Escape){if(s->updater.reveal_source||gtk_widget_get_mapped(s->updater.popover)){if(s->updater.reveal_source){g_source_remove(s->updater.reveal_source);s->updater.reveal_source=0;}if(s->updater.busy)update_cancel(&s->updater);gtk_menu_button_popdown(GTK_MENU_BUTTON(s->updater.button));shell_show_chrome(s,FALSE);return TRUE;}
         if(s->immersive){shell_set_immersive(s,FALSE);return TRUE;}if(gtk_revealer_get_reveal_child(GTK_REVEALER(s->sidebar))){s->sidebar_pinned=FALSE;shell_show_sidebar(s,FALSE);gtk_widget_grab_focus(a->area);return TRUE;}
         if(s->chrome_revealed){if(a->committed_url)gtk_editable_set_text(GTK_EDITABLE(a->address),a->committed_url);gtk_widget_grab_focus(a->area);shell_show_chrome(s,FALSE);if(!a->busy)return TRUE;}
         if(a->busy)stop(NULL,a);else if(a->committed_url){gtk_editable_set_text(GTK_EDITABLE(a->address),a->committed_url);gtk_widget_grab_focus(a->area);}return TRUE;}return FALSE;
@@ -573,7 +573,7 @@ static gboolean capture_chrome(App*a){
  * fails explicitly if no authentic capture is available. */
 static gboolean smoke_done(gpointer opaque){App*a=opaque;
 #ifdef AURORA_UPDATE_TESTING
-    if(a->drawn&&a->smoke_chrome){if(!a->smoke_reveal_sent){a->smoke_reveal_sent=TRUE;a->smoke_reveal_due=g_get_monotonic_time()+420000;a->shell->sidebar_pinned=TRUE;shell_show_chrome(a->shell,TRUE);shell_show_sidebar(a->shell,TRUE);return G_SOURCE_CONTINUE;}if(g_get_monotonic_time()<a->smoke_reveal_due)return G_SOURCE_CONTINUE;}
+    if(a->drawn&&a->smoke_chrome){if(!a->smoke_reveal_sent){a->smoke_reveal_sent=TRUE;a->smoke_reveal_due=g_get_monotonic_time()+420000;a->shell->sidebar_pinned=TRUE;shell_show_chrome(a->shell,TRUE);shell_show_sidebar(a->shell,TRUE);return G_SOURCE_CONTINUE;}if(g_get_monotonic_time()<a->smoke_reveal_due||!gtk_revealer_get_child_revealed(GTK_REVEALER(a->bar))||!gtk_revealer_get_child_revealed(GTK_REVEALER(a->shell->sidebar))||a->shell->chrome_probe_source||a->shell->sidebar_probe_source)return G_SOURCE_CONTINUE;}
 #endif
     if(a->drawn&&capture_chrome(a)){close_app(GTK_WINDOW(a->window),a->shell);return G_SOURCE_REMOVE;}return G_SOURCE_CONTINUE;}
 static gboolean smoke_deadline(gpointer opaque){App*a=opaque;a->result_code=1;g_printerr("SMOKE_CAPTURE_DEADLINE drawn=%d\n",a->drawn);close_app(GTK_WINDOW(a->window),a->shell);return G_SOURCE_REMOVE;}
