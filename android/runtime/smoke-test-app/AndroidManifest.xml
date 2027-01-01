@@ -12,4 +12,7 @@
     <instrumentation
         android:name="com.aurora.runtime.smoketest.AuroraLabInstrumentation"
         android:targetPackage="dev.aurora.browser" />
+    <instrumentation
+        android:name="com.aurora.runtime.smoketest.PortableMediaInstrumentation"
+        android:targetPackage="dev.aurora.browser" />
 </manifest>

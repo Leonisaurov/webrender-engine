@@ -1,0 +1,120 @@
+name: Android portable native MediaCodec qualification
+on:
+  push:
+    branches: [preview/android-portable-media-codec-qualification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout Aurora
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify exact integration checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+
+      - name: Checkout pinned APKC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          path: apkc-source
+          persist-credentials: false
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up Go for APKC
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: apkc-source/go.sum
+
+      - name: Set up Bun for Aurora engine build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install pinned Aurora JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify APKC and its tests
+        working-directory: apkc-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
+
+      - name: Select pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+
+      - name: Generate original fixtures and shared demux module
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi
+          bash tests/generate-android-portable-media-fixture.sh
+      - name: Build isolated test APKs with ephemeral signing only
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_ANDROID_KEYSTORE_B64: ''
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ''
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: '0'
+        run: |
+          bash scripts/build-android-runtime-smoke.sh
+          grep -Fxq mode=ephemeral android/runtime/build/runtime-smoke/signing-identity.txt
+          unzip -Z1 android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk | grep -Fx assets/native-media/demux.js
+      - name: Enable ephemeral runner KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Real Android AVC/AAC decode, AudioTrack, Canvas and retained seek
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swangle -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 120s bash tests/run-android-portable-media.sh
+      - name: Publish test evidence only (no APKs or keys)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-portable-media-proof
+          path: artifacts/android-portable-media/
+          if-no-files-found: warn
