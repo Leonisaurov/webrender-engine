@@ -6,8 +6,8 @@ from PIL import Image, ImageChops
 binary, bundle, output = map(pathlib.Path, sys.argv[1:4])
 output.mkdir(parents=True, exist_ok=True)
 pages = {
-    "/flex": ("Flex workload", "<main style='display:flex;gap:4px'>" + "".join(f"<section style='flex:1;background:#{i%10}6a8f;padding:4px'>item {i}</section>" for i in range(48)) + "</main>"),
-    "/grid": ("Grid workload", "<main style='display:grid;grid-template-columns:repeat(8,1fr);gap:3px'>" + "".join(f"<section style='background:#{i%10}5a8f;padding:3px'>item {i}</section>" for i in range(96)) + "</main>"),
+    "/flex": ("Flex workload", "<main style='display:flex;gap:4px'>" + "".join(f"<section style='flex:1;background:#{(i*19)%256:02x}6a8f;padding:4px'>item {i}</section>" for i in range(48)) + "</main>"),
+    "/grid": ("Grid workload", "<main style='display:grid;grid-template-columns:repeat(8,1fr);gap:3px'>" + "".join(f"<section style='background:#{(i*17)%256:02x}5a8f;padding:3px'>item {i}</section>" for i in range(96)) + "</main>"),
     "/text": ("Text workload", "<main style='width:560px'>" + "".join(f"<p>Row {i}: Aurora native trusted packaged source is compiled once per process and evaluated in isolated page contexts.</p>" for i in range(42)) + "</main>"),
 }
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -52,13 +52,19 @@ def run(mode, path):
         if len(samples)!=6: raise RuntimeError(f"timed out waiting for frames: {samples}\n{(ev/'browser.log').read_text(errors='replace')[-3000:]}")
         text=(ev/"browser.log").read_text(errors="replace")
         if text.count("PAGE_TITLE ")<6: raise RuntimeError("page title semantics were not observed six times")
+        created=text.count("BUNDLE_PAGE_CONTEXT create=fresh")
+        destroyed=text.count("BUNDLE_PAGE_CONTEXT destroy=fresh")
+        teardown_bytes=[int(n) for n in re.findall(r"BUNDLE_PAGE_CONTEXT destroy=fresh runtime_bytes=(\d+)",text)]
+        if created<6 or destroyed<5: raise RuntimeError(f"fresh-context lifecycle/teardown not observed: create={created} destroy={destroyed}")
         images=sorted(ev.glob("frame-*.png"))
         if len(images)!=6: raise RuntimeError(f"missing page pixels: {len(images)}")
         return {"mode":mode,"workload":path[1:],"cold_navigation_ms":samples[0],"warm_navigation_ms":samples[1:],
                 "warm_p50_ms":sorted(samples[1:])[2],"warm_p95_ms":sorted(samples[1:])[-1],"navigation_samples_ms":samples,
                 "stage_samples_us":[int(row[1]) for row in stages],"compile_us":int(stages[0][2]) if stages else None,
                 "source_bytes":int(stages[0][3]) if stages else None,"bytecode_bytes":int(stages[0][4]) if stages else None,
-                "pss_peak_kib":max(pss) if pss else None,"frames":len(images),"titles_ok":True}
+                "pss_peak_kib":max(pss) if pss else None,"fresh_contexts":created,"destroyed_contexts_before_close":destroyed,
+                "destroyed_runtime_bytes":teardown_bytes,
+                "frames":len(images),"titles_ok":True}
     finally:
         p.terminate()
         try: p.wait(timeout=3)
