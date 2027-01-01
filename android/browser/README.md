@@ -89,18 +89,28 @@ Android CI tests the six regular bundled examples, developer tools, bubble menu/
 
 Android status errors are tappable for the bounded full diagnostic in a native dialog with selectable text and explicit Copy. URL query/fragment credentials and common secret fields are redacted. The native DevTools Console retains recent native load/input errors for the current document, including failures that occurred before an engine console could be queried.
 
-### Optional automatic update channel
+### Signing-cohort migration and automatic updates
 
-The testing APK uses a monotonically increasing manifest versionCode (currently 3, version 0.1.2).
-The browser checks the owner-controlled HTTPS Pages feed when foregrounded, at most once per six hours;
-**Buscar actualizaciones** checks manually. No feed or network connection means the current APK continues
-to work. A new version prompts for download and installation; Android's system installer always controls
-the installation. No background install or downgrade is permitted.
+Version 0.1.3 (manifest versionCode 4) uses a new signing cohort. Android cannot
+update an existing installation signed with the retired certificate in place.
+The public release must clearly expose a manual migration APK link and a warning:
+uninstalling the previous version may delete its local data. Keep the legacy
+version 3 APK and its original `android/update.json` feed unchanged, so version 3
+does not advertise an incompatible upgrade.
 
-The feed URL is `https://leonisaurov.github.io/webrender-engine/android/update.json`. Publish only an
-owner-authorized stable-signature APK under the same `/webrender-engine/android/` path, with a JSON payload:
-`{"schema":1,"package":"dev.aurora.browser","versionCode":3,"versionName":"0.1.2","size":123,"sha256":"<exact SHA-256 hex>","apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-3.apk"}`.
-The size example must be replaced by the actual byte count. The consumer refuses redirects, wrong origin,
-size/digest mismatches, wrong package/version, and a signing certificate different from the installed APK.
-The feed and APK must be publicly readable for a signed-out device; an ephemeral CI signer must never be advertised.
-Future releases increment the manifest versionCode before publishing and retain the same testing certificate.
+New installations on the new signer use the separate HTTPS feed
+`https://leonisaurov.github.io/webrender-engine/android/update-v2.json`. The
+schema includes the exact verified certificate fingerprint:
+
+```json
+{"schema":2,"package":"dev.aurora.browser","versionCode":4,"versionName":"0.1.3","size":123,"sha256":"<actual APK SHA-256>","signerSha256":"<actual signer SHA-256>","apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-4.apk"}
+```
+
+The updater requires the feed signer to match the installed APK before it offers
+a download, requires a monotonic version and its immutable matching APK URL,
+and rechecks the exact archive signer, package, version, size and digest before
+launching Android's explicit installer. Missing/unavailable feeds are harmless.
+The testing fixture uses the actual PackageManager-installed signing identity;
+it verifies rejection of the retired signer, missing/malformed signer, schema 1,
+downgrade and mismatched APK URL. Publish only a verified owner-backed signer
+and its actual APK/hash. Never advertise an ephemeral CI signer.

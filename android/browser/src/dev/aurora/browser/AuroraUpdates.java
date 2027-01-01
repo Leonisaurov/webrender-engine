@@ -30,7 +30,8 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Owner-controlled, HTTPS-only testing channel. No installation is initiated by a check alone. */
 final class AuroraUpdates implements AutoCloseable {
-    static final String FEED = "https://leonisaurov.github.io/webrender-engine/android/update.json";
+    // Legacy v3 stays on update.json; new signing cohort uses an explicit independent feed.
+    static final String FEED = "https://leonisaurov.github.io/webrender-engine/android/update-v2.json";
     static final String PACKAGE = "dev.aurora.browser";
     private static final long CHECK_INTERVAL_MS = 6L*60*60*1000;
     private static final int MAX_FEED = 16*1024;
@@ -47,37 +48,41 @@ final class AuroraUpdates implements AutoCloseable {
 
     static final class Offer {
         final long versionCode, size;
-        final String versionName, sha256;
+        final String versionName, sha256, signerSha256;
         final URL apk;
-        Offer(long code, String name, String hash, long size, URL apk) {
-            this.versionCode=code;this.versionName=name;this.sha256=hash;this.size=size;this.apk=apk;
+        Offer(long code, String name, String hash, long size, URL apk, String signer) {
+            this.versionCode=code;this.versionName=name;this.sha256=hash;this.size=size;this.apk=apk;this.signerSha256=signer;
         }
     }
 
     AuroraUpdates(Activity activity) {
         this.activity=activity;
-        settings=activity.getSharedPreferences("aurora-updates", Context.MODE_PRIVATE);
+        settings=activity.getSharedPreferences("aurora-updates-v2", Context.MODE_PRIVATE);
     }
 
     /** Parse only the fixed public schema. Restrict APK URL to the owner's same HTTPS Pages origin/path. */
-    static Offer parseOffer(String raw, long current) throws Exception {
+    static Offer parseOffer(String raw, long current, Set<String> installedSigners) throws Exception {
         JSONObject json=new JSONObject(raw);
-        if(json.getInt("schema")!=1 || !PACKAGE.equals(json.getString("package"))) throw new SecurityException("Canal de actualización inválido");
+        if(json.getInt("schema")!=2 || !PACKAGE.equals(json.getString("package"))) throw new SecurityException("Canal de actualización inválido");
         Object code=json.get("versionCode"), length=json.get("size");
         if(!(code instanceof Number)||!(length instanceof Number))throw new SecurityException("Metadatos de versión inválidos");
         long version=json.getLong("versionCode"), size=json.getLong("size");
         if(((Number)code).doubleValue()!=version || ((Number)length).doubleValue()!=size ||
                 version<1 || version>Integer.MAX_VALUE || size<1 || size>MAX_APK)throw new SecurityException("Metadatos de versión inválidos");
         String name=json.getString("versionName"), digest=json.getString("sha256").toLowerCase(Locale.ROOT);
+        String signer=json.optString("signerSha256","");
+        if(!signer.matches("[a-f0-9]{64}"))throw new SecurityException("Firma del canal inválida");
+        // Reject an incompatible signing cohort BEFORE offering an update/download.
+        verifySigners(installedSigners,java.util.Collections.singleton(signer));
         URL file=new URL(json.getString("apk"));
         String path=file.getPath();
         if(!"https".equals(file.getProtocol()) || !"leonisaurov.github.io".equalsIgnoreCase(file.getHost())
                 || file.getPort()!=-1 || file.getUserInfo()!=null || file.getQuery()!=null || file.getRef()!=null ||
-                !path.matches("/webrender-engine/android/[A-Za-z0-9._-]+\\.apk")
+                !path.equals("/webrender-engine/android/aurora-"+version+".apk")
                 || !digest.matches("[a-f0-9]{64}") || !name.matches("[A-Za-z0-9._-]{1,48}")) {
             throw new SecurityException("URL o integridad de actualización inválida");
         }
-        return version<=current?null:new Offer(version,name,digest,size,file);
+        return version<=current?null:new Offer(version,name,digest,size,file,signer);
     }
 
     void onResume() {
@@ -102,9 +107,9 @@ final class AuroraUpdates implements AutoCloseable {
         if(manual)toast("Buscando actualizaciones…");
         worker.execute(()->{
             try {
-                PackageInfo installed=activity.getPackageManager().getPackageInfo(PACKAGE,0);
+                PackageInfo installed=activity.getPackageManager().getPackageInfo(PACKAGE,signingFlags());
                 String feed=readFeed();
-                Offer offer=feed==null?null:parseOffer(feed,versionCode(installed));
+                Offer offer=feed==null?null:parseOffer(feed,versionCode(installed),signers(installed));
                 main.post(()->{
                     running=false;
                     if(!usable())return;
@@ -195,7 +200,7 @@ final class AuroraUpdates implements AutoCloseable {
     }
 
     static void verifyArchive(PackageManager manager, File apk, Offer offer) throws Exception {
-        int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
+        int flags=signingFlags();
         PackageInfo installed=manager.getPackageInfo(PACKAGE,flags);
         PackageInfo candidate=manager.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
         if(candidate==null||!PACKAGE.equals(candidate.packageName)||versionCode(candidate)!=offer.versionCode
@@ -203,6 +208,7 @@ final class AuroraUpdates implements AutoCloseable {
             throw new SecurityException("Paquete o versión incorrectos");
         }
         Set<String> current=signers(installed),next=signers(candidate);
+        verifySigners(current,java.util.Collections.singleton(offer.signerSha256));
         verifySigners(current,next);
     }
     static void verifyIntegrity(long size,String sha256,Offer offer) {
@@ -211,7 +217,8 @@ final class AuroraUpdates implements AutoCloseable {
     static void verifySigners(Set<String> current,Set<String> next) {
         if(current.isEmpty()||!current.equals(next))throw new SecurityException("Firma diferente de Aurora instalada");
     }
-    private static Set<String> signers(PackageInfo info) throws Exception {
+    static int signingFlags() { return Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES; }
+    static Set<String> signers(PackageInfo info) throws Exception {
         Signature[] signatures=Build.VERSION.SDK_INT>=28
                 ?(info.signingInfo==null?null:info.signingInfo.getApkContentsSigners()):info.signatures;
         Set<String> hashes=new HashSet<>();
