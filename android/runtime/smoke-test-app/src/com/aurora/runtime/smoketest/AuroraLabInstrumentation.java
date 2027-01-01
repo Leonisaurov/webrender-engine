@@ -21,6 +21,7 @@ import android.widget.SeekBar;
 import android.widget.ListPopupWindow;
 import android.widget.ListView;
 import android.widget.TextView;
+import org.json.JSONObject;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -73,9 +74,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 boolean changed=false;
                 for(int swipe=0;swipe<4;swipe++){
                     waitForUi("Scroll targets active native Activity",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&canvas.isShown());
-                    final long priorFrameHash=geometryHash(canvas);
-                    swipeViewport(canvas,0.55f,swipe%2==0?0.8f:0.25f,swipe%2==0?0.25f:0.8f);
-                    waitForUi("Physical scroll reached changed native display geometry before reversing",()->geometryHash(canvas)!=0&&geometryHash(canvas)!=priorFrameHash);
+                    final double beforeScroll=measuredRootScroll(canvas);
+                    require(Double.isFinite(beforeScroll),"No rendered root scroll probe");
+                    swipeViewport(canvas,0.55f,0.8f,0.25f);
+                    waitForUi("Physical swipe advanced actual native-rendered root scroll",()->measuredRootScroll(canvas)>beforeScroll+1);
                     SystemClock.sleep(900);
                     if(geometryHash(canvas)!=before)changed=true;
                 }
@@ -113,6 +115,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             code=Activity.RESULT_OK;
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}finish(code,result);}
+    }
+
+    private double measuredRootScroll(View surface){
+        final double[] out={Double.NaN};
+        onMainBounded(()->{
+            try{
+                Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);
+                if(list==null)return;
+                java.lang.reflect.Field field=list.getClass().getDeclaredField("probe");
+                field.setAccessible(true);
+                Object probe=field.get(list);
+                if(probe instanceof JSONObject)out[0]=((JSONObject)probe).optDouble("measuredRootScrollY",Double.NaN);
+            }catch(ReflectiveOperationException error){throw new AssertionError(error);}
+        });
+        return out[0];
     }
 
     private void phase(String name) {
