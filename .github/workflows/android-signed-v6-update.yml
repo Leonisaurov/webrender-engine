@@ -73,7 +73,7 @@ jobs:
           test "$(git -C qualified-source rev-parse HEAD)" = "$SOURCE"
           test "$(git -C qualified-source rev-parse HEAD^{tree})" = "$TREE"
           test "$(git -C browser-contract-evidence rev-parse HEAD^^)" = "$SOURCE"
-          test "$(git -C browser-contract-evidence rev-parse \"$SOURCE^{tree}\")" = "$TREE"
+          test "$(git -C browser-contract-evidence rev-parse "$SOURCE^{tree}")" = "$TREE"
           printf '%s\n' .github/workflows/android-v6-browser-contract.yml tests/android-engine-input.mjs tests/android-guest-runtime.mjs > "$RUNNER_TEMP/expected-test-only-paths"
           git -C browser-contract-evidence diff --name-only "$SOURCE" HEAD | diff - "$RUNNER_TEMP/expected-test-only-paths"
           echo "ACTUAL_TEST_ONLY_ANCESTRY_TREE_AND_DIFF_OK $SOURCE $TREE" | tee qualification-evidence/browser-test-only-tree.txt
