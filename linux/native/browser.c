@@ -526,8 +526,11 @@ static gboolean capture_chrome(App*a){
     if(ok){g_print("GTK_WIDGET_CAPTURE backend=%s size=%dx%d\n",G_OBJECT_TYPE_NAME(gdk_display_get_default()),w,h);fflush(stdout);}
     return ok;
 }
-static gboolean smoke_done(gpointer opaque){App*a=opaque;if(a->drawn){if(!capture_chrome(a))a->result_code=1;close_app(GTK_WINDOW(a->window),a);return G_SOURCE_REMOVE;}return G_SOURCE_CONTINUE;}
-static gboolean smoke_deadline(gpointer opaque){App*a=opaque;if(!a->drawn)a->result_code=1;close_app(GTK_WINDOW(a->window),a);return G_SOURCE_REMOVE;}
+/* The compositor may not have published a nonempty widget paintable on the first draw.
+ * Retry only the actual widget capture, never synthesize a screenshot; the existing deadline
+ * fails explicitly if no authentic capture is available. */
+static gboolean smoke_done(gpointer opaque){App*a=opaque;if(a->drawn&&capture_chrome(a)){close_app(GTK_WINDOW(a->window),a);return G_SOURCE_REMOVE;}return G_SOURCE_CONTINUE;}
+static gboolean smoke_deadline(gpointer opaque){App*a=opaque;a->result_code=1;g_printerr("SMOKE_CAPTURE_DEADLINE drawn=%d\n",a->drawn);close_app(GTK_WINDOW(a->window),a);return G_SOURCE_REMOVE;}
 static void label_accessible(GtkWidget*w,const char*label){gtk_accessible_update_property(GTK_ACCESSIBLE(w),GTK_ACCESSIBLE_PROPERTY_LABEL,label,-1);}
 /* Native vectors avoid missing symbolic-icon assets on minimal GTK installs. */
 static void draw_chrome_icon(GtkDrawingArea*area,cairo_t*cr,int w,int h,gpointer opaque){
