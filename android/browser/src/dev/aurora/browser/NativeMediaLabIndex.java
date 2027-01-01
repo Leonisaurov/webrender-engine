@@ -58,7 +58,7 @@ final class NativeMediaLabIndex {
         if(old!=null)for(String k:new String[]{"videoStartUs","videoEndUs","audioStartTick","audioEndTick"})require(old.getLong(k)==s.getLong(k),"changed observed remote timestamp");
         if(prev!=null)require(prev.getLong("videoEndUs")==s.getLong("videoStartUs")&&prev.getLong("audioEndTick")==s.getLong("audioStartTick"),"remote previous continuity");
         if(next!=null)require(next.getLong("videoStartUs")==s.getLong("videoEndUs")&&next.getLong("audioStartTick")==s.getLong("audioEndTick"),"remote following continuity");
-        if(i==segments.length()-1){long actual=Math.min(s.getLong("videoEndUs"),NativePortableMediaSession.us(s.getLong("audioEndTick")));require(actual==durationUs,"provisional duration disagrees with actual final sample clock");exactEnd=true;}
+        if(i==segments.length()-1){long actual=Math.min(s.getLong("videoEndUs"),NativePortableMediaSession.us(s.getLong("audioEndTick")));require(actual==durationUs,"provisional duration "+durationUs+" disagrees with actual final sample clock "+actual);exactEnd=true;}
         known.put(i,s);
         if(known.size()==segments.length()){JSONArray all=new JSONArray();for(int n=0;n<segments.length();n++)all.put(known.get(n));eval(rt,"nativeIndexValidate("+JSONObject.quote(new JSONObject().put("sampleRate",RATE).put("segments",all).toString())+")");}
         return s;
