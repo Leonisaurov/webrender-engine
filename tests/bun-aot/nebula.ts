@@ -125,7 +125,7 @@ async function ipc(){
   if(magic!==MAGIC||id!==previousId+1||len!==0||op<1||op>4)throw new Error('invalid fixed request');
   previousId=id;
   const start=performance.now();
-  let payload=new Uint8Array(0);
+  let payload:Uint8Array=new Uint8Array(0);
   if(op===2){
    if(++renderCount>10)throw new Error('render count exceeded');
    const result=await run();
