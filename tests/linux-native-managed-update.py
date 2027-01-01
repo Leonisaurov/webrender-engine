@@ -20,8 +20,9 @@ def package(binary):
 files=package(nextbin)
 def archive(mode='valid'):
     data=dict(files);prefix=f'aurora-linux-x86_64-{new}/'
-    if mode=='badidentity':
-        data['aurora-browser']=old.read_bytes()
+    if mode=='oversize':data['README.txt']=b'x'*65537
+    if mode=='badidentity':data['aurora-browser']=old.read_bytes()
+    if mode in ('oversize','badidentity'):
         data['SHA256SUMS']=''.join(f'{sha(v)}  {k}\n' for k,v in sorted(data.items()) if k!='SHA256SUMS').encode()
     buf=io.BytesIO()
     with gzip.GzipFile(fileobj=buf,mode='wb',mtime=0) as gz:
@@ -29,7 +30,7 @@ def archive(mode='valid'):
             d=tarfile.TarInfo(prefix);d.type=tarfile.DIRTYPE;tf.addfile(d)
             for k,v in data.items():
                 i=tarfile.TarInfo(prefix+k);i.size=len(v);i.mode=0o755 if k=='aurora-browser' else 0o644;tf.addfile(i,io.BytesIO(v))
-            if mode in ('traversal','absolute','symlink','hardlink','duplicate','oversize'):
+            if mode in ('traversal','absolute','symlink','hardlink','duplicate'):
                 i=tarfile.TarInfo({'traversal':prefix+'../escape','absolute':'/tmp/aurora-test-escape','duplicate':prefix+'README.txt','oversize':prefix+'README.txt'}.get(mode,prefix+'link'))
                 if mode in ('symlink','hardlink'):i.type=tarfile.SYMTYPE if mode=='symlink' else tarfile.LNKTYPE;i.linkname='/tmp/aurora-test-escape'
                 elif mode=='oversize':i.size=65537

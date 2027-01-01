@@ -365,7 +365,8 @@ static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gbool
     u->button=gtk_menu_button_new();gtk_widget_set_name(u->button,"aurora-updates");gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(u->button),FALSE);
     u->popover=gtk_popover_new();gtk_popover_set_position(GTK_POPOVER(u->popover),GTK_POS_TOP);gtk_popover_set_autohide(GTK_POPOVER(u->popover),FALSE);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(u->button),u->popover);
-    GtkWidget*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,7);gtk_widget_set_size_request(box,280,-1);
+    GtkWidget*outer=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);GtkWidget*scroll=gtk_scrolled_window_new();gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);gtk_widget_set_size_request(scroll,320,290);gtk_box_append(GTK_BOX(outer),scroll);
+    GtkWidget*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,7);gtk_widget_set_size_request(box,280,-1);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),box);
     gtk_widget_set_margin_top(box,8);gtk_widget_set_margin_bottom(box,8);gtk_widget_set_margin_start(box,10);gtk_widget_set_margin_end(box,10);
     char*installed=g_strdup_printf("Aurora Linux %s · código %d",AURORA_LINUX_VERSION_NAME,AURORA_LINUX_VERSION_CODE);
     GtkWidget*heading=gtk_label_new(installed);g_free(installed);gtk_label_set_xalign(GTK_LABEL(heading),0);gtk_box_append(GTK_BOX(box),heading);
@@ -388,8 +389,9 @@ static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gbool
     GtkWidget*actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
     u->check=gtk_button_new_with_label("Buscar ahora");u->cancel=gtk_button_new_with_label("Cancelar");GtkWidget*close=gtk_button_new_with_label("Cerrar");
     g_signal_connect(u->check,"clicked",G_CALLBACK(update_check_clicked),u);g_signal_connect(u->cancel,"clicked",G_CALLBACK(update_cancel_clicked),u);g_signal_connect(close,"clicked",G_CALLBACK(update_close_clicked),u);
-    gtk_box_append(GTK_BOX(actions),u->check);gtk_box_append(GTK_BOX(actions),u->cancel);gtk_box_append(GTK_BOX(actions),close);gtk_box_append(GTK_BOX(box),actions);
-    gtk_popover_set_child(GTK_POPOVER(u->popover),box);g_signal_connect(u->popover,"map",G_CALLBACK(update_popup_mapped),u);gtk_box_append(GTK_BOX(footer),u->button);
+    gtk_box_append(GTK_BOX(actions),u->check);gtk_box_append(GTK_BOX(actions),u->cancel);gtk_box_append(GTK_BOX(actions),close);gtk_box_append(GTK_BOX(outer),actions);
+    gtk_box_reorder_child_after(GTK_BOX(box),u->managed_label,u->summary);GtkWidget*prior=u->managed_label;for(gsize i=0;i<G_N_ELEMENTS(managed_controls);i++){gtk_box_reorder_child_after(GTK_BOX(box),managed_controls[i],prior);prior=managed_controls[i];}gtk_box_reorder_child_after(GTK_BOX(box),u->progress,prior);
+    gtk_popover_set_child(GTK_POPOVER(u->popover),outer);g_signal_connect(u->popover,"map",G_CALLBACK(update_popup_mapped),u);gtk_box_append(GTK_BOX(footer),u->button);
     update_render(u);
     if(automatic)u->auto_source=g_timeout_add(350,update_auto,u);
 }

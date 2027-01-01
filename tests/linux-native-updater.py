@@ -121,7 +121,8 @@ class Run:
         return {'state':state,'code':int(m.group(1)),'elapsed':int(m.group(2)),'link':int(m.group(3)),'source':m.group(4)}
     def key(self,*keys):xd('windowfocus','--sync',self.wid);xd('key',*keys)
     def click_from(self,pattern,offset=0):
-        m=self.wait(lambda:re.search(pattern+r' (-?\d+) (-?\d+) (\d+) (\d+)',self.text()[offset:]),pattern)
+        self.wait(lambda:re.search(pattern+r' (-?\d+) (-?\d+) (\d+) (\d+)',self.text()[offset:]),pattern)
+        time.sleep(.25);m=list(re.finditer(pattern+r' (-?\d+) (-?\d+) (\d+) (\d+)',self.text()[offset:]))[-1]
         x,y,w,h=map(int,m.groups());xd('mousemove','--window',self.wid,x+w//2,y+h//2,'click',1)
     def rootshot(self,name):
         time.sleep(.15);subprocess.run(['import','-window','root',str(out/name)],check=True,timeout=8)
