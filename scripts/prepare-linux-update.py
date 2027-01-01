@@ -55,7 +55,7 @@ def main():
     if len(browser)<64 or browser[:6]!=b'\x7fELF\x02\x01' or struct.unpack_from('<H',browser,18)[0]!=62:
         raise SystemExit('Browser is not little-endian ELF64 x86_64')
     root=f'aurora-linux-x86_64-{CODE}'
-    launcher=b'#!/bin/sh\nset -eu\nhere=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$here/aurora-browser" "$here/aurora-engine.js" "$@"\n'
+    launcher=b'#!/bin/sh\nset -eu\nhere=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nif [ "$#" -eq 1 ] && [ "$1" = --version ]; then exec "$here/aurora-browser" --version; fi\nexec "$here/aurora-browser" "$here/aurora-engine.js" "$@"\n'
     readme=(f'Aurora Linux {NAME} (versionCode={CODE})\nSource: {source}\nArchitecture: x86_64, glibc Linux\n'
         'Extract this archive, verify sha256sum -c SHA256SUMS inside the directory, then run ./run.sh.\n'
         'Requires system GTK4, Cairo/Pango, JSON-GLib, libcurl and glibc; no Chromium/WebView/JVM.\n'
