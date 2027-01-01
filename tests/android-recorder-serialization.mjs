@@ -19,6 +19,9 @@ function fixtures(C){
   outputs.push(r.toJSON());
   off.context.fillStyle='red';off.context.fillRect(1,1,8,8);c.drawImage(off.canvas,10,10);outputs.push(r.toJSON());
   const pattern=c.createPattern(off.canvas,'repeat');assert(pattern);c.fillStyle=pattern;c.fillRect(2,2,15,15);outputs.push(r.toJSON());
+  // Native image pattern (no snapshot) and nested image+pattern controls.
+  const nativeImage={__auroraAndroidImageId:'fixture-image',naturalWidth:4,naturalHeight:4,width:4,height:4};
+  const nativePattern=c.createPattern(nativeImage,'repeat');assert(nativePattern);c.fillStyle=nativePattern;c.fillRect(1,1,7,7);outputs.push(r.toJSON());
   r.resetCommands();outputs.push(r.toJSON());
   return outputs;
 }
@@ -31,5 +34,10 @@ for (const C of constructors){
   r.commands.push({op:'text',text:'界'.repeat(350000)});
   assert.throws(()=>r.toJSON(),/serialization limit/);
   r.resetCommands();assert.equal(r.toJSON(),'[]');
+  // Direct adversarial nested shapes exercise original aggregate limits and fallback.
+  const cycle={commands:[]};cycle.commands.push({op:'image',__sourceSnapshot:cycle});r.commands.push({op:'image',__sourceSnapshot:cycle});assert.throws(()=>r.toJSON(),/cyclic/);
+  r.resetCommands();let deep={commands:[]};for(let i=0;i<14;i++)deep={commands:[{op:'image',__sourceSnapshot:deep}]};r.commands.push({op:'image',__sourceSnapshot:deep});assert.throws(()=>r.toJSON(),/nesting exceeds/);
+  r.resetCommands();const nested={commands:[{op:'text',text:'界'.repeat(175000)}]};r.commands.push({op:'image',__sourceSnapshot:nested},{op:'image',__sourceSnapshot:nested});assert.throws(()=>r.toJSON(),/serialization limit/);
+  r.resetCommands();const odd={op:'image',commands:['overwritten'],__sourceSnapshot:{commands:[{op:'clear'}]}};r.commands.push(odd);assert.deepEqual(JSON.parse(r.toJSON()),[{op:'image',commands:[{op:'clear'}]}]);
 }
 console.log('ANDROID_RECORDER_EXACT_BYTES_OK flat path/text Unicode/gradient, nested snapshot, pattern, reset & strict count/UTF8 bounds');
