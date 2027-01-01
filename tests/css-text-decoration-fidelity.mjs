@@ -4,7 +4,7 @@ import pw from './cdp.mjs';
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 
-function measureTextDecoration() {
+function measureTextDecoration(selectedInputs) {
   const inputs = {
     reordered: 'wavy 3px rebeccapurple underline overline',
     combinedLines: 'underline overline line-through',
@@ -39,7 +39,7 @@ function measureTextDecoration() {
     };
   };
   const direct = {};
-  for (const [id, input] of Object.entries(inputs)) {
+  for (const [id, input] of Object.entries(inputs).filter(([id]) => selectedInputs.includes(id))) {
     const element = document.createElement('span');
     element.style.cssText = 'text-decoration-line:overline;text-decoration-style:dotted;text-decoration-color:green;text-decoration-thickness:4px;text-underline-offset:7px';
     document.body.appendChild(element);
@@ -48,6 +48,8 @@ function measureTextDecoration() {
     direct[id] = { input, accepted, supportsInput: CSS.supports('text-decoration', input), before, after: read(element) };
     element.remove();
   }
+
+  if (!selectedInputs.includes('__extras')) return { inputs, direct };
 
   const order = document.createElement('span');
   order.style.cssText = 'text-decoration:underline wavy red 2px;text-decoration-style:double;text-decoration-thickness:5px';
@@ -108,7 +110,12 @@ function measureTextDecoration() {
     variableResult, cssTextRecovery: cssTextRecoveryResult, stylesheet, linkControl };
 }
 
-const source = `(${measureTextDecoration.toString()})()`;
+const inputIds = ['reordered', 'combinedLines', 'duplicateLine', 'noneWithLine', 'duplicateStyle',
+  'duplicateColor', 'duplicateThickness', 'invalidColor', 'negativeThickness',
+  'invalidLengthDimension', 'validThicknessCalc', 'percentageThickness', 'cssWide'];
+const inputGroups = [inputIds.slice(0, 3), inputIds.slice(3, 6), inputIds.slice(6, 9),
+  inputIds.slice(9, 12), [inputIds[12]], ['__extras']];
+const measureSource = measureTextDecoration.toString();
 try {
   const auroraPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await auroraPage.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -122,16 +129,23 @@ try {
     engine.invalidate('style');
     engine.computeAllStyles();
   });
-  const aurora = await auroraPage.evaluate(script => {
-    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${script})}catch(error){return {__guestError:String(error)}}})())`);
-    if (typeof result !== 'string') {
-      const probe = window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify({guest:true})');
-      const evalProbe = window.__ENGINE__.scriptRuntime.evalScript("JSON.stringify((()=>{try{return eval('1+1')}catch(error){return String(error)}})())");
-      const logs = window.__ENGINE__.consoleEntries?.slice(-12).map(entry => ({ level: entry.level, parts: entry.parts?.map(part => String(part)) })) ?? [];
-      throw new Error(`Aurora guest returned no JSON (result=${String(result)}, probe=${String(probe)}, eval=${String(evalProbe)}, logs=${JSON.stringify(logs)})`);
+  const aurora = await auroraPage.evaluate(({ groups, measureSource }) => {
+    const engine = window.__ENGINE__;
+    const merged = { inputs: {}, direct: {} };
+    for (const group of groups) {
+      const script = `(${measureSource})(${JSON.stringify(group)})`;
+      const result = engine.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return ${script}}catch(error){return {__guestError:String(error)}}})())`);
+      if (typeof result !== 'string') throw new Error(`Aurora guest returned no JSON for ${group.join(',')}`);
+      const part = JSON.parse(result);
+      if (part.__guestError) throw new Error(`Aurora guest failed for ${group.join(',')}: ${part.__guestError}`);
+      Object.assign(merged.inputs, part.inputs);
+      Object.assign(merged.direct, part.direct);
+      for (const key of ['order', 'priority', 'inherited', 'resetValues', 'variableResult', 'cssTextRecovery', 'stylesheet', 'linkControl']) {
+        if (part[key] !== undefined) merged[key] = part[key];
+      }
     }
-    return JSON.parse(result);
-  }, source);
+    return merged;
+  }, { groups: inputGroups, measureSource });
   if (aurora?.__guestError) throw new Error(`Aurora guest failed: ${aurora.__guestError}`);
   const chromiumPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await chromiumPage.goto('about:blank');
@@ -143,7 +157,16 @@ try {
     style.textContent = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline not-a-color; }';
     document.head.appendChild(style);
   });
-  const chromium = await chromiumPage.evaluate(source);
+  const chromium = { inputs: {}, direct: {} };
+  for (const group of inputGroups) {
+    const source = `(${measureSource})(${JSON.stringify(group)})`;
+    const part = await chromiumPage.evaluate(source);
+    Object.assign(chromium.inputs, part.inputs);
+    Object.assign(chromium.direct, part.direct);
+    for (const key of ['order', 'priority', 'inherited', 'resetValues', 'variableResult', 'cssTextRecovery', 'stylesheet', 'linkControl']) {
+      if (part[key] !== undefined) chromium[key] = part[key];
+    }
+  }
   if (Object.keys(aurora.direct ?? {}).length !== Object.keys(chromium.direct ?? {}).length) throw new Error('Incomplete paired text-decoration measurements');
   console.log('CSS_TEXT_DECORATION_MEASUREMENT=' + JSON.stringify({ aurora, chromium }));
   console.log(`MEASURED CSS text-decoration: ${Object.keys(aurora.direct).length} paired input cases`);
