@@ -33,10 +33,10 @@ def transpile_adapters():
   hashes={}
   for path in ['android/engine/canvas-recorder.ts','android/engine/text-backend.ts']:
     # Bun's own transpiler erases types; compare exact generated module bytes.
-    cmd=['bun','build',path,'--target=bun','--minify','--outfile',str(out/'transpile.js')]
-    subprocess.run(cmd,check=True,capture_output=True)
-    hashes[path]=hashlib.sha256((out/'transpile.js').read_bytes()).hexdigest()
-  (out/'transpile.js').unlink()
+    cmd=['bun','-e','const t=new Bun.Transpiler({loader:"ts"}); console.log(t.transformSync(await Bun.file(process.argv[1]).text()));',path]
+    ran=subprocess.run(cmd,capture_output=True)
+    if ran.returncode!=0: raise RuntimeError('transpile '+path+' '+ran.stderr.decode())
+    hashes[path]=hashlib.sha256(ran.stdout).hexdigest()
   return hashes
 
 def aot_type_overlay():
@@ -63,6 +63,7 @@ def aot_type_overlay():
   (out/'type-only-aot-overlay.diff').write_text(diff)
   after=transpile_adapters()
   (out/'type-only-transpile-hashes.json').write_text(json.dumps({'original':before,'overlay':after},indent=2))
+  print('TRANSPILE_HASHES',json.dumps({'original':before,'overlay':after}),flush=True)
   if before!=after:
     for p,old in originals.items(): p.write_text(old)
     raise RuntimeError('original and annotation overlay produce different transpiled module bytes')
@@ -116,7 +117,7 @@ if report['version']!='1.5.0':raise RuntimeError('exact pinned version not insta
 try:
   success=attempt('nebula')
 except Exception as e:
-  report['fatal']=str(e);success=False
+  report['fatal']=str(e);print('FATAL',repr(e),flush=True);success=False
 finally:
   (out/'summary.json').write_text(json.dumps(report,indent=2))
   print('BUN_AOT_VERDICT',json.dumps({k:v['status'] for k,v in report['workloads'].items()}),flush=True)
