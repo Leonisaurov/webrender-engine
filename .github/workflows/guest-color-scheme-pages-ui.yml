@@ -1,0 +1,36 @@
+name: Served Pages guest scheme UI qualification
+on:
+  push:
+    branches: [preview/guest-theme-pages-ui-probe]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: node --check tests/pages-guest-color-scheme-ui.mjs
+      - run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
+          node scripts/build-pages-preview.mjs
+      - name: Actual generated Comparison and Playground entries
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-guest-color-scheme-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guest-color-scheme-pages-ui
+          path: artifacts/guest-color-scheme-pages
+          if-no-files-found: warn
