@@ -32,6 +32,11 @@ adb install "$out/aurora-browser-smoke.apk"
 adb install "$out/aurora-runtime-smoke-test.apk"
 adb logcat -c
 timeout 480s adb shell am instrument -w -r -e suite nebula com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation | tee "$out/nebula-instrumentation.log"
+for attempt in $(seq 1 15); do
+  adb logcat -d -v brief -s AuroraHostEvalFinal:I > "$out/nebula-host-eval-final.log"
+  if [[ $(grep -c 'hostEvalSerial' "$out/nebula-host-eval-final.log" || true) -ge 6 ]]; then break; fi
+  sleep 1
+done
 adb logcat -d -v brief -s AuroraNebulaProbe:I > "$out/nebula-frames.log"
 for fixture_id in 1 2;do for repeat in 0 1 2;do adb pull "/data/local/tmp/aurora-dark-text-profile-$fixture_id-$repeat.png" "$out/nebula-text-profile-$fixture_id-$repeat.png";done;done
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/nebula-instrumentation.log"
@@ -71,13 +76,44 @@ for (fixture,kind),rows in groups.items():
     summ={'count':len(rows)}
     names=set().union(*(row.keys() for row in rows))
     for name in sorted(names):
-        if name.startswith('text') and name!='textFixture' or name in ('bridgeNs','parseNs','drawNs','initialStyleMs','initialLayoutMs','layoutMs','gcBoundaryMs','gcCollections','commands'):
+        if name.startswith('hostEval') or name.startswith('text') and name!='textFixture' or name in ('bridgeNs','parseNs','drawNs','initialStyleMs','initialLayoutMs','layoutMs','gcBoundaryMs','gcCollections','commands'):
             values=sorted(r[name] for r in rows if name in r)
             if values:summ[name]={'p50':statistics.median(values),'p95':values[max(0,int(.95*len(values)+.999)-1)]}
     summary[str(fixture)+'/'+kind]=summ
 metadata=re.search(r'INSTRUMENTATION_RESULT: profileMetadata=(\{.*\})',(root/'nebula-instrumentation.log').read_text())
 assert metadata
 data={'fixtureCommit':'cc973f15517fd8142350bc81ff9ea72fb8d9356f','frames':list(rendered.values()),'emittedNotObservedCanvas':sorted(set(samples)-set(rendered)),'meta':json.loads(metadata.group(1)),'summary':summary,'gpuPresentation':None,'notes':'Counters cumulative per document; load ratios measured from same actual load. Java timing inside monitor; native total includes conversion and Java roundtrip. No raw text or requests retained.'}
+finals={}
+for line in (root/'nebula-host-eval-final.log').read_text().splitlines():
+    if '{"textJavaCalls"' not in line:continue
+    row=json.loads(line[line.index('{'):])
+    key=row['hostEvalSerial']
+    assert key not in finals,key
+    finals[key]=row
+assert sorted(finals)==list(range(1,7)),sorted(finals)
+buckets=['Load','Scroll','Frame','Timer','Navigation','RootScroll','TextInput','Other']
+for serial,row in finals.items():
+    assert row['textFixture']==(1 if serial<=3 else 2),row
+    assert row['hostEvalLoadCalls']==1 and row['hostEvalScrollCalls']>=4,row
+    assert row['hostEvalNavigationCalls']>=row['hostEvalScrollCalls'] and row['hostEvalTextInputCalls']>=1,row
+    for bucket in buckets:
+        p='hostEval'+bucket
+        assert row[p+'TotalNs']>=row[p+'PrepareNs']>=0 and row[p+'Gc']<=row[p+'Calls'],row
+    host=['Navigation','RootScroll','TextInput']
+    for suffix in ['Calls','TotalNs','PrepareNs','Gc']:
+        row['hostEvalControl'+suffix]=sum(row['hostEval'+b+suffix] for b in host)
+        row['hostEvalAll'+suffix]=sum(row['hostEval'+b+suffix] for b in buckets)
+    row['hostEvalControlFraction']=row['hostEvalControlTotalNs']/row['hostEvalAllTotalNs']
+    row['hostEvalControlPrepFraction']=row['hostEvalControlPrepareNs']/max(1,row['hostEvalControlTotalNs'])
+def stats(values):
+    values=sorted(values);return {'p50':statistics.median(values),'p95':values[-1],'n':len(values)}
+hostsummary={}
+for fixture in (1,2):
+    rows=[r for r in finals.values() if r['textFixture']==fixture]
+    hostsummary[str(fixture)]={k:stats([r[k] for r in rows]) for k in rows[0] if k.startswith('hostEval') and k!='hostEvalSerial'}
+data['completeHostEvalProfiles']=list(finals.values())
+data['hostEvalSummary']=hostsummary
+print('HOST_EVAL_PROFILE_OK',json.dumps(hostsummary))
 (root/'nebula-text-profile.json').write_text(json.dumps(data,indent=2))
 print('TEXT_PROFILE_OK',json.dumps(summary))
 PY
