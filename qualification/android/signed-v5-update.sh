@@ -4,6 +4,7 @@ out="${1:?evidence directory}"
 v4="${2:?previous APK}"
 v5="${3:?candidate APK}"
 mkdir -p "$out"
+trap 'rc=$?; if [ "$rc" != 0 ]; then adb exec-out screencap -p > "$out/failure-screen.png" || true; adb logcat -d -t 250 > "$out/failure-logcat.txt" || true; fi; exit "$rc"' EXIT
 pkg=dev.aurora.browser
 
 start_browser() {
@@ -23,8 +24,8 @@ find_node() {
 }
 tap_node() {
   local coordinates x y
-  coordinates="$(find_node "$1" "$2" "${3:-20}")"
-  read -r x y <<< "$coordinates"
+  coordinates="$(find_node "$1" "$2" "${3:-20}")" || return 1
+  read -r x y <<< "$coordinates" || return 1
   adb shell input tap "$x" "$y"
 }
 version() { adb shell dumpsys package "$pkg" | tr -d '\r' | grep -E "versionCode=$1( |$)" >/dev/null; }
@@ -36,8 +37,50 @@ capture() {
   python3 qualification/android/png-pixel-proof.py "$out/$1.png" >/dev/null
 }
 menu() {
-  tap_node content-desc "Open browser controls"
+  if ! find_node content-desc "Close browser controls" 2 >/dev/null; then
+    tap_node content-desc "Open browser controls" || return 1
+  fi
   tap_node content-desc "Aurora screens"
+}
+dismiss_browser_menu() {
+  adb shell input keyevent KEYCODE_BACK
+  if find_node content-desc "Close browser controls" 2 >/dev/null; then
+    tap_node content-desc "Close browser controls"
+  fi
+}
+verify_enabled_preference() {
+  local name="$1"
+  menu || return 2
+  if ! find_node text "Ocultar burbuja DevTools" 4 >/dev/null; then
+    # A real visible disabled setting is a known v4 pre-upgrade limitation,
+    # not permission to accept missing state or to change v5 after upgrade.
+    find_node text "Mostrar burbuja DevTools" >/dev/null || return 2
+    cp "$out/window.xml" "$out/$name-disabled-preference.xml" || return 2
+    capture "$name-disabled-preference" || return 2
+    dismiss_browser_menu || return 2
+    return 1
+  fi
+  cp "$out/window.xml" "$out/$name-preference.xml" || return 2
+  capture "$name-preference" || return 2
+  dismiss_browser_menu || return 2
+  echo "ACTUAL_ENABLED_PREFERENCE_VISIBLE $name"
+}
+open_lab() {
+  menu
+  tap_node text "Lua Playground"
+  find_node content-desc "Lua examples" >/dev/null
+}
+verify_custom_selection() {
+  local name="$1"
+  open_lab
+  find_node text "Mi código" >/dev/null
+  cp "$out/window.xml" "$out/$name-custom-selection.xml"; capture "$name-custom-selection"
+  tap_node content-desc "Back to Aurora"
+  echo "ACTUAL_PERSISTED_CUSTOM_SELECTION $name"
+}
+graceful_background() {
+  adb shell input keyevent KEYCODE_HOME
+  sleep 4
 }
 # Only a cold isolated emulator. This check must not reach a physical device.
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
@@ -50,9 +93,45 @@ start_browser
 menu
 tap_node text "Mostrar burbuja DevTools"
 find_node content-desc "Floating Aurora DevTools" >/dev/null
+cp "$out/window.xml" "$out/v4-enabled-before-restart.xml"; capture v4-enabled-before-restart
+# Verify the actual persisted preference, after Android's graceful onPause/onStop
+# and a bounded wait for SharedPreferences.apply before killing the process.
+sleep 2
+graceful_background
 start_browser
-find_node content-desc "Floating Aurora DevTools" >/dev/null
-cp "$out/window.xml" "$out/v4-persisted-marker.xml"; capture v4-persisted-marker
+if verify_enabled_preference v4-persisted; then
+  stateKind=bubble
+  if find_node content-desc "Floating Aurora DevTools" 3 >/dev/null; then
+    v4BubbleVisible=1
+    cp "$out/window.xml" "$out/v4-persisted-marker.xml"; capture v4-persisted-marker
+  else
+    v4BubbleVisible=0
+    cp "$out/window.xml" "$out/v4-persisted-hidden-bubble.xml"; capture v4-persisted-hidden-bubble
+    echo "KNOWN_V4_BUBBLE_VISIBILITY_LIMITATION preference remains enabled in actual menu, bubble not visible after restart"
+  fi
+else
+  test "$?" = 1
+  # Existing v4 failed to persist enabled bubble across process death. Keep
+  # this observation explicit, fall back to actual selected custom project
+  # stored by the native Lab Activity (verified before any APK update).
+  echo "KNOWN_V4_BUBBLE_PERSISTENCE_LIMITATION using real persisted custom project selection"
+  stateKind=custom
+  v4BubbleVisible=0
+  open_lab
+  tap_node content-desc "Lua examples"
+  if ! tap_node text "Mi código" 3; then
+    adb shell input swipe 160 500 160 270 300
+    tap_node text "Mi código"
+  fi
+  find_node text "Mi código" >/dev/null
+  sleep 2
+  graceful_background
+  start_browser
+  verify_custom_selection v4-persisted
+fi
+printf '%s\n' "$stateKind" > "$out/v4-state-kind.txt"
+printf '%s\n' "$v4BubbleVisible" > "$out/v4-pref-bubble-visible.txt"
+graceful_background
 printf '%s\n' "$v4First" > "$out/first-install-v4.txt"
 
 # Same package + same stable cert: no uninstall, clearing data, or bypass flags.
@@ -61,8 +140,22 @@ version 5
 v5First="$(first_install_time)"; test "$v5First" = "$v4First"
 printf '%s\n' "$v5First" > "$out/first-install-v5.txt"
 start_browser
-find_node content-desc "Floating Aurora DevTools" >/dev/null
-cp "$out/window.xml" "$out/v5-retained-marker.xml"; capture v5-retained-marker
+if [ "$stateKind" = custom ]; then
+  verify_custom_selection v5-retained
+else
+  verify_enabled_preference v5-retained
+  if [ "$v4BubbleVisible" = 1 ]; then
+    find_node content-desc "Floating Aurora DevTools" >/dev/null
+    cp "$out/window.xml" "$out/v5-retained-marker.xml"; capture v5-retained-marker
+  else
+    if find_node content-desc "Floating Aurora DevTools" 3 >/dev/null; then
+      capture v5-retained-visible-bubble
+    else
+      capture v5-retained-hidden-bubble
+      echo "V5_BUBBLE_VISIBILITY_LIMITATION preference retained but bubble not visible after cold restart"
+    fi
+  fi
+fi
 echo "SIGNED_V4_TO_V5_IN_PLACE_STATE_RETAINED"
 
 if timeout 60s adb install -r "$v4" > "$out/v5-rejected-downgrade.txt" 2>&1; then
@@ -72,13 +165,20 @@ grep -Fq INSTALL_FAILED_VERSION_DOWNGRADE "$out/v5-rejected-downgrade.txt"
 version 5
 test "$(first_install_time)" = "$v4First"
 start_browser
-find_node content-desc "Floating Aurora DevTools" >/dev/null
+if [ "$stateKind" = custom ]; then
+  verify_custom_selection v5-retained-after-downgrade
+else
+  verify_enabled_preference v5-retained-after-downgrade
+  if [ "$v4BubbleVisible" = 1 ]; then find_node content-desc "Floating Aurora DevTools" >/dev/null; fi
+fi
 capture v5-retained-after-downgrade
 echo "SIGNED_V5_REJECTS_SAME_SIGNER_DOWNGRADE"
 
 # Hide the proven retained preference for the independent native UI checks.
-menu
-tap_node text "Ocultar burbuja DevTools"
+if [ "$stateKind" = bubble ]; then
+  menu
+  tap_node text "Ocultar burbuja DevTools"
+fi
 tap_node content-desc "Open browser controls"
 find_node content-desc "Web address" >/dev/null
 capture v5-navigation

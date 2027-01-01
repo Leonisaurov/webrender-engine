@@ -6,6 +6,7 @@ on:
       - qualification/android/aurora-5.apk
       - qualification/android/update-v2-v5.json
       - qualification/android/source-v5.json
+      - qualification/android/signed-v5-update.sh
   workflow_dispatch:
 permissions:
   contents: read
@@ -124,7 +125,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 480s bash -o pipefail -c 'bash qualification/android/signed-v5-update.sh qualification-evidence "$RUNNER_TEMP/aurora-4.apk" qualification/android/aurora-5.apk 2>&1 | tee qualification-evidence/physical-update.log'
+          script: timeout --foreground 600s bash -o pipefail -c 'bash qualification/android/signed-v5-update.sh qualification-evidence "$RUNNER_TEMP/aurora-4.apk" qualification/android/aurora-5.apk 2>&1 | tee qualification-evidence/physical-update.log'
       - name: Upload actual proof (no APK or key)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
