@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Comprobación de nuevas versiones para Linux. Conserva las correcciones de navegación, formularios y renderizado L4.')
+    p.add_argument('--notes',default='Actualizaciones administradas de Aurora Linux. Conserva las correcciones de navegación, formularios y renderizado L4.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')
@@ -54,13 +54,15 @@ def main():
     browser=verified['aurora-browser']
     if len(browser)<64 or browser[:6]!=b'\x7fELF\x02\x01' or struct.unpack_from('<H',browser,18)[0]!=62:
         raise SystemExit('Browser is not little-endian ELF64 x86_64')
+    identity=f'AURORA-LINUX-ID-V1|{CODE}|{NAME}|x86_64|{source}|END'.encode()+b'\x00'
+    if identity not in browser:raise SystemExit('Missing embedded release identity')
     root=f'aurora-linux-x86_64-{CODE}'
     launcher=b'#!/bin/sh\nset -eu\nhere=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nif [ "$#" -eq 1 ] && [ "$1" = --version ]; then exec "$here/aurora-browser" --version; fi\nexec "$here/aurora-browser" "$here/aurora-engine.js" "$@"\n'
     readme=(f'Aurora Linux {NAME} (versionCode={CODE})\nSource: {source}\nArchitecture: x86_64, glibc Linux\n'
         'Extract this archive, verify sha256sum -c SHA256SUMS inside the directory, then run ./run.sh.\n'
-        'Requires system GTK4, Cairo/Pango, JSON-GLib, libcurl and glibc; no Chromium/WebView/JVM.\n'
+        'Requires system GTK4, Cairo/Pango, JSON-GLib, libcurl, libarchive, util-linux and glibc; no Chromium/WebView/JVM.\n'
         'Use ./run.sh --no-update-check to disable the automatic version check for this launch.\n'
-        'Updates are notified in the native interface. Aurora does not install or execute update downloads.\n'
+        'Open Versiones and explicitly activate the managed installation once, then restart. Use ~/.local/share/aurora-linux/run.sh (or XDG_DATA_HOME) for subsequent launches. Updates require explicit Download/install and Restart. Use managed run.sh --rollback to restore the previous verified version.\n'
         'The public feed includes the archive SHA-256. No separate release signature is claimed.\n').encode()
     files={'aurora-browser':(browser,0o755),'aurora-engine.js':(verified['aurora-engine.js'],0o644),
            'SOURCE_SHA':((source+'\n').encode(),0o644),'run.sh':(launcher,0o755),'README.txt':(readme,0o644)}

@@ -475,6 +475,7 @@ static void style_chrome(void){
 }
 int main(int argc,char**argv){
     gint64 started_us=g_get_monotonic_time();
+    if(argc==2&&!strcmp(argv[1],"--identity")){g_print("%s\n",AURORA_BINARY_IDENTITY);return 0;}
     if(argc==2&&!strcmp(argv[1],"--version")){g_print("Aurora Linux %s versionCode=%d arch=%s source=%s\n",AURORA_LINUX_VERSION_NAME,AURORA_LINUX_VERSION_CODE,AURORA_LINUX_ARCH,AURORA_SOURCE_SHA);return 0;}
     if(argc<2){fprintf(stderr,"usage: %s bundle.js [http(s)://url] [evidence-dir | --evidence-dir PATH] [--smoke] [--no-update-check]\n",argv[0]);return 2;}
     const char*initial=AURORA_HOME,*evidence=NULL,*update_feed=AURORA_LINUX_UPDATE_ORIGIN AURORA_LINUX_UPDATE_PATH,*update_origin=AURORA_LINUX_UPDATE_ORIGIN,*test_ca=NULL;
@@ -499,6 +500,7 @@ int main(int argc,char**argv){
 #endif
     char*bundle=NULL;gsize len;if(!read_bounded(argv[1],&bundle,&len,AURORA_MAX_INPUT))return 2;
     App a={.bundle=bundle,.evidence=evidence,.smoke=smoke,.w=640,.h=400,.mx=300,.my=200,.started_us=started_us};
+    if(a.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);
     if(a.evidence&&g_mkdir_with_parents(a.evidence,0700)){g_free(bundle);return 2;}
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}gtk_init();setlocale(LC_NUMERIC,"C");a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
     style_chrome();a.window=gtk_window_new();gtk_widget_add_css_class(a.window,"aurora-window");gtk_window_set_title(GTK_WINDOW(a.window),"Aurora — Loading");
@@ -525,7 +527,7 @@ int main(int argc,char**argv){
     a.spinner=gtk_spinner_new();gtk_widget_set_size_request(a.spinner,14,14);gtk_widget_set_opacity(a.spinner,0);
     a.status=gtk_label_new("Ready");gtk_label_set_xalign(GTK_LABEL(a.status),1);gtk_label_set_ellipsize(GTK_LABEL(a.status),PANGO_ELLIPSIZE_END);gtk_label_set_max_width_chars(GTK_LABEL(a.status),35);gtk_label_set_width_chars(GTK_LABEL(a.status),8);label_accessible(a.status,"Navigation status");
     gtk_box_append(GTK_BOX(footer),a.page_title);
-    update_init(&a.updater,footer,!smoke&&!no_update,a.evidence!=NULL,update_origin,update_feed,test_ca);
+    update_init(&a.updater,footer,!smoke&&!no_update,a.evidence!=NULL,update_origin,update_feed,test_ca,argv[1],initial,a.evidence);
 #ifdef AURORA_UPDATE_TESTING
     g_free(owned_origin);
 #endif

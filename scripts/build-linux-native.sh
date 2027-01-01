@@ -10,11 +10,11 @@ source_sha="$(git rev-parse HEAD)"
 if ! git diff --quiet || ! git diff --cached --quiet; then source_sha=unversioned; fi
 test_update=OFF
 targets=(aurora-linux aurora-browser)
-if [ "${AURORA_LINUX_UPDATE_TEST:-0}" = 1 ]; then test_update=ON;targets+=(aurora-browser-update-test);fi
+if [ "${AURORA_LINUX_UPDATE_TEST:-0}" = 1 ]; then test_update=ON;targets+=(aurora-browser-update-test aurora-browser-update-test-next);fi
 cmake -S linux/native -B "$out/build" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update"
 cmake --build "$out/build" --target "${targets[@]}" --parallel 2
 cp "$out/build/aurora-linux" "$out/aurora-linux"
 cp "$out/build/aurora-browser" "$out/aurora-browser"
-if [ "$test_update" = ON ]; then cp "$out/build/aurora-browser-update-test" "$out/aurora-browser-update-test";fi
+if [ "$test_update" = ON ]; then cp "$out/build/aurora-browser-update-test" "$out/aurora-browser-update-test";cp "$out/build/aurora-browser-update-test-next" "$out/aurora-browser-update-test-next";fi
 cd "$out"
 sha256sum aurora-linux aurora-browser aurora-engine.js > SHA256SUMS
