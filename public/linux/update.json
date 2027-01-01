@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 12,
-  "versionName": "0.1.12",
-  "sourceRevision": "fdb951debe6e18b3c4de93ec523a478b9f7908fc",
-  "size": 1311410,
-  "sha256": "60506d65f1c2f8a82ebfef0d058bd65721bf7fe997e28689a662b990168f34cb",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-12.tar.gz",
-  "notes": "Redimensionado de ventana más fluido: consolida tamaños consecutivos pendientes sin alterar el orden de navegación ni del teclado. Conserva el último tamaño incluso con la cola ocupada."
+  "versionCode": 13,
+  "versionName": "0.1.13",
+  "sourceRevision": "009aa5590a7bb6ac5985a67ceeb7b8bcd184e557",
+  "size": 1319317,
+  "sha256": "01d793753a77907f963c36e76473fb814b2efd2e7dd50b5821cbd4213e9ceb12",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-13.tar.gz",
+  "notes": "Compatibilidad gráfica nativa: desenfoque gaussiano acotado, máscaras de imagen y capturas inmutables; la página local original de Nébula ya se renderiza sin omitir operaciones. Conserva el redimensionado fluido y las mejoras anteriores."
 }
