@@ -1,7 +1,7 @@
 name: Native Linux icon formats and bounded surface cache
 on:
   push:
-    branches: [preview/linux-native-icon-qualification, preview/linux-native-prototype]
+    branches: [preview/linux-native-icon-qualification, preview/linux-native-prototype, preview/linux-native-resize-qualification]
 permissions:
   contents: read
 jobs:

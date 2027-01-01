@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification]
   workflow_dispatch:
 permissions:
   contents: read
