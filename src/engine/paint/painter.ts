@@ -14,6 +14,7 @@ import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multi
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle, TextBackend } from '../text/metrics';
+import { singleLineTextControl, caretUsable, collapsedCaret, singleLineCaretGeometry, controlFontStyle } from '../text/control-caret';
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { pageCanvasSurface } from '../graphics/canvas2d';
@@ -3672,6 +3673,7 @@ export class PaintEngine {
     const isTextarea = el.tagName === 'textarea';
     const value = el.value ?? '';
     const hasFocus = el._state.focus;
+    const singleLine=singleLineTextControl(el);
     const placeholder = el.getAttribute('placeholder');
     const placeholderStyle = (el as any)._pseudoPlaceholderStyle as ComputedStyle | undefined;
     const textStyle = !value && placeholder && placeholderStyle ? placeholderStyle : cs;
@@ -3683,6 +3685,41 @@ export class PaintEngine {
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = textStyle.letterSpacingPx == null ? '0px' : `${textStyle.letterSpacingPx}px`;
     const textY = box.contentY + textStyle.fontSizePx * 1.05 + (isTextarea ? 0 : (box.contentH - textStyle.fontSizePx * 1.2) / 2 - 1);
     const displayed = value || placeholder;
+    if(singleLine){
+      // Both text and insertion point are clipped to the same content box.
+      // Explicit alignment removes inherited Canvas text state from previous
+      // drawing, and platform advances match the native text backend.
+      ctx.beginPath();ctx.rect(box.contentX,box.contentY,Math.max(0,box.contentW),Math.max(0,box.contentH));ctx.clip();
+      ctx.textAlign='left';ctx.textBaseline='alphabetic';
+      if('direction' in ctx)ctx.direction=cs.get('direction')==='rtl'?'rtl':'ltr';
+      const geometry=singleLineCaretGeometry(box,value,this.textBackend);
+      (el as any)._caretScrollX=geometry.scroll;
+      if(displayed){
+        const text=value||applyTextTransform(displayed,textStyle.textTransform);
+        const textGeometry=value?geometry:singleLineCaretGeometry(box,text,this.textBackend,textStyle,true);
+        ctx.save();
+        const defaultTextColor=(name:string)=>colorToCss(parseColor(name,undefined,cs.usedColorScheme,'color')??cs.color);
+        ctx.fillStyle=value?(el.disabled?defaultTextColor('GrayText'):colorToCss(cs.color)):
+          (placeholderStyle?colorToCss(placeholderStyle.color):defaultTextColor('GrayText'));
+        if(!value){
+          const opacity=Number.parseFloat(placeholderStyle?.get('opacity')??'1');
+          if(Number.isFinite(opacity))ctx.globalAlpha*=Math.max(0,Math.min(1,opacity));
+        }
+        ctx.fillText(text,textGeometry.textX,textY);
+        ctx.restore();
+      }
+      if(hasFocus&&caretUsable(el)&&collapsedCaret(el)&&(el as any)._caretVisible===true){
+        const raw=cs.get('caret-color');
+        const color=!raw||raw==='auto'||raw==='currentcolor'?cs.color:parseColor(raw,cs.color,cs.usedColorScheme,'color')??cs.color;
+        const metrics=fontMetrics(controlFontStyle(cs),this.textBackend);
+        const caretBaseline=box.contentY+cs.fontSizePx*1.05+(box.contentH-cs.fontSizePx*1.2)/2-1;
+        const top=Math.max(box.contentY,caretBaseline-metrics.ascent);
+        const bottom=Math.min(box.contentY+box.contentH,caretBaseline+metrics.descent);
+        ctx.fillStyle=colorToCss(color);
+        if(bottom>top)ctx.fillRect(geometry.caretX,top,1,bottom-top);
+      }
+      ctx.restore();this.stats.runs++;return;
+    }
     if (displayed) {
       const defaultTextColor = (name: string) =>
         colorToCss(parseColor(name, undefined, cs.usedColorScheme, 'color') ?? cs.color);
@@ -3698,12 +3735,7 @@ export class PaintEngine {
         this.paintTextareaText(ctx, box, textStyle, text);
       } else {
         ctx.fillText(text, box.contentX + 2, textY);
-        if (value && hasFocus && (Date.now() / 500) % 2 < 1) {
-          const before = value.slice(0, (el as any)._caret ?? value.length);
-          const caretOffset = ctx.measureText(before).width;
-          ctx.fillStyle = colorToCss(cs.color);
-          ctx.fillRect(box.contentX + 2 + caretOffset, textY - cs.fontSizePx, 1.5, cs.fontSizePx * 1.25);
-        }
+
       }
     }
     ctx.restore();
