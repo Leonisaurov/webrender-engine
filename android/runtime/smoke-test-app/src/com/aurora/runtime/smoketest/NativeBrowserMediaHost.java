@@ -60,7 +60,7 @@ final class NativeBrowserMediaHost implements AutoCloseable,Application.Activity
         require(Looper.myLooper()==Looper.getMainLooper(),"host UI owner");this.activity=activity;this.bridge=bridge;this.oracles=oracles;
         tab=field(activity,"activeTab");require(tab!=null&&PAGE.equals(field(tab,"address")),"pilot requires exact owned page");
         viewport=(FrameLayout)field(tab,"viewportFrame");require(viewport.isAttachedToWindow(),"actual browser tab viewport attached");
-        panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackgroundColor(0xff111827);panel.setPadding(dp(8),dp(4),dp(8),dp(4);panel.setContentDescription("Native portable media test host");
+        panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackgroundColor(0xff111827);panel.setPadding(dp(8),dp(4),dp(8),dp(4));panel.setContentDescription("Native portable media test host");
         label=new TextView(activity);label.setTextColor(0xffffffff);label.setText("Native media pilot · idle");panel.addView(label,new LinearLayout.LayoutParams(-1,dp(30)));
         screen=new Screen(activity);panel.addView(screen,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout controls=new LinearLayout(activity);controls.setOrientation(LinearLayout.HORIZONTAL);panel.addView(controls,new LinearLayout.LayoutParams(-1,dp(48)));
