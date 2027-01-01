@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Actual native GTK guest color-scheme, no page JS; loopback only."""
-import os,re,sys,json,time,subprocess,threading,shutil
+import os,re,sys,json,time,subprocess,threading,shutil,tempfile,stat
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image
@@ -83,19 +83,21 @@ try:
  stop(proc);proc=start(out/'restarted');log=out/'restarted/browser.log';wait(r'^GUEST_THEME mode=dark effective=dark source=explicit$');check(1,'navigate','dark',directory=out/'restarted');report['persistedRestart']=True;stop(proc)
  # Actual headless Weston: persisted preference is applied to the first GTK
  # frame; no claim of physical Wayland interactions.
- runtime=out/'wayland-runtime';runtime.mkdir(mode=0o700);env.update(XDG_RUNTIME_DIR=str(runtime),WAYLAND_DISPLAY='aurora-theme',GSK_RENDERER='cairo')
+ runtime=Path(tempfile.mkdtemp(prefix='aurora-theme-'));env.update(XDG_RUNTIME_DIR=str(runtime),WAYLAND_DISPLAY='aurora-theme',GSK_RENDERER='cairo')
  weston=subprocess.Popen(['weston','--backend=headless-backend.so','--socket=aurora-theme','--idle-time=0','--log='+str(out/'weston.log')],env=env)
  try:
   for _ in range(100):
-   if (runtime/'aurora-theme').exists():break
+   if weston.poll() is not None:raise AssertionError('Weston exited: '+(out/'weston.log').read_text(errors='replace'))
+   if (runtime/'aurora-theme').exists() and stat.S_ISSOCK((runtime/'aurora-theme').stat().st_mode):break
    time.sleep(.1)
+  else:raise AssertionError('Weston socket not ready: '+(out/'weston.log').read_text(errors='replace'))
   proc=start(out/'wayland','wayland',['--smoke']);log=out/'wayland/browser.log'
   check(1,'navigate','dark',directory=out/'wayland')
   assert proc.wait(timeout=12)==0
   txt=log.read_text();assert 'GTK_NATIVE_DRAW backend=GdkWaylandDisplay' in txt and 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' in txt
   im=Image.open(out/'wayland/gtk-widget.png').convert('RGB');assert im.getpixel((500,300))==(18,52,86)
   report['waylandPersistedFirstFrame']=True;report['waylandPhysicalSwitch']=False
- finally:stop(weston)
+ finally:stop(weston);shutil.rmtree(runtime)
  report['hits']=hits;report['guestPageScripts']=0;report['comparison']='exact interior colors of actual shared CSS cascade';(out/'results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_GUEST_THEME_PASS',json.dumps(report),flush=True)
 finally:
  stop(proc);stop(wm);server.shutdown();server.server_close()
