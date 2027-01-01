@@ -1,4 +1,4 @@
-name: Native Linux bounded Canvas image blur qualification
+name: Native Linux bounded image blur and mask qualification
 on:
   push:
     branches: [diagnostic/linux-native-bounded-blur]
@@ -56,6 +56,11 @@ jobs:
           set -euxo pipefail
           out="$PWD/artifacts/native-blur"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x900x24' node tests/linux-native-bounded-blur.mjs "$out/replay-base" "$out/replay-candidate" "$out/reference" | tee "$out/reference.log"
+      - name: Actual native GTK destination-in image mask against Chromium
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/native-blur"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x1000x24' node tests/linux-native-destination-in.mjs "$out/replay-base" "$out/replay-candidate" "$out/mask-reference" | tee "$out/mask-reference.log"
       - name: Observe original unchanged Nébula on actual native browser
         if: always() && steps.build.outcome == 'success'
         run: |
@@ -69,4 +74,5 @@ jobs:
           path: |
             artifacts/native-blur/*.log
             artifacts/native-blur/reference
+            artifacts/native-blur/mask-reference
             artifacts/native-blur/nebula

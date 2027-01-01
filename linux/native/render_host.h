@@ -214,6 +214,7 @@ static gboolean transform(cairo_t*cr,JsonObject*o){
  * source (often another bounded renderer display list). Preserve transform
  * and repeat axes; no fallback that silently omits the image. */
 #include "image_blur.h"
+#include "image_mask.h"
 static gboolean replay_level(cairo_t*,JsonArray*,Host*,unsigned,unsigned*,uint64_t*);
 static gboolean matrix_field(JsonObject*o,const char*name,cairo_matrix_t*m){
     JsonNode*n=json_object_get_member(o,name);if(!n||!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
@@ -278,7 +279,9 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
             fprintf(stderr,"Native blur refused: requires single bounded blur(px), source-over full nested image and integer unit geometry\n");ok=FALSE;
         }
         if(num(o,"shadowBlur",0)!=0||num(o,"shadowOffsetX",0)!=0||num(o,"shadowOffsetY",0)!=0)ok=FALSE;
-        if(strcmp(str(o,"compositeOperation","source-over"),"source-over")&&strcmp(str(o,"compositeOperation","source-over"),""))ok=FALSE;
+        const char*composite=str(o,"compositeOperation","source-over");gboolean destination_in=!strcmp(composite,"destination-in");
+        if(destination_in){if(!ok||strcmp(op,"image")||!mask_geometry(cr,o))ok=FALSE;}
+        else if(strcmp(composite,"source-over")&&*composite)ok=FALSE;
         if(ok&&!strcmp(op,"clear")){
             cairo_set_operator(cr,CAIRO_OPERATOR_CLEAR);rectangle(cr,o);cairo_fill(cr);
         }else if(ok&&!strcmp(op,"rect")&&json_object_has_member(o,"pattern")){
@@ -314,7 +317,8 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                         cairo_destroy(offscreen);if(ok)img=owned;}
                 }else if(child)ok=FALSE;
                 if(!img||w<=0||h<=0||sw<=0||sh<=0)ok=FALSE;
-                if(ok&&filtered&&sigma>0){
+                if(ok&&destination_in){ok=draw_destination_in(cr,o,img,pixels);}
+                else if(ok&&filtered&&sigma>0){
                     int pad=0;cairo_surface_t*blurred=blur_surface(img,sigma,pixels,&pad);
                     if(!blurred)ok=FALSE;
                     else{
