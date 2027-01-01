@@ -82,14 +82,14 @@ function measureTextDecoration() {
   sheetHost.className = 'deco-sheet'; document.body.appendChild(sheetHost);
   const sheetText = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }';
   let style = null;
-  if (window.__ENGINE__) {
-    window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(sheetText));
-    window.__ENGINE__.invalidate('style');
-    window.__ENGINE__.computeAllStyles();
-  } else {
+  if (document.head) {
     style = document.createElement('style');
     style.textContent = sheetText;
     document.head.appendChild(style);
+  } else {
+    __ENGINE__.styleSheets.push(__auroraParseCSS(sheetText));
+    __ENGINE__.invalidate('style');
+    __ENGINE__.computeAllStyles();
   }
   const stylesheet = read(sheetHost);
   if (style) style.remove(); sheetHost.remove();
