@@ -40,12 +40,14 @@ let pageTitle = '';
 let pageIconHrefs:string[]=[];
 let pageIconBase:string|null=null;
 let activeLinuxEngine: RenderEngine|null=null;
+import { LinuxInspector } from './devtools';
+const inspector = new LinuxInspector(() => activeLinuxEngine);
 let nativeColorScheme: 'light'|'dark'='light';
 let pendingCut:{token:string,target:Element,value:string,start:number,end:number}|null=null;
 let cutSequence=0;
 const loadDocument = RenderEngine.prototype.loadDocument;
 RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
-  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;pageIconHrefs=[];pageIconBase=null;
+  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;inspector.reset();pageIconHrefs=[];pageIconBase=null;
   this.setMediaFeatures({colorScheme:nativeColorScheme});
   await loadDocument.apply(this, args);
   activeLinuxEngine=this;
@@ -99,6 +101,12 @@ const hostAction=(action:string,payload=''):string=>{
     const changed=nativeColorScheme!==payload;nativeColorScheme=payload;
     if(engine&&changed){engine.setMediaFeatures({colorScheme:nativeColorScheme});engine.requestPaint();}
     return JSON.stringify({ok:true,paint:!!engine&&changed});
+  }
+  if(action==='devtools') {
+    const request = /^(\d+),(\d+),(\d+),([01])$/.exec(payload);
+    if (!request || !engine) return 'null';
+    const generation = Number(request[1]);
+    return JSON.stringify(inspector.snapshot(generation || inspector.currentGeneration(), Number(request[2]), Number(request[3]), request[4]==='1'));
   }
   if(!engine)return JSON.stringify({ok:false});
   if(action==='partial')return engine.paintEngine?.stats.partial===true?'1':'0';
