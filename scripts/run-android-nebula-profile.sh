@@ -55,6 +55,7 @@ adb install "$out/aurora-runtime-smoke-test.apk"
 timeout 90s adb shell am instrument -w -r -e suite navigation-hint com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation | tee "$out/nebula-native-hint-runtime.log"
 grep -Fq AURORA_NATIVE_HINT_RUNTIME_OK "$out/nebula-native-hint-runtime.log"
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/nebula-native-hint-runtime.log"
+adb logcat -G 8M || true
 adb logcat -c
 timeout 600s adb shell am instrument -w -r -e suite nebula com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation | tee "$out/nebula-instrumentation.log"
 for attempt in $(seq 1 15); do
