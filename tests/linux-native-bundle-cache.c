@@ -35,6 +35,7 @@ int main(void) {
     gboolean used = FALSE;
     g_assert_true(evaluate(&cache, source, TRUE, &used, 1));
     g_assert_true(used);
+    g_assert_true(aurora_bundle_cache_valid(&cache, source, strlen(source)));
     g_assert_true(evaluate(&cache, source, TRUE, &used, 1));
     g_assert_true(used); /* each page context starts without the prior page's global */
 

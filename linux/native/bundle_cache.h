@@ -47,7 +47,9 @@ static inline gboolean aurora_bundle_cache_compile(AuroraBundleCache *cache,
         return FALSE;
     }
     aurora_bundle_cache_clear(cache);
-    cache->bytecode = g_bytes_new_take(serialized, bytecode_len);
+    /* JS_WriteObject storage must be released through QuickJS's allocator. */
+    cache->bytecode = g_bytes_new(serialized, bytecode_len);
+    js_free(ctx, serialized);
     cache->source_digest = aurora_bundle_digest(source, source_len);
     gsize n = 0;
     const void *bytes = g_bytes_get_data(cache->bytecode, &n);
