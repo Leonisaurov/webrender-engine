@@ -84,7 +84,11 @@ static inline JSValue aurora_bundle_eval(AuroraBundleCache *cache, JSContext *ct
     if (use_bytecode && aurora_bundle_cache_valid(cache, source, source_len)) {
         gsize n = 0;
         const uint8_t *bytes = g_bytes_get_data(cache->bytecode, &n);
-        JSValue object = JS_ReadObject(ctx, bytes, n, JS_READ_OBJ_BYTECODE);
+        /* QuickJS deserialization is given a private copy so a page runtime
+         * can never mutate the process cache shared by later fresh contexts. */
+        uint8_t *copy = g_memdup2(bytes, n);
+        JSValue object = JS_ReadObject(ctx, copy, n, JS_READ_OBJ_BYTECODE);
+        g_free(copy);
         if (!JS_IsException(object)) {
             JSValue result = JS_EvalFunction(ctx, object);
             if (!JS_IsException(result)) {

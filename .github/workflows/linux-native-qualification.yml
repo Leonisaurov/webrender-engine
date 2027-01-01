@@ -56,9 +56,11 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
+          set -euxo pipefail
           AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
           "$PWD/artifacts/aurora-linux/build/aurora-native-bundle-cache-test" | tee artifacts/aurora-linux/bundle-cache-test.log
           test -s artifacts/aurora-linux/bundle-cache-test.log
+          grep -q 'LINUX_BUNDLE_CACHE_OK' artifacts/aurora-linux/bundle-cache-test.log
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -81,7 +83,6 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-bundle-benchmark.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/bundle-benchmark" | tee "$out/bundle-benchmark.log"
           test -s "$out/bundle-benchmark/bundle-benchmark.json"
-          grep -q 'LINUX_BUNDLE_CACHE_OK' "$out/bundle-cache-test.log"
       - name: Qualify actual Linux updater GTK startup and trusted manifest boundary
         run: |
           set -euxo pipefail
