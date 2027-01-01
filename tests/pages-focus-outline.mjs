@@ -12,7 +12,7 @@ const ring=(a,b,top)=>{let exact=0,blue=0,red=0;const row=[];
   if(x>=48&&x<192&&y>=top+8&&y<top+28)continue;const before=rgba(a,x,y),after=rgba(b,x,y);if(before.some((v,i)=>v!==after[i]))exact++;
   const [r,g,bl]=after;if(bl>r+40&&bl>g+15)blue++;if(r>g+50&&r>bl+50)red++;
  }
- for(let x=35;x<205;x++){const [r,g,b]=rgba(b,x,top-4);row.push(r>g+50&&r>b+50)}
+ for(let x=35;x<205;x++){const [r,g,bl]=rgba(b,x,top-4);row.push(r>g+50&&r>bl+50)}
  return {changedRingPixels:exact,blue,red,dashedTopTransitions:row.slice(1).filter((v,i)=>v!==row[i]).length};
 };
 async function click(page,x,y){await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});}
