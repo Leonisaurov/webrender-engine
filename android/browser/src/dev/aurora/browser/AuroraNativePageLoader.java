@@ -93,6 +93,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicLong pageGeneration = new AtomicLong();
     private final AtomicLong scrollFrameCount = new AtomicLong();
+    // Diagnostic branch only: monotonic counters read by installed instrumentation.
+    final AtomicLong probeFrameWake = new AtomicLong(), probeFrameEval = new AtomicLong(),
+            probeFrameEmpty = new AtomicLong(), probeFrameList = new AtomicLong(),
+            probeFrameError = new AtomicLong(), probeFrameWallNs = new AtomicLong(),
+            probeFrameCpuNs = new AtomicLong(), probeTimerEval = new AtomicLong();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Map<Integer, Choreographer.FrameCallback> pendingFrameCallbacks = new HashMap<>();
     private final Map<Integer, ScheduledTimer> pendingTimers = new HashMap<>();
@@ -877,6 +882,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     if (!frameSchedulingEnabled) return;
                     pendingFrameCallbacks.remove(id);
                     if (closed.get()) return;
+                    probeFrameWake.incrementAndGet();
                     Runnable dispatch = () -> dispatchScheduledFrame(id, generation, System.currentTimeMillis());
                     try {
                         runtimeThread.execute(dispatch);
@@ -904,16 +910,24 @@ final class AuroraNativePageLoader implements AutoCloseable {
         if (closed.get() || generation != pageGeneration.get() || !pageLoaded || runtime == null) return;
         Callback callback = currentPageCallback;
         if (callback == null) return;
+        probeFrameEval.incrementAndGet();
+        long probeStart=System.nanoTime(), probeCpuStart=android.os.Debug.threadCpuTimeNanos();
         try {
             String result = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + id + "," + timestamp + ")",
                     "android-animation-frame.js", EVALUATION_BUDGET_MS);
+            boolean list=result!=null&&result.trim().startsWith("[");
+            if(list)probeFrameList.incrementAndGet();else probeFrameEmpty.incrementAndGet();
             if (dispatchPendingNavigation(callback)) return;
-            if (result != null && result.trim().startsWith("[")) {
+            if (list) {
                 callback.onDisplayList(DisplayList.parse(result));
                 reportRootScroll(false,0);
             }
         } catch (Exception | LinkageError error) {
+            probeFrameError.incrementAndGet();
             callback.onError(withMemoryDiagnostic("android-animation-frame.js", error));
+        } finally {
+            probeFrameWallNs.addAndGet(System.nanoTime()-probeStart);
+            probeFrameCpuNs.addAndGet(android.os.Debug.threadCpuTimeNanos()-probeCpuStart);
         }
     }
 
@@ -948,6 +962,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
 
     private void dispatchScheduledTimer(ScheduledTimer timer) {
         if (closed.get() || timer.cancelled || timer.generation != pageGeneration.get() || runtime == null) return;
+        probeTimerEval.incrementAndGet();
         try {
             String result = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timer.id + ")",
                     "android-page-timer.js", EVALUATION_BUDGET_MS);
