@@ -35,6 +35,10 @@ export function computedFontStretchValue(value: string): string | null {
     : `${Math.max(0, percentage)}%`;
 }
 
+export function acceptsFontStretchValue(value: string): boolean {
+  return computedFontStretchValue(value) !== null;
+}
+
 /**
  * CSSOM serializes the computed font stretch as a percentage. For line-height,
  * CSSOM exposes `normal` or the used value; the ComputedStyle getter retains

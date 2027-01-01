@@ -4,7 +4,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
-import { acceptsPhysicalBorderValue, acceptsSizingValue, calcDimension, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { acceptsPhysicalBorderValue, acceptsSizingValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { acceptsFontShorthand } from './font-shorthand';
@@ -12,6 +12,7 @@ import { isValidDeclarationValue } from './styledecl';
 import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
 import { acceptsBackgroundValue } from './background';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
+import { acceptsFontStretchValue } from './resolved-font-values';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -672,10 +673,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(auto|smooth|high-quality|crisp-edges|pixelated)$/.test(value);
     case 'font-kerning': return /^(auto|normal|none)$/.test(value);
     case 'font-stretch': {
-      if (/^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded)$/.test(value)) return true;
-      const stretch = parseLengthValue(value);
-      return !!stretch && (stretch.type === 'percent' && stretch.num >= 0 ||
-        stretch.type === 'calc' && calcDimension(stretch.expr) === 'percentage');
+      return acceptsFontStretchValue(value);
     }
     case 'font-variant-caps':
       return /^(normal|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps)$/.test(value);

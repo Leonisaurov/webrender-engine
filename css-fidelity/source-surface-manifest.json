@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "949288dd662149178cfbc421dc59cddb2a0675285b16b764dd2f176dc801c8d9",
+  "sourceDigest": "f105478e74a519842651511b06b6013dab3ac8d8ef7f3a371e953efbdc75ebb0",
   "groups": [
     {
       "id": "property-registry",
@@ -30,13 +30,13 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "74f13738674365c1a94e53dac94c4b092e432dfc5f7876c41b4603573f65dc87",
-          "bytes": 31599
+          "sha256": "5e6f9e9f293ba3efc0f0b6efc1b49061b9846b46cca5eed2d5e21c75d6f802f0",
+          "bytes": 31328
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "862c1c28e4a920a2718d89cae73be5ffafcc72fb478a222515a17b4fb64b54f8",
-          "bytes": 63653
+          "sha256": "2fd217272ff818af9095e68ddcb1d509f4bc8b8da6c9c1ba69fb12ca79cf72aa",
+          "bytes": 63384
         },
         {
           "path": "src/engine/css/uasheet.ts",
@@ -49,7 +49,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "e384386f50ba6fc24d7471e8cd5372310f6bf675fdb40c357240983723b16d18"
+      "fingerprint": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -89,8 +89,8 @@
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "862c1c28e4a920a2718d89cae73be5ffafcc72fb478a222515a17b4fb64b54f8",
-          "bytes": 63653
+          "sha256": "2fd217272ff818af9095e68ddcb1d509f4bc8b8da6c9c1ba69fb12ca79cf72aa",
+          "bytes": 63384
         },
         {
           "path": "src/engine/css/tokenizer.ts",
@@ -98,7 +98,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "2282c614db2c5e6205e32a798aca12a287e67f4482a71e9eec41b098c67a698d"
+      "fingerprint": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513"
     },
     {
       "id": "value-grammars",
@@ -143,8 +143,8 @@
         },
         {
           "path": "src/engine/css/resolved-font-values.ts",
-          "sha256": "acb82c6ac0d452d408ddeb17720331263921275e33da8dac04b26cf593eb40be",
-          "bytes": 2058
+          "sha256": "e1d7d251faee663f5918a0ce38f73fa3d1acfad3cd70144fa683b1b280d4909f",
+          "bytes": 2178
         },
         {
           "path": "src/engine/css/resolved-sizing.ts",
@@ -162,7 +162,7 @@
           "bytes": 131706
         }
       ],
-      "fingerprint": "b9fc14743a65ae4aacc56638190448b0cd4616190f70e82333f024de3b72bab5"
+      "fingerprint": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a"
     },
     {
       "id": "cssom-registration-exposure",
