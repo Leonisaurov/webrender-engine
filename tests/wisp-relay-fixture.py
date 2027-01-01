@@ -84,6 +84,21 @@ class Page(http.server.BaseHTTPRequestHandler):
             directory=Path(__file__).resolve().parent.parent/'public'/'target'/'lua-observatory'
             name='observatorio.css' if self.path.endswith('.css') else 'index.html'
             self.respond(200,(directory/name).read_bytes(),'text/css' if name.endswith('.css') else 'text/html');return
+        if self.path=='/hosted-lab':
+            self.respond(200,b'''<!doctype html><html><head><link rel="stylesheet" href="/actual/styles.css"></head><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="boundary">pending</p><p id="external">pending</p><p id="blocked">pending</p><p id="event">pending</p><button id="go">Click</button><a id="next" href="/lab-next" style="display:block;width:160px;height:32px">Next</a>
+<script>
+document.getElementById('marker').textContent='QuickJS real';
+const safe=localStorage.getItem('host-canary')===null&&sessionStorage.getItem('host-canary')===null&&typeof window.parent==='undefined'&&document.getElementById('host-secret')===null;
+localStorage.setItem('host-canary','child-only');
+document.getElementById('boundary').textContent=safe?'isolated':'BAD';
+document.getElementById('go').addEventListener('click',()=>document.getElementById('event').textContent='event fired');
+setTimeout(()=>document.getElementById('timer').textContent='timer fired',80);
+fetch('https://127.0.0.1:8801/config.json').then(()=>document.getElementById('blocked').textContent='BAD').catch(()=>document.getElementById('blocked').textContent='guest network denied');
+</script><script src="/lab-code.js"></script><script type="text/lua">print("HOSTED_LUA_REAL")</script><script src="https://secondary-aurora.example.net/lab-cross.js"></script></body></html>''','text/html');return
+        if self.path=='/hosted-switch':
+            n=getattr(Page,'hosted_switch_count',0);Page.hosted_switch_count=n+1
+            if n>0:self.respond(302,extra={'Location':'/lab-next'});return
+            self.respond(200,b'<html><body><h1 id="marker">switch static</h1></body></html>','text/html');return
         if self.path=='/lab-run':
             self.respond(200,b'''<!doctype html><html><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="external">pending</p><p id="blocked">pending</p><button id="go">Click me</button><p id="event">pending</p><a id="next" href="/lab-next" style="display:block;width:160px;height:32px">Next</a>
 <script>

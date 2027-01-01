@@ -1,0 +1,74 @@
+name: Hosted WISP opaque-frame proof (not deployment)
+on:
+  push:
+    branches: [preview/wisp-hosted-opaque-proof]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wisp-hosted-opaque-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify actual owner Pages static-asset CORS prerequisite
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/wisp-hosted-proof/headers
+          for asset in assets/app.js engine-wasm/quickjs.wasm lua-wasm/aurora-lua.js lua-wasm/aurora-lua.wasm; do
+            name="${asset//\//_}"
+            curl --fail --silent --show-error --max-time 30 -H 'Origin: null' -D "artifacts/wisp-hosted-proof/headers/$name" -o /dev/null "https://leonisaurov.github.io/webrender-engine/$asset"
+            grep -Eiq '^access-control-allow-origin:[[:space:]]*\*[[:space:]\r]*$' "artifacts/wisp-hosted-proof/headers/$name"
+            echo "Verified publicly served anonymous CORS asset $asset"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.0'
+          cache: false
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Compile and qualify actual opaque sandbox bridge with controlled WSS and TLS
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libnss3-tools
+          tmp="$RUNNER_TEMP/wisp-hosted-proof"
+          mkdir -p "$tmp" artifacts/wisp-hosted-proof
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$tmp/ca.pem" -days 2 -subj /CN=AuroraHostedTestCA -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
+          openssl req -new -newkey rsa:2048 -nodes -keyout "$tmp/site.key" -out "$tmp/site.csr" -subj /CN=origin-aurora.example.net
+          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:origin-aurora.example.net,DNS:secondary-aurora.example.net\n' > "$tmp/site.ext"
+          openssl x509 -req -in "$tmp/site.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial -out "$tmp/site.pem" -days 2 -extfile "$tmp/site.ext"
+          openssl verify -CAfile "$tmp/ca.pem" -verify_hostname origin-aurora.example.net "$tmp/site.pem"
+          cp -a transport/wisp "$tmp/wisp-source"
+          cp "$tmp/ca.pem" "$tmp/wisp-source/ca-bundle.pem"
+          HOSTED_PROOF_ORIGIN=http://127.0.0.1:8801 AURORA_WISP_SOURCE="$tmp/wisp-source" node scripts/build-wisp-hosted-proof.mjs
+          test -s dist-wisp-hosted-proof/assets/wisp-licenses/TEST-FIXTURE.txt
+          export HOME="$tmp/home"
+          mkdir -p "$HOME/.pki/nssdb"
+          certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"
+          certutil -A -d "sql:$HOME/.pki/nssdb" -n AuroraHostedTestCA -t 'C,,' -i "$tmp/ca.pem"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:8801/webrender-engine/
+          export WISP_FIXTURE_EVENTS="$PWD/artifacts/wisp-hosted-proof/events.jsonl"
+          python3 tests/wisp-relay-fixture.py --cert "$tmp/site.pem" --key "$tmp/site.key" --origin http://127.0.0.1:8801 --record "$WISP_FIXTURE_EVENTS" --ready "$tmp/ready" > "$tmp/relay.log" 2>&1 &
+          relay_pid=$!
+          for i in $(seq 1 100); do test -s "$tmp/ready" && break; sleep 0.2; done
+          export WISP_FIXTURE_RELAY="wss://localhost:$(cat "$tmp/ready")/wisp-general/"
+          python3 tests/serve-hosted-wisp-proof.py > "$tmp/http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$relay_pid" "$server_pid" || true; cp "$tmp/relay.log" artifacts/wisp-hosted-proof/relay.log; cp "$tmp/http.log" artifacts/wisp-hosted-proof/http.log' EXIT
+          for i in $(seq 1 100); do curl -fsS "${BASE_URL}wisp-hosted.html" >/dev/null 2>&1 && break; sleep 0.2; done
+          node tests/wisp-hosted-proof.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-wisp-hosted-opaque-proof
+          path: artifacts/wisp-hosted-proof/
