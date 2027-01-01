@@ -623,12 +623,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 if("/start".equals(path)){status=302;extra="Location: /html/\r\n";}
                 else if("/html/".equals(path)){
                     status=202;
-                    html="<!doctype html><html><head><title>Native Search</title><link rel='stylesheet' href='site.css'></head><body><h1>HTTP 202 SEARCH CAFÉ</h1><img src='green.png' width='32' height='32'><form action='search/entry' method='get'><input id='query' aria-label='Query' type='search' name='q' value='seed'><button type='submit'>Search now</button></form></body></html>";
+                    html="<!doctype html><html><head><title>Native Search</title><link rel='stylesheet' href='site.css'></head><body><h1>HTTP 202 SEARCH CAFÉ</h1><img src='green.png' width='32' height='32'><form action='search/entry' method='get'><input id='query' aria-label='Query' type='search' name='q' value='seed'><button type='submit'>Submit</button></form></body></html>";
                 }else if("/html/site.css".equals(path)){type="text/css";html="html,body{margin:8px;background:#fff;color:#16304f}h1{font:20px sans-serif}input,button{display:block;width:180px;height:38px;font:16px sans-serif}";}
                 else if("/html/green.png".equals(path)){type="image/png";}
                 else if("/html/search/entry?q=aurora".equals(path)){status=302;extra="Location: ?q=aurora&next=1\r\n";}
                 else if("/html/search/entry?q=aurora&next=1".equals(path)){
-                    html="<!doctype html><h1>Native search results</h1><a href='?q=aurora&page=2'>Next page</a>";
+                    html="<!doctype html><h1>Native search results</h1><a href='?q=aurora&page=2'>Next</a>";
                 }else if("/html/search/entry?q=aurora&page=2".equals(path)){html="<!doctype html><h1>Native next results</h1>";}
                 else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
                 else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
@@ -682,9 +682,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 require(input.commitText("aurora",1),"Native commitText");
             });
             waitForSurface(surface,"aurora",8);
-            // Dismiss IME to return to full layout, then actual rendered submit click.
-            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
-            tapRenderedText(surface,"Search now");
+            // Explicitly hide IME rather than Android Back, which can traverse history.
+            onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+            waitForSurface(surface,"Submit",8);
+            tapRenderedText(surface,"Submit");
             if(baseline){
                 requireNativeHttpError(owner,404);
                 require(fixture.count("/html/search/entry?q=aurora")==1&&fixture.count("/html/search/?q=aurora&next=1")==1&&fixture.count("/html/search/entry?q=aurora&next=1")==0,"Exact Java query-only redirect negative control "+fixture.paths);
@@ -693,7 +694,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 waitForSurface(surface,"Native search results",15);
                 require(fixture.count("/html/search/entry?q=aurora")==1&&fixture.count("/html/search/entry?q=aurora&next=1")==1&&fixture.count("/html/search/?q=aurora&next=1")==0,"GET query and redirect preserve path "+fixture.paths);
                 checkDarkAppearance(owner,null,"navigation-results");
-                tapRenderedText(surface,"Next page");
+                tapRenderedText(surface,"Next");
                 waitForSurface(surface,"Native next results",15);
                 require(fixture.count("/html/search/entry?q=aurora&page=2")==1,"Actual next link retains path");
                 checkDarkAppearance(owner,null,"navigation-next");
