@@ -31,6 +31,7 @@ def run(target,kind):
             deadline=time.monotonic()+30
             while time.monotonic()<deadline and not any(v in log.read_text(errors="replace") for v in ("ERROR_STAGE","CHROME_STATUS ready")):time.sleep(.2)
         data=log.read_text(errors="replace")
+        assert any(v in data for v in ("ERROR_STAGE","CHROME_STATUS ready")),data
         if "ERROR_STAGE" in data:
             wid=x("search","--sync","--onlyvisible","--name","Aurora").splitlines()[-1]
             for y in (78,28,90,18,68):
@@ -39,7 +40,7 @@ def run(target,kind):
             assert "ERROR_DETAIL_OPENED" in log.read_text(),log.read_text()
             subprocess.run(["import","-window",wid,str(dest/(kind+"-error.png"))],check=True)
             if kind=="fixture":
-                x("key","Escape","ctrl+l");x("type",url+"/ok");x("key","Return")
+                x("key","Escape");time.sleep(.5);x("mousemove","--window",wid,500,250,"click",1);time.sleep(.3);x("windowfocus","--sync",wid);x("key","ctrl+l");time.sleep(.4);x("key","ctrl+a");x("type",url+"/ok");x("key","Return")
                 assert waitlog(log,"CHROME_STATUS ready"),log.read_text()
         elif kind=="fixture":raise AssertionError(data)
         print(kind, "error" if "ERROR_STAGE" in data else "rendered")
@@ -50,6 +51,6 @@ def run(target,kind):
         # Do not upload page captures/display lists of the live site.
         import shutil;shutil.rmtree(evidence,ignore_errors=True)
 try:
-    run(url+"/fail","fixture")
     run("https://github.com/","github")
+    run(url+"/fail","fixture")
 finally:srv.shutdown()
