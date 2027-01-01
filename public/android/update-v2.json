@@ -1,10 +1,10 @@
 {
   "schema": 2,
   "package": "dev.aurora.browser",
-  "versionCode": 5,
-  "versionName": "0.1.4",
-  "size": 4786428,
-  "sha256": "6958fd96b03bb45c3a59d2d49511367f4ad1f77234c1e07508eacb3bd60a25b8",
+  "versionCode": 6,
+  "versionName": "0.1.5",
+  "size": 4790524,
+  "sha256": "c6f9934d608d16079f879ad2d8617996a68f73a3c599b9cd471bcecea532a7d9",
   "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
-  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-5.apk"
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-6.apk"
 }

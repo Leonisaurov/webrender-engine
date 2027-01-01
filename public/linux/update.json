@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 12,
-  "versionName": "0.1.12",
-  "sourceRevision": "fdb951debe6e18b3c4de93ec523a478b9f7908fc",
-  "size": 1311410,
-  "sha256": "60506d65f1c2f8a82ebfef0d058bd65721bf7fe997e28689a662b990168f34cb",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-12.tar.gz",
-  "notes": "Redimensionado de ventana más fluido: consolida tamaños consecutivos pendientes sin alterar el orden de navegación ni del teclado. Conserva el último tamaño incluso con la cola ocupada."
+  "versionCode": 13,
+  "versionName": "0.1.13",
+  "sourceRevision": "6d4f211f08fbd4fe6be56576951de24225e1f506",
+  "size": 1333570,
+  "sha256": "36df837c70f2e62a16776d789f5332e9eb9cc08a383268cd960dfb778096fa5b",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-13.tar.gz",
+  "notes": "Compatibilidad gráfica nativa: desenfoque por mosaicos, máscaras y capturas de fondo verificadas; Nébula ya permite desplazarse de principio a fin. Tema de páginas Auto/Claro/Oscuro persistente. Si una capa backdrop excede el límite de serialización, conserva el fondo translúcido y el estado correcto. JavaScript de página sigue deshabilitado."
 }
