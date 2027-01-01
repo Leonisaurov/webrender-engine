@@ -74,10 +74,10 @@ try:
     assert frame(2,'navigate',off)['url']==origin+'/slow';assert title()=='Aurora — Beta tab','background page changed active title'
     # Native sidebar visible, independent labels; real click chooses a different tab.
     off=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 1$',off);time.sleep(.25);shot('vertical-tabs-left')
-    # The sidebar begins below integrated toolbar. Its first row is Beta, second Slow.
-    xd('mousemove','--window',wid,75,area[1]+90,'click',1);wait(r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+'/slow'),off);assert title()=='Aurora — Slow tab'
+    # Click the actual GtkButton bounds (not guessed row metrics).
+    m=wait(r'^TAB_OPEN_BOUNDS id=2 (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());assert w>30 and h>10;xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+'/slow'),off);assert title()=='Aurora — Slow tab'
     # Use the existing sidebar native control to move the panel right.
-    off=len(read());xd('mousemove','--window',wid,158,area[1]+25,'click',1);wait(r'^TAB_SIDEBAR side=right$',off);time.sleep(.3);shot('vertical-tabs-right')
+    m=wait(r'^TAB_SIDE_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());off=len(read());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR side=right$',off);time.sleep(.3);shot('vertical-tabs-right')
     off=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 0$',off)
     # Native window manager acknowledges full screen; edge reveal restores actual address.
     off=len(read());key('F11');wait(r'^IMMERSIVE mode=1$',off);time.sleep(.35)

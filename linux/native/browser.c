@@ -25,13 +25,13 @@ struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
-    Shell*shell; GtkWidget*root,*bar,*footer,*tab_row,*tab_label; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
+    Shell*shell; GtkWidget*root,*bar,*footer,*tab_row,*tab_label,*tab_open; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
     gint epoch; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn; unsigned frames; int result_code;
 };
 struct Shell {
     GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*side_button;
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater;
-    const char*bundle,*evidence; guint next_tab; gboolean closing,sidebar_pinned,sidebar_right,immersive,chrome_revealed;
+    const char*bundle,*evidence; guint next_tab,sidebar_probe_source; gboolean closing,sidebar_pinned,sidebar_right,immersive,chrome_revealed;
 };
 #define MAX_OPEN_TABS 8
 static App*app_ref(App*a){g_atomic_int_inc(&a->refs);return a;}
@@ -618,11 +618,24 @@ static void style_chrome(void){
     gtk_style_context_add_provider_for_display(gdk_display_get_default(),GTK_STYLE_PROVIDER(p),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);g_object_unref(p);
 }
 
+/* Evidence coordinates come from the live GTK widget hierarchy, not the
+ * authored layout's assumed row or header heights. */
+static gboolean shell_probe_sidebar(gpointer opaque){
+    Shell*s=opaque;s->sidebar_probe_source=0;
+    if(s->closing||!gtk_revealer_get_reveal_child(GTK_REVEALER(s->sidebar)))return G_SOURCE_REMOVE;
+    graphene_rect_t r;for(guint i=0;i<s->tabs->len;i++){App*a=g_ptr_array_index(s->tabs,i);
+        if(gtk_widget_get_mapped(a->tab_open)&&gtk_widget_compute_bounds(a->tab_open,s->window,&r))
+            g_print("TAB_OPEN_BOUNDS id=%u %d %d %d %d\n",a->tab_id,(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);}
+    if(gtk_widget_get_mapped(s->side_button)&&gtk_widget_compute_bounds(s->side_button,s->window,&r))
+        g_print("TAB_SIDE_BOUNDS %d %d %d %d\n",(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);
+    fflush(stdout);return G_SOURCE_REMOVE;
+}
 static void shell_show_sidebar(Shell*s,gboolean show){
     gboolean changed=gtk_revealer_get_reveal_child(GTK_REVEALER(s->sidebar))!=show;
     if(show&&s->active){gtk_widget_set_margin_top(s->sidebar,gtk_widget_get_visible(s->active->bar)?gtk_widget_get_height(s->active->bar):0);gtk_widget_set_margin_bottom(s->sidebar,gtk_widget_get_visible(s->active->footer)?gtk_widget_get_height(s->active->footer):0);}
     gtk_widget_set_can_target(s->sidebar,show);gtk_revealer_set_reveal_child(GTK_REVEALER(s->sidebar),show);
     if(changed&&s->evidence){g_print("TAB_SIDEBAR_VISIBLE %d\n",show);fflush(stdout);}
+    if(s->evidence){if(s->sidebar_probe_source){g_source_remove(s->sidebar_probe_source);s->sidebar_probe_source=0;}if(show)s->sidebar_probe_source=g_timeout_add(240,shell_probe_sidebar,s);}
 }
 static void toggle_sidebar(GtkButton*button,gpointer opaque){(void)button;Shell*s=opaque;s->sidebar_pinned=!s->sidebar_pinned;shell_show_sidebar(s,s->sidebar_pinned);}
 static void hide_sidebar(GtkButton*b,gpointer opaque){(void)b;Shell*s=opaque;s->sidebar_pinned=FALSE;shell_show_sidebar(s,FALSE);if(s->active)gtk_widget_grab_focus(s->active->area);}
@@ -734,7 +747,7 @@ static void shell_new_tab(Shell*s,const char*initial){
 
     gtk_box_append(GTK_BOX(footer),a->spinner);gtk_box_append(GTK_BOX(footer),a->status);gtk_box_append(GTK_BOX(root),footer);
     GtkWidget*row=a->tab_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);gtk_widget_add_css_class(row,"aurora-tab");
-    GtkWidget*open=gtk_button_new();gtk_widget_set_hexpand(open,TRUE);gtk_button_set_has_frame(GTK_BUTTON(open),FALSE);
+    GtkWidget*open=a->tab_open=gtk_button_new();gtk_widget_set_hexpand(open,TRUE);gtk_button_set_has_frame(GTK_BUTTON(open),FALSE);
     a->tab_label=gtk_label_new(initial?"Loading":"New tab");gtk_label_set_xalign(GTK_LABEL(a->tab_label),0);gtk_label_set_ellipsize(GTK_LABEL(a->tab_label),PANGO_ELLIPSIZE_END);gtk_label_set_max_width_chars(GTK_LABEL(a->tab_label),23);
     gtk_button_set_child(GTK_BUTTON(open),a->tab_label);g_signal_connect(open,"clicked",G_CALLBACK(shell_tab_clicked),a);gtk_box_append(GTK_BOX(row),open);
     GtkWidget*close=gtk_button_new_with_label("×");gtk_button_set_has_frame(GTK_BUTTON(close),FALSE);label_accessible(close,"Close tab");g_signal_connect(close,"clicked",G_CALLBACK(shell_tab_closed),a);gtk_box_append(GTK_BOX(row),close);
@@ -807,7 +820,7 @@ int main(int argc,char**argv){
     guint smoke_id=0,deadline_id=0;if(a->smoke){smoke_id=g_timeout_add(100,smoke_done,a);deadline_id=g_timeout_add_seconds(25,smoke_deadline,a);}
     g_main_loop_run(s.loop);
     if(smoke_id&&g_main_context_find_source_by_id(NULL,smoke_id))g_source_remove(smoke_id);if(deadline_id&&g_main_context_find_source_by_id(NULL,deadline_id))g_source_remove(deadline_id);
-    s.closing=TRUE;int result_code=smoke?a->result_code:0;for(guint i=0;i<s.tabs->len;i++)app_stop(g_ptr_array_index(s.tabs,i));
+    s.closing=TRUE;if(s.sidebar_probe_source)g_source_remove(s.sidebar_probe_source);int result_code=smoke?a->result_code:0;for(guint i=0;i<s.tabs->len;i++)app_stop(g_ptr_array_index(s.tabs,i));
     update_shutdown(&s.updater);while(g_main_context_pending(NULL))g_main_context_iteration(NULL,FALSE);
     gtk_window_destroy(GTK_WINDOW(s.window));for(guint i=0;i<s.tabs->len;i++)app_unref(g_ptr_array_index(s.tabs,i));g_ptr_array_unref(s.tabs);app_unref(a);
     g_main_loop_unref(s.loop);curl_global_cleanup();g_free(bundle);return result_code;
