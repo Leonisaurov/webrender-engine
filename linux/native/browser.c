@@ -4,8 +4,6 @@
 #include "http_host.h"
 #include "updater.h"
 #include "bundle_cache.h"
-#include <sys/resource.h>
-#include <sys/syscall.h>
 
 #define AURORA_HOME "https://html.duckduckgo.com/html"
 
@@ -28,40 +26,11 @@ struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
-    AuroraBundleCache bundle_cache; gint bundle_cache_ready,bundle_compile_requested,bundle_compile_done,bundle_compile_cancelled;
-    gboolean bundle_source_mode,bundle_idle_mode; GThread *bundle_compiler; guint bundle_idle_source;
+    AuroraBundleCache bundle_cache; gint bundle_cache_ready; gboolean bundle_source_mode;
     gint64 bundle_compile_us;
     LinuxUpdater updater;gint64 started_us;
     gint epoch; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn; unsigned frames; int result_code;
 };
-static gpointer idle_bundle_compile(gpointer opaque){
-    App*a=opaque;gint64 started=g_get_monotonic_time();AuroraBundleCache completed={0};
-    (void)setpriority(PRIO_PROCESS,(id_t)syscall(SYS_gettid),10);
-    JSRuntime*rt=NULL;JSContext*ctx=NULL;gboolean ok=FALSE;
-    if(!g_atomic_int_get(&a->bundle_compile_cancelled)){
-        rt=JS_NewRuntime();ctx=rt?JS_NewContext(rt):NULL;
-        if(ctx)ok=aurora_bundle_cache_compile(&completed,rt,ctx,a->bundle,strlen(a->bundle));
-        if(ctx)JS_FreeContext(ctx);if(rt)JS_FreeRuntime(rt);
-    }
-    gint64 elapsed=g_get_monotonic_time()-started;
-    if(ok&&!g_atomic_int_get(&a->bundle_compile_cancelled)){
-        a->bundle_cache=completed;memset(&completed,0,sizeof(completed));
-        g_atomic_int_set(&a->bundle_cache_ready,1);
-    }
-    aurora_bundle_cache_clear(&completed);
-    if(a->evidence){g_print("BUNDLE_CACHE_READY mode=idle success=%d cancelled=%d compile_us=%"G_GINT64_FORMAT" bytecode_bytes=%zu\n",
-        ok,g_atomic_int_get(&a->bundle_compile_cancelled),elapsed,
-        g_atomic_int_get(&a->bundle_cache_ready)?g_bytes_get_size(a->bundle_cache.bytecode):0);fflush(stdout);}
-    g_atomic_int_set(&a->bundle_compile_done,1);return NULL;
-}
-static gboolean start_idle_bundle_compile(gpointer opaque){
-    App*a=opaque;a->bundle_idle_source=0;
-    if(!a->closing&&g_atomic_int_compare_and_exchange(&a->bundle_compile_requested,0,1)){
-        if(a->evidence){g_print("BUNDLE_CACHE_START mode=idle\n");fflush(stdout);}
-        a->bundle_compiler=g_thread_new("aurora-bundle-compile",idle_bundle_compile,a);
-    }
-    return G_SOURCE_REMOVE;
-}
 static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","quit"};return names[type];}
 static char *js_error(JSContext*ctx){JSValue e=JS_GetException(ctx);const char*s=JS_ToCString(ctx,e);char*r=g_strdup(s?s:"Engine failure");if(s)JS_FreeCString(ctx,s);JS_FreeValue(ctx,e);return r;}
 static JSValue invoke(Page*p,const char *method,int argc,JSValue *args){
@@ -267,9 +236,7 @@ static gboolean publish_main(gpointer opaque){
     gtk_widget_set_sensitive(a->back,r->history_index>0);gtk_widget_set_sensitive(a->forward,r->history_index+1<r->history_count);
     if(r->noop){chrome_status(a,"ready","Ready",NULL);free_result(r);return G_SOURCE_REMOVE;}
     if(r->error){chrome_status(a,"error",r->error,r->error);if(a->evidence){g_print("ERROR action=%s %s\n",kind_name(r->action),r->error);fflush(stdout);}free_result(r);return G_SOURCE_REMOVE;}
-    if(r->surface){a->document_id=r->document_id;if(a->surface)cairo_surface_destroy(a->surface);a->surface=cairo_surface_reference(r->surface);gtk_widget_queue_draw(a->area);a->frames++;
-        if(a->bundle_idle_mode&&!g_atomic_int_get(&a->bundle_compile_requested)&&!a->bundle_idle_source)
-            a->bundle_idle_source=g_timeout_add(300,start_idle_bundle_compile,a);}
+    if(r->surface){a->document_id=r->document_id;if(a->surface)cairo_surface_destroy(a->surface);a->surface=cairo_surface_reference(r->surface);gtk_widget_queue_draw(a->area);a->frames++;}
     if(r->url&&r->navigated){
         g_free(a->committed_url);a->committed_url=g_strdup(r->url);
         gtk_editable_set_text(GTK_EDITABLE(a->address),r->url);gtk_widget_set_tooltip_text(a->address,r->url);
@@ -656,14 +623,14 @@ int main(int argc,char**argv){
 #endif
     char*bundle=NULL;gsize len;if(!read_bounded(argv[1],&bundle,&len,AURORA_MAX_INPUT))return 2;
     App a={.bundle=bundle,.evidence=evidence,.smoke=smoke,.w=640,.h=400,.mx=300,.my=200,.started_us=started_us};
-    const char*bundle_mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");a.bundle_source_mode=bundle_mode&&!strcmp(bundle_mode,"source");a.bundle_idle_mode=bundle_mode&&!strcmp(bundle_mode,"idle");
-    if(bundle_mode&&strcmp(bundle_mode,"source")&&strcmp(bundle_mode,"bytecode")&&strcmp(bundle_mode,"idle")){fprintf(stderr,"Invalid AURORA_NATIVE_BUNDLE_MODE\n");g_free(bundle);return 2;}
+    const char*bundle_mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");a.bundle_source_mode=!bundle_mode||!strcmp(bundle_mode,"source");
+    if(bundle_mode&&strcmp(bundle_mode,"source")&&strcmp(bundle_mode,"bytecode")){fprintf(stderr,"Invalid AURORA_NATIVE_BUNDLE_MODE\n");g_free(bundle);return 2;}
     gint64 compile_started=g_get_monotonic_time();JSRuntime*compile_rt=NULL;JSContext*compile_ctx=NULL;
-    if(!a.bundle_source_mode&&!a.bundle_idle_mode){compile_rt=JS_NewRuntime();compile_ctx=compile_rt?JS_NewContext(compile_rt):NULL;
+    if(!a.bundle_source_mode){compile_rt=JS_NewRuntime();compile_ctx=compile_rt?JS_NewContext(compile_rt):NULL;
         if(compile_ctx){g_atomic_int_set(&a.bundle_cache_ready,aurora_bundle_cache_compile(&a.bundle_cache,compile_rt,compile_ctx,bundle,len));JS_FreeContext(compile_ctx);}
         if(compile_rt)JS_FreeRuntime(compile_rt);a.bundle_compile_us=g_get_monotonic_time()-compile_started;}
     if(evidence){g_print("BUNDLE_CACHE ready=%d mode=%s compile_us=%"G_GINT64_FORMAT" source_bytes=%zu bytecode_bytes=%zu build=%s\n",
-        g_atomic_int_get(&a.bundle_cache_ready),a.bundle_source_mode?"source":a.bundle_idle_mode?"idle":"bytecode",a.bundle_compile_us,len,
+        g_atomic_int_get(&a.bundle_cache_ready),a.bundle_source_mode?"source":"bytecode",a.bundle_compile_us,len,
         g_atomic_int_get(&a.bundle_cache_ready)?g_bytes_get_size(a.bundle_cache.bytecode):0,AURORA_QJS_BUILD_ID);fflush(stdout);}
     if(a.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);
     if(a.evidence&&g_mkdir_with_parents(a.evidence,0700)){g_free(bundle);return 2;}
@@ -708,9 +675,7 @@ int main(int argc,char**argv){
     guint smoke_id=0,deadline_id=0;if(a.smoke){smoke_id=g_timeout_add(100,smoke_done,&a);deadline_id=g_timeout_add_seconds(25,smoke_deadline,&a);}
     g_main_loop_run(a.loop);
     if(smoke_id&&g_main_context_find_source_by_id(NULL,smoke_id))g_source_remove(smoke_id);if(deadline_id&&g_main_context_find_source_by_id(NULL,deadline_id))g_source_remove(deadline_id);
-    a.closing=TRUE;if(a.bundle_idle_source){g_source_remove(a.bundle_idle_source);a.bundle_idle_source=0;}g_atomic_int_set(&a.bundle_compile_cancelled,1);
-    if(a.clipboard_cancel){g_cancellable_cancel(a.clipboard_cancel);g_clear_object(&a.clipboard_cancel);}g_atomic_int_inc(&a.epoch);update_shutdown(&a.updater);Command*quit=g_new0(Command,1);quit->type=QUIT;g_async_queue_push(a.queue,quit);g_thread_join(a.worker);
-    if(a.bundle_compiler){g_thread_join(a.bundle_compiler);a.bundle_compiler=NULL;}
+    a.closing=TRUE;if(a.clipboard_cancel){g_cancellable_cancel(a.clipboard_cancel);g_clear_object(&a.clipboard_cancel);}g_atomic_int_inc(&a.epoch);update_shutdown(&a.updater);Command*quit=g_new0(Command,1);quit->type=QUIT;g_async_queue_push(a.queue,quit);g_thread_join(a.worker);
     while(g_main_context_pending(NULL))g_main_context_iteration(NULL,FALSE);
     Command*left;while((left=g_async_queue_try_pop(a.queue)))free_command(left);g_async_queue_unref(a.queue);gtk_window_destroy(GTK_WINDOW(a.window));g_main_loop_unref(a.loop);
     if(a.surface)cairo_surface_destroy(a.surface);aurora_bundle_cache_clear(&a.bundle_cache);curl_global_cleanup();g_free(a.committed_url);g_free(bundle);return a.result_code;

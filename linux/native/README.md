@@ -8,24 +8,25 @@ created runtime and context. The cache exists only in memory, is bound to the
 source SHA-256 and pinned QuickJS/build/architecture identity, and is never
 loaded from a file, page, network response, or update manifest. If validation
 or deserialization fails, that page evaluates the authenticated packaged
-source. Set `AURORA_NATIVE_BUNDLE_MODE=source` for the matched baseline; the
-default is `bytecode`. `AURORA_NATIVE_BUNDLE_MODE=idle` is a bounded
-experimental path: the first painted page uses source, then a lower-priority
-compiler thread waits 300 ms and builds only from a private copy of the
-packaged source. It publishes immutable bytes atomically only after successful
-compilation. Page navigation falls back to source while compilation is
-unfinished. Shutdown cancels publication, joins the worker, and frees any
-discarded output. Evidence logs report compile and per-navigation eval times
-separately from complete navigation time.
+source. Source evaluation is the default to preserve the low-memory path. Set
+`AURORA_NATIVE_BUNDLE_MODE=bytecode` to opt into the eager in-process cache;
+`AURORA_NATIVE_BUNDLE_MODE=source` is the explicit matched baseline. Evidence
+logs report compile and per-navigation eval times separately from complete
+navigation time.
 
 `tests/linux-native-bundle-cache.c` covers fresh-context isolation, source and
 build identity mismatch, corrupted serialized bytes, and source fallback.
+The hosted qualification also tested a lower-priority compiler started after
+the first paint. It preserved first-navigation timing but raised steady PSS by
+about 26–36 MiB over source mode and 12–13 MiB over eager bytecode, without a
+warm-navigation advantage over eager mode. That experimental path was removed.
+
 `tests/linux-native-bundle-benchmark.py` measures cold and repeated navigation
-for flex, grid, and text pages in separate source, eager-bytecode, and idle
-processes. It records stage timings, whole-navigation samples, process CPU,
-peak and final PSS, context teardown, executable and bundle sizes, page titles,
-and exact native page-pixel equality. The Linux native qualification workflow
-runs these checks under X11 and retains the measurements as artifacts.
+for flex, grid, and text pages in separate source and eager-bytecode processes.
+It records stage timings, whole-navigation samples, process CPU, peak and final
+PSS, context teardown, executable and bundle sizes, page titles, and exact
+native page-pixel equality. The Linux native qualification workflow runs these
+checks under X11 and retains the measurements as artifacts.
 Build with the existing shared Aurora engine bundle (the Android entry is still
 the platform boundary; Linux uses its recorder and script-disabled branch,
 not a fork of the renderer). The host embeds pinned QuickJS-NG in a C process,

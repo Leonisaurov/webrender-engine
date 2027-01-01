@@ -50,8 +50,7 @@ def run(mode, path):
                     wid=subprocess.check_output(["xdotool","search","--onlyvisible","--name","^Aurora"],text=True).splitlines()[-1]
                     subprocess.run(["xdotool","windowfocus","--sync",wid],check=True); focused=True
                 if len(samples)==1 and not paused:
-                    # Give the idle variant its scheduled quiet window after the
-                    # first paint; apply the same delay to the controls.
+                    # Match the quiet window after first paint for both modes.
                     quiet_until=time.monotonic()+.75
                     while time.monotonic()<quiet_until:
                         sample_process();time.sleep(.02)
@@ -73,25 +72,25 @@ def run(mode, path):
         teardown_bytes=[int(n) for n in re.findall(r"BUNDLE_PAGE_CONTEXT destroy=fresh runtime_bytes=(\d+)",text)]
         if created<6 or destroyed<6: raise RuntimeError(f"fresh-context lifecycle/teardown not observed: create={created} destroy={destroyed}")
         eval_modes=[row[0] for row in stages]
-        idle_done=re.search(r"BUNDLE_CACHE_READY mode=idle success=(\d) cancelled=(\d) compile_us=(\d+) bytecode_bytes=(\d+)",text)
         eager_ready=re.search(r"BUNDLE_CACHE ready=(\d) mode=bytecode compile_us=(\d+) source_bytes=\d+ bytecode_bytes=(\d+)",text)
-        if mode=="idle" and (not idle_done or idle_done.group(1)!="1" or eval_modes[0]!="source" or "trusted-bytecode" not in eval_modes[1:]):
-            raise RuntimeError(f"idle compilation did not complete safely: {idle_done} {eval_modes}\n{text[-3000:]}")
         if mode=="bytecode" and (not eager_ready or eager_ready.group(1)!="1"):
             raise RuntimeError("eager bytecode cache failed to initialize")
+        if mode=="source" and set(eval_modes)!={"source"}:
+            raise RuntimeError(f"source baseline unexpectedly used bytecode: {eval_modes}")
+        if mode=="bytecode" and set(eval_modes)!={"trusted-bytecode"}:
+            raise RuntimeError(f"eager mode did not use cached bytecode on each page: {eval_modes}")
         images=sorted(ev.glob("frame-*.png"))
         if len(images)!=6: raise RuntimeError(f"missing page pixels: {len(images)}")
-        compile_us=int(eager_ready.group(2)) if eager_ready else int(idle_done.group(3)) if idle_done else 0
-        bytecode_bytes=int(eager_ready.group(3)) if eager_ready else int(idle_done.group(4)) if idle_done else 0
+        compile_us=int(eager_ready.group(2)) if eager_ready else 0
+        bytecode_bytes=int(eager_ready.group(3)) if eager_ready else 0
         return {"mode":mode,"workload":path[1:],"cold_navigation_ms":samples[0],"warm_navigation_ms":samples[1:],
                 "warm_p50_ms":sorted(samples[1:])[2],"warm_p95_ms":sorted(samples[1:])[-1],"navigation_samples_ms":samples,
                 "stage_samples_us":[int(row[1]) for row in stages],"compile_us":int(stages[0][2]) if stages else None,
-                "startup_or_idle_compile_us":compile_us,"source_bytes":int(stages[0][3]) if stages else None,"bytecode_bytes":bytecode_bytes,
+                "cache_compile_us":compile_us,"source_bytes":int(stages[0][3]) if stages else None,"bytecode_bytes":bytecode_bytes,
                 "pss_peak_kib":max(pss) if pss else None,"fresh_contexts":created,"destroyed_contexts_before_close":destroyed,
                 "destroyed_runtime_bytes":teardown_bytes,
                 "pss_final_kib":pss[-1] if pss else None,"process_cpu_ms":cpu_ms,"eval_modes":eval_modes,
-                "idle_cache_completed":bool(idle_done and idle_done.group(1)=="1"),"clean_shutdown":clean_shutdown,
-                "frames":len(images),"titles_ok":True}
+                "clean_shutdown":clean_shutdown,"frames":len(images),"titles_ok":True}
     finally:
         if p.poll() is None:
             p.terminate()
@@ -99,49 +98,18 @@ def run(mode, path):
             except subprocess.TimeoutExpired: p.kill(); p.wait()
         log.close(); server.shutdown()
 
-def cancel_idle_compiler():
-    server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler)
-    threading.Thread(target=server.serve_forever,daemon=True).start()
-    ev=output/"idle-cancel";ev.mkdir(parents=True,exist_ok=True)
-    log=(ev/"browser.log").open("w")
-    env=dict(os.environ,AURORA_NATIVE_BUNDLE_MODE="idle",GDK_BACKEND="x11")
-    p=subprocess.Popen([str(binary),str(bundle),f"http://127.0.0.1:{server.server_port}/flex",str(ev),"--no-update-check"],env=env,stdout=log,stderr=subprocess.STDOUT)
-    try:
-        deadline=time.monotonic()+20
-        while time.monotonic()<deadline:
-            log.flush();text=(ev/"browser.log").read_text(errors="replace")
-            if "BUNDLE_CACHE_START mode=idle" in text: break
-            if p.poll() is not None: raise RuntimeError(f"idle cancellation browser exited: {text[-2000:]}")
-            time.sleep(.01)
-        else: raise RuntimeError("idle compiler did not start for shutdown test")
-        wid=subprocess.check_output(["xdotool","search","--onlyvisible","--name","^Aurora"],text=True).splitlines()[-1]
-        subprocess.run(["xdotool","windowfocus","--sync",wid],check=True)
-        subprocess.run(["xdotool","key","ctrl+q"],check=True,stdout=subprocess.DEVNULL)
-        p.wait(timeout=5);log.flush();text=(ev/"browser.log").read_text(errors="replace")
-        outcome=re.search(r"BUNDLE_CACHE_READY mode=idle success=(\d) cancelled=(\d) compile_us=(\d+) bytecode_bytes=(\d+)",text)
-        if p.returncode!=0 or not outcome or outcome.group(2)!="1" or outcome.group(4)!="0":
-            raise RuntimeError(f"idle compiler was not cancelled/discarded at shutdown: rc={p.returncode} result={outcome} {text[-2500:]}")
-        return {"clean_shutdown":True,"compiler_started":True,"cancelled":True,"discarded_bytecode_bytes":int(outcome.group(4)),"compile_us":int(outcome.group(3))}
-    finally:
-        if p.poll() is None:
-            p.terminate()
-            try:p.wait(timeout=3)
-            except subprocess.TimeoutExpired:p.kill();p.wait()
-        log.close();server.shutdown()
-
 # One process per workload/mode avoids cross-workload cache or layout state.
 for path in pages:
-    for mode in ("source", "bytecode", "idle"):
+    for mode in ("source", "bytecode"):
         results["runs"].append(run(mode,path))
 for path in pages:
     source=output/f"source-{path[1:]}/frame-001.png"
     a=Image.open(source).convert("RGBA")
     # GTK page pixels must match source evaluation in both cached modes.
-    for mode in ("bytecode","idle"):
+    for mode in ("bytecode",):
         b=Image.open(output/f"{mode}-{path[1:]}/frame-001.png").convert("RGBA")
         if ImageChops.difference(a,b).getbbox(): raise RuntimeError(f"pixel mismatch for {path} mode={mode}")
         runrow=next(r for r in results["runs"] if r["workload"]==path[1:] and r["mode"]==mode)
         runrow["pixels_match_source"] = True
-results["idle_shutdown_cancellation"] = cancel_idle_compiler()
 (output/"bundle-benchmark.json").write_text(json.dumps(results,indent=2)+"\n")
 print(json.dumps(results,indent=2))
