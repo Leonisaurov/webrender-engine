@@ -51,20 +51,25 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Native profile Activity owns focused window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
             waitForUi("Native canvas visible",()->canvas.isHardwareAccelerated()&&canvas.getWidth()>0&&canvas.getHeight()>0);
             long pssBefore=Debug.getPss();
-            for(int fixture=1;fixture<=2;fixture++)for(int repeat=0;repeat<3;repeat++){
+            long[][] fontGeometry=new long[3][2];
+            for(int fixture=1;fixture<=2;fixture++)for(int repeat=0;repeat<3;repeat++)for(int pass=0;pass<2;pass++){
                 final int measuredFixture=fixture;
-                phase("text-profile:"+fixture+":"+repeat);
-                if(repeat>0||fixture>1){
+                final int mode=(repeat+pass)%2;
+                final String selector=mode==1?"fast":"1";
+                phase("text-profile:"+fixture+":"+repeat+":"+mode);
+                if(pass>0||repeat>0||fixture>1){
                     onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
                     waitForUi("Reset button has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
                     tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
                 }
-                onMainBounded(()->address.setText(measuredFixture==1?"http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1":"http://127.0.0.1:4174/font-rich.html?__aurora_nebula_measure=1"));
+                onMainBounded(()->address.setText((measuredFixture==1?"http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=":"http://127.0.0.1:4174/font-rich.html?__aurora_nebula_measure=")+selector));
                 waitForUi("Load button has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
+                long wallStarted=SystemClock.elapsedRealtimeNanos();
                 tapView(load);
                 waitForSurface(canvas,fixture==1?"Nebula":"TEXT_PROFILE_READY",75);
                 SystemClock.sleep(1800);
                 long before=geometryHash(canvas);
+                if(fixture==2)fontGeometry[repeat][mode]=before;
                 boolean changed=false;
                 for(int swipe=0;swipe<4;swipe++){
                     waitForUi("Scroll targets active native Activity",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&canvas.isShown());
@@ -75,13 +80,31 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     if(geometryHash(canvas)!=before)changed=true;
                 }
                 require(before!=0&&geometryHash(canvas)!=0&&changed,"Physical scrolling never changed actual display geometry");
-                checkDarkAppearance(comparison,null,"text-profile-"+fixture+"-"+repeat);
-                phase("text-profile-done:"+fixture+":"+repeat);
+                long wallNs=SystemClock.elapsedRealtimeNanos()-wallStarted;
+                checkDarkAppearance(comparison,null,"text-profile-"+fixture+"-"+repeat+"-"+mode);
+                phase("text-profile-done:"+fixture+":"+repeat+":"+mode+":wallNs="+wallNs+":pssKb="+Debug.getPss());
             }
+            for(int n=0;n<3;n++)require(fontGeometry[n][0]!=0&&fontGeometry[n][0]==fontGeometry[n][1],"Static font fixture initial command geometry differs between baseline and optimization");
             // Explicitly close the measured document epoch via the same native navigation path.
             onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
             waitForUi("Final profile reset has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
             tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
+            // Actual native UI navigation gates, separate from measured rendering epochs.
+            for(String navMode:new String[]{"baseline","fast"}){
+                final String index="http://127.0.0.1:4174/nav/index.html?mode="+navMode;
+                for(String action:new String[]{"CLICK","HASH","REDIRECT","TIMER","MICROTASK","OVERWRITE","CANCEL"}){
+                    onMainBounded(()->address.setText(index));
+                    waitForUi("Navigation test Activity focused",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
+                    tapView(load);waitForSurface(canvas,"NAV_INDEX_READY",30);
+                    tapRenderedText(canvas,"NAV_"+action);
+                    if("CANCEL".equals(action)){
+                        onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
+                        tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
+                        SystemClock.sleep(2500);waitForSurface(canvas,"PROFILE_RESET_READY",5);
+                    }else waitForSurface(canvas,"NAV_"+action+"_OK",30);
+                    phase("NAVIGATION_HINT_UI_OK:"+navMode+":"+action);
+                }
+            }
             float d=comparison.getResources().getDisplayMetrics().density;
             result.putString("profileMetadata",new org.json.JSONObject().put("device",android.os.Build.FINGERPRINT)
                 .put("widthCssPx",canvas.getWidth()/d).put("heightCssPx",canvas.getHeight()/d)
