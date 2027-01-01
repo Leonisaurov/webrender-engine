@@ -149,7 +149,10 @@ def scenario(label,collision=False):
     if collision:newfile.write_text('Unrelated new-ID collision fixture\n')
     if collision:
         mode='corrupt';off=len(read());open_panel();result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('managed-error',off);current(code);report['crossRevisionCorruption']='rejected'
-    mode='valid';off=len(read());open_panel();result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('installed',off);current(new)
+    mode='valid';off=len(read())
+    if collision:click('UPDATE_CHECK_BOUNDS')
+    else:open_panel()
+    result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('installed',off);current(new)
     assert os.readlink(root/'previous')==f'releases/{code}'
     assert not re.search(r'BROWSER_IDENTITY AURORA-LINUX-ID-V1\|'+str(new)+r'\|',read()[off:]),'new browser booted before restart'
     off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(new,off);result('current',off)
