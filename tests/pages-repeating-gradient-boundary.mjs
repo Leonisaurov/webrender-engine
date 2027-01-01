@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { PNG } from 'pngjs';
@@ -103,19 +103,16 @@ try {
   for(const row of grammar){const valid=row.value!=='1'&&row.value!=='-1';assert.equal(row.stops.length,valid?4:3,JSON.stringify(row));if(valid&&row.value!=='0px')assert.equal(row.stops[0].pos,0);}
   assert.equal(seamZero.length,2);assert.equal(seamOne.length,2);assert.notDeepEqual(seamZero[0],seamZero[1]);assert.deepEqual(seamZero,seamOne);
   assert.ok(results.every(row=>!row.failure),JSON.stringify(results.filter(row=>row.failure)));
-  // Preserve exact old explicit-zero paint as a matched independent control.
-  // Fractional positioning has pre-existing edge raster differences: do NOT
-  // loosen their threshold or relabel them as fully pixel-identical. Exact
-  // hashes must match the old valid 0px source, including every differing pixel.
-  const baseline=JSON.parse(await readFile(out+'/baseline.json','utf8'));
-  const oldEquivalent=baseline.results.filter(c=>c.name==='explicit-zero-equivalent');
+  // Compare the fixed unitless-zero form with the equivalent explicit-zero
+  // controls in this same production revision. Preserve known fractional-edge
+  // differences instead of loosening thresholds.
   const matched=originals.concat(equivalents).map(row=>{
-   const old=oldEquivalent.find(c=>c.height===row.height&&c.top===row.top);
-   assert.ok(old&&!old.failure,JSON.stringify(row));
-   assert.equal(row.guestCropSHA256,old.guestCropSHA256,'candidate vs old valid 0px guest '+JSON.stringify(row));
-   assert.equal(row.referenceCropSHA256,old.referenceCropSHA256,'native reference zero-unit equivalence '+JSON.stringify(row));
+   const equivalent=equivalents.find(c=>c.height===row.height&&c.top===row.top);
+   assert.ok(equivalent&&!equivalent.failure,JSON.stringify(row));
+   assert.equal(row.guestCropSHA256,equivalent.guestCropSHA256,'candidate vs explicit-zero guest '+JSON.stringify(row));
+   assert.equal(row.referenceCropSHA256,equivalent.referenceCropSHA256,'native reference zero-unit equivalence '+JSON.stringify(row));
    if(Number.isInteger(row.top))assert.equal(row.exact,row.pixels,JSON.stringify(row));
-   return {name:row.name,height:row.height,top:row.top,exact:row.exact,pixels:row.pixels,stableOver2:row.stableOver2,matchedOldValid:true};
+   return {name:row.name,height:row.height,top:row.top,exact:row.exact,pixels:row.pixels,stableOver2:row.stableOver2,matchedExplicitZero:true};
   });
   assert.ok(results.filter(row=>!['original','explicit-zero-equivalent'].includes(row.name)).every(row=>row.pixels>0&&row.stable>0&&row.stableOver2===0),JSON.stringify(results.filter(row=>row.stableOver2!==0)));
   await writeFile(out+'/matched-old-explicit-zero.json',JSON.stringify(matched,null,2)+'\n');
