@@ -85,7 +85,7 @@ fs.writeFileSync(path.join(out,'reset-underflow.json'),resetCopy.toJSON());
 const base=JSON.parse(fs.readFileSync(path.join(out,'copy-raw.json'),'utf8'));
 const malformed=structuredClone(base);malformed[0].commands[0].commands.unshift({op:'restore'});
 assert.throws(()=>finalizeSnapshots(malformed),/restore underflow/);
-const unbalancedRoot=[{op:'save'},...base];assert.throws(()=>finalizeSnapshots(unbalancedRoot),/unbalanced root/);
+const unbalancedRoot=[{op:'save'},...finalizeSnapshots(base)];assert.throws(()=>finalizeSnapshots(unbalancedRoot),/unbalanced root/);
 const overflow=structuredClone(base);overflow[0].commands[0].commands.unshift(...Array.from({length:129},()=>({op:'save'})));assert.throws(()=>finalizeSnapshots(overflow),/save overflow/);
 for(const [name,list] of [['nested-underflow',malformed],['root-unbalanced',unbalancedRoot],['nested-overflow',overflow]])fs.writeFileSync(path.join(out,name+'.json'),JSON.stringify(list));
 fs.writeFileSync(path.join(out,'fixtures.json'),JSON.stringify(cases,null,2));
