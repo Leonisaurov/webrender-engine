@@ -180,7 +180,7 @@ static JSValue await_value(Page*p,JSValue v,char**error){
     }
     if(JS_IsException(v)){*error=js_error(c);return v;}
     if(JS_IsPromise(v)){JSPromiseStateEnum state=JS_PromiseState(c,v);JSValue settled=JS_PromiseResult(c,v);JS_FreeValue(c,v);v=settled;
-        if(state!=JS_PROMISE_FULFILLED){*error=js_string(c,v);if(!*error)*error=g_strdup("Rejected engine task");JS_FreeValue(c,v);return JS_EXCEPTION;}}
+        if(state!=JS_PROMISE_FULFILLED){*error=safe_engine_error(c,v);JS_FreeValue(c,v);return JS_EXCEPTION;}}
     return v;
 }
 static void page_free(Page*p){

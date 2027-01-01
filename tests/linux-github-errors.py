@@ -18,14 +18,18 @@ def waitlog(log,needle,t=35):
         if needle in log.read_text(errors="replace"):return True
         time.sleep(.15)
     return False
-def run(target,kind):
+def run(target,kind,test_bundle=bundle):
     evidence=dest/(kind+"-private");log=dest/(kind+".log")
     evidence.mkdir()
     with log.open("w") as f:
-        p=subprocess.Popen([binary,bundle,target,"--no-update-check","--evidence-dir",str(evidence)],stdout=f,stderr=subprocess.STDOUT)
+        p=subprocess.Popen([binary,test_bundle,target,"--no-update-check","--evidence-dir",str(evidence)],stdout=f,stderr=subprocess.STDOUT)
     try:
         if kind=="fixture":
             assert waitlog(log,"ERROR_STAGE Network document request"),log.read_text()
+        elif kind=="renderer":
+            assert waitlog(log,"ERROR_STAGE Engine document layout and paint"),log.read_text()
+            assert "InternalError: Stack overflow" in log.read_text()
+            assert "DO_NOT_LEAK_TEST_TOKEN" not in log.read_text()
         else:
             assert waitlog(log,"DOCUMENT_HTTP"),log.read_text()
             deadline=time.monotonic()+30
@@ -51,6 +55,12 @@ def run(target,kind):
         # Do not upload page captures/display lists of the live site.
         import shutil;shutil.rmtree(evidence,ignore_errors=True)
 try:
-    run("https://github.com/","github")
     run(url+"/fail","fixture")
+    # Test-only bundle fault injection at the same actual engine call and promise boundary.
+    altered=dest/"engine-fault.js";altered.write_bytes(pathlib.Path(bundle).read_bytes()+b"\n;globalThis.AuroraAndroid.load = async function(){throw new InternalError(\'stack overflow DO_NOT_LEAK_TEST_TOKEN\');};\n")
+    try:run(url+"/ok","renderer",str(altered))
+    finally:altered.unlink(missing_ok=True)
+    for kind in ("fixture","renderer"):
+        text=(dest/(kind+".log")).read_text(errors="replace")
+        print("\\n".join(line for line in text.splitlines() if line.startswith(("ERROR_STAGE","ERROR action=","ERROR_DETAIL_OPENED","CHROME_STATUS ready"))))
 finally:srv.shutdown()
