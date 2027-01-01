@@ -363,6 +363,9 @@ export function selectorSpecificity(complex: Complex): [number, number, number] 
             break;
           }
           if (s.name === 'not' || s.name === 'is' || s.name === 'where' || s.name === 'has') {
+            // Selectors Level 4 replaces :where() and its arguments with zero
+            // specificity; :is(), :not(), and :has() use the strongest argument.
+            if (s.name === 'where') break;
             // La especificidad de :not/:is es la del argumento más específico
             if (s.args) {
               const inner = parseSelectorList(s.args);

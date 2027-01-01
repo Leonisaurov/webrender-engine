@@ -1,15 +1,18 @@
 // Paired local Wikipedia fixture measurements. The snapshot is historical and
 // intentionally local; this test does not fetch or refresh page resources.
 import pw from './cdp.mjs';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const OUT = path.resolve(process.env.WIKI_VISUAL_OUT || 'css-fidelity/parallel-visual');
+const WIKI_CSS = readFileSync(new URL('../public/target-sites/wiki.css', import.meta.url), 'utf8');
+const WIKI_CSS_SHA256 = createHash('sha256').update(WIKI_CSS).digest('hex');
 const VIEWPORTS = [{ name: 'desktop-1440x900', width: 1440, height: 900 }, { name: 'mobile-390x844', width: 390, height: 844 }];
-const SELECTORS = ['h1', 'p', 'figure', 'figcaption', 'table.wikitable', 'table.infobox', 'th[scope="col"]', 'a.new', 'sup.reference', 'ul', 'li'];
+const SELECTORS = ['h1', 'p', 'figure', 'figcaption', 'table.wikitable', 'table.wikitable > * > tr > th', 'table.wikitable > * > tr > td', 'table.infobox', 'table.infobox th', 'th[scope="col"]', 'a.new', 'sup.reference', 'ul', 'li'];
 mkdirSync(OUT, { recursive: true });
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const results = [];
@@ -17,6 +20,7 @@ try {
   for (const vp of VIEWPORTS) {
     const reference = await browser.newPage({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1 });
     await reference.goto(`${BASE}/target-sites/wiki.html`, { waitUntil: 'load', timeout: 60000 });
+    await reference.addStyleTag({ content: WIKI_CSS });
     await reference.evaluate(() => document.fonts?.ready);
     await reference.waitForTimeout(250);
     const refInfo = await reference.evaluate((selectors) => {
@@ -28,32 +32,40 @@ try {
       }));
       const docW=Math.max(document.documentElement.scrollWidth,document.body.scrollWidth), docH=Math.max(document.documentElement.scrollHeight,document.body.scrollHeight);
       const section=document.querySelector('h2:nth-of-type(2)')||document.querySelector('h2');
-      const positions=[0, section?Math.max(0,rectTop(section)-Math.floor(innerHeight*.2)):Math.floor(docH*.25), document.querySelector('table.wikitable')?Math.max(0,rectTop(document.querySelector('table.wikitable'))-80):Math.floor(docH*.4), document.querySelector('figure')?Math.max(0,rectTop(document.querySelector('figure'))-80):Math.floor(docH*.55), Math.floor(Math.max(0,docH-innerHeight)*.72)];
+      const figures=document.querySelectorAll('figure'), figure=figures[Math.floor(figures.length/2)];
+      const positions=[
+        {kind:'article-beginning',y:0},
+        {kind:'representative-text',y:section?Math.max(0,rectTop(section)-Math.floor(innerHeight*.2)):Math.floor(docH*.25)},
+        {kind:'table-or-infobox',y:document.querySelector('table.wikitable,table.infobox')?Math.max(0,rectTop(document.querySelector('table.wikitable,table.infobox'))-80):Math.floor(docH*.4)},
+        {kind:'figure-or-list',y:figure?Math.max(0,rectTop(figure)-80):document.querySelector('ul')?Math.max(0,rectTop(document.querySelector('ul'))-80):Math.floor(docH*.55)},
+        {kind:'lower-page-same-offset',y:Math.floor(Math.max(0,docH-innerHeight)*.72)},
+        {kind:'bottom-aligned',y:Math.max(0,docH-innerHeight)},
+      ];
       function rectTop(el){const r=el.getBoundingClientRect();return r.top+scrollY}
-      return { docW, docH, viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio}, unexpectedOverflow:docW>innerWidth, elements, checkpoints:[...new Set(positions.map(y=>Math.round(Math.min(y,Math.max(0,docH-innerHeight)))))], resourceCount:performance.getEntriesByType('resource').length };
+      return { docW, docH, viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio}, unexpectedOverflow:docW>innerWidth, elements, checkpoints:positions.map(p=>({...p,y:Math.round(Math.min(p.y,Math.max(0,docH-innerHeight)))})), resourceCount:performance.getEntriesByType('resource').length, images:[...document.images].map(i=>({src:i.currentSrc,complete:i.complete,naturalWidth:i.naturalWidth,naturalHeight:i.naturalHeight})) };
     }, SELECTORS);
     const refShots=[];
-    for (let i=0;i<refInfo.checkpoints.length;i++) { const y=refInfo.checkpoints[i]; await reference.evaluate(y=>scrollTo(0,y),y); await reference.waitForTimeout(50); refShots.push({y:Math.round(await reference.evaluate(()=>scrollY)), png:await reference.screenshot()}); }
+    for (let i=0;i<refInfo.checkpoints.length;i++) { const checkpoint=refInfo.checkpoints[i],y=checkpoint.y; await reference.evaluate(y=>scrollTo(0,y),y); await reference.waitForTimeout(50); refShots.push({kind:checkpoint.kind,y:Math.round(await reference.evaluate(()=>scrollY)), png:await reference.screenshot()}); }
     await reference.close();
 
     const enginePage = await browser.newPage({ viewport: { width: vp.width + 420, height: vp.height + 120 }, deviceScaleFactor: 1 });
     await enginePage.goto(`${BASE}/?doc=/target-sites/wiki.html&vw=${vp.width}&vh=${vp.height}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await enginePage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
     await enginePage.evaluate(({width,height})=>window.__auroraSetViewport(width,height),{width:vp.width,height:vp.height});
-    const resources = await enginePage.evaluate(async()=>{const e=window.__ENGINE__;await document.fonts?.ready;await new Promise(r=>setTimeout(r,350));return {pendingImages:e.resources?.pendingImages?.size??0,errors:e.consoleEntries.filter(x=>x.level==='error').map(x=>x.parts.join(' ').slice(0,180))}});
+    await enginePage.evaluate(css=>{const e=window.__ENGINE__,s=window.__auroraParseCSS(css);e.styleSheets.push(s);e.invalidate('style');e.flushLayout();e.paint()},WIKI_CSS);
+    const resources = await enginePage.evaluate(async()=>{const e=window.__ENGINE__;await document.fonts?.ready;await new Promise(r=>setTimeout(r,350));return {pendingImages:e.resources?.pendingImages?.size??0,errors:e.consoleEntries.filter(x=>x.level==='error').map(x=>x.parts.join(' ').slice(0,180)),images:[...e.document.querySelectorAll('img')].map(i=>({src:i.getAttribute('src'),width:i.width,height:i.height,complete:i.complete}))}});
     const engineInfo = await enginePage.evaluate((selectors) => {
       const e=window.__ENGINE__, d=e.document;
       const rect=(el)=>{const b=el?._primaryBox;return b?{x:b.x,y:b.y,width:b.width,height:b.height}:null};
-      const style=(el)=>{try{return e.getComputedStyleInfo(el)}catch{return null}};
+      const style=(el)=>{try{const info=e.getComputedStyleInfo(el),wanted=new Set(['display','font-family','font-size','font-weight','line-height','color','background-color','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','border-top-width','border-top-style','border-top-color','list-style-type','float','width','height']);return {computed:Object.fromEntries((info?.computed??[]).filter(([name])=>wanted.has(name))),box:info?.box??rect(el),rules:(info?.rules??[]).slice(0,12).map(rule=>({selectorText:rule.selectorText,specificity:rule.specificity,declarations:rule.declarations}))}}catch{return null}};
       const elements=Object.fromEntries(selectors.map(s=>{let el;try{el=d.querySelector(s)}catch{};return [s,el?{rect:rect(el),count:d.querySelectorAll(s).length,style:style(el),text:(el.textContent||'').trim().slice(0,120)}:null]}));
       const docW=e.documentWidth,docH=e.documentHeight;
       const section=d.querySelector('h2:nth-of-type(2)')||d.querySelector('h2'), table=d.querySelector('table.wikitable'), figure=d.querySelector('figure');
       const top=el=>el?._primaryBox?.y??0;
-      const checkpoints=[0,section?Math.max(0,top(section)-Math.floor(e.viewport.height*.2)):Math.floor(docH*.25),table?Math.max(0,top(table)-80):Math.floor(docH*.4),figure?Math.max(0,top(figure)-80):Math.floor(docH*.55),Math.floor(Math.max(0,docH-e.viewport.height)*.72)];
-      return {docW,docH,viewport:{width:e.viewport.width,height:e.viewport.height,dpr:1},unexpectedOverflow:docW>e.viewport.width,elements,checkpoints:[...new Set(checkpoints.map(y=>Math.round(Math.min(y,Math.max(0,docH-e.viewport.height)))))]};
+      return {docW,docH,viewport:{width:e.viewport.width,height:e.viewport.height,dpr:1},unexpectedOverflow:docW>e.viewport.width,elements};
     }, SELECTORS);
     const engShots=[];
-    for(let i=0;i<engineInfo.checkpoints.length;i++){const y=engineInfo.checkpoints[i];await enginePage.evaluate(y=>{const e=window.__ENGINE__;e.setRootScroll(0,y);e.requestPaint()},y);await enginePage.waitForTimeout(60);const data=await enginePage.evaluate(()=>window.__ENGINE__.canvas.toDataURL('image/png'));engShots.push({y:Math.round(await enginePage.evaluate(()=>window.__ENGINE__.rootScroll.y)),png:Buffer.from(data.split(',')[1],'base64')});}
+    for(let i=0;i<refInfo.checkpoints.length;i++){const checkpoint=refInfo.checkpoints[i];const y=checkpoint.kind==='bottom-aligned'?Math.max(0,engineInfo.docH-vp.height):Math.min(checkpoint.y,Math.max(0,engineInfo.docH-vp.height));await enginePage.evaluate(y=>{const e=window.__ENGINE__;e.setRootScroll(0,y);e.requestPaint()},y);await enginePage.waitForTimeout(60);const data=await enginePage.evaluate(()=>window.__ENGINE__.canvas.toDataURL('image/png'));engShots.push({kind:checkpoint.kind,y:Math.round(await enginePage.evaluate(()=>window.__ENGINE__.rootScroll.y)),png:Buffer.from(data.split(',')[1],'base64')});}
     await enginePage.close();
 
     const comparisons=[];
@@ -63,12 +75,12 @@ try {
       writeFileSync(path.join(OUT,`${vp.name}-reference-${i}-y${refShots[i].y}.png`),refShots[i].png);
       writeFileSync(path.join(OUT,`${vp.name}-aurora-${i}-y${engShots[i].y}.png`),engShots[i].png);
       writeFileSync(path.join(OUT,`${vp.name}-diff-${i}-y${engShots[i].y}.png`),PNG.sync.write(diff));
-      comparisons.push({referenceY:refShots[i].y,engineY:engShots[i].y,diffPixels:bad,diffPercent:+(100*bad/(w*h)).toFixed(2),alignment:'same requested document offset; final checkpoint is 72% of each document scroll range'});
+      comparisons.push({kind:refInfo.checkpoints[i].kind,referenceY:refShots[i].y,engineY:engShots[i].y,diffPixels:bad,diffPercent:+(100*bad/(w*h)).toFixed(2),alignment:refInfo.checkpoints[i].kind==='bottom-aligned'?'bottom of each document':'same requested document offset'});
     }
     results.push({viewport:vp.name,reference:refInfo,aurora:{...engineInfo,resources},comparisons});
-    console.log(`WIKI_VISUAL ${JSON.stringify(results.at(-1))}`);
+    console.log(`WIKI_VISUAL_SUMMARY ${JSON.stringify({viewport:vp.name,referenceDoc:{width:refInfo.docW,height:refInfo.docH},auroraDoc:{width:engineInfo.docW,height:engineInfo.docH},horizontalOverflow:{reference:refInfo.unexpectedOverflow,aurora:engineInfo.unexpectedOverflow},resources,comparisons})}`);
   }
 } finally { await browser.close(); }
-const report={createdAt:new Date().toISOString(),fixture:'public/target-sites/wiki.html and its checked-in local assets; simplified historical article snapshot, not a full/current Wikipedia site',reference:'independent Chromium',renderer:'Aurora production renderer',deviceScaleFactor:1,threshold:0.12,results};
+const report={createdAt:new Date().toISOString(),fixture:'public/target-sites/wiki.html and its checked-in local assets; simplified historical article snapshot, not a full/current Wikipedia site',stylesheet:'public/target-sites/wiki.css (same checked-in bytes explicitly applied to each renderer)',stylesheetSha256:WIKI_CSS_SHA256,reference:'independent Chromium',renderer:'Aurora production renderer',deviceScaleFactor:1,threshold:0.12,results};
 writeFileSync(path.join(OUT,'report.json'),JSON.stringify(report,null,2));
-writeFileSync(path.join(OUT,'environment.json'),JSON.stringify({node:process.version,platform:process.platform,arch:process.arch,baseUrl:BASE,viewportConfigurations:VIEWPORTS,fixture:'local checked-in bytes; no refresh',reportPath:'report.json'},null,2));
+writeFileSync(path.join(OUT,'environment.json'),JSON.stringify({node:process.version,platform:process.platform,arch:process.arch,baseUrl:BASE,viewportConfigurations:VIEWPORTS,fixture:'local checked-in bytes; no refresh',stylesheetSha256:WIKI_CSS_SHA256,reportPath:'report.json'},null,2));
