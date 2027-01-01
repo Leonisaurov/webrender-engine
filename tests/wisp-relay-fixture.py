@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CI-only, fixed-host WISP v1 fixture. Not a public proxy or a production server.
 The outer WebSocket is WSS and the inner TLS connection is passed through raw.
-Only origin-aurora.example and wrong-aurora.example map to this isolated TLS fixture.
+Only origin-aurora.example.net, secondary-aurora.example.net and wrong-aurora.example.net map to this isolated TLS fixture.
 All listeners bind loopback; all other destinations, paths and origins are refused.
 """
 import argparse, base64, hashlib, http.server, json, os, socket, socketserver, ssl, struct, threading, time
@@ -41,13 +41,19 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.path=='/start':
             self.respond(302,extra={'Location':'/actual/index.html'});return
         if self.path=='/actual/index.html':
-            self.respond(200,b'<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><h1 id="verified">WISP TLS target</h1><img id="actual-image" src="patch.png" width="40" height="40"><script>document.body.innerHTML="guest executed"</script><img src="https://not-authorized.example/refused.png"></body></html>','text/html');return
+            self.respond(200,b'<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><h1 id="verified">WISP TLS target</h1><img id="actual-image" src="patch.png" width="40" height="40"><script>document.body.innerHTML="guest executed"</script><img src="https://not-authorized.example.net/refused.png"></body></html>','text/html');return
         if self.path=='/actual/styles.css':
             self.respond(200,b'body{background:#f6f8fa;color:#0b2134} h1{font-size:32px;color:rgb(23,40,81)} img{display:block;margin:12px}','text/css');return
         if self.path=='/actual/patch.png':
             self.respond(200,png(),'image/png');return
+        if self.path=='/cross-start':
+            self.respond(302,extra={'Location':'https://secondary-aurora.example.net/cross/index.html'});return
+        if self.path=='/cross/index.html':
+            self.respond(200,b'<!doctype html><html><head><link rel="stylesheet" href="https://origin-aurora.example.net/actual/styles.css"></head><body><h1 id="verified">WISP public hosts</h1><img src="https://origin-aurora.example.net/actual/patch.png" width="40" height="40"></body></html>','text/html');return
+        if self.path=='/private-redirect':
+            self.respond(302,extra={'Location':'https://127.0.0.1/blocked'});return
         if self.path=='/denied-redirect':
-            self.respond(302,extra={'Location':'https://not-authorized.example/private'});return
+            self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
         if self.path=='/status':
             self.respond(429,b'busy','text/plain',{'Retry-After':'30','X-Fixture':'status'});return
         if self.path=='/slow':
@@ -128,7 +134,7 @@ class Relay(socketserver.BaseRequestHandler):
                     if len(body)<4:return
                     host=body[3:].decode('ascii');port=struct.unpack_from('<H',body,1)[0]
                     log('connect',host=host,port=port,scheme='TCP')
-                    if body[0]!=1 or port!=443 or host not in ('origin-aurora.example','wrong-aurora.example') or streams:
+                    if body[0]!=1 or port!=443 or host not in ('origin-aurora.example.net','secondary-aurora.example.net','wrong-aurora.example.net') or streams:
                         packet(4,id,b'\x48');continue
                     peer=socket.create_connection(('127.0.0.1',target.server_address[1]),timeout=20)
                     streams[id]=peer

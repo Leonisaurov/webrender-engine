@@ -1,25 +1,54 @@
 import { browserFetchNetworkBackend, type NetworkBackend, type NetworkRequest, type NetworkResponse } from './network';
 
-export interface WispSettings { relay: string; hosts: string[]; }
+export type WispHostMode = 'exact' | 'public';
+export interface WispSettings { relay: string; hosts: string[]; mode: WispHostMode; }
 const maxHosts=16, maxConcurrent=2, maxQueued=32, maxPost=64*1024, maxBody=8*1024*1024;
 const timeoutMs=45000;
 const allowedDestinations=new Set(['document','stylesheet','svg','image']);
 const DNS=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+// DNS syntax checks are not DNS resolution. The authorized relay must check
+// every resolved address is globally routable before dialing the validated IP.
+const reservedSuffix=/\.(?:localhost|local|internal|home|lan|arpa|test|invalid|example|onion|alt)$/i;
 function validHost(host:string):boolean {
-  return host.length<=253 && DNS.test(host) && !/^\d+(?:\.\d+)+$/.test(host) &&
-    !/\.(?:localhost|local|internal|home|lan|arpa)$/i.test(host);
+  const last=host.slice(host.lastIndexOf('.')+1);
+  return host.length<=253 && DNS.test(host) && !/^(?:\d+|0x[0-9a-f]+)$/i.test(last) &&
+    !reservedSuffix.test(host);
 }
-export function validateWispSettings(raw:WispSettings):WispSettings {
-  if(typeof raw?.relay!=='string'||!Array.isArray(raw.hosts)||raw.hosts.length<1||raw.hosts.length>maxHosts)
-    throw new Error('Configura un relay y entre 1 y 16 hosts permitidos');
+function canonicalHost(host:string):string {
+  const normalized=host.toLowerCase().replace(/\.$/,'');
+  if(!validHost(normalized))throw new Error('Host no válido: usa un nombre DNS público, no IP ni dominio local/reservado');
+  return normalized;
+}
+/** Accept copied URLs without interpreting their path as an authorization wildcard. */
+export function normalizeWispHost(raw:string):string {
+  if(typeof raw!=='string')throw new Error('Host no válido');
+  const value=raw.trim();
+  if(!value||/[\\\s\x00-\x1f\x7f]/.test(value))throw new Error('Host no válido: URL ambigua o con espacios');
+  const explicit=/^[a-z][a-z0-9+.-]*:\/\//i.test(value);
+  const input=explicit?value:'https://'+value;
+  if(!/^https:\/\//i.test(input))throw new Error('Solo se admiten destinos HTTPS');
+  const authority=input.slice(input.indexOf('://')+3).split(/[/?#]/,1)[0];
+  // Do not let WHATWG URL repair malformed authorities, percent-encoded host
+  // names, userinfo or numeric literals into unexpected destinations.
+  if(!/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(authority))
+    throw new Error('Host no válido: sin credenciales, IP ni autoridad ambigua');
+  let url:URL;
+  try{url=new URL(input);}catch{throw new Error('Host no válido: URL incorrecta');}
+  if(url.protocol!=='https:'||url.username||url.password||url.port)
+    throw new Error('Solo HTTPS en el puerto 443, sin credenciales');
+  return canonicalHost(url.hostname);
+}
+export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:WispHostMode}):WispSettings {
+  const mode=raw?.mode===undefined?'exact':raw.mode;
+  if(mode!=='exact'&&mode!=='public')throw new Error('Modo WISP no válido');
+  if(typeof raw?.relay!=='string'||!Array.isArray(raw.hosts)||raw.hosts.length>maxHosts||
+    (mode==='exact'&&raw.hosts.length<1))
+    throw new Error('Configura un relay y, en modo exacto, entre 1 y 16 hosts permitidos');
   const relay=new URL(raw.relay);
   if(relay.protocol!=='wss:'||relay.username||relay.password||relay.search||relay.hash||relay.pathname!=='/wisp-general/'||raw.relay.includes('?')||raw.relay.includes('#'))
     throw new Error('El relay debe ser WSS /wisp-general/ sin credenciales ni parámetros');
-  const hosts=[...new Set(raw.hosts.map(h=>{
-    if(typeof h!=='string'||!validHost(h.trim()))throw new Error('Host no válido; usa nombres DNS públicos exactos');
-    return h.trim().toLowerCase();
-  }))];
-  return {relay:relay.href,hosts};
+  const hosts=[...new Set(raw.hosts.map(normalizeWispHost))];
+  return {relay:relay.href,hosts,mode};
 }
 
 interface WorkerReply {status:number;statusText:string;headers:Record<string,string>;body:Uint8Array;url:string;}
@@ -54,7 +83,7 @@ function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array
       }
       settle(undefined,result);
     };
-    worker.postMessage({relay:settings.relay,url:url.href,method,body});
+    worker.postMessage({relay:settings.relay,url:url.href,method,body,mode:settings.mode,hosts:settings.hosts});
   });
 }
 
@@ -73,9 +102,12 @@ export class WispNetworkBackend implements NetworkBackend {
   // Also true for denied remote images: no silent <img src=...> fallback.
   imageViaNetwork = (url:string) => this.external(url);
   private admitted(url:URL):URL {
-    if(url.protocol!=='https:' || url.port && url.port!=='443' || url.username || url.password ||
-      !validHost(url.hostname)||!this.settings.hosts.includes(url.hostname.toLowerCase()))
+    let host:string;
+    try{host=canonicalHost(url.hostname);}catch{throw new Error('WISP: destino HTTPS no autorizado');}
+    if(url.protocol!=='https:' || url.port || url.username || url.password ||
+      (this.settings.mode==='exact'&&!this.settings.hosts.includes(host)))
       throw new Error('WISP: destino HTTPS no autorizado');
+    url.hostname=host;
     url.hash='';
     return url;
   }
@@ -107,7 +139,10 @@ export class WispNetworkBackend implements NetworkBackend {
       this.navigation=new AbortController();
     }
     const guestDestination=request.destination==='fetch'||request.destination==='script'||request.destination==='module';
-    if(!this.external(request.url)||guestDestination)return browserFetchNetworkBackend.request(request);
+    if(guestDestination)return browserFetchNetworkBackend.request(request);
+    const target=new URL(request.url,location.href);
+    if(!['http:','https:','data:','blob:'].includes(target.protocol))throw new Error('WISP: destino HTTPS no autorizado');
+    if(!this.external(request.url))return browserFetchNetworkBackend.request(request);
     if(!allowedDestinations.has(request.destination)||request.mode!==undefined)
       throw new Error('WISP: tipo de recurso o modo de petición no admitido');
     let url=this.admitted(new URL(request.url,location.href));

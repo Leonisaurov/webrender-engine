@@ -29,38 +29,48 @@ var rootsPEM []byte
 const maxBody = 8 << 20
 const maxWire = maxBody + (256 << 10)
 const maxPost = 64 << 10
+var numericLabel = regexp.MustCompile(`^(?:[0-9]+|0x[0-9a-f]+)$`)
 var validDNS = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
 
 type ConfigWISP struct {
  Relay string
  host string
+ mode string
+ hosts []string
 }
 func validHost(h string) bool {
  h = strings.ToLower(h)
- return len(h) <= 253 && validDNS.MatchString(h) && net.ParseIP(h)==nil &&
- !strings.HasSuffix(h,".localhost") && !strings.HasSuffix(h,".local") && !strings.HasSuffix(h,".internal") &&
- !strings.HasSuffix(h,".home") && !strings.HasSuffix(h,".lan") && !strings.HasSuffix(h,".arpa")
+ if len(h)>253 || !validDNS.MatchString(h) || net.ParseIP(h)!=nil || numericLabel.MatchString(h[strings.LastIndex(h,".")+1:]) {return false}
+ for _,suffix:=range []string{".localhost",".local",".internal",".home",".lan",".arpa",".test",".invalid",".example",".onion",".alt"}{if strings.HasSuffix(h,suffix){return false}}
+ return true
 }
 func (c ConfigWISP) Validar() error {
  u, err := url.Parse(c.Relay)
  if err != nil || u.Scheme!="wss" || u.Host=="" || u.User!=nil || u.RawQuery!="" || u.ForceQuery || u.Fragment!="" || u.EscapedPath()!="/wisp-general/" || !validHost(c.host) {
   return errors.New("WISP configuration rejected")
  }
- return nil
+ if c.mode!="exact" && c.mode!="public" || len(c.hosts)>16 || (c.mode=="exact" && len(c.hosts)==0) {return errors.New("WISP host mode rejected")}
+ for _,host:=range c.hosts{if !validHost(host){return errors.New("WISP host list rejected")}}
+ return c.ValidarDestino(c.host,443)
 }
 func (c ConfigWISP) ValidarDestino(host string, port uint16) error {
  if !strings.EqualFold(c.host,host) || port!=443 || !validHost(host) { return errors.New("WISP target rejected") }
+ if c.mode=="exact" {
+  for _,allowed:=range c.hosts{if strings.EqualFold(host,allowed){return nil}}
+  return errors.New("WISP target not admitted")
+ }
+ if c.mode!="public"{return errors.New("WISP host mode rejected")}
  return nil
 }
 
-func retrieve(relay, raw, method string, body []byte) (map[string]any,error) {
+func retrieve(relay, raw, method string, body []byte, mode string, hosts []string) (map[string]any,error) {
  u,err:=url.Parse(raw)
  if err!=nil || u.Scheme!="https" || u.User!=nil || (u.Port()!="" && u.Port()!="443") || !validHost(u.Hostname()) || len(raw)>8192 || u.Fragment!="" {
   return nil,errors.New("HTTPS target rejected")
  }
  if method!="GET" && method!="POST" && method!="HEAD" { return nil,errors.New("HTTP method unsupported") }
  if len(body)>maxPost || (method!="POST" && len(body)>0) {return nil,errors.New("HTTP body rejected")}
- cfg:=ConfigWISP{Relay:relay,host:u.Hostname()}
+ cfg:=ConfigWISP{Relay:relay,host:u.Hostname(),mode:mode,hosts:hosts}
  if err:=cfg.Validar();err!=nil{return nil,err}
  roots:=x509.NewCertPool()
  if !roots.AppendCertsFromPEM(rootsPEM){return nil,errors.New("target TLS roots unavailable")}
@@ -112,21 +122,27 @@ func retrieve(relay, raw, method string, body []byte) (map[string]any,error) {
 func main(){
  // This bridge is exposed in a private host worker only, never the guest.
  request:=js.FuncOf(func(_ js.Value,args []js.Value)any{
-  if len(args)!=5 {return nil}
+  if len(args)!=7 {return nil}
   relay,raw,method:=args[0].String(),args[1].String(),args[2].String()
-  input,callback:=args[3],args[4]
+  input,callback:=args[3],args[6]
+  mode:=args[4].String()
+  list:=args[5]
+  if !js.Global().Get("Array").Call("isArray",list).Bool() || list.Length()>16 {callback.Invoke("WISP host list rejected",js.Null());return nil}
+  hosts:=make([]string,list.Length())
+  for i:=range hosts{if list.Index(i).Type()!=js.TypeString{callback.Invoke("WISP host list rejected",js.Null());return nil};hosts[i]=list.Index(i).String()}
   length:=input.Get("length").Int()
   if length<0||length>maxPost{callback.Invoke("HTTP body rejected",js.Null());return nil}
   body:=make([]byte,length)
   js.CopyBytesToGo(body,input)
   go func(){
    defer func(){if recover()!=nil{callback.Invoke("WISP request failed",js.Null())}}()
-   result,err:=retrieve(relay,raw,method,body)
+   result,err:=retrieve(relay,raw,method,body,mode,hosts)
    if err!=nil{callback.Invoke(err.Error(),js.Null());return}
    callback.Invoke(js.Null(),js.ValueOf(result))
   }()
   return nil
  })
+ js.Global().Set("auroraWispVersion",2)
  js.Global().Set("auroraWispRequest",request)
  select{}
 }

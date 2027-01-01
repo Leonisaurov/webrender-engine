@@ -1,7 +1,7 @@
 name: Aurora opt-in WISP transport qualification
 on:
   push:
-    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification]
+    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,11 +53,12 @@ jobs:
           tmp="$RUNNER_TEMP/wisp-fixture"
           mkdir -p "$tmp" artifacts/wisp
           openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$tmp/ca.pem" -days 2 -subj /CN=AuroraTestCA -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
-          openssl req -new -newkey rsa:2048 -nodes -keyout "$tmp/site.key" -out "$tmp/site.csr" -subj /CN=origin-aurora.example
-          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:origin-aurora.example\n' > "$tmp/site.ext"
+          openssl req -new -newkey rsa:2048 -nodes -keyout "$tmp/site.key" -out "$tmp/site.csr" -subj /CN=origin-aurora.example.net
+          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:origin-aurora.example.net,DNS:secondary-aurora.example.net\n' > "$tmp/site.ext"
           openssl x509 -req -in "$tmp/site.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial -out "$tmp/site.pem" -days 2 -extfile "$tmp/site.ext"
-          openssl verify -CAfile "$tmp/ca.pem" -verify_hostname origin-aurora.example "$tmp/site.pem"
-          if openssl verify -CAfile "$tmp/ca.pem" -verify_hostname wrong-aurora.example "$tmp/site.pem"; then exit 1; fi
+          openssl verify -CAfile "$tmp/ca.pem" -verify_hostname origin-aurora.example.net "$tmp/site.pem"
+          openssl verify -CAfile "$tmp/ca.pem" -verify_hostname secondary-aurora.example.net "$tmp/site.pem"
+          if openssl verify -CAfile "$tmp/ca.pem" -verify_hostname wrong-aurora.example.net "$tmp/site.pem"; then exit 1; fi
           cp -a transport/wisp "$tmp/wisp-source"
           cp "$tmp/ca.pem" "$tmp/wisp-source/ca-bundle.pem"
           AURORA_WISP_SOURCE="$tmp/wisp-source" bash scripts/build-wisp.sh

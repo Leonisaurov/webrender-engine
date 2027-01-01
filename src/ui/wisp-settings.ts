@@ -1,4 +1,4 @@
-import { WispNetworkBackend, validateWispSettings, type WispSettings } from '../engine/wisp-network';
+import { WispNetworkBackend, normalizeWispHost, validateWispSettings, type WispSettings } from '../engine/wisp-network';
 
 const KEY='aurora/experimental-wisp-session-v1';
 // Suggested endpoint only: no activation, allowlist or network request is implied.
@@ -26,25 +26,49 @@ export function installWispSettings(active:WispSettings|null):void {
   const label=document.createElement('label');label.textContent='Relay WSS autorizado ';
   const relay=document.createElement('input');relay.id='wisp-relay';relay.type='url';relay.required=true;relay.placeholder='wss://relay.example/wisp-general/';relay.value=active?.relay??DEFAULT_RELAY;
   label.append(relay);
+  const publicLabel=document.createElement('label');
+  const publicMode=document.createElement('input');publicMode.id='wisp-public-hosts';publicMode.type='checkbox';publicMode.checked=active?.mode==='public';
+  publicMode.setAttribute('aria-describedby','wisp-hosts-help');
+  publicLabel.append(publicMode,' Todos los hosts HTTPS públicos (opcional)');
   const hostsLabel=document.createElement('label');hostsLabel.textContent='Hosts HTTPS permitidos (separados por comas) ';
-  const hosts=document.createElement('input');hosts.id='wisp-hosts';hosts.required=true;hosts.placeholder='example.com, static.example.com';hosts.value=active?.hosts.join(', ')??'';hostsLabel.append(hosts);
+  const hosts=document.createElement('input');hosts.id='wisp-hosts';hosts.required=true;hosts.placeholder='example.com, static.example.com';hosts.value=active?.hosts.join(', ')??'';hostsLabel.append(hosts);hosts.setAttribute('aria-describedby','wisp-hosts-help');
+  const hostHelp=document.createElement('p');hostHelp.id='wisp-hosts-help';hostHelp.setAttribute('aria-live','polite');
+  const parseHosts=()=>[...new Set(hosts.value.split(',').map(v=>v.trim()).filter(Boolean).map(normalizeWispHost))];
+  let retainedHosts=active?.hosts??[];
+  const updateHosts=()=>{
+    hosts.disabled=publicMode.checked;hosts.required=!publicMode.checked;
+    hosts.setAttribute('aria-invalid','false');
+    if(publicMode.checked){
+      hostHelp.textContent='Lista desactivada: se conservan los hosts exactos válidos. El relay debe verificar que todas las IP resueltas sean públicas y enrutables. Solo HTTPS 443; sin IP literales ni dominios locales/reservados.';return;
+    }
+    try{
+      const next=parseHosts();if(next.length>16)throw new Error('Máximo 16 hosts');retainedHosts=next;
+      hostHelp.textContent=next.length?'Se autorizarán únicamente: '+next.join(', '):'Pega un nombre DNS, host/ruta o URL HTTPS. Se autoriza solo el host, no la ruta. Máximo 16.';
+    }catch(error){hosts.setAttribute('aria-invalid','true');hostHelp.textContent=error instanceof Error?error.message:'Host no válido';}
+  };
+  hosts.addEventListener('input',updateHosts);
+  hosts.addEventListener('change',()=>{try{const next=parseHosts();if(next.length<=16)hosts.value=next.join(', ');}catch{}updateHosts();});
   const consentLabel=document.createElement('label');
   const consent=document.createElement('input');consent.id='wisp-consent';consent.type='checkbox';consent.required=true;
-  consentLabel.append(consent,' Confío en este relay y autorizo estos destinos; el relay debe tener su propio control de acceso.');
+  const consentText=document.createTextNode('');consentLabel.append(consent,consentText);
+  const updateConsent=()=>{consentText.data=publicMode.checked?' Confío en este relay y autorizo todos los destinos HTTPS públicos; el relay debe verificar las IP resueltas y controlar el acceso.':' Confío en este relay y autorizo estos destinos; el relay debe tener su propio control de acceso.';};
+  publicMode.addEventListener('change',()=>{consent.checked=false;updateHosts();updateConsent();});
+  updateHosts();updateConsent();
   const status=document.createElement('p');status.id='wisp-status';status.setAttribute('role','status');
-  status.textContent=active?'WISP activo solo en esta pestaña.':'WISP desactivado; las peticiones conservan el transporte normal.';
+  status.textContent=active?(active.mode==='public'?'WISP activo para todos los hosts públicos, solo en esta pestaña.':'WISP activo para hosts exactos, solo en esta pestaña.'):'WISP desactivado; las peticiones conservan el transporte normal.';
   const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost';cancel.textContent='Cancelar';cancel.addEventListener('click',()=>dialog.close());
   const submit=document.createElement('button');submit.type='submit';submit.id='wisp-enable';submit.className='primary';submit.textContent='Activar en esta pestaña';
   const disable=document.createElement('button');disable.type='button';disable.id='wisp-disable';disable.className='ghost';disable.textContent='Desactivar y recargar';disable.hidden=!active;
   disable.addEventListener('click',()=>{sessionStorage.removeItem(KEY);location.reload();});
-  form.append(label,hostsLabel,consentLabel,status,cancel,disable,submit);
+  form.append(label,publicLabel,hostsLabel,hostHelp,consentLabel,status,cancel,disable,submit);
   dialog.append(heading,explain,form);document.body.append(dialog);
   toggle.addEventListener('click',()=>{consent.checked=false;dialog.showModal();});
   form.addEventListener('submit',async(event)=>{
     event.preventDefault();if(!form.reportValidity())return;
     submit.disabled=true;
     try{
-      const cfg=validateWispSettings({relay:relay.value.trim(),hosts:hosts.value.split(',').map(v=>v.trim())});
+      const cfg=validateWispSettings({relay:relay.value.trim(),hosts:publicMode.checked?retainedHosts:parseHosts(),mode:publicMode.checked?'public':'exact'});
+      hosts.value=cfg.hosts.join(', ');
       // The asset is present only in a qualified opt-in WISP build.
       const probe=await fetch(new URL('assets/wisp-worker.js',location.href),{credentials:'same-origin',cache:'no-store'});
       if(!probe.ok||!(probe.headers.get('content-type')??'').includes('javascript'))throw new Error('Esta compilación no incluye el módulo WISP');
