@@ -479,7 +479,38 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
      * Measures one validated JSON request synchronously from QuickJS. Results
      * use a small process-wide LRU; no page-controlled font files are loaded.
      */
+    // Test-only owner-thread aggregate measurement. Exact query gate lives in
+    // AuroraNativePageLoader; no request text, family or response data is retained.
+    private static final ThreadLocal<long[]> TEXT_PROFILE = new ThreadLocal<>();
+    public void setTextMeasurementProfileForTesting(boolean enabled) {
+        requireOwnerAndOpen();
+        if (enabled) TEXT_PROFILE.set(new long[6]); else TEXT_PROFILE.remove();
+    }
+    public String textMeasurementProfileForTesting() throws org.json.JSONException {
+        requireOwnerAndOpen();
+        long[] row=TEXT_PROFILE.get();
+        if(row==null)return "{}";
+        synchronized(NativeQuickJsRuntime.class){
+            return new JSONObject().put("textJavaCalls",row[0]).put("textJavaCacheHits",row[1])
+                .put("textJavaPaintMeasurements",row[2]).put("textJavaFailures",row[3])
+                .put("textJavaMeasureNs",row[4]).put("textJavaEvictions",row[5])
+                .put("textJavaCacheEntries",TEXT_METRICS_CACHE.size()).put("textJavaCacheChars",textMetricsCacheChars).toString();
+        }
+    }
     private static synchronized String measureTextMetrics(String requestJson) {
+        long[] row=TEXT_PROFILE.get();
+        if(row==null)return measureTextMetricsImpl(requestJson);
+        long start=System.nanoTime();
+        int before=TEXT_PAINT_MEASUREMENTS.get();
+        row[0]++;
+        String result=measureTextMetricsImpl(requestJson);
+        row[4]+=System.nanoTime()-start;
+        if(result==null)row[3]++;
+        else if(TEXT_PAINT_MEASUREMENTS.get()>before)row[2]++;
+        else row[1]++;
+        return result;
+    }
+    private static String measureTextMetricsImpl(String requestJson) {
         int calls = TEXT_MEASURE_CALLS.get();
         if (calls < Integer.MAX_VALUE) TEXT_MEASURE_CALLS.set(calls + 1);
         if (requestJson == null || requestJson.length() > MAX_TEXT_REQUEST_CHARS) return null;
@@ -550,6 +581,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     Map.Entry<String, String> eldest = iterator.next();
                     textMetricsCacheChars -= eldest.getKey().length() + eldest.getValue().length();
                     iterator.remove();
+                    long[] textProfile=TEXT_PROFILE.get(); if(textProfile!=null)textProfile[5]++;
                 }
             }
             return serialized;
