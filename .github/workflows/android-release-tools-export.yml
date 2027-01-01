@@ -30,7 +30,8 @@ jobs:
           set -euo pipefail
           sdk="$ANDROID_SDK_ROOT/build-tools/36.1.0"
           out="$RUNNER_TEMP/android-build-tools-36.1.0"
-          test "$(sed -n 's/^Pkg.Revision = //p' "$sdk/source.properties"|tr -d '\r')" = 36.1.0
+          cat "$sdk/source.properties"
+          test "$(sed -nE 's/^Pkg\.Revision[[:space:]]*=[[:space:]]*//p' "$sdk/source.properties"|tr -d '\r')" = 36.1.0
           mkdir -p "$out/lib"
           cp "$sdk/lib/apksigner.jar" "$out/lib/"
           cp "$sdk/apksigner" "$sdk/zipalign" "$sdk/aapt2" "$sdk/source.properties" "$sdk/package.xml" "$out/"
