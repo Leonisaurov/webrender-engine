@@ -58,7 +58,6 @@ on:
       - preview/android-v5-cumulative-qualification
       - preview/android-v6-cumulative-qualification
       - preview/android-v7-cumulative-qualification
-      - preview/android-native-form-post
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
