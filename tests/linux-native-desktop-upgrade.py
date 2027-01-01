@@ -102,12 +102,13 @@ def shot(n):subprocess.run(['import','-window','root',str(out/(n+'.png'))],check
 report={}
 def dw():return xd('search','--onlyvisible','--name','^Aurora — Integración de escritorio$').splitlines()[-1]
 def dc(tag):
-    wait(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)');time.sleep(.15)
+    wait(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)');time.sleep(.3)
     m=list(re.finditer(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)',read()))[-1];x,y,w,h=map(int,m.groups());wid=dw()
     # Historical L7 emitted bounds only on initial map. A long status line
     # enlarges its dialog; the close/skip action stays fixed above the live
     # bottom margin, so use actual window geometry for that specific control.
-    if tag=='DESKTOP_SKIP_BOUNDS':
+    latest_identity=list(re.finditer(r'BROWSER_IDENTITY AURORA-LINUX-ID-V1\|(\d+)\|',read()))[-1]
+    if tag=='DESKTOP_SKIP_BOUNDS' and int(latest_identity[1])==code:
         geom=xd('getwindowgeometry','--shell',wid);ww=int(re.search(r'WIDTH=(\d+)',geom)[1]);hh=int(re.search(r'HEIGHT=(\d+)',geom)[1])
         xd('mousemove','--window',wid,ww//2,hh-33,'click',1)
     else:xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)

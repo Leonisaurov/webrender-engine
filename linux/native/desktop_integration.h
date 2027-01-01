@@ -234,9 +234,10 @@ static gboolean desktop_skip(DesktopIntegration*u,char**error){
     DesktopState s;gboolean ok=desktop_state_load(&t,&s,error);
     if(ok){s.decided=TRUE;ok=desktop_state_save(&t,&s,error);desktop_state_clear(&s);}managed_txn_close(&t);return ok;
 }
+static gboolean desktop_bounds(gpointer opaque);
 static void desktop_message(DesktopIntegration*u,const char*kind,gboolean ok,const char*msg){
     gtk_label_set_text(GTK_LABEL(u->status),msg?msg:"Operación rechazada; no se modificó.");
-    if(u->evidence){g_print("DESKTOP_RESULT action=%s ok=%d message=%s\n",kind,ok,msg?msg:"-");fflush(stdout);}
+    if(u->evidence){g_print("DESKTOP_RESULT action=%s ok=%d message=%s\n",kind,ok,msg?msg:"-");fflush(stdout);if(u->bounds_source)g_source_remove(u->bounds_source);u->bounds_source=g_timeout_add(150,desktop_bounds,u);}
 }
 static void desktop_install_clicked(GtkButton*b,gpointer opaque){(void)b;DesktopIntegration*u=opaque;char*e=NULL;gboolean ok=desktop_install(u,&e);desktop_message(u,"desktop",ok,ok?"Aurora está disponible en el menú de aplicaciones.":e);g_free(e);}
 static void desktop_terminal_clicked(GtkButton*b,gpointer opaque){(void)b;DesktopIntegration*u=opaque;char*e=NULL,*detail=NULL;gboolean ok=desktop_terminal(u,gtk_editable_get_text(GTK_EDITABLE(u->path)),&detail,&e);desktop_message(u,"terminal",ok,ok?detail:e);g_free(e);g_free(detail);}
