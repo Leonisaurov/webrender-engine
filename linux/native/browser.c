@@ -299,7 +299,7 @@ static void record_local_history(App*a,const char*url,const char*title,gboolean 
 }
 static void suggestions_hide(App*a){
     if(a->suggestion_source){g_source_remove(a->suggestion_source);a->suggestion_source=0;}if(a->suggestion_probe_source){g_source_remove(a->suggestion_probe_source);a->suggestion_probe_source=0;}
-    if(a->suggestion_popup)gtk_popover_popdown(GTK_POPOVER(a->suggestion_popup));
+    if(a->suggestion_popup){gboolean mapped=gtk_widget_get_mapped(a->suggestion_popup);gtk_popover_popdown(GTK_POPOVER(a->suggestion_popup));if(mapped&&a->evidence){g_print("LOCAL_SUGGESTIONS_CLOSED id=%u\n",a->tab_id);fflush(stdout);}}
     if(a->suggestion_list)gtk_list_box_unselect_all(GTK_LIST_BOX(a->suggestion_list));
 }
 static void suggestions_clear(App*a){
@@ -415,7 +415,7 @@ static gboolean publish_main(gpointer opaque){
     if(r->error){chrome_status(a,"error",r->error,r->error);if(a->evidence){g_print("ERROR action=%s %s\n",kind_name(r->action),r->error);fflush(stdout);}free_result(r);return G_SOURCE_REMOVE;}
     if(r->surface){a->document_id=r->document_id;if(a->surface)cairo_surface_destroy(a->surface);a->surface=cairo_surface_reference(r->surface);gtk_widget_queue_draw(a->area);a->frames++;}
     if(r->url&&r->navigated){
-        g_free(a->committed_url);a->committed_url=g_strdup(r->url);a->blank=FALSE;a->icon_loaded_doc=0;tab_icon_fallback(a);
+        suggestions_hide(a);g_free(a->committed_url);a->committed_url=g_strdup(r->url);a->blank=FALSE;a->icon_loaded_doc=0;tab_icon_fallback(a);
         a->suppress_suggestions=TRUE;gtk_editable_set_text(GTK_EDITABLE(a->address),r->url);a->suppress_suggestions=FALSE;gtk_widget_set_tooltip_text(a->address,r->url);
         const char*title=r->title&&*r->title?r->title:"Untitled document";record_local_history(a,r->url,title,r->history_private);
         gtk_label_set_text(GTK_LABEL(a->page_title),title);gtk_widget_set_tooltip_text(a->page_title,title);
@@ -617,7 +617,12 @@ static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,
     if(g_async_queue_length(a->queue)>32){chrome_status(a,"error","Input queue busy",NULL);return;}
     if(type!=CUT_COMMIT){a->focus_serial++;if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}}
     Command*c=g_new0(Command,1);c->type=type;c->document_id=a->document_id;c->focus_serial=a->focus_serial;c->w=a->w;c->h=a->h;c->text=g_strdup(text);c->x=x;c->y=y;c->dx=dx;c->dy=dy;
-    if(nav){g_atomic_int_inc(&a->epoch);chrome_status(a,"loading","Loading…",NULL);}
+    if(nav){
+        gboolean address_ui=shell_address_focused(a)||(a->suggestion_popup&&gtk_widget_get_mapped(a->suggestion_popup));
+        suggestions_hide(a);
+        if(address_ui&&!a->blank&&a->shell->active==a){gtk_widget_grab_focus(a->area);shell_show_chrome(a->shell,FALSE);}
+        g_atomic_int_inc(&a->epoch);chrome_status(a,"loading","Loading…",NULL);
+    }
     c->epoch=g_atomic_int_get(&a->epoch);g_async_queue_push(a->queue,c);
 }
 static gboolean bare_https(const char*value){
@@ -711,7 +716,7 @@ static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModi
     if(val==GDK_KEY_F11){shell_set_immersive(s,!s->immersive);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_q||val==GDK_KEY_Q)){s->closing=TRUE;g_main_loop_quit(s->loop);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_l||val==GDK_KEY_L)){shell_address_focus(s,a,TRUE);return TRUE;}
-    if((mods&GDK_CONTROL_MASK)&&(mods&GDK_SHIFT_MASK)&&(val==GDK_KEY_u||val==GDK_KEY_U)){shell_show_chrome(s,TRUE);update_start(&s->updater,TRUE);return TRUE;}
+    if((mods&GDK_CONTROL_MASK)&&(mods&GDK_SHIFT_MASK)&&(val==GDK_KEY_u||val==GDK_KEY_U)){suggestions_hide(a);shell_show_chrome(s,TRUE);update_start(&s->updater,TRUE);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_k||val==GDK_KEY_K)){shell_address_focus(s,a,FALSE);search_mode(NULL,a);return TRUE;}
     if(val==GDK_KEY_F6){shell_address_focus(s,a,TRUE);return TRUE;}
     if(((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_r||val==GDK_KEY_R)&&(mods&GDK_SHIFT_MASK))||((mods&GDK_CONTROL_MASK)&&val==GDK_KEY_F5)){hard_reload(a);return TRUE;}
@@ -885,7 +890,7 @@ static void shell_show_chrome(Shell*s,gboolean show){
     if(s->evidence&&changed){g_print("CHROME_REVEALED %d\n",show);fflush(stdout);}
     if(s->evidence){if(s->chrome_probe_source){g_source_remove(s->chrome_probe_source);s->chrome_probe_source=0;}if(show){s->chrome_probe_attempts=0;s->chrome_probe_source=g_timeout_add(90,shell_probe_chrome,s);}}
 }
-static void shell_update_reveal(gpointer opaque){Shell*s=opaque;if(!s->active)return;
+static void shell_update_reveal(gpointer opaque){Shell*s=opaque;if(!s->active)return;suggestions_hide(s->active);
     gtk_revealer_set_transition_duration(GTK_REVEALER(s->active->bar),0);shell_show_chrome(s,TRUE);gtk_revealer_set_transition_duration(GTK_REVEALER(s->active->bar),180);
 }
 static void shell_set_immersive(Shell*s,gboolean enabled){

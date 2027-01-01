@@ -114,6 +114,12 @@ try:
     off=len(read());key('ctrl+a');xd('type','No declared');wait(r'^LOCAL_SUGGESTIONS id=2 count=1$',off)
     m=wait(r'^LOCAL_SUGGESTION_BOUNDS id=2 index=0 (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
     wait(r'^LOCAL_SUGGESTION_ACCEPT id=2 index=0 navigate=1$',off);assert frame(2,'navigate',off)[1]==origin+'/none';report['historyMouseNavigation']=True
+    # Reload from an empty focused address with popular suggestions open.
+    # The next real page click must reach Aurora, not a stale popover.
+    off=len(read());key('ctrl+l','ctrl+a','BackSpace');wait(r'^LOCAL_SUGGESTIONS id=2 count=[1-6]$',off)
+    off=len(read());key('F5');wait(r'^LOCAL_SUGGESTIONS_CLOSED id=2$',off);assert frame(2,'reload',off)[1]==origin+'/none'
+    off=len(read());xd('mousemove','--window',wid,300,85,'click',1);frame(2,'tap',off)
+    assert not re.search(r'^LOCAL_SUGGESTION_ACCEPT',read()[off:],re.M);report['reloadDismissesPopup']=True
     report.update(svgBaseResolved=True,boundedIconFallback=True,foreignRejected=True,noImplicitFavicon=True,privateQueryNotRemembered=True,staleSuggestionsSuppressed=True,typedTextNetworkRequests=0,serverHits=hits,foreignHits=foreign_hits)
     (out/'tab-metadata-results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_TAB_METADATA_LOCAL_SUGGESTIONS_PASS',json.dumps(report),flush=True)
 finally:
