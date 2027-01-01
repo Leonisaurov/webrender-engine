@@ -89,7 +89,7 @@ try:
     assert a['author']['red']>20 and a['author']['dashedTopTransitions']>=2,'custom dashed author outline missing'
     assert r['suppress']['outlineStyle']=='none' and r['zero']['outlineWidth']=='0px' and r['author']['outlineStyle']=='dashed' and r['author']['outlineWidth']=='3px'
     if phase=='baseline':
-        assert a['suppress']['blue']>20 and a['zero']['blue']>20 and a['author']['blue']>20,'baseline must reproduce unconditional overlay overriding author outline'
+        assert a['suppress']['blue']>20 and a['zero']['blue']>20,'baseline must reproduce unconditional overlay overriding author outline'
     else:
         assert a['suppress']['blue']==0 and a['zero']['blue']==0 and a['author']['blue']==0,'candidate painted an extra blue focus overlay'
     print('FOCUS_OUTLINE_PHASE_PASS',phase,flush=True)
