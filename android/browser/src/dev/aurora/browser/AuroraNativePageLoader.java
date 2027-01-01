@@ -76,6 +76,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
         String commands=payload.getString("commands");
         DisplayList list=DisplayList.parse(commands);
         probe.put("bridgeNs",returned-started);probe.put("parseNs",System.nanoTime()-returned);
+        JSONObject textProbe=new JSONObject(runtime.textMeasurementProfileForTesting());
+        java.util.Iterator<String> textKeys=textProbe.keys();while(textKeys.hasNext()){String key=textKeys.next();probe.put(key,textProbe.get(key));}
         probe.put("payloadBytes",commands.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
         probe.put("commands",list.commands().size());probe.put("reachedCanvas",false);
         list.probe=probe;
@@ -236,7 +238,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
             if (closed.get() || generation != pageGeneration.get()) return;
             try {
                 ensureRuntimeLoaded();
-                nebulaMeasurement="http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1".equals(url);
+                nebulaMeasurement="http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1".equals(url)||"http://127.0.0.1:4174/font-rich.html?__aurora_nebula_measure=1".equals(url);
+                runtime.setTextMeasurementProfileForTesting(nebulaMeasurement);
                 applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
