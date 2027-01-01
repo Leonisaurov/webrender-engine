@@ -599,8 +599,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private void tapOverflow(Activity main,String label,String className) throws Exception {
+        waitForUi("Main browser restored window focus",()->main.getWindow().getDecorView().hasWindowFocus());
         Button reveal=view(main,"Open browser controls",Button.class);
-        if(reveal!=null&&reveal.isShown())tapView(reveal);
+        if(reveal!=null&&reveal.isShown()){
+            waitForUi("Browser navigation reveal laid out",()->reveal.isShown()&&reveal.getWidth()>0&&reveal.getHeight()>0);
+            tapView(reveal);
+            waitForUi("Browser controls opened",()->{View panel=view(main,"Browser navigation panel",View.class);return panel!=null&&panel.isShown()&&panel.getWidth()>0;});
+        }
         tapAnchoredMenu(main,main,"screenMenu","Aurora screens",label,className);
     }
     private void tapAnchoredMenu(Activity activity,Object owner,String field,String anchorDescription,String label,String className)throws Exception {
