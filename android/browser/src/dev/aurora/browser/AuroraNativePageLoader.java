@@ -67,6 +67,15 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private RootScrollPosition lastRootScrollPosition;
     private long lastRootReadMs;
     private boolean nebulaMeasurement;
+    private int hostEvalPageSerial,hostEvalFixture;
+    private void finishMeasuredHostProfile(){
+        if(!nebulaMeasurement||runtime==null)return;
+        try{
+            JSONObject summary=new JSONObject(runtime.textMeasurementProfileForTesting());
+            summary.put("hostEvalSerial",hostEvalPageSerial).put("textFixture",hostEvalFixture);
+            android.util.Log.i("AuroraHostEvalFinal",summary.toString());
+        }catch(Exception error){android.util.Log.e("AuroraHostEvalFinal","profile summary failed",error);}
+    }
     private boolean isProbe(String json) {return nebulaMeasurement && json != null && json.startsWith("{\"probe\":");}
     private DisplayList parseMeasured(String json,long started) throws org.json.JSONException {
         if(!isProbe(json))return DisplayList.parse(json);
@@ -77,6 +86,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         DisplayList list=DisplayList.parse(commands);
         probe.put("bridgeNs",returned-started);probe.put("parseNs",System.nanoTime()-returned);
         JSONObject textProbe=new JSONObject(runtime.textMeasurementProfileForTesting());
+        probe.put("hostEvalSerial",hostEvalPageSerial);
         java.util.Iterator<String> textKeys=textProbe.keys();while(textKeys.hasNext()){String key=textKeys.next();probe.put(key,textProbe.get(key));}
         probe.put("payloadBytes",commands.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
         probe.put("commands",list.commands().size());probe.put("reachedCanvas",false);
@@ -238,7 +248,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
             if (closed.get() || generation != pageGeneration.get()) return;
             try {
                 ensureRuntimeLoaded();
+                finishMeasuredHostProfile();
                 nebulaMeasurement="http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1".equals(url)||"http://127.0.0.1:4174/font-rich.html?__aurora_nebula_measure=1".equals(url);
+                if(nebulaMeasurement){hostEvalPageSerial++;hostEvalFixture=url.contains("/nebula/")?1:2;}
                 runtime.setTextMeasurementProfileForTesting(nebulaMeasurement);
                 applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
@@ -1121,6 +1133,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         runtimeThread.execute(() -> {
             if (runtime != null) {
                 try {
+                    finishMeasuredHostProfile();
                     runtime.evaluate("AuroraAndroid.close()", "close-page.js", EVALUATION_BUDGET_MS);
                 } catch (RuntimeException | LinkageError ignored) {
                     // Closing the QuickJS owner still releases the runtime if the page failed.
