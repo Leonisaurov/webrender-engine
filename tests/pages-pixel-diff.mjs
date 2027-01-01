@@ -73,10 +73,10 @@ try{
  const compare=async label=>{
    const guest=PNG.sync.read(await data('document-canvas'));assert.equal(guest.width,ref.width);assert.equal(guest.height,ref.height);
    const expected=new PNG({width:ref.width,height:ref.height});const white=(ch,a)=>Math.round((ch*a+255*(255-a))/255);
-   let count=0,over16=0;
+   let count=0,over16=0,minX=guest.width,minY=guest.height,maxX=-1,maxY=-1;
    for(let i=0;i<guest.data.length;i+=4){
     const delta=Math.max(...[0,1,2].map(j=>Math.abs(white(guest.data[i+j],guest.data[i+3])-white(ref.data[i+j],ref.data[i+3]))));
-    if(delta)count++;if(delta>16)over16++;
+    if(delta){count++;const px=(i/4)%guest.width,py=Math.floor(i/4/guest.width);minX=Math.min(minX,px);minY=Math.min(minY,py);maxX=Math.max(maxX,px);maxY=Math.max(maxY,py);}if(delta>16)over16++;
     expected.data.set([255,delta?0:255,delta?0:255,255],i);
    }
    await clickMode('diff');
@@ -85,14 +85,17 @@ try{
    assert.deepEqual(actual.data,expected.data,'pixel-by-pixel red/white '+label);
    const shown=await state();assert.equal(shown.pressed,'true');assert.equal(shown.different,String(count));assert.equal(shown.over16,String(over16));assert.deepEqual(shown.diffSize,[640,480]);assert.match(shown.note,/Blanco = igual; rojo = distinto/);assert.equal(shown.frame,null);
    await writeFile(out+'/'+label+'-aurora.png',PNG.sync.write(guest));await writeFile(out+'/'+label+'-diff.png',actualPng);await page.screenshot({path:out+'/'+label+'-compare-ui.png'});
-   return {count,over16,shown};
+   return {count,over16,shown,bounds:count?{minX,minY,maxX,maxY}:null};
  };
- const equal=await compare('matching-original');assert.equal(equal.count,0,'solid original fixture should match exactly');
+ const equal=await compare('original-scrollbar-difference');
+ // CDP deliberately hides native browser scrollbars; Aurora paints its own.
+ // Characterize the genuine small scrollbar difference, never mask it.
+ assert.ok(equal.count>0&&equal.bounds.minX>=ref.width-16&&equal.bounds.maxX<ref.width&&equal.bounds.minY>=0,JSON.stringify(equal));
  // Change one actual guest style, not the map or native screenshot. The
  // original map stays a labeled still until a user explicitly recalculates.
  await page.evaluate(()=>{const e=window.__ENGINE__,el=e.document.getElementById('target');el.setAttribute('style','background:#e03040');e.invalidate('style');e.flushLayout();e.paint();});
- assert.equal((await state()).different,'0','still measurement must not become a mixed-frame calculation');
- const changed=await compare('changed-rectangle');assert.equal(changed.count,64*48*4);assert.equal(changed.over16,changed.count);
+ assert.equal((await state()).different,String(equal.count),'still measurement must not become a mixed-frame calculation');
+ const changed=await compare('changed-rectangle');assert.equal(changed.count-equal.count,64*48*4);assert.equal(changed.over16-equal.over16,64*48*4);
  await page.evaluate(()=>{const e=window.__ENGINE__;e.setRootScroll(0,60,{behavior:'instant'});e.paint();});
  await page.waitForFunction(()=>document.querySelector('[data-compare-mode="diff"]').disabled&&document.querySelector('.canvas-wrap').dataset.comparisonMode!=='diff',null,{timeout:10000});
  const scrolled=await state();assert.match(scrolled.hint,/posición de la captura/);assert.equal(scrolled.diffHidden,true);
