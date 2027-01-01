@@ -40,11 +40,13 @@ let pageTitle = '';
 let pageIconHrefs:string[]=[];
 let pageIconBase:string|null=null;
 let activeLinuxEngine: RenderEngine|null=null;
+let nativeColorScheme: 'light'|'dark'='light';
 let pendingCut:{token:string,target:Element,value:string,start:number,end:number}|null=null;
 let cutSequence=0;
 const loadDocument = RenderEngine.prototype.loadDocument;
 RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
   pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;pageIconHrefs=[];pageIconBase=null;
+  this.setMediaFeatures({colorScheme:nativeColorScheme});
   await loadDocument.apply(this, args);
   activeLinuxEngine=this;
   // The carrier exists only in this script-disabled Linux host. It is drained
@@ -92,6 +94,12 @@ Object.defineProperty(globalThis, '__auroraLinuxTakeFormPost', {value: () => {
  * scope. Page JavaScript remains disabled. No Clipboard API is exposed. */
 const hostAction=(action:string,payload=''):string=>{
   const engine=activeLinuxEngine;
+  if(action==='color-scheme'){
+    if(payload!=='light'&&payload!=='dark')return JSON.stringify({ok:false});
+    const changed=nativeColorScheme!==payload;nativeColorScheme=payload;
+    if(engine&&changed){engine.setMediaFeatures({colorScheme:nativeColorScheme});engine.requestPaint();}
+    return JSON.stringify({ok:true,paint:!!engine&&changed});
+  }
   if(!engine)return JSON.stringify({ok:false});
   if(action==='partial')return engine.paintEngine?.stats.partial===true?'1':'0';
   if(action==='caret'){
