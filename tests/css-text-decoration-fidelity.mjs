@@ -62,7 +62,7 @@ function measureTextDecoration(hasPreseededStylesheet = false) {
   parent.style.cssText = 'color:rgb(1, 2, 3);text-decoration-line:underline;text-decoration-color:currentColor;text-decoration-thickness:2px;text-underline-offset:9px';
   const child = document.createElement('span');
   child.style.cssText = 'text-decoration:overline wavy currentColor 1em';
-  parent.appendChild(child); document.body.appendChild(parent);
+  parent.appendChild(child);
   const inherited = read(child);
   const reset = document.createElement('span');
   reset.style.cssText = 'text-decoration:overline double blue 3px;text-underline-offset:12px;text-decoration:initial';
@@ -95,7 +95,6 @@ function measureTextDecoration(hasPreseededStylesheet = false) {
   const visual = document.createElement('a');
   visual.textContent = 'Decorated link';
   visual.style.cssText = 'display:inline-block;color:rgb(4, 5, 6);text-decoration:underline wavy currentColor 2px';
-  document.body.appendChild(visual);
   const linkControl = { computed: read(visual), rect: (() => { const r = visual.getBoundingClientRect(); return { width: r.width, height: r.height }; })() };
   visual.remove();
   return { inputs, direct, order: { longhandAfter, shorthandAfter }, priority, inherited, resetValues, variableResult, stylesheet, linkControl };
