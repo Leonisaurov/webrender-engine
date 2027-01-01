@@ -26,6 +26,7 @@ typedef struct {
 struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
+    GMutex resize_lock; Command *queued_resize;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     Shell*shell; GtkWidget*root,*bar,*bar_box,*footer,*toast,*tab_row,*tab_label,*tab_open,*tab_icon,*suggestion_popup,*suggestion_list,*suggestion_scroll; GPtrArray*suggestion_urls; guint suggestion_source,suggestion_probe_source,suggestion_probe_attempts; gboolean blank,suppress_suggestions; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
     gint epoch; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
@@ -37,7 +38,7 @@ struct Shell {
 };
 #define MAX_OPEN_TABS 8
 static App*app_ref(App*a){g_atomic_int_inc(&a->refs);return a;}
-static void app_unref(App*a){if(g_atomic_int_dec_and_test(&a->refs)){g_free(a->committed_url);g_free(a->evidence_owned);if(a->footer)g_object_unref(a->footer);if(a->suggestion_urls)g_ptr_array_unref(a->suggestion_urls);g_free(a);}}
+static void app_unref(App*a){if(g_atomic_int_dec_and_test(&a->refs)){g_free(a->committed_url);g_free(a->evidence_owned);if(a->footer)g_object_unref(a->footer);if(a->suggestion_urls)g_ptr_array_unref(a->suggestion_urls);g_mutex_clear(&a->resize_lock);g_free(a);}}
 static void suggestions_hide(App*a);
 static void suggestions_queue(App*a);
 static gboolean shell_address_focused(App*a);
@@ -534,6 +535,9 @@ static gpointer worker(gpointer data){
             gint64 wait=MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
             if(!c){c=g_new0(Command,1);c->type=TIMER;c->epoch=p->host.epoch;c->document_id=document_id;}
         }else c=g_async_queue_pop(a->queue);
+        /* Synchronize handoff of the last adjacent resize before reading any
+         * command fields. GTK may still be updating a pending resize. */
+        g_mutex_lock(&a->resize_lock);if(a->queued_resize==c)a->queued_resize=NULL;g_mutex_unlock(&a->resize_lock);
         if(c->type==QUIT){free_command(c);break;}
         if(c->epoch!=g_atomic_int_get(&a->epoch)){if(c->type==SETTLE&&p&&c->document_id==document_id&&p->settle_epoch==c->epoch)p->settle_queued=FALSE;free_command(c);continue;}
         if(c->type==ICON_DECODE){
@@ -614,7 +618,7 @@ static gpointer worker(gpointer data){
 static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,double dy){
     gboolean nav=type==NAV||type==BACK||type==FORWARD||type==RELOAD||type==HARD_RELOAD;
     if(a->closing)return;
-    if(g_async_queue_length(a->queue)>32){chrome_status(a,"error","Input queue busy",NULL);return;}
+    if(type!=RESIZE&&g_async_queue_length(a->queue)>32){chrome_status(a,"error","Input queue busy",NULL);return;}
     if(type!=CUT_COMMIT){a->focus_serial++;if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}}
     Command*c=g_new0(Command,1);c->type=type;c->document_id=a->document_id;c->focus_serial=a->focus_serial;c->w=a->w;c->h=a->h;c->text=g_strdup(text);c->x=x;c->y=y;c->dx=dx;c->dy=dy;
     if(nav){
@@ -623,7 +627,23 @@ static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,
         if(address_ui&&!a->blank&&a->shell->active==a){gtk_widget_grab_focus(a->area);shell_show_chrome(a->shell,FALSE);}
         g_atomic_int_inc(&a->epoch);chrome_status(a,"loading","Loading…",NULL);
     }
-    c->epoch=g_atomic_int_get(&a->epoch);g_async_queue_push(a->queue,c);
+    c->epoch=g_atomic_int_get(&a->epoch);
+    g_mutex_lock(&a->resize_lock);
+    if(type==RESIZE&&a->queued_resize&&a->queued_resize->epoch==c->epoch){
+        /* Consecutive GTK geometry events need only the newest viewport. A
+         * queued input/navigation command is a barrier; never move a resize
+         * across a user action. The worker clears this pointer before reading. */
+        Command*latest=a->queued_resize;latest->w=c->w;latest->h=c->h;
+        latest->document_id=c->document_id;latest->focus_serial=c->focus_serial;
+        if(a->evidence){g_print("RESIZE_COALESCED id=%u size=%dx%d\n",a->tab_id,c->w,c->h);fflush(stdout);}
+        g_mutex_unlock(&a->resize_lock);free_command(c);return;
+    }
+    a->queued_resize=type==RESIZE?c:NULL;
+    /* One geometry command is admitted even when input is saturated; otherwise
+     * the final GTK allocation can be lost forever. Later adjacent geometry
+     * updates replace this command, not grow the queue. */
+    if(type==RESIZE&&a->evidence){g_print("RESIZE_QUEUED id=%u size=%dx%d\n",a->tab_id,c->w,c->h);fflush(stdout);}
+    g_async_queue_push(a->queue,c);g_mutex_unlock(&a->resize_lock);
 }
 static gboolean bare_https(const char*value){
     if(!*value||strpbrk(value," \t\r\n@")||strstr(value,"://"))return FALSE;
@@ -944,7 +964,7 @@ static void app_stop(App*a){
     if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}
     g_atomic_int_inc(&a->epoch);Command*quit=g_new0(Command,1);quit->type=QUIT;g_async_queue_push_front(a->queue,quit);
     g_thread_join(a->worker);a->worker=NULL;
-    Command*left;while((left=g_async_queue_try_pop(a->queue)))free_command(left);g_async_queue_unref(a->queue);a->queue=NULL;
+    a->queued_resize=NULL;Command*left;while((left=g_async_queue_try_pop(a->queue)))free_command(left);g_async_queue_unref(a->queue);a->queue=NULL;
     if(a->surface){cairo_surface_destroy(a->surface);a->surface=NULL;}
 }
 static void shell_close_tab(Shell*s,App*a){
@@ -969,7 +989,7 @@ static void shell_new_tab(Shell*s,const char*initial){
     if(s->tabs->len>=MAX_OPEN_TABS){if(s->active)chrome_status(s->active,"error","Maximum 8 open tabs; close one first",NULL);return;}
     App*a=g_new0(App,1);a->refs=1;a->shell=s;a->window=s->window;a->loop=s->loop;a->bundle=s->bundle;a->tab_id=++s->next_tab;a->w=s->active?s->active->w:640;a->h=s->active?s->active->h:400;a->mx=300;a->my=200;a->started_us=g_get_monotonic_time();
     if(s->evidence){if(a->tab_id==1)a->evidence=s->evidence;else{a->evidence_owned=g_strdup_printf("%s/tab-%u",s->evidence,a->tab_id);if(!g_mkdir_with_parents(a->evidence_owned,0700))a->evidence=a->evidence_owned;}}
-    a->blank=initial==NULL;a->queue=g_async_queue_new_full((GDestroyNotify)free_command);
+    a->blank=initial==NULL;g_mutex_init(&a->resize_lock);a->queue=g_async_queue_new_full((GDestroyNotify)free_command);
     GtkWidget*root=a->root=gtk_overlay_new(),*bar=a->bar_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);gtk_widget_set_name(bar,"aurora-toolbar");
     GtkWidget*tabs=gtk_button_new_with_label("☰");label_accessible(tabs,"Tabs");gtk_widget_set_tooltip_text(tabs,"Tabs (Ctrl+B)");g_signal_connect(tabs,"clicked",G_CALLBACK(toggle_sidebar),s);gtk_box_append(GTK_BOX(bar),tabs);
     a->back=button(bar,ICON_BACK,"Back","Back (Alt+Left)",G_CALLBACK(back),a);
