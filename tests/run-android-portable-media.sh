@@ -9,7 +9,7 @@ adb install "$apk/aurora-runtime-smoke-test.apk"
 adb shell getprop ro.build.version.sdk | tee "$out/sdk.txt"
 adb shell getprop ro.product.model | tee "$out/model.txt"
 adb logcat -c
-trap 'adb logcat -d -s AuroraPortableMedia:I AndroidRuntime:E MediaCodec:I > "$out/logcat.txt" || true' EXIT
+trap 'adb logcat -d -s AuroraPortableMedia:I AndroidRuntime:E MediaCodec:I AudioTrack:V AudioFlinger:I | tee "$out/logcat.txt" || true' EXIT
 adb shell am instrument -w -r com.aurora.runtime.smoketest/.PortableMediaInstrumentation | tee "$out/instrumentation.txt"
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/instrumentation.txt"
 python3 - "$out" <<'PY'

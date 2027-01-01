@@ -114,7 +114,7 @@ public final class PortableMediaInstrumentation extends Instrumentation {
     private static JSONObject tick(NativeQuickJsRuntime rt,String op,long us,long target,JSONArray ts)throws Exception{return eval(rt,"nativeMediaTick("+JSONObject.quote(op)+","+us+","+target+","+ts+")");}
     private static AudioTrack track(byte[] pcm,int offset,int length){
         AudioTrack t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()).setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(length).build();
-        try{require(t.getState()==AudioTrack.STATE_INITIALIZED,"AudioTrack initialization");require(t.write(pcm,offset,length)==length,"AudioTrack full write");return t;}catch(Throwable e){t.release();throw e;}
+        try{require(t.getState()==AudioTrack.STATE_NO_STATIC_DATA||t.getState()==AudioTrack.STATE_INITIALIZED,"AudioTrack creation state="+t.getState());require(t.write(pcm,offset,length)==length,"AudioTrack full write");require(t.getState()==AudioTrack.STATE_INITIALIZED,"AudioTrack initialization after static write");return t;}catch(Throwable e){t.release();throw e;}
     }
     private static int waitHead(AudioTrack t,int min){
         long deadline=SystemClock.elapsedRealtime()+5000;int head;do{head=t.getPlaybackHeadPosition();if(head>=min)return head;SystemClock.sleep(10);}while(SystemClock.elapsedRealtime()<deadline);throw new AssertionError("AudioTrack did not advance: "+head);
@@ -140,6 +140,7 @@ public final class PortableMediaInstrumentation extends Instrumentation {
             ByteBuffer act=ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN),ref=ByteBuffer.wrap(refPcm).order(ByteOrder.LITTLE_ENDIAN);double sum=0,dot=0,aa=0,bb=0,maxAudio=0;
             for(int i=0;i<valid;i++){double a=act.getShort()/32768.0,b=ref.getShort()/32768.0,e=a-b;sum+=e*e;dot+=a*b;aa+=a*a;bb+=b*b;maxAudio=Math.max(maxAudio,Math.abs(e));}
             double rms=Math.sqrt(sum/valid),corr=dot/Math.sqrt(aa*bb);require(rms<.002&&maxAudio<.03&&corr>.995,"native PCM waveform mismatch rms="+rms+" max="+maxAudio+" corr="+corr);
+            Log.i(TAG,"AURORA_NATIVE_DECODE_ORACLE_OK frames="+video.frames.size()+" yuvBytes="+total+" pixelMax="+maxPixel+" pixelRms="+pixelRms+" pcmSamples="+pcm.length/2+" pcmRms="+rms+" pcmMax="+maxAudio+" correlation="+corr+" codecs="+video.codec+","+audio.codec);
             long duration=plan.getLong("durationUs");eval(rt,"nativeMediaClock("+duration+")");AudioTrack t=track(pcm,0,valid*2);long firstPos,pausedPos,seekPos;int canvasPixel;
             try{
                 tick(rt,"play",0,0,ts);t.play();int head=waitHead(t,RATE/4);JSONObject play=tick(rt,"sample",us(head),0,ts);firstPos=play.getLong("positionUs");require(firstPos>=250000&&play.getInt("index")>=0,"real audio clock");
