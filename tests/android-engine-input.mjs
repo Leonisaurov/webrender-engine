@@ -51,6 +51,16 @@ globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
   if (url === 'https://downgrade.example/start') {
     throw new Error('HTTPS to HTTP redirects are blocked');
   }
+  if (url === 'https://images.example/vector' || url === 'https://images.example/unsafe') {
+    const svg = url.endsWith('/unsafe')
+      ? '<svg xmlns="http://www.w3.org/2000/svg" width="11" height="13"><image href="https://images.example/forbidden.png" width="11" height="13"/></svg>'
+      : '<svg xmlns="http://www.w3.org/2000/svg" width="7" height="9"><rect width="7" height="9" fill="red"/></svg>';
+    return {
+      status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
+      headers: { 'content-type': 'application/x-aurora-svg-source' },
+      body: svg,
+    };
+  }
   if (url === 'https://images.example/pixel.png') {
     return {
       status: 200, statusText: 'OK', url, redirected: false, type: 'basic',
@@ -274,10 +284,35 @@ const rasterImageCommands = JSON.parse(await globalThis.AuroraAndroid.load(
   320, 480, 'https://aurora.test/image',
 ));
 assert.deepEqual(nativeRequests.filter(request => request.url === 'https://images.example/pixel.png')
-  .map(request => request.destination), ['image'], 'raster resources use the Android image decoder destination');
+  .map(request => request.destination), ['engine-image'], 'trusted Android document images use MIME-aware engine-image destination');
 const rasterImage = rasterImageCommands.find(command => command.op === 'image');
 assert.equal(rasterImage.imageId, 'a'.repeat(64), 'native raster image handles cross the display-list boundary by ID');
 assert.equal(rasterImage.canvasWidth, 4, 'native raster image intrinsic dimensions reach Aurora layout and paint');
+
+// The privileged native image response may carry a bounded static SVG source,
+// including extensionless URLs. Raster ID behavior above remains required.
+nativeRequests.length = 0;
+const vectorCommands = JSON.parse(await globalThis.AuroraAndroid.load(
+  '<!doctype html><html><body><p>VECTOR_PAGE_RETAINED</p><img src="https://images.example/vector" style="width:28px;height:36px"><img src="https://images.example/unsafe" style="width:44px;height:52px"></body></html>',
+  320, 480, 'https://aurora.test/vector',
+));
+const vectorRequests = nativeRequests.filter(request => request.url.startsWith('https://images.example/'));
+assert.deepEqual(vectorRequests.filter(request => request.url === 'https://images.example/vector')
+  .map(request => request.destination), ['engine-image'], 'valid extensionless image is requested exactly once');
+const rejectedRequests = vectorRequests.filter(request => request.url === 'https://images.example/unsafe');
+assert.ok(rejectedRequests.length >= 1 && rejectedRequests.length <= 2 &&
+  rejectedRequests.every(request => request.destination === 'engine-image'),
+  'invalid image may receive one renderer fallback request, always through its original trusted destination');
+assert.ok(vectorRequests.every(request => request.url === 'https://images.example/vector' ||
+  request.url === 'https://images.example/unsafe'), 'nested external SVG image is never fetched');
+const vectorImage = vectorCommands.find(command => command.op === 'image' &&
+  command.canvasWidth === 7 && command.canvasHeight === 9);
+assert.ok(vectorImage && Array.isArray(vectorImage.commands) && vectorImage.commands.length > 0 &&
+  !vectorImage.imageId, 'typed SVG source becomes a bounded native display-list image, not a fabricated raster ID');
+assert.ok(!vectorCommands.some(command => command.op === 'image' &&
+  command.canvasWidth === 11 && command.canvasHeight === 13), 'externally sourced SVG is refused');
+assert.ok(vectorCommands.some(command => command.op === 'text' && command.text.includes('VECTOR_PAGE_RETAINED')),
+  'refused SVG does not remove the containing document');
 
 nativeRequests.length = 0;
 const mixedHtml = '<!doctype html><html><head><link rel="stylesheet" href="http://resources.example/mixed.css"></head><body>Secure page</body></html>';

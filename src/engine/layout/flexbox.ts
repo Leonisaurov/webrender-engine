@@ -1,3 +1,4 @@
+import { deriveLayoutStyle } from './derived-style';
 // Flexbox — implementación del algoritmo de CSS Flexbox (nivel 1):
 // ejes principal/cruzado, flex-grow/shrink/basis con congelación, wrap,
 // justify-content, align-items/self/content, gap, order.
@@ -1037,7 +1038,7 @@ export function createFlexLayout(engine: LayoutEngine) {
     const longhands = new Map(st.longhands);
     const dimension = item.mainSize - (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain);
     longhands.set(mainIsX ? 'width' : 'height', `${Math.max(0, dimension)}px`);
-    const used = new ComputedStyle(item.element, longhands, st.customProps);
+    const used = deriveLayoutStyle(st, item.element, longhands);
     used.parentFontSize = st.parentFontSize;
     used.parentWeight = st.parentWeight;
     used.viewportRef = st.viewportRef;
@@ -1049,7 +1050,7 @@ export function createFlexLayout(engine: LayoutEngine) {
   function styleWithCrossSize(style: ComputedStyle, mainIsX: boolean, size: number): ComputedStyle {
     const longhands = new Map(style.longhands);
     longhands.set(mainIsX ? 'height' : 'width', `${Math.max(0, size)}px`);
-    const used = new ComputedStyle(style.element, longhands, style.customProps);
+    const used = deriveLayoutStyle(style, style.element, longhands);
     used.parentFontSize = style.parentFontSize;
     used.parentWeight = style.parentWeight;
     used.viewportRef = style.viewportRef;

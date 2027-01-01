@@ -3047,6 +3047,8 @@ runtime.evalScript(`location.href = '/next?x=1';`);
 assert.equal(engine.lastNavigation, 'https://aurora.test/next?x=1');
 assert.equal(vm.runInContext('typeof AuroraAndroid', context), 'undefined', 'guest cannot see the privileged browser bridge');
 assert.equal(vm.runInContext('typeof __auroraNativeGuestEval', context), 'undefined', 'guest cannot see the host native evaluator');
+assert.equal(vm.runInContext('typeof __auroraNativeResourceRequest + "|" + typeof __auroraNativeResourceStart', context),
+  'undefined|undefined', 'guest cannot directly access the privileged native resource transport');
 
 runtime.evalScript(`(() => {
   const sheet = document.styleSheets.item(0);
@@ -3129,6 +3131,13 @@ const rejectedPrivateRead = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({
 assert.match(rejectedPrivateRead.__auroraError, /Unsupported Aurora node property/);
 const rejectedNetwork = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'network.request', url: 'https://attacker.test' })));
 assert.equal(rejectedNetwork.__auroraError, 'Unsupported Android guest API operation');
+const requestsBeforePrivateImage = startedPageRequests.size;
+const rejectedEngineImage = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({
+  op: 'engine-image', url: 'https://attacker.test/vector', destination: 'engine-image',
+})));
+assert.equal(rejectedEngineImage.__auroraError, 'Unsupported Android guest API operation');
+assert.equal(startedPageRequests.size, requestsBeforePrivateImage,
+  'guest cannot invoke the trusted engine image destination through RPC');
 
 runtime.evalScript(`globalThis.pendingFetchOnDispose = fetch('/api');`);
 const pendingGuestFetchId = [...runtime.fetchRequests.keys()].at(-1);
