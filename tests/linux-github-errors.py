@@ -57,7 +57,7 @@ def run(target,kind,test_bundle=bundle):
 try:
     run(url+"/fail","fixture")
     # Test-only bundle fault injection at the same actual engine call and promise boundary.
-    altered=dest/"engine-fault.js";altered.write_bytes(pathlib.Path(bundle).read_bytes()+b"\n;globalThis.AuroraAndroid.load = async function(){throw new InternalError(\'stack overflow DO_NOT_LEAK_TEST_TOKEN\');};\n")
+    altered=dest/"engine-fault.js";altered.write_bytes(pathlib.Path(bundle).read_bytes()+b"\n;globalThis.AuroraAndroid = {...globalThis.AuroraAndroid, load: async function(){throw new InternalError(\'stack overflow DO_NOT_LEAK_TEST_TOKEN\');}};\n")
     try:run(url+"/ok","renderer",str(altered))
     finally:altered.unlink(missing_ok=True)
     for kind in ("fixture","renderer"):
