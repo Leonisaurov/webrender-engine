@@ -1,14 +1,16 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || 'source' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -56,7 +58,7 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
-          AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_EMBED_BUNDLE="${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -85,6 +87,7 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tabs.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tabs-tests" | tee "$out/tabs-results.log"
           test -s "$out/tabs-tests/tabs-results.json"
+          if [ "$AURORA_NATIVE_BUNDLE_MODE" = bytecode ]; then grep -R -l "BUNDLE_EVAL mode=trusted-bytecode" "$out/tabs-tests"; fi
       - name: Qualify actual declared tab icons and local suggestions
         run: |
           set -euxo pipefail
