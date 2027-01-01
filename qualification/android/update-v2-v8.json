@@ -1,0 +1,10 @@
+{
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 8,
+  "versionName": "0.1.7",
+  "size": 4798716,
+  "sha256": "7086c4aac070b25ad384d7e75a18b4ba9bf01b75d1505d5856946f6002eec252",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-8.apk"
+}

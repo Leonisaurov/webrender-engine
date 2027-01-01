@@ -1,0 +1,34 @@
+{
+  "sourceSha": "5902139103b4622c46996988feab89a173dfe72e",
+  "sourceTree": "f2e66eccbf70501a9c4e1d36d68012144eb9b633",
+  "qualificationRuns": [
+    53191171514,
+    53191171505,
+    53191171554
+  ],
+  "android": {
+    "run": 53191171525,
+    "job": 164716648574,
+    "conclusion": "failure",
+    "failure": "Missing physical node: content-desc=Aurora screens",
+    "earlyArtifact": 18422590700,
+    "finalArtifact": 18423041975
+  },
+  "coldExact": {
+    "run": 53208859210,
+    "job": 164772781131,
+    "headSha": "15e2f286d05fcfa4f5a46a32a3bda2fd473af4cc",
+    "artifact": 18429207322
+  },
+  "liveUnavailable": {
+    "run": 53208198257,
+    "job": 164770706501,
+    "headSha": "969cfd7069219d01a8e9bf7431a6402e4da43ed6",
+    "artifact": 18428184174,
+    "disposition": "Live page did not render; no retry"
+  },
+  "unsignedApkSha256": "45c5327e8ae3046dc03c7d597b8cf01c5b56f229aa85cc7b94637063c31d428b",
+  "unsignedTestSha256": "f69888f370ec53f01bba9bb432c4d4e20b598b052797c13e4462a38f31f31da8",
+  "signedApkSha256": "7086c4aac070b25ad384d7e75a18b4ba9bf01b75d1505d5856946f6002eec252",
+  "signedApkSize": 4798716
+}
