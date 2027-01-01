@@ -48,6 +48,28 @@ try {
   rmSync(instrumentationFailureDir, { recursive: true, force: true });
 }
 
+const instrumentationStatusDir = makeDir();
+try {
+  const record = { route: 'shared', blockId: 'block-1', rawGuestMs: Array(21).fill(1.25),
+    rawUninstrumentedGuestMs: Array(21).fill(1.1), warmupCount: 3, operationsPerBatch: 81,
+    classListFinalState: 'hit js1d-bench', uninstrumentedClassListFinalState: 'hit js1d-bench',
+    expectedCallbackExceptionObserved: true,
+    pendingQuickJsJobsAfterWorkload: { enginePending: false, pageGuestPending: false },
+    pageErrorsAfterWorkload: ['event callback error'], trustedPointerDelivered: true,
+    geometryReadPassed: true };
+  writeFileSync(join(instrumentationStatusDir, 'js1d-pair-1.log'),
+    `INSTRUMENTATION_STATUS: js1dPairedNative=${JSON.stringify(record)}\n` +
+    'INSTRUMENTATION_STATUS: result=JS1D_PAIRED_NATIVE_OK\n' +
+    'INSTRUMENTATION_CODE: -1\n');
+  const result = collect(instrumentationStatusDir);
+  assert.equal(result.status, 1);
+  assert.equal(result.evidence.blocks[0].status, 'passed');
+  assert.equal(result.evidence.blocks[0].record.blockId, 'block-1');
+  assert.equal(result.evidence.blocks[0].record.rawGuestMs.length, 21);
+} finally {
+  rmSync(instrumentationStatusDir, { recursive: true, force: true });
+}
+
 const stateMismatchDir = makeDir();
 try {
   for (let index = 0; index < 4; index++) {

@@ -41,10 +41,13 @@ def parse_log(path: Path) -> dict:
         return {"status": "unexecuted", "reason": "block log was not created", "logSha256": None}
     log = path.read_text(encoding="utf-8", errors="replace")
     matches = re.findall(r"^JS1D_PAIRED_NATIVE_RESULT (\{.*\})$", log, re.MULTILINE)
+    status_records = re.findall(r"^INSTRUMENTATION_STATUS: js1dPairedNative=(\{.*\})$", log, re.MULTILINE)
     failures = re.findall(r"^JS1D_PAIRED_NATIVE_FAILURE (\{.*\})$", log, re.MULTILINE)
     digest = sha256(log.encode())
     if len(matches) == 1 and not failures:
         return {"status": "passed", "record": json.loads(matches[0]), "logSha256": digest}
+    if not matches and len(status_records) == 1 and not failures:
+        return {"status": "passed", "record": json.loads(status_records[0]), "logSha256": digest}
     if not matches and len(failures) == 1:
         return {"status": "failed", "failure": json.loads(failures[0]), "logSha256": digest}
     instrumentation_failures = re.findall(

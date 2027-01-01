@@ -27,7 +27,7 @@ for index in "${!routes[@]}"; do
     2>&1 | tee "$log"
   run_status=${PIPESTATUS[0]}
   set -e
-  if [[ "$run_status" -ne 0 ]] || ! grep -Fq 'JS1D_PAIRED_NATIVE_RESULT ' "$log"; then
+  if [[ "$run_status" -ne 0 ]] || ! grep -Fq 'INSTRUMENTATION_STATUS: js1dPairedNative=' "$log"; then
     echo "Native paired block $block ($route) failed with status $run_status" >&2
     block_failures=$((block_failures + 1))
   fi
