@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  navigation|navigation-baseline|clip-boundary|clip-boundary-baseline) prefix="$suite" ;;
+  navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|modern-diagnostic) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -146,7 +146,16 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == clip-boundary || "$suite" == clip-boundary-baseline ]]; then
+if [[ "$suite" == modern-diagnostic ]]; then
+  grep -Fq AURORA_NATIVE_MODERN_DIAGNOSTIC_CANARY_OK "${artifact_prefix}-instrumentation.log"
+  grep -Fq AURORA_NATIVE_MODERN_DIAGNOSTIC_OBSERVED "${artifact_prefix}-instrumentation.log"
+  for name in modern-diagnostic-canary modern-diagnostic-page; do
+    timeout 15s adb pull "/data/local/tmp/aurora-$name.json" "$output_dir/$name.json"
+    python3 -m json.tool "$output_dir/$name.json" >/dev/null
+  done
+  timeout 15s adb pull /data/local/tmp/aurora-dark-modern-diagnostic-page.png "$output_dir/modern-diagnostic-page.png"
+  python3 scripts/verify-android-theme-png.py "$output_dir/modern-diagnostic-page.png"
+elif [[ "$suite" == clip-boundary || "$suite" == clip-boundary-baseline ]]; then
   if [[ "$suite" == clip-boundary ]]; then marker=AURORA_NATIVE_CLIP_BOUNDARY_FIXED_OK; name=clip-boundary-fixed; else marker=AURORA_NATIVE_CLIP_BOUNDARY_BASELINE_EXACT_PATH_COORDINATE_FAILURE; name=clip-boundary-baseline; fi
   grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
   target="${artifact_prefix}-native.png"

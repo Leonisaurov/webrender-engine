@@ -17,12 +17,12 @@ const nativeResourceRequestBridge = host.__auroraNativeResourceRequest;
 if (typeof nativeResourceRequestBridge !== 'function') {
   throw new Error('Android native resource bridge was not installed');
 }
-type ResourceDiagnostic = { url: string; destination: string; status?: number; error?: string };
+type ResourceDiagnostic = { url: string; destination: string; status?: number; error?: string; diagnosticMime?: string; diagnosticBytes?: number };
 const nativeResourceDiagnostics: ResourceDiagnostic[] = [];
 function nativeResourceRequest(url: string, destination: string, method: string): any {
   // Never record localStorage JSON, upload data, or URL query parameters.
   const reportable = /^https?:\/\//i.test(url) && destination !== 'storage';
-  const record = (detail: { status?: number; error?: string }) => {
+  const record = (detail: { status?: number; error?: string; diagnosticMime?: string; diagnosticBytes?: number }) => {
     if (!reportable) return;
     const safeUrl = url.split(/[?#]/, 1)[0].replace(/^(https?:\/\/)[^/@]+@/i, '$1');
     nativeResourceDiagnostics.push({
@@ -32,7 +32,10 @@ function nativeResourceRequest(url: string, destination: string, method: string)
   };
   try {
     const result = nativeResourceRequestBridge(url, destination, method);
-    try { record({ status: Number(result?.status) || 0 }); } catch { /* Diagnostics' allocation must not change request semantics. */ }
+    try { const mime=String(result?.headers?.['content-type']??'').split(';',1)[0].toLowerCase();
+      record({ status: Number(result?.status) || 0,
+        diagnosticMime: /^[a-z0-9.+-]{1,48}\/[a-z0-9.+-]{1,48}$/.test(mime)?mime:'other',
+        diagnosticBytes: Number.isSafeInteger(result?.diagnosticBodyBytes)?result.diagnosticBodyBytes:undefined }); } catch { /* Diagnostics' allocation must not change request semantics. */ }
     return result;
   } catch (error: any) {
     // Do not copy arbitrary response bodies or user-controlled URLs into diagnostics.
@@ -1093,6 +1096,78 @@ host.AuroraAndroid = Object.freeze({
     return { success, display: repaintActivePage('DevTools console'), entries: inspector.console() };
   },
 
+  /** Diagnostic-only test overlay. Do not distribute or merge. No raw document, text, URLs, attributes or JS source in this projection. */
+  getModernDiagnostic() {
+    const engine = activeEngine, doc = engine?.document, recorder = activeRecorder;
+    if (!engine || !doc || !recorder) return { available: false };
+    const tagNames = new Set(['html','head','body','main','header','footer','nav','section','article','aside','div','span','h1','h2','h3','p','a','form','input','button','label','select','textarea','ul','ol','li','img','svg','path','g','canvas','script','style','link','meta','title','noscript','template','iframe','video','audio','picture','source','br','strong','small']);
+    const tag = (el:any) => { const t=String(el?.tagName??'').toLowerCase();return tagNames.has(t)?t:'other'; };
+    const size = (v:any) => typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e6?Math.round(v*10)/10:null;
+    const enumValue = (value:any,allowed:string[]) => allowed.includes(String(value))?String(value):'other';
+    const summary = (el:any,depth=0,parent='') => {
+      const style=el?._computedStyle,box=el?._primaryBox;
+      const v = (name:string)=>style?.get?.(name);
+      const boxSummary=box?{x:size(box.x),y:size(box.y),w:size(box.width),h:size(box.height)}:null;
+      return {tag:tag(el),depth,parent,children:Math.min(4096,el?.children?.length??0),
+        hiddenAttribute:el?.hasAttribute?.('hidden')===true, ariaHidden:el?.getAttribute?.('aria-hidden')==='true',
+        style:style?{display:enumValue(v('display'),['none','block','inline','inline-block','flex','inline-flex','grid','inline-grid','contents','table','list-item','flow-root']),
+          visibility:enumValue(v('visibility'),['visible','hidden','collapse']),
+          opacity:size(Number(v('opacity'))),
+          contentVisibility:enumValue(v('content-visibility'),['visible','hidden','auto']),
+          position:enumValue(v('position'),['static','relative','absolute','fixed','sticky']),
+          overflowX:enumValue(v('overflow-x'),['visible','hidden','clip','scroll','auto']),
+          overflowY:enumValue(v('overflow-y'),['visible','hidden','clip','scroll','auto']),
+          transformed:v('transform')!=='none',
+          colorTransparent:v('color')==='transparent',fontSize:size(style.fontSizePx)}:null,
+        geometry:boxSummary};
+    };
+    const counts:Record<string,number>={},hiddenReasons:Record<string,number>={};
+    let visited=0,styleCount=0,boxes=0,visibleBoxes=0,interactive=0,visibleInteractive=0,textNodes=0,nonemptyTextNodes=0;
+    const nodes:any[]=[],stack:Array<{el:any,depth:number,parent:string,hidden:boolean}>=[];
+    if(doc.documentElement)stack.push({el:doc.documentElement,depth:0,parent:'',hidden:false});
+    const vx=engine.rootScroll.x,vy=engine.rootScroll.y,vw=engine.viewport.width,vh=engine.viewport.height;
+    while(stack.length&&visited<4096){
+      const {el,depth,parent,hidden:ancestorHidden}=stack.pop()!;
+      visited++;const t=tag(el);counts[t]=(counts[t]??0)+1;
+      const st=el._computedStyle,box=el._primaryBox;
+      if(st)styleCount++;if(box)boxes++;
+      const ownHidden=st?.get?.('display')==='none'||st?.get?.('visibility')==='hidden'||st?.get?.('visibility')==='collapse'||Number(st?.get?.('opacity'))===0||st?.get?.('content-visibility')==='hidden';
+      const hidden=ancestorHidden||ownHidden;
+      if(ownHidden)hiddenReasons.displayOrVisibilityOrOpacity=(hiddenReasons.displayOrVisibilityOrOpacity??0)+1;
+      const intersects=!!box&&box.width>0&&box.height>0&&box.x+box.width>vx&&box.y+box.height>vy&&box.x<vx+vw&&box.y<vy+vh;
+      if(intersects&&!hidden)visibleBoxes++;
+      const interactiveTag=['input','button','form','textarea','select','a'].includes(t);
+      if(interactiveTag){interactive++;if(intersects&&!hidden)visibleInteractive++;}
+      for(const c of Array.from(el.childNodes??[]).slice(0,256) as any[]){if(c.nodeType===3){textNodes++;if(String(c.nodeValue??'').trim())nonemptyTextNodes++;}}
+      if(nodes.length<64&&(depth<=4||interactiveTag||t==='main'||t==='svg')&&!['script','style','path','meta','link','g'].includes(t))nodes.push({...summary(el,depth,parent),ancestorHidden,intersects});
+      if(depth<24){const kids=Array.from(el.children??[]).slice(0,512);for(let i=kids.length-1;i>=0;i--)stack.push({el:kids[i],depth:depth+1,parent:t,hidden});}
+    }
+    const scripts=doc.getElementsByTagName('script').slice(0,512), scriptKinds:Record<string,number>={};
+    for(const script of scripts){
+      const raw=(script.getAttribute('type')??'').toLowerCase().trim();
+      const kind=raw==='module'?'module':!raw||['text/javascript','application/javascript'].includes(raw)?'classic':raw==='application/json'||raw==='application/ld+json'?'json':'other';
+      const key=kind+(script.getAttribute('src')?'External':'Inline');scriptKinds[key]=(scriptKinds[key]??0)+1;
+    }
+    const errorCategories:Record<string,number>={}, missingApis:Record<string,number>={};
+    for(const entry of engine.consoleEntries.slice(-128)){
+      if(entry.level!=='error'&&entry.level!=='warn')continue;
+      const message=entry.parts.filter(p=>typeof p==='string').join(' ').slice(0,1024);
+      const category=/ReferenceError/.test(message)?'ReferenceError':/TypeError/.test(message)?'TypeError':/SyntaxError/.test(message)?'SyntaxError':/RangeError/.test(message)?'RangeError':/budget|limit|timed? ?out/i.test(message)?'budgetOrTimeout':/not supported|unsupported|not implemented/i.test(message)?'unsupported':/failed to load|no se pudo cargar|network|HTTP \d{3}/i.test(message)?'networkOrLoad':/Error/.test(message)?'Error':'other';
+      const key=entry.level+':'+category;errorCategories[key]=(errorCategories[key]??0)+1;
+      const missing=/\b([A-Za-z_$][A-Za-z0-9_$.]{0,60}) (?:is not defined|is not a function)\b/.exec(message);
+      if(missing&&Object.keys(missingApis).length<24)missingApis[missing[1]]=(missingApis[missing[1]]??0)+1;
+    }
+    const resources=nativeResourceDiagnostics.slice(-64).map(item=>({destination:enumValue(item.destination,['document','stylesheet','svg','script','module','image','font','fetch','other']),status:item.status??null,mime:item.diagnosticMime??null,bytes:item.diagnosticBytes??null,error:item.error?'transportError':null}));
+    const commands:Record<string,number>={};
+    let commandCount=0;
+    const visit=(list:any[],level=0)=>{if(level>8)return;for(const cmd of list){if(++commandCount>10000)return;const op=enumValue(cmd.op,['clear','rect','text','line','path','save','restore','clip','image']);commands[op]=(commands[op]??0)+1;const nested=cmd.__sourceSnapshot?.commands;if(Array.isArray(nested))visit(nested,level+1);}};
+    visit(recorder.commands);
+    return {available:true,viewport:{w:size(vw),h:size(vh)},documentSize:{w:size(engine.documentWidth),h:size(engine.documentHeight)},
+      root:doc.documentElement?summary(doc.documentElement):null,body:doc.body?summary(doc.body):null,
+      counts,visited,styleCount,boxes,visibleBoxes,interactive,visibleInteractive,textNodes,nonemptyTextNodes,hiddenReasons,nodes,
+      stylesheetCount:engine.styleSheets.length,scriptKinds,scriptEvaluations:engine.scriptEvaluations,moduleEvaluations:engine.moduleScriptEvaluations,moduleRequests:moduleScriptRequests,guestActive:!!activeGuestRuntime,
+      errorCategories,missingApis,resources,stylesheetAdmissions:completedStylesheetLoadDiagnostics.slice(-8).map(item=>({outcome:enumValue(item.outcome,['loaded','http-error','rejected','cancelled','error','success','timeout']),status:item.responseStatus??null,length:item.responseLength??null,retries:item.retries??0})),commandCount,commands};
+  },
   getResourceDiagnostics(): ResourceDiagnostic[] { return nativeResourceDiagnostics.slice(); },
   getPageErrors(): string[] {
     if (!activeEngine) return [];

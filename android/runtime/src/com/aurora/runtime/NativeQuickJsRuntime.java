@@ -1243,6 +1243,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 String contentType = connection.getContentType();
                 JSONObject response = new JSONObject();
                 response.put("status", status);
+                // Diagnostic-only native test overlay: report exact transfer body length, never bytes.
+                response.put("diagnosticBodyBytes",body.length);
                 response.put("statusText", emptyIfNull(connection.getResponseMessage()));
                 response.put("url", currentUri.toASCIIString());
                 response.put("redirected", redirected);

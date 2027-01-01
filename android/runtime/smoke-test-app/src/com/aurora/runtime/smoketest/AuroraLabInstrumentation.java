@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("modern-diagnostic".equals(suite)){runModernDiagnosticSuite();return;}
         if("clip-boundary-baseline".equals(suite)||"clip-boundary".equals(suite)){runClipBoundarySuite("clip-boundary-baseline".equals(suite));return;}
         if("navigation-baseline".equals(suite)||"navigation".equals(suite)){runNavigationSuite("navigation-baseline".equals(suite));return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
@@ -632,6 +633,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native search results</h1><a href='?q=aurora&page=2'>Next</a>";
                 }else if("/html/search/entry?q=aurora&page=2".equals(path)){html="<!doctype html><h1>Native next results</h1>";}
                 else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
+                else if("/diagnostic-canary".equals(path)){html="<!doctype html><h1>Diagnostic fixture</h1><div style=\"display:none\"><input type=\"search\"></div><script>__aurora_local_missing_canary();</script>";}
                 else if("/clip-boundary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
                 }else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
@@ -648,6 +650,85 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    private org.json.JSONObject modernSnapshot(Activity owner)throws Exception{
+        Object loader=reflectedField(owner,"pageLoader");
+        java.util.concurrent.Executor worker=(java.util.concurrent.Executor)reflectedField(loader,"runtimeThread");
+        java.util.concurrent.FutureTask<String> task=new java.util.concurrent.FutureTask<>(()->{
+            Object runtime=reflectedField(loader,"runtime");require(runtime!=null,"Native owner runtime");
+            return (String)runtime.getClass().getMethod("evaluate",String.class,String.class,long.class)
+                    .invoke(runtime,"JSON.stringify(AuroraAndroid.getModernDiagnostic())","native-diagnostic-only.js",40000L);
+        });
+        worker.execute(task);
+        String raw=task.get(45,java.util.concurrent.TimeUnit.SECONDS);
+        require(raw!=null&&raw.length()<64000,"Bounded diagnostic JSON");
+        return new org.json.JSONObject(raw);
+    }
+    private void writeModernDiagnostic(String name,org.json.JSONObject obj)throws Exception{
+        require(name.matches("[a-z0-9-]+"),"Fixed diagnostic file name");
+        String path="/data/local/tmp/aurora-"+name+".json";
+        byte[] encoded=obj.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        require(encoded.length<64000,"Bounded sanitized diagnostic");
+        android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw("dd of="+path);
+        try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){out.write(encoded);}
+        try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){while(in.read()!=-1){}}
+        android.os.ParcelFileDescriptor count=getUiAutomation().executeShellCommand("wc -c "+path);
+        try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(count)){
+            java.io.ByteArrayOutputStream reply=new java.io.ByteArrayOutputStream();
+            for(int octet;(octet=in.read())!=-1;)reply.write(octet);
+            require(Integer.parseInt(reply.toString("UTF-8").trim().split("\\s+")[0])==encoded.length,"Actual sanitized JSON artifact exact size");
+        }
+    }
+    private void runModernDiagnosticSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native surface only");
+            waitForSurface(surface,"Local HTML fixture",15);
+            navigateNative(owner,fixture.url("/diagnostic-canary"),"Diagnostic fixture");
+            org.json.JSONObject canary=modernSnapshot(owner);
+            require(canary.optBoolean("available")&&canary.optJSONObject("counts").optInt("input")==1&&canary.optInt("commandCount")>0,"Real bounded DOM/draw diagnostic");
+            org.json.JSONArray resources=canary.getJSONArray("resources");boolean sawDocument=false;
+            for(int i=0;i<resources.length();i++){org.json.JSONObject res=resources.getJSONObject(i);if("document".equals(res.optString("destination"))&&res.optInt("status")==200&&res.optInt("bytes")>0&&"text/html".equals(res.optString("mime")))sawDocument=true;}
+            require(sawDocument,"Real native response status/MIME/bytes");
+            require(canary.getJSONObject("scriptKinds").optInt("classicInline")==1,"Actual script admission recorded");
+            require(canary.getJSONObject("errorCategories").length()>0,"Actual known controlled script error category");
+            writeModernDiagnostic("modern-diagnostic-canary",canary);
+            phase("AURORA_NATIVE_MODERN_DIAGNOSTIC_CANARY_OK");
+            // One ordinary public homepage visit, no query, no retry, no UA or proxy changes.
+            submitNativeAddress(owner,"https://duckduckgo.com/");
+            final long until=SystemClock.uptimeMillis()+65000L;String status="";
+            while(SystemClock.uptimeMillis()<until){
+                final String[] current={""};
+                onMainBounded(()->current[0]=view(activity,"Aurora status",TextView.class).getText().toString());
+                status=current[0];
+                if(status.startsWith("Aurora rendered")||status.startsWith("Navigation failed:"))break;
+                SystemClock.sleep(250);
+            }
+            boolean rendered=status.startsWith("Aurora rendered");
+            org.json.JSONObject report=new org.json.JSONObject();
+            report.put("rendered",rendered);
+            report.put("statusCategory",rendered?"rendered":status.startsWith("Navigation failed:")?"navigationFailed":"timeout");
+            java.util.regex.Matcher http=java.util.regex.Pattern.compile("Navigation failed: HTTP ([1-5][0-9]{2})").matcher(status);
+            if(http.find())report.put("httpStatus",Integer.parseInt(http.group(1)));
+            // Do not serialize any status text from arbitrary site content.
+            report.put("drawnTextLength",surfaceText(surface).length());
+            if(rendered){
+                report.put("initial",modernSnapshot(owner));
+                SystemClock.sleep(2500);
+                report.put("settled",modernSnapshot(owner));
+            }
+            writeModernDiagnostic("modern-diagnostic-page",report);
+            checkDarkAppearance(owner,null,"modern-diagnostic-page");
+            phase("AURORA_NATIVE_MODERN_DIAGNOSTIC_OBSERVED rendered="+rendered+" textLength="+report.optInt("drawnTextLength"));
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){
+            // All test assertion strings are local fixture labels. No raw site exception is emitted.
+            phase("modern-diagnostic-failure:"+error.getClass().getSimpleName());result.putString("failure",String.valueOf(error.getMessage()).substring(0,Math.min(500,String.valueOf(error.getMessage()).length())));
+        }finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(resultCode,result);}
+    }
+
     private void runClipBoundarySuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
