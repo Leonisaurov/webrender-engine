@@ -125,7 +125,8 @@ try {
     if (typeof result !== 'string') {
       const probe = window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify({guest:true})');
       const evalProbe = window.__ENGINE__.scriptRuntime.evalScript("JSON.stringify((()=>{try{return eval('1+1')}catch(error){return String(error)}})())");
-      throw new Error(`Aurora guest returned no JSON (result=${String(result)}, probe=${String(probe)}, eval=${String(evalProbe)})`);
+      const logs = window.__ENGINE__.consoleEntries?.slice(-12).map(entry => entry.message ?? String(entry)) ?? [];
+      throw new Error(`Aurora guest returned no JSON (result=${String(result)}, probe=${String(probe)}, eval=${String(evalProbe)}, logs=${JSON.stringify(logs)})`);
     }
     return JSON.parse(result);
   }, source);
