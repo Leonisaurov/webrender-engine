@@ -711,6 +711,25 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             checkDarkAppearance(owner,null,"navigation-403");
             submitNativeAddress(owner,fixture.url("/limited"));requireNativeHttpError(owner,429);
             checkDarkAppearance(owner,null,"navigation-429");
+            if(!baseline){
+                // One ordinary top-level visit to the owner's exact failing modern URL.
+                // No user-agent override, proxy, query or retry. A network refusal is not
+                // a failure of the deterministic local regression nor a modern-site pass.
+                submitNativeAddress(owner,"https://duckduckgo.com/");
+                final long until=SystemClock.uptimeMillis()+65000L;
+                String liveStatus="";
+                while(SystemClock.uptimeMillis()<until){
+                    final String[] status={""};
+                    onMainBounded(()->{TextView v=view(activity,"Aurora status",TextView.class);if(v!=null)status[0]=v.getText().toString();});
+                    liveStatus=status[0];
+                    if(liveStatus.startsWith("Aurora rendered")||liveStatus.startsWith("Navigation failed:"))break;
+                    SystemClock.sleep(250);
+                }
+                String liveText=surfaceText(surface);
+                phase("MODERN_DDG_SINGLE_VISIT status="+liveStatus.substring(0,Math.min(1000,liveStatus.length()))+" visibleDisplayText="+liveText.substring(0,Math.min(350,liveText.length())));
+                checkDarkAppearance(owner,null,"navigation-modern-ddg");
+                result.putString("modernVisit","Single normal native navigation; separate observation: "+liveStatus.substring(0,Math.min(1000,liveStatus.length())));
+            }
             phase("AURORA_ANDROID_NAVIGATION_"+(baseline?"BASELINE":"FIXED")+"_OK "+fixture.paths.toString());
             result.putString("navigation","Actual native 202, ISO-8859-1, relative CSS+PNG, physical form and redirect, error classification");
             resultCode=Activity.RESULT_OK;

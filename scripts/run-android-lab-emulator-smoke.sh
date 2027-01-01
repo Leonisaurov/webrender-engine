@@ -147,7 +147,7 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
   done
 fi
 if [[ "$suite" == navigation || "$suite" == navigation-baseline ]]; then
-  if [[ "$suite" == navigation ]]; then marker=AURORA_ANDROID_NAVIGATION_FIXED_OK; names="home results next 403 429"; else marker=AURORA_ANDROID_NAVIGATION_BASELINE_OK; names="home 403 429"; fi
+  if [[ "$suite" == navigation ]]; then marker=AURORA_ANDROID_NAVIGATION_FIXED_OK; names="home results next 403 429 modern-ddg"; else marker=AURORA_ANDROID_NAVIGATION_BASELINE_OK; names="home 403 429"; fi
   grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
   for name in $names; do
     target="${artifact_prefix}-${name}.png"
