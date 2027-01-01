@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 11,
-  "versionName": "0.1.11",
-  "sourceRevision": "9af888c3b3e2ada1d3121799cd1a55ea4ee53e1b",
-  "size": 1310850,
-  "sha256": "374e6a3f311af13a2701a5c887878ef00380af4da06c2619f95e2b319892c1e3",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-11.tar.gz",
-  "notes": "Iconos de pestaña declarados y sugerencias locales de direcciones e historial de sesión. Mantiene el modo compacto, las pestañas independientes y las correcciones anteriores."
+  "versionCode": 12,
+  "versionName": "0.1.12",
+  "sourceRevision": "fdb951debe6e18b3c4de93ec523a478b9f7908fc",
+  "size": 1311410,
+  "sha256": "60506d65f1c2f8a82ebfef0d058bd65721bf7fe997e28689a662b990168f34cb",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-12.tar.gz",
+  "notes": "Redimensionado de ventana más fluido: consolida tamaños consecutivos pendientes sin alterar el orden de navegación ni del teclado. Conserva el último tamaño incluso con la cola ocupada."
 }
