@@ -106,7 +106,11 @@ def nav(mode,url,p):
     def area(w):
         g=xd('getwindowgeometry',w);m=re.search(r'Geometry: (\d+)x(\d+)',g);return int(m[1])*int(m[2]) if m else 0
     wid=max(windows,key=area)
-    xd('windowfocus','--sync',wid);xd('key','ctrl+l');xd('type','--clearmodifiers','--delay','0',url)
+    xd('windowfocus','--sync',wid);xd('key','ctrl+l');time.sleep(.10)
+    # X11 selection transfers the full URL atomically rather than lossy zero-delay
+    # synthetic keys. Both physical address bars receive the same clipboard paste.
+    subprocess.run(['xclip','-selection','clipboard','-in'],input=url.encode(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=3)
+    xd('key','ctrl+v');time.sleep(.15)
     t=time.monotonic();xd('key','Return');return t
 rows=[];visual=[]
 def append(case,mode,state,i,ms,p,size):
@@ -173,7 +177,7 @@ try:
             for mode in ('chromium','aurora'):
                 group=[r for r in rows if (r['case'],r['state'],r['mode'])==(case,state,mode)]
                 summary.append({'case':case,'state':state,'mode':mode,'visibleMs':stats([r['visibleMs'] for r in group]),'pssKiB':stats([r['pssKiB'] for r in group]),'processCount':stats([r['countRead'] for r in group])})
-    report={'source':os.environ.get('GITHUB_SHA'),'nativeVersion':native_version,'chromeVersion':subprocess.check_output([chrome,'--version'],text=True).strip(),'host':{'uname':os.uname()._asdict() if hasattr(os.uname(),'_asdict') else list(os.uname()),'cpu':next((v.split(':',1)[1].strip() for v in Path('/proc/cpuinfo').read_text().splitlines() if v.startswith('model name')),'unknown'),'memory':Path('/proc/meminfo').read_text().splitlines()[0]},'viewport':[W,H],'chromeOuterWindow':chrome_size,'method':'Real X11 Xvfb UI, production native L7 archive, normal standalone Chrome GUI. Local static HTML/CSS, no page scripts/assets; actual native release with diagnostic evidence output disabled; both documents have overflow hidden and fixed corner readiness overlays; same corner marker overlays and actual content pixels. Cold time spawn to both visible markers (6 reps, p95=max), warm time Enter in address bar to matching markers (3 discarded warmups then20 reps); sampling 10ms + X capture/search. Cold order alternated, separate warm process batches order alternated by case. Actual process-tree PSS 400ms after visible frame, excludes Xvfb/harness. Chrome GPU disabled, native normal Cairo path; no hardware acceleration or display presentation claims. Not a JS/media or universal browser benchmark. Pixel differences are recorded excluding marker regions.','visual':visual,'summary':summary,'rows':rows}
+    report={'source':os.environ.get('GITHUB_SHA'),'nativeVersion':native_version,'chromeVersion':subprocess.check_output([chrome,'--version'],text=True).strip(),'host':{'uname':os.uname()._asdict() if hasattr(os.uname(),'_asdict') else list(os.uname()),'cpu':next((v.split(':',1)[1].strip() for v in Path('/proc/cpuinfo').read_text().splitlines() if v.startswith('model name')),'unknown'),'memory':Path('/proc/meminfo').read_text().splitlines()[0]},'viewport':[W,H],'chromeOuterWindow':chrome_size,'method':'Real X11 Xvfb UI, production native L7 archive, normal standalone Chrome GUI. Isolated network namespace with only loopback interface; local static HTML/CSS, no page scripts/assets; actual native release with diagnostic evidence output disabled; both documents have overflow hidden and fixed corner readiness overlays; same corner marker overlays and actual content pixels. Cold time spawn to both visible markers (6 reps, p95=max), warm time Enter after real address-bar clipboard paste to matching markers (3 discarded warmups then20 reps); sampling 10ms + X capture/search. Cold order alternated, separate warm process batches order alternated by case. Actual process-tree PSS 400ms after visible frame, excludes Xvfb/harness. Chrome GPU disabled, native normal Cairo path; no hardware acceleration or display presentation claims. Not a JS/media or universal browser benchmark. Pixel differences are recorded excluding marker regions.','visual':visual,'summary':summary,'rows':rows}
     (output/'report.json').write_text(json.dumps(report,indent=2))
     print(json.dumps({k:v for k,v in report.items() if k!='rows'},indent=2),flush=True)
 finally:server.shutdown();server.server_close();x.close()

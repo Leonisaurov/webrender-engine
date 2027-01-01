@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 4
+          fetch-depth: 5
       - name: Verify exact immutable published native package
         run: |
           git diff --exit-code b8aa9180275dd070adc9eeeaf9e19aa67d265347 HEAD -- src public scripts
@@ -27,7 +27,7 @@ jobs:
       - name: Install same hosted native runtime and X11 measurement software
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgtk-4-1 libarchive13t64 libjson-glib-1.0-0 libpango-1.0-0 libcurl4t64 xvfb xauth xdotool python3-pil python3-xlib fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 libarchive13t64 libjson-glib-1.0-0 libpango-1.0-0 libcurl4t64 xvfb xauth xdotool xclip iproute2 python3-pil python3-xlib fonts-dejavu-core
           /usr/bin/python3 -m py_compile tests/matched-linux-performance.py
       - name: Measure actual standalone visible page and process-tree PSS
         run: |
@@ -36,7 +36,12 @@ jobs:
           export GDK_BACKEND=x11
           "$out/aurora-browser" --version
           "$CHROMIUM_PATH" --version
-          xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/matched-linux-performance.py "$out/aurora-browser" "$out/aurora-engine.js" artifacts/matched-linux-performance
+          # No external traffic is possible, even if a GUI navigation is malformed.
+          sudo unshare --net bash -c '
+            ip link set lo up
+            test -z "$(ip route show default)"
+            exec runuser -u "$1" -- env HOME="$2" CHROMIUM_PATH="$3" GITHUB_SHA="$4" GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1024x768x24" /usr/bin/python3 tests/matched-linux-performance.py "$5/aurora-browser" "$5/aurora-engine.js" artifacts/matched-linux-performance
+          ' _ "$(id -un)" "$HOME" "$CHROMIUM_PATH" "$GITHUB_SHA" "$out"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
