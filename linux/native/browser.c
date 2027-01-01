@@ -7,7 +7,7 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; gboolean caret_active; GArray *timers,*pending,*frames; GHashTable*terminal_images; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
+typedef struct { Host host; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
@@ -41,6 +41,7 @@ static char* linux_action(Page*p,const char*action,const char*payload,char**erro
     char*s=js_string(c,v);JS_FreeValue(c,v);return s;
 }
 static gboolean linux_flag(Page*p,const char*action){char*s=linux_action(p,action,NULL,NULL);gboolean yes=s&&!strcmp(s,"1");g_free(s);return yes;}
+static int32_t linux_caret_timer(Page*p){char*s=linux_action(p,"caret",NULL,NULL),*end=NULL;gint64 n=s?g_ascii_strtoll(s,&end,10):0;gboolean ok=s&&end&&!*end&&n>0&&n<=G_MAXINT32;g_free(s);return ok?(int32_t)n:0;}
 /* Decode a genuine SVG into an offscreen Cairo image by calling the same
  * Aurora SVG parser/painter. No browser engine or OS SVG renderer is used. */
 static char* svg_descriptor(Page*p,NetResponse*r,gboolean*terminal){
@@ -294,17 +295,20 @@ static char* native_frame(Page*p,char**error){
     if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);if(s&&!strcmp(s,"null"))g_clear_pointer(&s,g_free);return s;
 }
 static gint64 next_timer_due(Page*p){
-    gint64 due=G_MAXINT64;for(guint i=0;i<p->timers->len;i++)due=MIN(due,g_array_index(p->timers,Timer,i).due);return due;
+    for(guint i=0;i<p->timers->len;i++){Timer t=g_array_index(p->timers,Timer,i);if(t.id==p->caret_timer)return t.due;}return G_MAXINT64;
 }
 static char* native_timers(Page*p,gint epoch,char**error){
     Host*h=&p->host;JSContext*c=h->ctx;h->epoch=epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
     char*display=NULL;
-    for(unsigned count=0;count<8&&p->timers->len;count++){
-        guint i=0;for(guint j=1;j<p->timers->len;j++)if(g_array_index(p->timers,Timer,j).due<g_array_index(p->timers,Timer,i).due)i=j;
-        Timer timer=g_array_index(p->timers,Timer,i);if(timer.due>g_get_monotonic_time()||cancelled(h))break;
+    /* Only the authenticated engine-owned caret timer is eligible for idle
+     * pumping, never other page/animation timers. */
+    for(guint i=0;i<p->timers->len;i++){
+        Timer timer=g_array_index(p->timers,Timer,i);
+        if(timer.id!=p->caret_timer)continue;
+        if(timer.due>g_get_monotonic_time()||cancelled(h))break;
         g_array_remove_index(p->timers,i);JSValue arg=JS_NewInt32(c,timer.id),v=await_value(p,invoke(p,"runScheduledTimer",1,&arg),error);
-        if(JS_IsException(v)){g_clear_pointer(&display,g_free);return NULL;}char*s=js_string(c,v);JS_FreeValue(c,v);
-        if(s&&strcmp(s,"null")){g_free(display);display=s;}else g_free(s);
+        if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);
+        if(s&&strcmp(s,"null"))display=s;else g_free(s);break;
     }
     for(unsigned jobs=0;JS_IsJobPending(h->rt);jobs++){
         if(jobs>=2048||cancelled(h)){g_free(display);*error=g_strdup("Native scheduled task budget exceeded");return NULL;}
@@ -315,7 +319,7 @@ static char* native_timers(Page*p,gint epoch,char**error){
 static char* native_control(Page*p,Command*c,Result*r){
     Host*h=&p->host;h->epoch=c->epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
     const char*action=c->type==FOCUS?"focus":c->type==BLUR?"blur":c->type==SELECT_ALL?"select":c->type==COPY_SELECTION?"copy":c->type==CUT_QUERY?"cut-query":c->type==CUT_COMMIT?"cut-commit":"paste";
-    char*response=linux_action(p,action,c->text,&r->error);gboolean paint=c->type==FOCUS||c->type==BLUR;
+    char*response=linux_action(p,action,c->text,&r->error);gboolean paint=(c->type==FOCUS||c->type==BLUR)&&response&&!strcmp(response,"1");
     if(c->type==COPY_SELECTION||c->type==CUT_QUERY)r->clipboard_reply=TRUE;
     if(response&&response[0]=='{'){
         JsonParser*parser=json_parser_new();
@@ -336,7 +340,7 @@ static gpointer worker(gpointer data){
     App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(history_free);int at=-1;guint64 document_id=0;
     while(TRUE){
         Command*c=NULL;
-        if(p&&p->caret_active&&p->timers->len&&p->host.epoch==g_atomic_int_get(&a->epoch)){
+        if(p&&p->caret_timer>0&&next_timer_due(p)!=G_MAXINT64&&p->host.epoch==g_atomic_int_get(&a->epoch)){
             gint64 wait=MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
             if(!c){c=g_new0(Command,1);c->type=TIMER;c->epoch=p->host.epoch;c->document_id=document_id;}
         }else c=g_async_queue_pop(a->queue);
@@ -387,7 +391,7 @@ static gpointer worker(gpointer data){
                 }}
         }else if(display&&p){r->surface=raster(p,display,&r->commands);if(!r->surface&&!r->error)r->error=g_strdup("Unsupported paint list");}
         if(p){r->url=g_strdup(p->url);r->title=g_strdup(p->title);r->requests=p->host.requested;r->images=g_hash_table_size(p->host.images);r->w=p->width;r->h=p->height;
-            if(!r->error){p->caret_active=linux_flag(p,"caret");if(a->evidence){if(linux_flag(p,"is-password"))r->input=linux_action(p,"state",NULL,NULL);else{JSValue input=invoke(p,"textInputState",0,NULL);if(!JS_IsException(input)){r->input=js_string(p->host.ctx,input);JS_FreeValue(p->host.ctx,input);}}}}}
+            if(!r->error){p->caret_timer=linux_caret_timer(p);if(a->evidence){if(linux_flag(p,"is-password"))r->input=linux_action(p,"state",NULL,NULL);else{JSValue input=invoke(p,"textInputState",0,NULL);if(!JS_IsException(input)){r->input=js_string(p->host.ctx,input);JS_FreeValue(p->host.ctx,input);}}}}}
         if(a->evidence&&r->surface&&display){r->display=g_strdup(display);
             if(target&&p){JSContext*ctx=p->host.ctx;JSValue diag=JS_NewObject(ctx);
                 const char*names[]={"getModuleDiagnostics","getStylesheetDiagnostics","getEngineFontDiagnostics","getPageErrors","getEngineWarnings"};

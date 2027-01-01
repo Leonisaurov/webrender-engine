@@ -74,9 +74,13 @@ const hostAction=(action:string,payload=''):string=>{
   const engine=activeLinuxEngine;
   if(!engine)return JSON.stringify({ok:false});
   if(action==='partial')return engine.paintEngine?.stats.partial===true?'1':'0';
-  if(action==='caret')return (engine as any).caretBlinkTimer!==null?'1':'0';
-  if(action==='blur'){pendingCut=null;engine.stopCaretBlink();return '1';}
-  if(action==='focus'){engine.resetCaretBlink();return '1';}
+  if(action==='caret'){
+    const id=(engine as any).caretBlinkTimer;
+    const native=id===null?0:(engine as any).timers.get(id);
+    return Number.isSafeInteger(native)&&native>0?String(native):'0';
+  }
+  if(action==='blur'){pendingCut=null;const visible=(engine as any).caretBlinkTimer!==null;engine.stopCaretBlink();return visible?'1':'0';}
+  if(action==='focus'){engine.resetCaretBlink();return (engine as any).caretBlinkTimer!==null?'1':'0';}
   const input=engine.input;
   const target=engine.focusedElement;
   const supported=!!target&&!target.disabled&&(target.tagName==='textarea'||target.tagName==='input'&&['text','search','url','tel','email','number','password'].includes(target.type));

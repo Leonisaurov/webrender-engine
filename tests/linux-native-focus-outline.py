@@ -50,7 +50,7 @@ def ring(im,left,top,w=160,h=36):
     red=blue=0;rows=[]
     for y in range(top-7,top+h+7):
         for x in range(left-7,left+w+7):
-            if left+8<=x<left+w-8 and top+8<=y<top+h-8:continue
+            if left+3<=x<left+w-3 and top+3<=y<top+h-3:continue
             r,g,b=im.getpixel((x,y))
             if b>r+40 and b>g+15:blue+=1
             if r>g+50 and r>b+50:red+=1
@@ -58,7 +58,7 @@ def ring(im,left,top,w=160,h=36):
         r,g,b=im.getpixel((x,top-4));rows.append(r>g+50 and r>b+50)
     return {'blue':blue,'red':red,'dashedTopTransitions':sum(rows[i]!=rows[i-1] for i in range(1,len(rows)))}
 def changed_ring(a,b,left,top,w=160,h=36):
-    return sum(a.getpixel((x,y))!=b.getpixel((x,y)) for y in range(top-7,top+h+7) for x in range(left-7,left+w+7) if not (left+8<=x<left+w-8 and top+8<=y<top+h-8))
+    return sum(a.getpixel((x,y))!=b.getpixel((x,y)) for y in range(top-7,top+h+7) for x in range(left-7,left+w+7) if not (left+3<=x<left+w-3 and top+3<=y<top+h-3))
 try:
     first=wait(lambda:next((f for f in frames() if f[1]=='navigate'),None),'native navigate')
     area=wait(lambda:re.search(r'^AREA (\d+) (\d+) (\d+) (\d+)$',logs(),re.M),'area')
@@ -71,7 +71,7 @@ try:
         return getpic(f,name),f
     for key,y in [('suppress',45),('default',105),('author',165),('zero',225)]:
         im,f=click(85,y+15,key,key)
-        q=ring(im,40,y);q['changedRingPixels']=changed_ring(before,im,40,y);q['focus']=json.loads(f[11]).get('focusedId');q['defaultAfterBlur']=ring(im,40,105)
+        q=ring(im,40,y);q['changedRingPixels']=changed_ring(before,im,40,y);q['contentChangedPixels']=sum(before.getpixel((x,yy))!=im.getpixel((x,yy)) for yy in range(y+3,y+33) for x in range(43,197));q['focus']=json.loads(f[11]).get('focusedId');q['defaultAfterBlur']=ring(im,40,105)
         report['native'][key]=q
         if key=='default':
             n=frame_no();xd('key','Right');k=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>n and f[1]=='key'),None),'keyboard after focus')
@@ -95,6 +95,7 @@ try:
         assert a['suppress']['changedRingPixels']>20 and a['zero']['changedRingPixels']>20,'baseline must reproduce unconditional overlay overriding author outline'
     else:
         assert a['suppress']['changedRingPixels']==0 and a['zero']['changedRingPixels']==0 and a['author']['blue']==0,'candidate painted an extra blue focus overlay'
+        assert a['suppress']['contentChangedPixels']>0 and a['zero']['contentChangedPixels']>0,'actual visible empty caret missing from content'
     print('FOCUS_OUTLINE_PHASE_PASS',phase,flush=True)
 finally:
     if proc.poll() is None:proc.terminate()
