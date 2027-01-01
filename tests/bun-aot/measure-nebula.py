@@ -1,4 +1,4 @@
-import subprocess, time, os, pathlib, json, resource, statistics
+import subprocess, time, os, pathlib, json, resource, statistics, hashlib
 out=pathlib.Path('artifacts/bun-nebula'); out.mkdir(parents=True,exist_ok=True)
 report={'source':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'version':subprocess.check_output(['bun','--version'],text=True).strip(),'platform':subprocess.check_output(['uname','-a'],text=True).strip(),'workloads':{}}
 def pct(v,p): return sorted(v)[min(len(v)-1, int((len(v)-1)*p+0.999999))]
@@ -29,6 +29,16 @@ def execute(cmd,name):
   after=resource.getrusage(resource.RUSAGE_CHILDREN)
   if p.returncode: raise RuntimeError(name+' exit '+str(p.returncode)+' '+errors[-5000:])
   return {'wall_ms':(time.monotonic()-start)*1000,'cpu_ms':(after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime)*1000,'peak_sampled_pss_kib':peak,'pss_samples':samples,'results':json.loads(next(line[len('BUN_NEBULA_RESULT '):] for line in value.splitlines() if line.startswith('BUN_NEBULA_RESULT ')))}
+def transpile_adapters():
+  hashes={}
+  for path in ['android/engine/canvas-recorder.ts','android/engine/text-backend.ts']:
+    # Bun's own transpiler erases types; compare exact generated module bytes.
+    cmd=['bun','build',path,'--target=bun','--minify','--outfile',str(out/'transpile.js')]
+    subprocess.run(cmd,check=True,capture_output=True)
+    hashes[path]=hashlib.sha256((out/'transpile.js').read_bytes()).hexdigest()
+  (out/'transpile.js').unlink()
+  return hashes
+
 def aot_type_overlay():
   # Diagnostic virtual checkout only: preserve exact originals for JIT modes.
   # All replacements are erasable TypeScript annotations, not runtime logic.
@@ -41,6 +51,7 @@ def aot_type_overlay():
       ('const backend: TextBackend = {','const backend: TextBackend & { invalidateCache(): void } = {')]
   }
   originals={}
+  before=transpile_adapters()
   for name,pairs in replacements.items():
     p=pathlib.Path(name); old=p.read_text();new=old
     for a,b in pairs:
@@ -50,6 +61,11 @@ def aot_type_overlay():
     p.write_text(new)
   diff=subprocess.check_output(['git','diff','--','android/engine/canvas-recorder.ts','android/engine/text-backend.ts'],text=True)
   (out/'type-only-aot-overlay.diff').write_text(diff)
+  after=transpile_adapters()
+  (out/'type-only-transpile-hashes.json').write_text(json.dumps({'original':before,'overlay':after},indent=2))
+  if before!=after:
+    for p,old in originals.items(): p.write_text(old)
+    raise RuntimeError('original and annotation overlay produce different transpiled module bytes')
   return originals
 
 def attempt(name):
@@ -57,7 +73,7 @@ def attempt(name):
   rec={'compile':{},'execution':{},'status':'incomplete'}
   report['workloads'][name]=rec
   # Fail closed if the explicit AOT compilation is not supported. No JIT substitution.
-  for mode,flag in [('jit',['--no-aot']),('aot',['--aot','--disallow-code-generation-from-strings=strict']),('hardened',['--aot','--disallow-code-generation-from-strings=strict','--aot-harden=proof-checks,bounds-checks'])]:
+  for mode,flag in [('jit',['--no-aot']),('overlay-jit',['--no-aot']),('aot',['--aot','--disallow-code-generation-from-strings=strict']),('hardened',['--aot','--disallow-code-generation-from-strings=strict','--aot-harden=proof-checks,bounds-checks'])]:
     dst=str(out/(name+'-'+mode))
     cmd=['bun','build','--compile',*flag,source,'--outfile',dst]
     originals=aot_type_overlay() if mode!='jit' else {}
@@ -70,7 +86,7 @@ def attempt(name):
       rec['compile'][mode]['bytes']=os.path.getsize(dst)
       rec['compile'][mode]['file']=subprocess.check_output(['file',dst],text=True).strip()
   variants={'run':['bun','run',source]}
-  for mode in ['jit','aot','hardened']:
+  for mode in ['jit','overlay-jit','aot','hardened']:
     if rec['compile'][mode]['exit']==0: variants[mode]=[str(out/(name+'-'+mode))]
   results={k:[] for k in variants}
   refs=None
@@ -93,7 +109,7 @@ def attempt(name):
     if len(rs)!=7:continue
     rec['execution'][mode]={'raw':rs,'process':{k:summary([r[k] for r in rs]) for k in ['wall_ms','cpu_ms','peak_sampled_pss_kib']},'stages':{x['name']:{k:summary([t[k] for r in rs for z in r['results'] if z['name']==x['name'] for t in z['times']]) for k in ['cascade','layout','total','load','imageWait','secondFlush','paint','serialization']} for x in rs[0]['results']}}
     print('RESULT',name,mode,json.dumps({'process':rec['execution'][mode]['process'],'stages':rec['execution'][mode]['stages']}),flush=True)
-  rec['status']='pass' if all(len(results.get(k,[]))==7 for k in ['run','jit','aot']) else 'fail'
+  rec['status']='pass' if all(len(results.get(k,[]))==7 for k in ['run','jit','overlay-jit','aot']) else 'fail'
   (out/'summary.json').write_text(json.dumps(report,indent=2))
   return rec['status']=='pass'
 if report['version']!='1.5.0':raise RuntimeError('exact pinned version not installed')
@@ -106,5 +122,5 @@ finally:
   print('BUN_AOT_VERDICT',json.dumps({k:v['status'] for k,v in report['workloads'].items()}),flush=True)
 # retain measurement and failure logs, not large executable artifacts
 for p in out.iterdir():
-  if p.name in ['nebula-jit','nebula-aot','nebula-hardened']:p.unlink()
+  if p.name in ['nebula-jit','nebula-overlay-jit','nebula-aot','nebula-hardened']:p.unlink()
 raise SystemExit(0 if success else 1)
