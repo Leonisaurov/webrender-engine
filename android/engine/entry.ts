@@ -1,3 +1,4 @@
+import {probeFactory as nativeMediaLabFactory,probeChannel as nativeMediaLabChannel} from './native-media-lab';
 import { AndroidInspector } from './inspector';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
@@ -910,7 +911,7 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 }
 
 host.AuroraAndroid = Object.freeze({
-  async load(html: string | null, width: number, height: number, url: string, luaOnly = false): Promise<string> {
+  async load(html: string | null, width: number, height: number, url: string, luaOnly = false, nativeMediaLab = false): Promise<string> {
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
@@ -929,6 +930,11 @@ host.AuroraAndroid = Object.freeze({
     };
     nativeResourceDiagnostics.length = 0;
     clearActivePage();
+    const mediaLabAdmitted = nativeMediaLab === true && url === "https://aurora.local/media-lab.html" && typeof html === "string";
+    nativeMediaLabChannel.document(url, mediaLabAdmitted);
+    nativeMediaLabEvents.length=0;
+    if(mediaLabAdmitted){host.location=Object.freeze({href:url,origin:"https://aurora.local",protocol:"https:"});}
+    else if (host.location?.href === "https://aurora.local/media-lab.html") delete host.location;
     // The JNI evaluation-entry GC runs before the old document is detached.
     // Reclaim it now, before allocating the next DOM/cascade.
     collectStyleGc();
@@ -941,7 +947,7 @@ host.AuroraAndroid = Object.freeze({
       viewport: { width, height },
       dpr: 1,
       textBackend,
-      mediaBackendFactory: null,
+      mediaBackendFactory: mediaLabAdmitted ? nativeMediaLabFactory : null,
       mediaUnavailableReason: 'Android native media playback and adaptive streaming are not yet supported; the media element is rendered without a decoder.',
       compositorPixelReadback: nativeCanvasRead ? CanvasRecorder.readCompositorPixels : undefined,
       scheduler,
@@ -1306,3 +1312,20 @@ host.AuroraAndroid = Object.freeze({
     clearActivePage();
   },
 });
+
+/** Private renderer owner, only reachable from native PageLoader. Not an
+ * AndroidGuestScriptRuntime binding or a browser page API. */
+const nativeMediaLabEvents:string[]=[];
+host.__auroraNativeMediaLab=nativeMediaLabChannel;
+host.__auroraNativeMediaLabPaint=()=>{if(!activeRecorder)throw Error("No native media lab");activeRecorder.resetCommands();return repaintActivePage("native media lab");};
+host.__auroraNativeMediaLabEnsure=()=>{
+ const node=activeEngine?.document?.getElementById('video');
+ if(!node)throw Error('owned video element missing');
+ const result=activeEngine!.media.get(node);
+ if(!result)throw Error('owned MediaSession missing');
+ for(const name of ['loadstart','loadedmetadata','canplay','play','playing','pause','seeking','seeked','waiting','ended','error']){
+  node.addEventListener(name,()=>{if(nativeMediaLabEvents.length>=128)nativeMediaLabEvents.shift();nativeMediaLabEvents.push(name);});
+ }
+ return JSON.stringify({tag:node.tagName,controls:node.hasAttribute('controls'),sessions:activeEngine!.media.size});
+};
+host.__auroraNativeMediaLabDomEvents=()=>JSON.stringify(nativeMediaLabEvents.slice());

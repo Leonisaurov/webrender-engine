@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Owned loopback fixture, exact fMP4 byte-range responses and partial cancellation."""
-import http.server, json, pathlib, re, threading, time, select, socket, sys
+import http.server, json, pathlib, re, threading, time, select, socket, sys, hashlib, struct, zlib
 page_mode='--pageloader' in sys.argv
-browser_mode='--browser' in sys.argv or page_mode
+lab_mode='--lab-test' in sys.argv
+browser_mode='--browser' in sys.argv or page_mode or lab_mode
 root=pathlib.Path("android/runtime/smoke-test-app/assets/native-media")
 out=pathlib.Path("artifacts/android-portable-media")
 data=(root/"rolling.mp4").read_bytes()
@@ -11,6 +12,17 @@ ranges={f"bytes={index['segments'][0]['initRange']['start']}-{index['segments'][
 for i,s in enumerate(index["segments"]):
     ranges[f"bytes={s['range']['start']}-{s['range']['end']}"]=str(i)
 lock=threading.Lock(); counts={}
+ordinary_image=None
+if lab_mode:
+    for n in range(1000000):
+        path=f"/media/ordinary-{n}.png"
+        if hashlib.sha256(("http://127.0.0.1:4187"+path).encode()).hexdigest().startswith("f00d"):
+            ordinary_image=path;break
+    assert ordinary_image
+def chunk(kind,data):
+    return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+def solid_png():
+    return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",160,96,8,2,0,0,0))+chunk(b"IDAT",zlib.compress((b"\0"+bytes([26,126,52])*160)*96))+chunk(b"IEND",b"")
 def log(row):
     with lock:
         with (out/"http-requests.jsonl").open("a") as f: f.write(json.dumps(row)+"\n")
@@ -25,6 +37,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         requested=self.headers.get("Range")
         row={"path":self.path,"range":requested,"cookie":self.headers.get("Cookie"),"authorization":self.headers.get("Authorization"),"method":self.command,"time":time.monotonic()}
+        if lab_mode and self.path=="/media/ordinary-image.html":
+            body=('<!doctype html><html><body style="margin:0"><img style="display:block;width:160px;height:96px" src="'+ordinary_image+'"></body></html>').encode()
+            log({**row,"kind":"ordinary-image-page","status":200});self.send(200,body,{"Content-Type":"text/html; charset=utf-8"});return
+        if lab_mode and self.path==ordinary_image:
+            log({**row,"kind":"ordinary-f00d-image","status":200});self.send(200,solid_png(),{"Content-Type":"image/png"});return
+        if lab_mode and self.path!="/media/navigation.html":
+            log({**row,"kind":"unexpected-lab-network","status":404});self.send(404,b"media lab must be local");return
         if browser_mode and self.path in ("/media/browser-player.html","/media/navigation.html"):
             name="Controlled native media host pilot" if self.path.endswith("browser-player.html") else "Navigation disposal fixture"
             if page_mode and self.path.endswith("browser-player.html"):

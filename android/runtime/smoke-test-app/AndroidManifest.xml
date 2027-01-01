@@ -30,4 +30,7 @@
     <instrumentation
         android:name="com.aurora.runtime.smoketest.PortablePageLoaderMediaInstrumentation"
         android:targetPackage="dev.aurora.browser" />
+    <instrumentation
+        android:name="com.aurora.runtime.smoketest.BundledMediaLabInstrumentation"
+        android:targetPackage="dev.aurora.browser" />
 </manifest>

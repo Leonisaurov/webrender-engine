@@ -896,7 +896,7 @@ public final class DisplayList {
         if ((nested == null) == (imageId == null)) {
             throw new JSONException("Image command must contain either offscreen commands or a native image ID");
         }
-        if (imageId != null && !imageId.matches("[0-9a-f]{64}")) {
+        if (imageId != null && !imageId.matches("(?:[0-9a-f]{64}|aurora-media-lab:[0-9a-f]{60})")) {
             throw new JSONException("Native image ID is invalid");
         }
         DisplayList image = nested == null ? null : parseArray(nested, depth + 1, budget);
