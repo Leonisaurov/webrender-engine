@@ -83,6 +83,8 @@ struct AuroraRuntime {
     unsigned int text_measure_calls;
     int text_profile_enabled;
     int64_t text_profile[6]; /* calls,total ns,Java calls,Java ns,request bytes,response bytes */
+    int eval_profile_bucket;
+    int64_t eval_profile[8][4]; /* count,total ns,preparation ns,preparation collections */
     unsigned int canvas_read_calls;
     pthread_t owner_thread;
     int64_t deadline_ns;
@@ -1718,6 +1720,7 @@ static void prepare_runtime_evaluation(AuroraRuntime *state) {
          malloc_size > state->last_gc_malloc_size + one_mebibyte ||
          unaccounted > state->last_gc_unaccounted_bytes + one_mebibyte);
     if (malloc_size >= threshold || unaccounted_pressure) {
+        if(state->text_profile_enabled&&state->eval_profile_bucket>=0)state->eval_profile[state->eval_profile_bucket][3]++;
         JS_RunGC(runtime);
         purge_released_heap_pages(state);
         JS_ComputeMemoryUsage(runtime, &usage);
@@ -1781,6 +1784,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeSetTextProfile(JNIEnv *env,jc
     if(state==NULL)return;
     state->text_profile_enabled=enabled?1:0;
     memset(state->text_profile,0,sizeof(state->text_profile));
+    state->eval_profile_bucket=-1;
+    memset(state->eval_profile,0,sizeof(state->eval_profile));
 }
 
 JNIEXPORT jlongArray JNICALL
@@ -1792,6 +1797,18 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeReadTextProfile(JNIEnv *env,j
     for(int i=0;i<6;i++)values[i]=(jlong)state->text_profile[i];
     jlongArray array=(*env)->NewLongArray(env,6);
     if(array!=NULL)(*env)->SetLongArrayRegion(env,array,0,6,values);
+    return array;
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeReadHostEvalProfile(JNIEnv *env,jclass type,jlong handle){
+    (void)type;
+    AuroraRuntime *state=runtime_for_owner_thread(env,handle);
+    if(state==NULL)return NULL;
+    jlong values[32];
+    for(int i=0;i<8;i++)for(int j=0;j<4;j++)values[i*4+j]=(jlong)state->eval_profile[i][j];
+    jlongArray array=(*env)->NewLongArray(env,32);
+    if(array!=NULL)(*env)->SetLongArrayRegion(env,array,0,32,values);
     return array;
 }
 
@@ -2085,8 +2102,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     return (jlong)(intptr_t)state;
 }
 
-JNIEXPORT jstring JNICALL
-Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass type, jlong handle,
+static jstring native_evaluate_impl(JNIEnv *env, jclass type, jlong handle,
                                                              jstring source, jstring filename,
                                                              jlong time_budget_ms,
                                                              jboolean await_promise) {
@@ -2121,7 +2137,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
 
     int64_t budget = time_budget_ms <= 0 ? 50 : (int64_t)time_budget_ms;
     if (budget > 60000) budget = 60000;
+    int64_t prep_start=state->text_profile_enabled?monotonic_now_ns():0;
     prepare_runtime_evaluation(state);
+    if(state->text_profile_enabled&&state->eval_profile_bucket>=0)state->eval_profile[state->eval_profile_bucket][2]+=monotonic_now_ns()-prep_start;
     state->deadline_ns = monotonic_now_ns() + (budget * 1000000LL);
     state->interrupt_enabled = 1;
     state->current_env = env;
@@ -2226,6 +2244,34 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
         throw_java(env, "java/lang/OutOfMemoryError", "Unable to convert QuickJS result");
     }
     return output;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env,jclass type,jlong handle,
+    jstring source,jstring filename,jlong time_budget_ms,jboolean await_promise){
+    AuroraRuntime *state=runtime_for_owner_thread(env,handle);
+    if(state==NULL)return NULL;
+    if(!state->text_profile_enabled)return native_evaluate_impl(env,type,handle,source,filename,time_budget_ms,await_promise);
+    const char *name=filename?(*env)->GetStringUTFChars(env,filename,NULL):NULL;
+    if(filename&&name==NULL)return NULL;
+    int index=7;
+    if(name){
+        if(!strcmp(name,"load.html.js"))index=0;
+        else if(!strcmp(name,"android-scroll.js"))index=1;
+        else if(!strcmp(name,"android-animation-frame.js"))index=2;
+        else if(!strcmp(name,"android-page-timer.js"))index=3;
+        else if(!strcmp(name,"android-consume-navigation.js"))index=4;
+        else if(!strcmp(name,"android-comparison-get-scroll.js"))index=5;
+        else if(!strcmp(name,"android-text-input-state.js"))index=6;
+        (*env)->ReleaseStringUTFChars(env,filename,name);
+    }
+    state->eval_profile_bucket=index;
+    int64_t start=monotonic_now_ns();
+    jstring result=native_evaluate_impl(env,type,handle,source,filename,time_budget_ms,await_promise);
+    state->eval_profile[index][0]++;
+    state->eval_profile[index][1]+=monotonic_now_ns()-start;
+    state->eval_profile_bucket=-1;
+    return result;
 }
 
 JNIEXPORT void JNICALL
