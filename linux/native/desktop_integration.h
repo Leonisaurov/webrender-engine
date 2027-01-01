@@ -57,7 +57,7 @@ static char*desktop_entry(const char*root){
     GKeyFile*k=g_key_file_new();g_key_file_set_string(k,"Desktop Entry","Type","Application");g_key_file_set_string(k,"Desktop Entry","Name","Aurora");
     g_key_file_set_string(k,"Desktop Entry","GenericName","Web Browser");g_key_file_set_string(k,"Desktop Entry","Comment","Aurora native browser");
     g_key_file_set_string(k,"Desktop Entry","Exec",exec->str);g_key_file_set_string(k,"Desktop Entry","Icon",DESKTOP_ID);
-    g_key_file_set_boolean(k,"Desktop Entry","Terminal",FALSE);g_key_file_set_boolean(k,"Desktop Entry","StartupNotify",FALSE);
+    g_key_file_set_boolean(k,"Desktop Entry","Terminal",FALSE);g_key_file_set_boolean(k,"Desktop Entry","StartupNotify",FALSE);g_key_file_set_string(k,"Desktop Entry","StartupWMClass",DESKTOP_ID);
     const char*categories[]={"Network","WebBrowser"};g_key_file_set_string_list(k,"Desktop Entry","Categories",categories,2);
     char*data=g_key_file_to_data(k,NULL,NULL);g_key_file_unref(k);g_string_free(exec,TRUE);return data;
 }

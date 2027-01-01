@@ -33,7 +33,7 @@ jobs:
           done
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool weston openssl imagemagick
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool weston openssl imagemagick desktop-file-utils gtk-update-icon-cache
           bun install --frozen-lockfile
           npm run typecheck
           node tests/linux-native-svg-path-lexing.mjs | tee /tmp/aurora-svg-candidate.log
@@ -85,6 +85,20 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/aurora-browser-update-test" "$out/aurora-browser-update-test-next" "$out/aurora-engine.js" "$out/managed-tests" "$GITHUB_SHA" | tee "$out/managed-results.log"
           test -s "$out/managed-tests/managed-results.json"
+      - name: Build authentic L6 source and qualify real cross-revision desktop upgrade
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/aurora-linux"
+          old=e71659ef60fbc67dba1a34b02854c5310336083a
+          if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
+          oldtree="$RUNNER_TEMP/aurora-l6-source"
+          git worktree add --detach "$oldtree" "$old"
+          test "$(git -C "$oldtree" rev-parse HEAD)" = "$old"
+          ln -s "$PWD/node_modules" "$oldtree/node_modules"
+          AURORA_LINUX_OUT="$out/l6-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/l6-reference/aurora-browser-update-test" --version | grep "versionCode=6.*source=$old"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-desktop-upgrade.py "$out/l6-reference/aurora-browser-update-test" "$out/l6-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/desktop-tests" "$old" "$GITHUB_SHA" | tee "$out/desktop-results.log"
+          test -s "$out/desktop-tests/managed-results.json"
       - name: Qualify real X11 browser input and network
         run: |
           set -euxo pipefail
@@ -286,6 +300,9 @@ jobs:
             artifacts/aurora-linux/managed-tests/*.png
             artifacts/aurora-linux/managed-tests/browser.log
             artifacts/aurora-linux/managed-tests/managed-results.json
+            artifacts/aurora-linux/desktop-tests/*.png
+            artifacts/aurora-linux/desktop-tests/browser.log
+            artifacts/aurora-linux/desktop-tests/managed-results.json
             artifacts/aurora-linux/arc-baseline/*.png
             artifacts/aurora-linux/arc-baseline/*.json
             artifacts/aurora-linux/arc-baseline/*.log
