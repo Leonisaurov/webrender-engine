@@ -492,14 +492,23 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         long[] row=TEXT_PROFILE.get();
         if(row==null)return "{}";
         long[] bridge=nativeReadTextProfile(handle);
+        long[] eval=nativeReadHostEvalProfile(handle);
+        if(eval==null||eval.length!=32)throw new IllegalStateException("host evaluation profile unavailable");
         if(bridge==null||bridge.length!=6)throw new IllegalStateException("text bridge profile unavailable");
         synchronized(NativeQuickJsRuntime.class){
-            return new JSONObject().put("textJavaCalls",row[0]).put("textJavaCacheHits",row[1])
+            JSONObject result=new JSONObject().put("textJavaCalls",row[0]).put("textJavaCacheHits",row[1])
                 .put("textJavaPaintMeasurements",row[2]).put("textJavaFailures",row[3])
                 .put("textJavaMeasureNs",row[4]).put("textJavaEvictions",row[5])
                 .put("textJavaCacheEntries",TEXT_METRICS_CACHE.size()).put("textJavaCacheChars",textMetricsCacheChars)
                 .put("textJniCalls",bridge[0]).put("textJniTotalNs",bridge[1]).put("textJniJavaCalls",bridge[2])
-                .put("textJniJavaNs",bridge[3]).put("textJniRequestBytes",bridge[4]).put("textJniResponseBytes",bridge[5]).toString();
+                .put("textJniJavaNs",bridge[3]).put("textJniRequestBytes",bridge[4]).put("textJniResponseBytes",bridge[5]);
+            String[] buckets={"Load","Scroll","Frame","Timer","Navigation","RootScroll","TextInput","Other"};
+            for(int i=0;i<buckets.length;i++){
+                String prefix="hostEval"+buckets[i];
+                result.put(prefix+"Calls",eval[i*4]).put(prefix+"TotalNs",eval[i*4+1])
+                    .put(prefix+"PrepareNs",eval[i*4+2]).put(prefix+"Gc",eval[i*4+3]);
+            }
+            return result.toString();
         }
     }
     private static synchronized String measureTextMetrics(String requestJson) {
@@ -1852,5 +1861,6 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static native String nativeMemoryUsage(long handle);
     private static native void nativeSetTextProfile(long handle,boolean enabled);
     private static native long[] nativeReadTextProfile(long handle);
+    private static native long[] nativeReadHostEvalProfile(long handle);
     private static native void nativeDestroy(long handle);
 }
