@@ -14,7 +14,7 @@
   },
   "changes": {
     "executableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
-    "documentaryHead": "pending documentation checkpoint",
+    "documentaryHead": "1ae6973486c748201abff397c328b65e1b158fd6",
     "qualificationBuildRoute": {
       "control": "AURORA_JS1D_QUALIFICATION_BUILD=1 plus AURORA_JS1D_QUALIFICATION_ROUTE=legacy|shared",
       "productionDefault": "shared",
@@ -237,7 +237,35 @@
           "artifact": "18428565097",
           "rootCause": "collector expected stdout marker instead of Android INSTRUMENTATION_STATUS bundle"
         }
-      ]
+      ],
+      "latestCollectorArtifact": {
+        "workflowRun": "53208780053",
+        "job": "164772528546",
+        "artifact": "18430305196",
+        "artifactSha256": "6f18a28adb1d19a4fee1ed13998910b9d49de3bec0931261230df9edc549ab6a",
+        "integrationCheckout": "ed542fb981d17e512c6d088a577ab2f6651f7839",
+        "integrationRuntimePathsMatchExecutableCandidate": true,
+        "sourceCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
+        "routeOrder": [
+          "shared",
+          "legacy",
+          "legacy",
+          "shared"
+        ],
+        "instrumentedSamplesPerRoute": 42,
+        "uninstrumentedSamplesPerRoute": 42,
+        "totalWarmSamples": 168,
+        "warmupsPerBlock": 3,
+        "measuredBatchesPerBlock": 21,
+        "operationsPerBatch": 81,
+        "pairCollector": "passed",
+        "artifactCompleteForPairedMeasurements": true,
+        "aggregateInstrumentation": "failed after pair collection: multiTouch AURORA_MULTI_TOUCH_PENDING; remaining observer, webFont, visibility, render-completion and pair markers passed",
+        "workloadFinalState": "hit js1d-bench",
+        "finalStateSha256": "0b203d15e121b5082a707bd020304ec534247a553e5ddbf2a5d0c5aba6a0e25f",
+        "qualificationComplete": false,
+        "ownershipCaveat": "post-disposal guest ownership map unavailable after QuickJS context destruction; host disposal and scheduler zero counts are measured, not substituted for guest ownership"
+      }
     },
     "productionWasm": {
       "level": "not-qualified",
@@ -276,7 +304,7 @@
     "missing": [
       "post-disposal guest ownership map (context destroyed before diagnostics; host closed and zero scheduler registrations measured instead)",
       "production WASM resource instrumentation and paired execution",
-      "applicable final exact-candidate cumulative qualification gates and coordinator disposition"
+      "clean latest Android aggregate rerun after the multi-touch failure"
     ],
     "implemented": [
       "guest execution and monotonic host wall time",
@@ -338,6 +366,58 @@
         "result": "507 passed / 29 failed across 536 variants; 0 timeouts / omissions",
         "artifact": "18427917986",
         "checkout": "8f4a58ce3c843373dcc3d9647051d6b716beb79f"
+      },
+      {
+        "run": "53208780053",
+        "workflow": "Android native runtime smoke",
+        "job": "164772528546",
+        "result": "paired collector passed and emitted complete four-block resource artifact; aggregate job failed on multiTouch AURORA_MULTI_TOUCH_PENDING",
+        "artifact": "18430305196",
+        "integrationCheckout": "ed542fb981d17e512c6d088a577ab2f6651f7839"
+      },
+      {
+        "run": "53208780006",
+        "workflow": "JS-1D shared bindings and portable ABI",
+        "result": "passed"
+      },
+      {
+        "run": "53208780008",
+        "workflow": "JS-1C script isolation and runtime failures",
+        "result": "passed"
+      },
+      {
+        "run": "53208779961",
+        "workflow": "JS fidelity inventory validation",
+        "result": "passed"
+      },
+      {
+        "run": "53208779944",
+        "workflow": "Aurora Graphics Phase X-A/X-B/X-C/X-D",
+        "result": "passed"
+      },
+      {
+        "run": "53208779943",
+        "workflow": "Aurora Media Phase XI",
+        "result": "passed"
+      },
+      {
+        "run": "53208780022",
+        "workflow": "Aurora integration core qualification",
+        "result": "passed; 31/31 distinct jobs and npm 152/152"
+      },
+      {
+        "run": "53208779915",
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "result": "507 passed / 29 failed across 536 variants; 0 timeouts / omissions",
+        "artifact": "18429268119",
+        "checkout": "ed542fb981d17e512c6d088a577ab2f6651f7839"
+      },
+      {
+        "run": "53208775790",
+        "workflow": "WPT-derived Web API differential",
+        "result": "expected Aurora conformance failures retained: 35 selected / 34 measured / 119 assertions, 101 pass / 18 fail / 1 unsupported; 0 execution failures / omissions / timeouts",
+        "artifact": "18429660586",
+        "checkout": "ed542fb981d17e512c6d088a577ab2f6651f7839"
       }
     ],
     "historicalAcceptedAndroidCorrectnessRuns": [
@@ -366,18 +446,37 @@
       "executionFailures": 0,
       "omissions": 0,
       "timeouts": 0,
-      "exactCandidateRerun": "outstanding"
+      "exactCandidateRerun": {
+        "run": "53208775790",
+        "artifact": "18429660586",
+        "selectedCases": 35,
+        "executedCases": 35,
+        "measuredCases": 34,
+        "measuredAssertions": 119,
+        "passed": 101,
+        "failed": 18,
+        "unsupportedPrerequisites": 1,
+        "executionFailures": 0,
+        "omissions": 0,
+        "timeouts": 0,
+        "verdict": "preserved expected Aurora conformance failures"
+      }
     },
     "coreLuaPreviouslyIncomplete": [
       "53058232212",
       "53058239280"
     ],
     "latestAndroidAggregate": {
-      "run": "53205840814",
-      "status": "passed",
-      "webFont": "passed; historical timer-budget failure run 53087739715 is preserved",
+      "run": "53208780053",
+      "job": "164772528546",
+      "status": "failed-after-paired-benchmark-completed",
+      "pairCollector": "passed; 4/4 blocks, 42 instrumented and 42 uninstrumented samples per route",
+      "failure": "Android second contact did not reach Aurora pointer and touch lists: AURORA_MULTI_TOUCH_PENDING",
+      "webFont": "passed in this run",
       "intersectionObserver": "passed",
-      "nativePilotAndLifecycle": "passed"
+      "visibility": "passed",
+      "renderCompletion": "passed",
+      "pairedNative": "passed"
     },
     "historicalPssFailure": {
       "run": "53199418804",
@@ -393,7 +492,14 @@
       "distinctJobs": 31,
       "npm": "152/152",
       "originalFailure": "css-grid-vertical-writing failed before suite execution because Chromium did not expose DevTools within 20 seconds"
+    },
+    "latestAndroidAggregatePreviouslyPassed": {
+      "run": "53205840814",
+      "job": "164763252447",
+      "status": "passed",
+      "artifact": "18428925648",
+      "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "The native paired artifact exists and exact-candidate Android, Core/Lua (31/31 after targeted retry), npm 152/152, JS-1D, JS-1C, inventory, Graphics, Media, and Test262 all have evidence. Remaining: post-disposal guest ownership maps are inaccessible after context destruction and need coordinator disposition; frozen WPT exact-candidate differential and production WASM resource qualification remain outstanding."
+  "smallestRemainingBlocker": "The latest 1ae documentation successor produced a complete paired Android resource artifact, but its aggregate job failed the independent multi-touch assertion; an exact job retry is in progress. Production WASM resource instrumentation and paired execution remain outstanding. Post-disposal guest ownership is technically unavailable after context destruction and needs coordinator disposition. The prior executable candidate d49916a77fc5d5df8939180f0e39a7c55dc14632 has a passing exact-candidate Android aggregate run."
 }
