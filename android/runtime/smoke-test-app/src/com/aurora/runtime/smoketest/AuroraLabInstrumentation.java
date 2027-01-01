@@ -650,6 +650,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    private org.json.JSONObject nativeDisplayedCommands(View surface)throws Exception{
+        final org.json.JSONObject result=new org.json.JSONObject();
+        onMainBounded(()->{
+            try{
+                Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);
+                org.json.JSONObject counts=new org.json.JSONObject();int total=0;
+                if(list!=null)for(Object command:(Iterable<?>)list.getClass().getMethod("commands").invoke(list)){
+                    String op=String.valueOf(command.getClass().getField("operation").get(command));
+                    counts.put(op,counts.optInt(op)+1);total++;
+                }
+                result.put("total",total);result.put("counts",counts);
+            }catch(Exception error){throw new RuntimeException(error);}
+        });
+        return result;
+    }
     private org.json.JSONObject modernSnapshot(Activity owner)throws Exception{
         Object loader=reflectedField(owner,"pageLoader");
         java.util.concurrent.Executor worker=(java.util.concurrent.Executor)reflectedField(loader,"runtimeThread");
@@ -688,13 +703,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface,"Local HTML fixture",15);
             navigateNative(owner,fixture.url("/diagnostic-canary"),"Diagnostic fixture");
             org.json.JSONObject canary=modernSnapshot(owner);
-            require(canary.optBoolean("available")&&canary.optJSONObject("counts").optInt("input")==1&&canary.optInt("commandCount")>0,"Real bounded DOM/draw diagnostic");
+            canary.put("nativeDisplayed",nativeDisplayedCommands(surface));
+            writeModernDiagnostic("modern-diagnostic-canary",canary);
+            phase("MODERN_CANARY_SUMMARY available="+canary.optBoolean("available")+" counts="+canary.optJSONObject("counts")+" recorder="+canary.optInt("commandCount")+" native="+canary.optJSONObject("nativeDisplayed"));
+            require(canary.optBoolean("available")&&canary.optJSONObject("counts").optInt("input")==1&&canary.optJSONObject("nativeDisplayed").optInt("total")>0,"Real bounded DOM/draw diagnostic");
             org.json.JSONArray resources=canary.getJSONArray("resources");boolean sawDocument=false;
             for(int i=0;i<resources.length();i++){org.json.JSONObject res=resources.getJSONObject(i);if("document".equals(res.optString("destination"))&&res.optInt("status")==200&&res.optInt("bytes")>0&&"text/html".equals(res.optString("mime")))sawDocument=true;}
             require(sawDocument,"Real native response status/MIME/bytes");
             require(canary.getJSONObject("scriptKinds").optInt("classicInline")==1,"Actual script admission recorded");
             require(canary.getJSONObject("errorCategories").length()>0,"Actual known controlled script error category");
-            writeModernDiagnostic("modern-diagnostic-canary",canary);
             phase("AURORA_NATIVE_MODERN_DIAGNOSTIC_CANARY_OK");
             // One ordinary public homepage visit, no query, no retry, no UA or proxy changes.
             submitNativeAddress(owner,"https://duckduckgo.com/");
@@ -715,9 +732,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             // Do not serialize any status text from arbitrary site content.
             report.put("drawnTextLength",surfaceText(surface).length());
             if(rendered){
-                report.put("initial",modernSnapshot(owner));
+                report.put("initial",modernSnapshot(owner));report.put("initialNativeDisplayed",nativeDisplayedCommands(surface));
                 SystemClock.sleep(2500);
-                report.put("settled",modernSnapshot(owner));
+                report.put("settled",modernSnapshot(owner));report.put("settledNativeDisplayed",nativeDisplayedCommands(surface));
             }
             writeModernDiagnostic("modern-diagnostic-page",report);
             checkDarkAppearance(owner,null,"modern-diagnostic-page");

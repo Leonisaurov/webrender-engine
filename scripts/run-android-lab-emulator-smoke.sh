@@ -40,6 +40,11 @@ cleanup() {
       else rm -f "$target"; fi
     done
   fi
+  if [[ "$suite" == modern-diagnostic ]]; then
+    for name in modern-diagnostic-canary modern-diagnostic-page; do
+      timeout 10s adb pull "/data/local/tmp/aurora-$name.json" "$output_dir/$name.json" >/dev/null 2>&1 || true
+    done
+  fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \
