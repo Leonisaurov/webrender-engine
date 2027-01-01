@@ -28,9 +28,12 @@ import type { LuaValue } from './vendor/seis-tonos/luaValues';
 import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGET, type ClientRect, type GeometryBudget } from '../layout/client-rects';
 type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
+import { LuaCanvas2DContext, type LuaCanvas2DState } from './canvas2d';
+import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 
 export interface LuaBindingContext {
   engine: any;
+  canvas2d: LuaCanvas2DState;
   geometryBudget: GeometryBudget;
   windowFacade: LuaWindowFacade;
   hostToLua(value: unknown): LuaValue;
@@ -374,7 +377,8 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
   if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
-  if (value instanceof Element) return findInterface('Element');
+  if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':'Element');
+  if (value instanceof LuaCanvas2DContext) return findInterface('CanvasRenderingContext2D');
   if (value instanceof ClassList) return findInterface('DOMTokenList');
   if (value instanceof InlineStyleDeclaration) return findInterface('CSSStyleDeclaration');
   if (value instanceof StorageArea) return findInterface('Storage');
@@ -438,7 +442,20 @@ function checkElementValidity(target: Element, context: LuaBindingContext): bool
   return valid;
 }
 
+function requireCanvasContext(target:unknown): LuaCanvas2DContext {
+  if (!(target instanceof LuaCanvas2DContext)) throw new Error('expected CanvasRenderingContext2D userdata');
+  return target;
+}
+
 export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown[], context: LuaBindingContext) => unknown> = {
+  'HTMLCanvasElement.width': (target,args,context)=>context.canvas2d.dimension(target,'width',args),
+  'HTMLCanvasElement.height': (target,args,context)=>context.canvas2d.dimension(target,'height',args),
+  'HTMLCanvasElement.getContext': (target,args,context)=>context.canvas2d.getContext(target,args),
+  'CanvasRenderingContext2D.canvas': target=>requireCanvasContext(target).canvas,
+  ...Object.fromEntries(Object.keys(CANVAS_PROPS).map(name=>['CanvasRenderingContext2D.'+name,
+    (target:unknown,args:unknown[]) => requireCanvasContext(target).property(name,args)])),
+  ...Object.fromEntries(Object.keys(CANVAS_METHODS).map(name=>['CanvasRenderingContext2D.'+name,
+    (target:unknown,args:unknown[]) => requireCanvasContext(target).draw(name,args)])),
   'EventTarget.addEventListener': (target, args, context) => {
     context.addEventListener(target, String(args[0] ?? ''), (args[1] ?? null) as LuaValue | null, args[2]);
   },
@@ -780,20 +797,31 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     args[0] == null ? null : String(args[0]), String(args[1] ?? ''),
   ),
   'Element.getAttributeNames': (target) => target.getAttributeNames(),
-  'Element.setAttribute': (target, args) => target.setAttribute(String(args[0] ?? ''), String(args[1] ?? '')),
-  'Element.setAttributeNS': (target, args) => target.setAttributeNS(
-    args[0] == null ? null : String(args[0]), String(args[1] ?? ''), String(args[2] ?? ''),
-  ),
+  'Element.setAttribute': (target, args, context) => {
+    const name=String(args[0] ?? '');
+    target.setAttribute(name,String(args[1] ?? '')); context.canvas2d.attributeChanged(target,name);
+  },
+  'Element.setAttributeNS': (target, args, context) => {
+    const ns=args[0]==null?null:String(args[0]),name=String(args[1]??'');
+    target.setAttributeNS(ns,name,String(args[2]??'')); if(ns===null)context.canvas2d.attributeChanged(target,name);
+  },
   'Element.hasAttribute': (target, args) => target.hasAttribute(String(args[0] ?? '')),
   'Element.hasAttributeNS': (target, args) => target.hasAttributeNS(
     args[0] == null ? null : String(args[0]), String(args[1] ?? ''),
   ),
-  'Element.removeAttribute': (target, args) => target.removeAttribute(String(args[0] ?? '')),
-  'Element.removeAttributeNS': (target, args) => target.removeAttributeNS(
-    args[0] == null ? null : String(args[0]), String(args[1] ?? ''),
-  ),
-  'Element.toggleAttribute': (target, args) => args[1] !== undefined
-    ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
+  'Element.removeAttribute': (target, args, context) => {
+    const name=String(args[0] ?? ''); const present=target.hasAttribute(name);
+    target.removeAttribute(name); if(present) context.canvas2d.attributeChanged(target,name);
+  },
+  'Element.removeAttributeNS': (target, args, context) => {
+    const ns=args[0]==null?null:String(args[0]),name=String(args[1]??''),present=target.hasAttributeNS(ns,name);
+    target.removeAttributeNS(ns,name); if(ns===null&&present)context.canvas2d.attributeChanged(target,name);
+  },
+  'Element.toggleAttribute': (target, args, context) => {
+    const name=String(args[0] ?? ''), before=target.hasAttribute(name);
+    const present=args[1] !== undefined ? target.toggleAttribute(name,!!args[1]) : target.toggleAttribute(name);
+    if(before!==present) context.canvas2d.attributeChanged(target,name); return present;
+  },
   'Element.remove': (target) => target.remove(),
   'Element.show': (target) => target.show(),
   'Element.showModal': (target, _args, context) => context.engine.showModal(target),

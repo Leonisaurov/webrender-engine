@@ -2,7 +2,8 @@ import type { EngineScriptRuntime, RenderEngine } from '../../src/engine/engine'
 import type { NetworkResponse } from '../../src/engine/network';
 import { EngineEvent, dispatchEvent } from '../../src/engine/events/events';
 import type { SchedulerBackend } from '../../src/engine/scheduler';
-import { CanvasPath2D, CanvasRecorder, encodeCanvasPixelBytes } from './canvas-recorder';
+import { CanvasPath2D, encodeCanvasPixelBytes } from './canvas-recorder';
+import { acquireAndroidPageCanvasRegistry, type AndroidCanvasRegistry } from './page-canvas-registry';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import {
   IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue,
@@ -111,7 +112,6 @@ const MAX_HTML_PARSE_CHUNK_CHARS = 4 * 1024;
 const MAX_PARSED_HTML_NODES = 4_096;
 const MAX_HTML_PARSE_TRANSFERS = 2;
 const MAX_NODES = 8_192;
-const MAX_PAGE_CANVASES = 8;
 const MAX_PAGE_PATH2D_OBJECTS = 128;
 const MAX_PAGE_PATH2D_SEGMENTS = 16_384;
 const MAX_QUERY_RESULTS = 2_048;
@@ -1165,7 +1165,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly cssObjects = new Map<number, { kind: string; value: any; sheet: any; parentRule: any | null }>();
   private readonly cssObjectIds = new WeakMap<object, number>();
   private readonly fontBridge?: AndroidFontBridge;
-  private readonly pageCanvases = new Set<CanvasRecorder>();
+  private canvasLease?: {registry:AndroidCanvasRegistry;release():void};
   private readonly eventsById = new Map<number, EngineEvent>();
   private readonly queuedGuestCalls: Array<{ source: string; filename: string; releaseEvent?: number; module: boolean }> = [];
   private nextListenerId = 1;
@@ -1353,8 +1353,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.mutationObservers.clear();
     for (const replacement of this.cssReplacements.values()) replacement.controller.abort();
     this.cssReplacements.clear();
-    for (const recorder of this.pageCanvases) recorder.onChange = null;
-    this.pageCanvases.clear();
+    this.canvasLease?.release(); this.canvasLease=undefined;
     this.canvasGradients.clear();
     this.canvasPatterns.clear();
     this.canvasPaths.clear();
@@ -2474,7 +2473,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       const numeric = Number(value);
       if (!Number.isFinite(numeric) || numeric < 0 || numeric > 16_384) throw new RangeError('Android canvas dimensions must be between 0 and 16384 pixels');
       node.setAttribute(key, String(Math.floor(numeric)));
-      if (node._androidCanvasRecorder instanceof CanvasRecorder) node._androidCanvasRecorder.canvas[key] = Math.floor(numeric);
+      this.pageCanvasRegistry().attributeChanged(node,key);
       return true;
     }
     if (key === 'src' || key === 'href' || key === 'alt' || key === 'title' || key === 'target' || key === 'rel') {
@@ -2864,12 +2863,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       }
     }
     if (node.tagName === 'canvas' && ['setAttribute', 'removeAttribute', 'setAttributeNS', 'removeAttributeNS'].includes(String(method))) {
-      const name = String(args[method === 'setAttributeNS' ? 1 : 0] ?? '').toLowerCase();
-      if (name === 'width' || name === 'height') {
-        if (node._androidCanvasRecorder instanceof CanvasRecorder) {
-          node._androidCanvasRecorder.canvas[name] = this.canvasDimension(node, name);
-        }
-      }
+      const namespaced=method==='setAttributeNS'||method==='removeAttributeNS';
+      const name=String(args[namespaced?1:0]??'').toLowerCase();
+      if((!namespaced||args[0]==null||args[0]==='')&&(name==='width'||name==='height'))this.pageCanvasRegistry().attributeChanged(node,name);
     }
     if (node.tagName === 'img' && ['setAttribute', 'removeAttribute', 'setAttributeNS', 'removeAttributeNS'].includes(String(method))) {
       const name = String(args[method === 'setAttributeNS' || method === 'removeAttributeNS' ? 1 : 0] ?? '').toLowerCase();
@@ -3032,24 +3028,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     return true;
   }
 
-  private ensureCanvasRecorder(node: any): CanvasRecorder {
-    if (node.tagName !== 'canvas') throw new Error('Canvas context requires an HTML canvas element');
-    if (node._androidCanvasRecorder instanceof CanvasRecorder) return node._androidCanvasRecorder;
-    if (this.pageCanvases.size >= MAX_PAGE_CANVASES) throw new Error(`Android pages are limited to ${MAX_PAGE_CANVASES} canvas contexts`);
-    const recorder = new CanvasRecorder(this.canvasDimension(node, 'width'), this.canvasDimension(node, 'height'), this.nativePixelReadback);
-    recorder.onChange = () => this.engine.invalidate('paint');
-    node._androidCanvasRecorder = recorder;
-    this.pageCanvases.add(recorder);
-    return recorder;
+  private pageCanvasRegistry():AndroidCanvasRegistry {
+    return (this.canvasLease ??= acquireAndroidPageCanvasRegistry(this.engine,this.engine.document!,this.nativePixelReadback)).registry;
   }
 
-  private canvasDimension(node: any, name: 'width' | 'height'): number {
-    if (node._androidCanvasRecorder instanceof CanvasRecorder) return Number(node._androidCanvasRecorder.canvas[name]);
-    const fallback = name === 'width' ? 300 : 150;
-    const raw = node.getAttribute(name);
-    const parsed = raw === null ? fallback : Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.min(16_384, parsed) : fallback;
-  }
+  private ensureCanvasRecorder(node:any) { return this.pageCanvasRegistry().ensure(node); }
+
+  private canvasDimension(node:any,name:'width'|'height'):number { return this.pageCanvasRegistry().dimension(node,name); }
 
   private canvasContextFor(id: unknown): any {
     const node = this.node(id);
@@ -3062,12 +3047,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (!Number.isSafeInteger(id)) throw new Error('Invalid Android Canvas release reference');
     const node = this.node(id);
     if (node.tagName !== 'canvas') throw new TypeError('Android Canvas release requires a canvas');
-    const recorder = node._androidCanvasRecorder;
-    if (recorder instanceof CanvasRecorder) {
-      recorder.onChange = null;
-      node._androidCanvasRecorder = null;
-      this.pageCanvases.delete(recorder);
-    }
+    this.pageCanvasRegistry().releaseCanvas(node);
     this.nodeById.delete(id);
     return true;
   }

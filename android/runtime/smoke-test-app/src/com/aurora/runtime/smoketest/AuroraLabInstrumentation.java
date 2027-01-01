@@ -278,6 +278,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface, "LUA_RESTORED", 20);
             phase("custom-storage-ok");
             result.putString("lua", "AURORA_ANDROID_LAB_LUA_OK native touch, DOM, timer, storage reload, JavaScript disabled");
+            if(!comparisonOnly){
+                verifyLuaCanvas(labActivity,surface,html,css,lua,execute);
+                result.putString("luaCanvas","AURORA_ANDROID_NATIVE_LUA_CANVAS_OK actual pixels, pointer, shared JS readback, resize, reload");
+            }
             phase("diagnostic-dialog-test");
             Button editAgain=view(lab,"Show editor",Button.class);
             require(editAgain!=null,"Cannot reopen native editor for diagnostic probe");
@@ -460,6 +464,102 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     /** Standalone real native game startup and interaction on a fresh AVD. */
+
+    private void verifyLuaCanvas(Activity lab,View surface,EditText html,EditText css,EditText lua,Button execute)throws Exception {
+        Button editor=view(lab,"Show editor",Button.class);
+        require(editor!=null,"Canvas fixture native editor");
+        onMainBounded(editor::performClick);
+        String script="local c=document:getElementById('scene');local ready=document:getElementById('state');assert(c.width==96 and c.height==64);assert(c:getContext('webgl')==nil);local g=c:getContext('2d');assert(g==c:getContext('2d') and g.canvas==c);assert(not pcall(function() c.width=999999 end));assert(c.width==96);assert(not pcall(function()g:fillRect(1,2,3)end));assert(not pcall(function()g.fillStyle=7 end));assert(not pcall(function()g:drawImage(c,0,0)end));g.fillStyle='#ff0000';g:fillRect(0,0,96,64);g:save();g:translate(12,12);g.fillStyle='#00ff00';g:beginPath();g:rect(0,0,12,12);g:fill();g:restore();assert(g.fillStyle=='#ff0000');g:beginPath();g:arc(30,28,4,0,6.283185307179586,false);g.fillStyle='#ff00ff';g:fill();c:addEventListener('click',function()g.fillStyle='#0000ff';g:fillRect(40,10,12,12);ready.textContent='CANVAS_CLICK' end);document:getElementById('resize'):addEventListener('click',function()c.width=96;assert(g==c:getContext('2d') and g.fillStyle=='#000000');ready.textContent='CANVAS_RESIZED' end);ready.textContent='CANVAS_READY'";
+        onMainBounded(()->{
+            html.setText("<canvas id='scene' width='96' height='64'></canvas><button id='resize'>Resize</button><p id='state'>PENDING</p>");
+            css.setText("html,body{margin:0;padding:0;background:#ffffff;color:#111}canvas{position:absolute;left:0;top:0;width:96px;height:64px}button{position:absolute;left:0;top:66px;width:96px;height:36px}#state{position:absolute;top:110px;left:0;margin:0}");
+            lua.setText(script);execute.performClick();
+        });
+        waitForSurface(surface,"CANVAS_READY",25);
+        Button full=view(lab,"Expand preview",Button.class);
+        onMainBounded(full::performClick);
+        waitForUi("Native canvas full viewport ready",()->surface.getWidth()>100&&surface.getHeight()>160);
+        awaitCanvasPixel(surface,4,4,0xff0000);awaitCanvasPixel(surface,18,18,0x00ff00);awaitCanvasPixel(surface,30,28,0xff00ff);
+        phase("AURORA_ANDROID_LUA_CANVAS_PIXELS_OK");
+        tapCanvasPoint(surface,45,15);
+        waitForSurface(surface,"CANVAS_CLICK",15);
+        awaitCanvasPixel(surface,45,15,0x0000ff);
+        phase("AURORA_ANDROID_LUA_CANVAS_POINTER_OK");
+        tapView(view(lab,"Open Aurora DevTools",Button.class));
+        View panel=waitDevTools(lab);
+        tapView(view(lab,"DevTools Console",Button.class));
+        waitForUi("Shared Canvas console editor ready",()->{EditText v=view(lab,"Console command",EditText.class);return v!=null&&v.isShown()&&v.getWidth()>0;});
+        EditText command=view(lab,"Console command",EditText.class);
+        Button run=view(lab,"Execute console command",Button.class);
+        Spinner lang=view(lab,"Console language",Spinner.class);View entries=view(lab,"Console entries",View.class);
+        onMainBounded(()->{lang.setSelection(0);command.setText("var g=document.getElementById('scene').getContext('2d');var p=g.getImageData(45,15,1,1).data; if(p[0]!==0||p[1]!==0||p[2]!==255||p[3]!==255)throw Error('Shared Canvas blue pixel missing');g.fillStyle='#ffff00';g.fillRect(60,4,8,8);8317");run.performClick();});
+        waitForUi("Real QuickJS reads Lua pixel and paints yellow",()->run.isEnabled()&&uiTextContains(entries,"JS ← 8317"));
+        tapView(view(lab,"Close Aurora DevTools",Button.class));
+        waitForUi("Canvas inspector closed",()->!panel.isShown());
+        awaitCanvasPixel(surface,63,7,0xffff00);
+        awaitCanvasPixel(surface,45,15,0x0000ff);
+        tapCanvasPoint(surface,40,83);
+        waitForSurface(surface,"CANVAS_RESIZED",15);
+        awaitCanvasPixel(surface,4,4,0xffffff);awaitCanvasPixel(surface,63,7,0xffffff);
+        phase("AURORA_ANDROID_LUA_CANVAS_SHARED_RESIZE_OK");
+        // Replacing the page creates a new document and new pixel surface.
+        onMainBounded(execute::performClick);
+        waitForSurface(surface,"CANVAS_READY",25);
+        awaitCanvasPixel(surface,4,4,0xff0000);awaitCanvasPixel(surface,45,15,0xff0000);
+        phase("AURORA_ANDROID_LUA_CANVAS_RELOAD_OK");
+        // Exact original public canvasLab literal, copied without alterations from cc973f15517fd8142350bc81ff9ea72fb8d9356f.
+        onMainBounded(view(lab,"Show editor",Button.class)::performClick);
+        onMainBounded(()->{html.setText("<main class=\"studio\">\n  <small>AURORA · CANVAS 2D</small>\n  <h1>Horizontes</h1>\n  <p>Haz clic en el cielo o cambia de escena.</p>\n  <canvas id=\"landscape\" width=\"320\" height=\"180\"></canvas>\n  <button id=\"next-scene\">Cambiar paisaje</button>\n  <span id=\"scene-name\">Amanecer</span>\n</main>");
+            css.setText("* { box-sizing: border-box; }\nbody { margin: 0; padding: 24px; color: #f0f4ff; background: #151d2d; font: 16px system-ui; }\n.studio { max-width: 420px; margin:auto; padding: 20px; border: 1px solid #46536b; border-radius: 16px; background: #202b40; }\nsmall { color: #b6c5e8; letter-spacing:2px; }\nh1 { margin: 6px 0; font-size: 28px; }\np { color: #c2cadc; }\ncanvas { display:block; width:320px; height:180px; max-width:100%; background:#283a55; border-radius:10px; cursor:pointer; margin:18px 0; }\nbutton { background:#c1d9ff; color:#18263c; border:0; border-radius:8px; padding:10px 14px; font:inherit; cursor:pointer; }\nspan { margin-left:10px; color:#d5e4ff; }");
+            lua.setText("local canvas = document:getElementById(\"landscape\")\nlocal ctx = canvas:getContext(\"2d\")\nlocal label = document:getElementById(\"scene-name\")\nlocal palettes = {\n  {\"Amanecer\", \"#F2A77D\", \"#FFD899\", \"#624D78\", \"#293F5C\", \"#F7E2BF\"},\n  {\"Montaña\", \"#8CC7E8\", \"#F8E9B6\", \"#658E9B\", \"#355A59\", \"#DBF4E6\"},\n  {\"Medianoche\", \"#202D57\", \"#CFD9FF\", \"#4B5185\", \"#15293A\", \"#A9C5F4\"}\n}\nlocal scene = 1\nlocal function mountain(color, x, y, peak, right)\n  ctx.fillStyle = color\n  ctx:beginPath()\n  ctx:moveTo(x, 145)\n  ctx:lineTo(peak, y)\n  ctx:lineTo(right, 145)\n  ctx:closePath()\n  ctx:fill()\nend\nlocal function draw()\n  local p = palettes[scene]\n  ctx:clearRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[2]\n  ctx:fillRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[3]\n  ctx:beginPath()\n  ctx:arc(238, 48, 24, 0, math.pi * 2)\n  ctx:fill()\n  mountain(p[4], -30, 42, 86, 220)\n  mountain(p[4], 154, 63, 268, 370)\n  mountain(p[5], -38, 82, 49, 168)\n  mountain(p[5], 96, 75, 174, 316)\n  ctx.fillStyle = p[5]\n  ctx:fillRect(0, 145, canvas.width, 35)\n  ctx.strokeStyle = p[6]\n  ctx.lineWidth = 2\n  for i = 1, 5 do\n    ctx:beginPath()\n    ctx:moveTo(42 + i * 38, 150 + i)\n    ctx:lineTo(64 + i * 38, 150 + i)\n    ctx:stroke()\n  end\n  ctx.fillStyle = p[6]\n  ctx.font = \"13px sans-serif\"\n  ctx:fillText(p[1], 10, 171)\n  label.textContent = p[1]\nend\nlocal function advance()\n  scene = scene % #palettes + 1\n  draw()\nend\ncanvas:addEventListener(\"click\", function() advance() end)\ndocument:getElementById(\"next-scene\"):addEventListener(\"click\", function() advance() end)\ndraw()");execute.performClick();});
+        waitForSurface(surface,"Horizontes",25);
+        onMainBounded(view(lab,"Expand preview",Button.class)::performClick);
+        tapVisibleCanvasColor(surface,0xf2a77d);
+        waitForSurface(surface,"Montaña",15);
+        tapVisibleCanvasColor(surface,0x8cc7e8);
+        waitForSurface(surface,"Medianoche",15);
+        tapVisibleCanvasColor(surface,0x202d57);
+        waitForSurface(surface,"Amanecer",15);
+        phase("AURORA_ANDROID_HORIZONTES_ORIGINAL_OK");
+    }
+    private void tapVisibleCanvasColor(View surface,int expected) {
+        long deadline=SystemClock.uptimeMillis()+15000;
+        while(SystemClock.uptimeMillis()<deadline) {
+            Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+            android.graphics.Bitmap screenshot=getUiAutomation().takeScreenshot();
+            if(screenshot!=null){
+                int px=-1,py=-1,count=0;
+                for(int y=Math.max(0,bounds.top+4);y<Math.min(bounds.bottom-4,screenshot.getHeight()-4);y+=3)
+                    for(int x=Math.max(0,bounds.left+4);x<Math.min(bounds.right-4,screenshot.getWidth()-4);x+=3)
+                        if((screenshot.getPixel(x,y)&0xffffff)==expected){count++;px=x;py=y;}
+                screenshot.recycle();
+                if(count>30){phase("original-Horizontes-sky:#"+Integer.toHexString(expected)+":pixels="+count);touchScreen(px,py);return;}
+            }
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("Actual original Horizontes sky color absent: #"+Integer.toHexString(expected));
+    }
+    private void tapCanvasPoint(View surface,int x,int y) {
+        float[] point=new float[2];
+        onMainBounded(()->{int[] where=new int[2];surface.getLocationOnScreen(where);float density=surface.getResources().getDisplayMetrics().density;point[0]=where[0]+x*density;point[1]=where[1]+y*density;});
+        touchScreen(point[0],point[1]);
+    }
+    private void awaitCanvasPixel(View surface,int x,int y,int expected) {
+        long deadline=SystemClock.uptimeMillis()+15000;int actual=-1;
+        while(SystemClock.uptimeMillis()<deadline){
+            int[] location=new int[2];
+            onMainBounded(()->{int[] where=new int[2];surface.getLocationOnScreen(where);float density=surface.getResources().getDisplayMetrics().density;location[0]=where[0]+Math.round(x*density);location[1]=where[1]+Math.round(y*density);});
+            android.graphics.Bitmap screenshot=getUiAutomation().takeScreenshot();
+            if(screenshot!=null){
+                if(location[0]>=0&&location[0]<screenshot.getWidth()&&location[1]>=0&&location[1]<screenshot.getHeight())actual=screenshot.getPixel(location[0],location[1])&0xffffff;
+                screenshot.recycle();
+                if(actual==expected){phase("canvas-pixel:"+x+","+y+"=#"+Integer.toHexString(actual));return;}
+            }
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("Actual native Canvas pixel "+x+","+y+" expected #"+Integer.toHexString(expected)+" got #"+Integer.toHexString(actual));
+    }
+
     private void runSunnySuite() {
         Bundle result=new Bundle();Activity main=null,lab=null;int code=Activity.RESULT_OK;
         try {

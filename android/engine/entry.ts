@@ -2,6 +2,8 @@ import { AndroidInspector } from './inspector';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
+import { androidLuaCanvasBackend } from './page-canvas-registry';
+import { registerLuaCanvasBackend } from '../../src/engine/lua/canvas2d';
 import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
 import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-runtime';
@@ -961,6 +963,7 @@ host.AuroraAndroid = Object.freeze({
       showScrollbars: false,
       mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function') ? 'enabled' : 'none', displayMode: 'standalone' },
     });
+    registerLuaCanvasBackend(engine,document=>androidLuaCanvasBackend(engine,document,nativeCanvasRead?.bind(host)));
     lastNativeTapTarget = null;
     activeRecorder = recorder;
     activeEngine = engine;
