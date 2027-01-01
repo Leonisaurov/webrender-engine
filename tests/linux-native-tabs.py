@@ -44,7 +44,10 @@ def frame(tab,action,offset=0,timeout=12):
     return {'frame':int(m[1]),'url':m[2],'history':[int(m[3]),int(m[4])],'input':json.loads(m[5])}
 def click(x,y):xd('mousemove','--window',wid,area[0]+x,area[1]+y,'click',1)
 def nav(path):
-    key('ctrl+l');xd('type','--clearmodifiers',origin+path);key('Return')
+    desired=origin+path;key('ctrl+l');xd('type','--clearmodifiers',desired)
+    key('ctrl+a','ctrl+c');time.sleep(.05)
+    assert subprocess.check_output(['xclip','-selection','clipboard','-o'],timeout=5).decode()==desired,'actual GTK address text differs before Enter'
+    key('Return')
 def shot(name):subprocess.run(['import','-window',wid,str(out/(name+'.png'))],check=True,timeout=10)
 def title():return xd('getwindowname',wid)
 report={}

@@ -443,7 +443,9 @@ static gboolean bare_https(const char*value){
     gboolean host_ok=(!strcmp(authority,"localhost")||strchr(authority,'.'))&&*authority;
     g_free(authority);return host_ok&&port_ok;
 }
-static void activate(GtkEntry*entry,gpointer opaque){App*a=opaque;char*value=g_strdup(gtk_editable_get_text(GTK_EDITABLE(entry)));g_strstrip(value);
+static void activate(GtkEntry*entry,gpointer opaque){App*a=opaque;char*value=g_strdup(gtk_editable_get_text(GTK_EDITABLE(entry)));
+    if(a->evidence){char*hash=g_compute_checksum_for_string(G_CHECKSUM_SHA256,value,-1);g_print("ADDRESS_SUBMIT_SHA256 id=%u bytes=%zu digest=%s\n",a->tab_id,strlen(value),hash);g_free(hash);fflush(stdout);}
+    g_strstrip(value);
     if(value[0]=='?'&&value[1]==' '){char*query=g_strdup(value+2);g_strstrip(query);
         if(!*query||strlen(query)>1000){chrome_status(a,"error","Enter a nonempty search of at most 1000 bytes",NULL);g_free(query);g_free(value);return;}
         char*encoded=g_uri_escape_string(query,NULL,FALSE);char*url=g_strdup_printf(AURORA_HOME "/?q=%s",encoded);enqueue(a,NAV,url,0,0,0,0);g_free(url);g_free(encoded);g_free(query);
@@ -503,6 +505,18 @@ static void shell_cycle_tabs(Shell*s,gboolean previous);
 static void shell_show_sidebar(Shell*s,gboolean show);
 static void shell_set_immersive(Shell*s,gboolean enabled);
 static void shell_show_chrome(Shell*s,gboolean show);
+static gboolean shell_address_focused(App*a){
+    GtkWidget*f=gtk_window_get_focus(GTK_WINDOW(a->window));return f&&(f==a->address||gtk_widget_is_ancestor(f,a->address));
+}
+/* Keyboard invocation must expose the entry synchronously; pointer reveals
+ * retain their animation. GtkEntry may delegate actual focus to a GtkText child. */
+static void shell_address_focus(Shell*s,App*a,gboolean select){
+    gtk_revealer_set_transition_duration(GTK_REVEALER(a->bar),0);shell_show_chrome(s,TRUE);
+    gtk_window_set_focus(GTK_WINDOW(s->window),a->address);gtk_widget_grab_focus(a->address);
+    if(select)gtk_editable_select_region(GTK_EDITABLE(a->address),0,-1);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(a->bar),180);
+    if(s->evidence){int start=0,end=0;gtk_editable_get_selection_bounds(GTK_EDITABLE(a->address),&start,&end);g_print("ADDRESS_FOCUS id=%u accepted=%d selected=%d length=%ld\n",a->tab_id,shell_address_focused(a),ABS(end-start),(long)g_utf8_strlen(gtk_editable_get_text(GTK_EDITABLE(a->address)),-1));fflush(stdout);}
+}
 static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModifierType mods,gpointer opaque){
     (void)c;(void)code;Shell*s=opaque;App*a=s->active;if(!a)return FALSE;
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_t||val==GDK_KEY_T)){shell_new_tab(s,NULL);return TRUE;}
@@ -511,10 +525,10 @@ static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModi
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_b||val==GDK_KEY_B)){s->sidebar_pinned=!s->sidebar_pinned;shell_show_sidebar(s,s->sidebar_pinned);return TRUE;}
     if(val==GDK_KEY_F11){shell_set_immersive(s,!s->immersive);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_q||val==GDK_KEY_Q)){s->closing=TRUE;g_main_loop_quit(s->loop);return TRUE;}
-    if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_l||val==GDK_KEY_L)){shell_show_chrome(s,TRUE);gtk_widget_grab_focus(a->address);gtk_editable_select_region(GTK_EDITABLE(a->address),0,-1);return TRUE;}
+    if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_l||val==GDK_KEY_L)){shell_address_focus(s,a,TRUE);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(mods&GDK_SHIFT_MASK)&&(val==GDK_KEY_u||val==GDK_KEY_U)){shell_show_chrome(s,TRUE);update_start(&s->updater,TRUE);return TRUE;}
-    if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_k||val==GDK_KEY_K)){shell_show_chrome(s,TRUE);search_mode(NULL,a);return TRUE;}
-    if(val==GDK_KEY_F6){shell_show_chrome(s,TRUE);gtk_widget_grab_focus(a->address);gtk_editable_select_region(GTK_EDITABLE(a->address),0,-1);return TRUE;}
+    if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_k||val==GDK_KEY_K)){shell_address_focus(s,a,FALSE);search_mode(NULL,a);return TRUE;}
+    if(val==GDK_KEY_F6){shell_address_focus(s,a,TRUE);return TRUE;}
     if(((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_r||val==GDK_KEY_R)&&(mods&GDK_SHIFT_MASK))||((mods&GDK_CONTROL_MASK)&&val==GDK_KEY_F5)){hard_reload(a);return TRUE;}
     if(((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_r||val==GDK_KEY_R))||val==GDK_KEY_F5){reload(NULL,a);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&!(mods&(GDK_ALT_MASK|GDK_SUPER_MASK|GDK_SHIFT_MASK))&&gtk_widget_has_focus(a->area)){
@@ -680,7 +694,7 @@ static void shell_set_immersive(Shell*s,gboolean enabled){
 }
 static gboolean shell_hide_chrome_after(gpointer opaque){
     Shell*s=opaque;s->chrome_hide_source=0;
-    if(!s->closing&&s->active&&!s->active->blank&&!gtk_widget_has_focus(s->active->address)&&!(s->updater.popover&&gtk_widget_get_mapped(s->updater.popover)))shell_show_chrome(s,FALSE);
+    if(!s->closing&&s->active&&!s->active->blank&&!shell_address_focused(s->active)&&!(s->updater.popover&&gtk_widget_get_mapped(s->updater.popover)))shell_show_chrome(s,FALSE);
     return G_SOURCE_REMOVE;
 }
 static gboolean shell_hide_sidebar_after(gpointer opaque){
@@ -713,7 +727,7 @@ static void shell_activate(Shell*s,App*a){
     if(s->active){enqueue(s->active,BLUR,NULL,0,0,0,0);gtk_widget_remove_css_class(s->active->tab_row,"selected");gtk_revealer_set_reveal_child(GTK_REVEALER(s->active->bar),FALSE);}
     s->active=a;gtk_stack_set_visible_child(GTK_STACK(s->stack),a->root);gtk_widget_add_css_class(a->tab_row,"selected");shell_move_updater(s,a);
     shell_show_chrome(s,s->chrome_revealed||a->blank);shell_title(a);
-    if(a->committed_url)gtk_widget_grab_focus(a->area);else gtk_widget_grab_focus(a->address);
+    if(a->blank)shell_address_focus(s,a,TRUE);else gtk_widget_grab_focus(a->area);
     if(s->evidence){g_print("TAB_ACTIVATED id=%u count=%u url=%s title=%s\n",a->tab_id,s->tabs->len,a->committed_url?a->committed_url:"",gtk_label_get_text(GTK_LABEL(a->page_title)));fflush(stdout);}
 }
 static void shell_tab_clicked(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;shell_activate(a->shell,a);}

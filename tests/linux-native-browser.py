@@ -79,7 +79,10 @@ def latest_action(action,url=None,after=0):
 def xd(*args): return subprocess.check_output(["xdotool",*map(str,args)],text=True).strip()
 def snap(frame):return Image.open(output/f"frame-{int(frame[0]):03}.png").convert("RGB")
 def goto(url):
-    xd("key","ctrl+l");xd("type","--clearmodifiers",url);xd("key","Return")
+    offset=len(logs());xd("key","ctrl+l");xd("type","--clearmodifiers",url);xd("key","Return")
+    import hashlib
+    digest=hashlib.sha256(url.encode()).hexdigest()
+    wait(lambda:("ADDRESS_SUBMIT_SHA256 id=1 bytes=%d digest=%s"%(len(url.encode()),digest)) in logs()[offset:],"actual exact address entry before navigation")
 def frame_num():return max([int(f[0]) for f in frames()],default=0)
 def click(x,y):xd("mousemove","--window",wid,x,y,"click",1)
 trusted=False;trust_path="/usr/local/share/ca-certificates/aurora-l1-ci.crt"
