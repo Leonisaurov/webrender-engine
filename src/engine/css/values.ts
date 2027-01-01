@@ -1682,11 +1682,16 @@ export function normalizedGradientStops(stops: GradientStop[], lineLength: numbe
   const atPosition = (position: number) => repeated.filter(stop => Math.abs(stop.pos - position) <= 1e-12);
   const output: Array<{ color: Color; pos: number }> = [];
   const atZero = atPosition(0);
-  if (atZero.length) output.push(...atZero);
-  else output.push({ color: sampleAt(0), pos: 0 });
-  for (const stop of repeated) if (stop.pos > 0 && stop.pos < 1) output.push(stop);
   const atOne = atPosition(1);
-  if (atOne.length) output.push(...atOne);
+  // Expansion may put a mathematically coincident boundary just outside
+  // [0, 1] through rounding (e.g. -1.55e-15). The existing endpoint
+  // tolerance identifies those candidates; canonicalize only those stops,
+  // preserving hard-stop color order and emitting each candidate once.
+  if (atZero.length) output.push(...atZero.map(stop => ({ color: stop.color, pos: 0 })));
+  else output.push({ color: sampleAt(0), pos: 0 });
+  const boundary = new Set([...atZero, ...atOne]);
+  for (const stop of repeated) if (stop.pos > 0 && stop.pos < 1 && !boundary.has(stop)) output.push(stop);
+  if (atOne.length) output.push(...atOne.map(stop => ({ color: stop.color, pos: 1 })));
   else output.push({ color: sampleAt(1), pos: 1 });
   return output;
 }
