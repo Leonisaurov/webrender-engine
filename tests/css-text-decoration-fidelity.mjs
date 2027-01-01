@@ -121,7 +121,7 @@ try {
     engine.computeAllStyles();
   });
   const aurora = await auroraPage.evaluate(script => {
-    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${script})}catch(error){return {__guestError:String(error)}}})())`);
+    const result = window.__ENGINE__.scriptRuntime.evalScript(`(()=>{try{return JSON.stringify(${script})}catch(error){return JSON.stringify({__guestError:'serialization: '+String(error)})}})()`);
     if (typeof result !== 'string') {
       const probe = window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify({guest:true})');
       throw new Error(`Aurora guest returned no JSON (result=${String(result)}, probe=${String(probe)})`);
