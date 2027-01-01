@@ -19,9 +19,8 @@ async function click(page,x,y){await page.send('Input.dispatchMouseEvent',{type:
 try{
  const aurora=await browser.newPage({viewport:{width:640,height:400}});await aurora.goto(base);await aurora.evaluate(built.outputFiles[0].text);
  await aurora.evaluate(async({html,base})=>{const canvas=document.createElement('canvas');canvas.style.cssText='position:absolute;left:0;top:0;width:640px;height:400px';canvas.tabIndex=0;document.body.appendChild(canvas);const e=window.focusEngine=new window.FocusProbe.RenderEngine({canvas,viewport:{width:640,height:400},dpr:1,pageScripting:{javascript:false,lua:false},mediaFeatures:{scripting:'none'}});window.focusCanvas=canvas;await e.loadDocument(html,base+'/fixture.html');e.flushLayout();e.paint();},{html,base});
- const snap=async name=>{const png=await aurora.evaluate(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return window.focusCanvas.toDataURL('image/png')});fs.writeFileSync(path.join(out,'aurora-'+name+'.png'),Buffer.from(png.split(',')[1],'base64'));return decode(png)};
+ const snap=async name=>{await new Promise(r=>setTimeout(r,120));const png=await aurora.evaluate(()=>window.focusCanvas.toDataURL('image/png'));fs.writeFileSync(path.join(out,'aurora-'+name+'.png'),Buffer.from(png.split(',')[1],'base64'));return decode(png)};
  const before=await snap('before');
- const ref=await browser.newPage({viewport:{width:640,height:400}});await ref.goto(base+'/ref');
  for(const [id,top] of [['suppress',45],['default',105],['author',165],['zero',225]]){
   await click(aurora,85,top+15);
   await aurora.waitForFunction(id=>window.focusEngine?.focusedElement?.id===id,id,{timeout:10000});
@@ -33,6 +32,10 @@ try{
     await aurora.waitForFunction(()=>window.focusEngine.document.getElementById('default').value==='x',null,{timeout:10000});
     const keyboard=await snap('default-keyboard');report.aurora.defaultKeyboard={...ring(before,keyboard,105),value:await aurora.evaluate(()=>window.focusEngine.focusedElement.value)};
   }
+ }
+ await aurora.close();
+ const ref=await browser.newPage({viewport:{width:640,height:400}});await ref.goto(base+'/ref');
+ for(const [id,top] of [['suppress',45],['default',105],['author',165],['zero',225]]){
   await click(ref,85,top+15);
   report.reference[id]=await ref.evaluate(id=>{let e=document.getElementById(id),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {focused:document.activeElement===e,outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,outlineColor:s.outlineColor,outlineOffset:s.outlineOffset,box:[r.x,r.y,r.width,r.height]}},id);
   await ref.screenshot({path:path.join(out,'chromium-'+id+'.png')});
