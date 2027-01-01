@@ -10,12 +10,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: '1.5.0'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Establish pinned toolchain
         run: |
           set -euo pipefail
@@ -26,7 +23,6 @@ jobs:
           bun compile --help > artifacts/bun-aot/compiler-help.txt
           lscpu > artifacts/bun-aot/cpu.txt
           git rev-parse HEAD
-          npm ci --ignore-scripts
       - name: Matched renderer and CSS-only fallback
         run: python3 tests/bun-aot/measure.py
       - name: Retain exact evidence even on failure
