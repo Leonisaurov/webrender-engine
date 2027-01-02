@@ -187,8 +187,8 @@ Object.defineProperty(globalThis,'__auroraLinuxHostAction',{value:hostAction,con
 
 // Captured by the native owner and deleted before any page script is run.
 // This lives in the trusted engine context, never in the page guest.
-import { linuxPilotPolicy } from './guest-pilot-policy';
+import { createLinuxGuestAdapter } from './guest-pilot-policy';
 const sharedGuestDispatch = (globalThis as any).AuroraAndroid.dispatchGuestRpc.bind((globalThis as any).AuroraAndroid);
 Object.defineProperty(globalThis,'__auroraLinuxPilotRpc',{
-  value:(request:string)=>linuxPilotPolicy(request,sharedGuestDispatch),configurable:true
+  value:createLinuxGuestAdapter(sharedGuestDispatch),configurable:true
 });
