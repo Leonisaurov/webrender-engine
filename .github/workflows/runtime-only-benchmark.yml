@@ -99,3 +99,105 @@ jobs:
         with:
           name: linux-native-runtime-only-${{ github.sha }}
           path: benchmark/artifacts/runtime-only
+
+  android-native-runtime-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: benchmark
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Leonisaurov/webrender-engine
+          ref: d1d0a2264bb9fedf81c98b17ad44050c89ba2a18
+          persist-credentials: false
+          path: android-source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          persist-credentials: false
+          path: apkc-source
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.24.0'
+          cache-dependency-path: apkc-source/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Select isolated Android SDK root
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64'
+      - name: Select pinned NDK and CMake
+        run: |
+          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/android-sdk/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+      - name: Install exact v0.1.8 dependencies and inject test-only instrumentation
+        working-directory: android-source
+        run: |
+          set -euxo pipefail
+          bun install --frozen-lockfile
+          cp ../benchmark/benchmarks/android/RuntimeBenchmarkInstrumentation.java \
+            android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/RuntimeBenchmarkInstrumentation.java
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/runtime/smoke-test-app/AndroidManifest.xml')
+          manifest = path.read_text()
+          marker = 'android:name="com.aurora.runtime.smoketest.RuntimeBenchmarkInstrumentation"'
+          assert marker not in manifest
+          addition = '    <instrumentation android:name="com.aurora.runtime.smoketest.RuntimeBenchmarkInstrumentation" android:targetPackage="dev.aurora.browser" />\n'
+          assert '</manifest>' in manifest
+          path.write_text(manifest.replace('</manifest>', addition + '</manifest>'))
+          PY
+      - name: Build exact v0.1.8 native APKs with test instrumentation
+        working-directory: android-source
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: '0'
+        run: bash scripts/build-android-runtime-smoke.sh
+      - name: Run actual native Activity and guest benchmark on API 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-js-lua-runtime-benchmark
+          emulator-port: 5554
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euxo pipefail
+            output_dir="$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/benchmark"
+            mkdir -p "$output_dir"
+            adb install -r "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-browser-smoke.apk"
+            adb install -r "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk"
+            adb shell getprop ro.build.version.sdk > "$output_dir/android-api.txt"
+            adb shell getprop ro.product.model > "$output_dir/device-model.txt"
+            adb shell am start -W -n dev.aurora.browser/.MainActivity | tee "$output_dir/activity-start.log"
+            timeout --foreground 600s adb shell am instrument -w -r \
+              com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.RuntimeBenchmarkInstrumentation \
+              2>&1 | tee "$output_dir/instrumentation.log"
+            grep -Fq 'AURORA_ANDROID_RUNTIME_BENCHMARK_JSON=' "$output_dir/instrumentation.log"
+            printf '%s\n' 'd1d0a2264bb9fedf81c98b17ad44050c89ba2a18' > "$output_dir/android-source.txt"
+            printf '%s\n' "$GITHUB_SHA" > "$output_dir/benchmark-source.txt"
+            sha256sum "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-browser-smoke.apk" \
+              "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk" > "$output_dir/apk-sha256.txt"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-native-runtime-only-${{ github.sha }}
+          path: android-source/android/runtime/build/runtime-smoke/
+          if-no-files-found: warn
+          retention-days: 30

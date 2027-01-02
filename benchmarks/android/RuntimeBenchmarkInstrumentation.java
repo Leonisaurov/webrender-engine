@@ -1,0 +1,205 @@
+package com.aurora.runtime.smoketest;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Debug;
+import android.os.SystemClock;
+import android.util.Log;
+
+import com.aurora.runtime.NativeQuickJsRuntime;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Test-only matched guest workload using the pinned Android production native runtime. */
+public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
+    private static final String TAG = "AuroraRuntimeBench";
+    private static final int PAIRS = 20;
+    private final List<Double> jsCold = new ArrayList<>(), luaCold = new ArrayList<>();
+    private final List<Double> jsWarm = new ArrayList<>(), luaWarm = new ArrayList<>();
+    private final List<Integer> jsPssKb = new ArrayList<>(), luaPssKb = new ArrayList<>();
+    private final List<String> quickJsMemory = new ArrayList<>();
+    private final List<Double> luaHeapKiB = new ArrayList<>();
+
+    @Override public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        start();
+    }
+
+    @Override public void onStart() {
+        super.onStart();
+        Bundle result = new Bundle();
+        int code = Activity.RESULT_CANCELED;
+        try {
+            NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
+            Activity owner = startActivitySync(new Intent().setClassName("dev.aurora.browser", "dev.aurora.browser.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (owner == null) throw new AssertionError("The production Aurora Activity did not start");
+
+            for (int pair = 0; pair < PAIRS; pair++) {
+                String first = pair % 2 == 0 ? "QuickJS-NG guest" : "Lua 5.4.9 C guest";
+                String second = pair % 2 == 0 ? "Lua 5.4.9 C guest" : "QuickJS-NG guest";
+                for (String language : new String[]{first, second}) {
+                    Sample sample = runLanguage(language, pair);
+                    if (language.startsWith("QuickJS")) {
+                        jsCold.add(sample.coldMs); jsWarm.add(sample.warmMs); quickJsMemory.add(sample.nativeMemory); jsPssKb.add(sample.pssKb);
+                    } else {
+                        luaCold.add(sample.coldMs); luaWarm.add(sample.warmMs); luaHeapKiB.add(sample.luaHeapKiB); luaPssKb.add(sample.pssKb);
+                    }
+                }
+                Log.i(TAG, "PAIR=" + pair + " ORDER=" + first + "," + second);
+            }
+            JSONObject raw = new JSONObject()
+                    .put("schema", "aurora-android-runtime-only-v1")
+                    .put("androidSource", "d1d0a2264bb9fedf81c98b17ad44050c89ba2a18")
+                    .put("platform", "API 35 hosted emulator; production NativeQuickJsRuntime and Activity")
+                    .put("quickjs", "QuickJS-NG JNI 6ec23107805f2bec02cd06d70eceee037c6095b9")
+                    .put("lua", "official Lua 5.4.9 C native host")
+                    .put("viewport", new JSONObject().put("width", 320).put("height", 480))
+                    .put("pairs", PAIRS).put("warmupsPerSample", 3)
+                    .put("workloads", new JSONArray().put("numeric loop 50000").put("string concatenation 5000")
+                            .put("table/object allocation 12000").put("modulo loop 25000")
+                            .put("string allocation 4000").put("repeated calls 5000"))
+                    .put("coldGuestBootstrapMs", new JSONObject().put("QuickJS-NG", jsonArray(jsCold)).put("Lua-5.4.9", jsonArray(luaCold)))
+                    .put("warmSixWorkloadsMs", new JSONObject().put("QuickJS-NG", jsonArray(jsWarm)).put("Lua-5.4.9", jsonArray(luaWarm)))
+                    .put("summary", new JSONObject().put("QuickJS-NG", summary(jsCold, jsWarm))
+                            .put("Lua-5.4.9", summary(luaCold, luaWarm)))
+                    .put("memory", new JSONObject().put("pssKbAfterEachLanguageRun", new JSONObject()
+                                    .put("QuickJS-NG", jsonArray(jsPssKb)).put("Lua-5.4.9", jsonArray(luaPssKb)))
+                            .put("quickjsNativeAllocatorRaw", jsonArray(quickJsMemory))
+                            .put("luaGuestHeapKiBFromCollectgarbageCount", jsonArray(luaHeapKiB))
+                            .put("caveat", "PSS is whole-process and allocator APIs differ; do not treat allocator values as equivalent."));
+            String encoded = raw.toString();
+            result.putString("benchmark", encoded);
+            Log.i(TAG, "AURORA_ANDROID_RUNTIME_BENCHMARK_JSON=" + encoded);
+            code = Activity.RESULT_OK;
+        } catch (Throwable failure) {
+            result.putString("failure", Log.getStackTraceString(failure));
+            Log.e(TAG, "AURORA_ANDROID_RUNTIME_BENCHMARK_FAILED", failure);
+        }
+        finish(code, result);
+    }
+
+    private Sample runLanguage(String language, int pair) throws Exception {
+        boolean js = language.startsWith("QuickJS");
+        String engine = readAsset("aurora-engine.js");
+        try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
+            runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler() {
+                public void requestFrame(int id) {}
+                public void cancelFrame(int id) {}
+                public void scheduleTimer(int id, long delay, boolean repeat) {}
+                public void cancelTimer(int id) {}
+            });
+            runtime.evaluate(engine, "aurora-engine-benchmark.js", 30_000);
+            long started = SystemClock.elapsedRealtimeNanos();
+            String bootstrap = load(runtime, bootstrapHtml(js));
+            double coldMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0;
+            if (!bootstrap.contains("AURORA_GUEST_BOOTSTRAP_OK")) {
+                throw new AssertionError(language + " guest bootstrap result missing for pair " + pair + ": " + bootstrap);
+            }
+
+            String output = load(runtime, benchmarkHtml(js));
+            String marker = "AURORA_BENCH_JSON=";
+            JSONObject guest = extractGuestResult(output, marker, language, pair);
+            if (!"ok".equals(guest.getString("result"))) throw new AssertionError(language + " guest results did not verify: " + guest);
+            double warmMs = guest.getDouble("sampleMs");
+            double luaHeap = guest.has("luaHeapKiB") ? guest.getDouble("luaHeapKiB") : Double.NaN;
+            return new Sample(coldMs, warmMs, runtime.memoryUsage(), luaHeap, Debug.getPss());
+        }
+    }
+
+    private String load(NativeQuickJsRuntime runtime, String html) {
+        return runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(html)
+                + ",320,480,'https://aurora.local/runtime-benchmark.html')", "runtime-benchmark-load.js", 40_000);
+    }
+
+    private String bootstrapHtml(boolean js) {
+        String script = js
+                ? "document.getElementById('out').textContent='AURORA_GUEST_BOOTSTRAP_OK';"
+                : "document:getElementById('out').textContent = 'AURORA_GUEST_BOOTSTRAP_OK'";
+        return "<!doctype html><html><body><p id='out'></p><script" + (js ? "" : " type=\"text/lua\"") + ">" + script + "</script></body></html>";
+    }
+
+    private String benchmarkHtml(boolean js) {
+        String source = js ? jsSource() : luaSource();
+        return "<!doctype html><html><body><p id='out'></p><script" + (js ? "" : " type=\"text/lua\"") + ">" + source + "</script></body></html>";
+    }
+
+    private String jsSource() {
+        return "(()=>{const run=()=>{let n=0;for(let i=1;i<=50000;i++)n+=i;if(n!==1250025000)throw Error('numeric');"
+          + "const s=[];for(let i=0;i<5000;i++)s.push('aurora/');if(s.join('').length!==35000)throw Error('strings');"
+          + "const o=[];let t=0;for(let i=1;i<=12000;i++){o.push({v:i});t+=o[i-1].v}if(t!==72006000)throw Error('objects');"
+          + "let m=0;for(let i=1;i<=25000;i++)m+=i%97;if(m!==1199148)throw Error('modulo');"
+          + "const a=[];for(let i=0;i<4000;i++)a.push('x'.repeat(32));if(a.join('').length!==128000)throw Error('allocations');"
+          + "globalThis.bench_f=x=>x+1;let f=0;for(let i=0;i<5000;i++)f+=bench_f(i);if(f!==12502500)throw Error('calls');};"
+          + "for(let i=0;i<3;i++)run();const start=performance.now();run();const sampleMs=performance.now()-start;"
+          + "document.getElementById('out').textContent='AURORA_BENCH_JSON='+JSON.stringify({result:'ok',sampleMs});})()";
+    }
+
+    private String luaSource() {
+        return "local function run() local n=0;for i=1,50000 do n=n+i end;assert(n==1250025000,'numeric');"
+          + "local s={};for i=1,5000 do s[i]='aurora/' end;assert(#table.concat(s)==35000,'strings');"
+          + "local o={};local t=0;for i=1,12000 do o[i]={v=i};t=t+o[i].v end;assert(t==72006000,'objects');"
+          + "local m=0;for i=1,25000 do m=m+(i%97) end;assert(m==1199148,'modulo');"
+          + "local a={};for i=1,4000 do a[i]=string.rep('x',32) end;assert(#table.concat(a)==128000,'allocations');"
+          + "function bench_f(x)return x+1 end;local f=0;for i=0,4999 do f=f+bench_f(i) end;assert(f==12502500,'calls');end;"
+          + "for i=1,3 do run() end;local start=performance:now();run();local sampleMs=performance:now()-start;"
+          + "local heap=collectgarbage('count');"
+          + "document:getElementById('out').textContent='AURORA_BENCH_JSON={\"result\":\"ok\",\"sampleMs\":'..tostring(sampleMs)..',\"luaHeapKiB\":'..tostring(heap)..'}'";
+    }
+
+    private String readAsset(String name) throws Exception {
+        try (InputStream input = getTargetContext().getAssets().open(name); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192]; int count;
+            while ((count = input.read(buffer)) >= 0) output.write(buffer, 0, count);
+            return output.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    private static JSONArray jsonArray(List<?> values) throws Exception {
+        JSONArray result = new JSONArray(); for (Object value : values) result.put(value); return result;
+    }
+
+    private static JSONObject summary(List<Double> cold, List<Double> warm) throws Exception {
+        return new JSONObject().put("coldGuestBootstrapMedianMs", median(cold)).put("coldGuestBootstrapP95Ms", p95(cold))
+                .put("warmSixWorkloadsMedianMs", median(warm)).put("warmSixWorkloadsP95Ms", p95(warm));
+    }
+
+    private static double median(List<Double> values) {
+        List<Double> sorted = new ArrayList<>(values); java.util.Collections.sort(sorted);
+        int middle = sorted.size() / 2;
+        return sorted.size() % 2 == 1 ? sorted.get(middle) : (sorted.get(middle - 1) + sorted.get(middle)) / 2.0;
+    }
+
+    private static double p95(List<Double> values) {
+        List<Double> sorted = new ArrayList<>(values); java.util.Collections.sort(sorted);
+        return sorted.get((int) Math.ceil(sorted.size() * 0.95) - 1);
+    }
+
+    private static JSONObject extractGuestResult(String displayList, String marker, String language, int pair) throws Exception {
+        JSONArray commands = new JSONArray(displayList);
+        for (int index = 0; index < commands.length(); index++) {
+            JSONObject command = commands.optJSONObject(index);
+            if (command == null || !"text".equals(command.optString("op"))) continue;
+            String text = command.optString("text");
+            int begin = text.indexOf(marker);
+            if (begin >= 0) return new JSONObject(text.substring(begin + marker.length()).trim());
+        }
+        throw new AssertionError(language + " guest result missing for pair " + pair + ": " + displayList);
+    }
+
+    private static final class Sample {
+        final double coldMs, warmMs, luaHeapKiB; final String nativeMemory; final int pssKb;
+        Sample(double coldMs, double warmMs, String nativeMemory, double luaHeapKiB, int pssKb) {
+            this.coldMs=coldMs; this.warmMs=warmMs; this.nativeMemory=nativeMemory; this.luaHeapKiB=luaHeapKiB; this.pssKb=pssKb;
+        }
+    }
+}
