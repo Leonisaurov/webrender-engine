@@ -697,6 +697,11 @@ final class AuroraDevTools {
         int start=out.length();out.append(value);
         if(out.length()>start)out.setSpan(new ForegroundColorSpan(color),start,out.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
+    private String quoteHtmlAttribute(String value){
+        // Attribute markup is HTML, not JSON: keep slash and ordinary
+        // characters, while escaping only characters significant in HTML.
+        return "\""+value.replace("&","&amp;").replace("\"","&quot;").replace("<","&lt;").replace(">","&gt;")+"\"";
+    }
     private CharSequence syntax(Node node) {
         SpannableStringBuilder out=new SpannableStringBuilder();
         if(node.tag.startsWith("#")){appendSyntax(out,node.markup(),MUTED);return out;}
@@ -706,7 +711,7 @@ final class AuroraDevTools {
             JSONObject attribute=node.attributes.optJSONObject(i);if(attribute==null)continue;
             appendSyntax(out," "+attribute.optString("name"),AuroraTheme.WARNING);
             appendSyntax(out,"=",MUTED);
-            appendSyntax(out,JSONObject.quote(attribute.optString("value"))+(attribute.optBoolean("truncated")?"…":""),INK);
+            appendSyntax(out,quoteHtmlAttribute(attribute.optString("value"))+(attribute.optBoolean("truncated")?"…":""),INK);
         }
         if(node.truncated)appendSyntax(out," …",MUTED);
         appendSyntax(out,">",ACCENT);
@@ -769,7 +774,7 @@ final class AuroraDevTools {
                     JSONObject attr=new JSONObject(raw);
                     LinearLayout fields=column();fields.setPadding(dp(16),dp(8),dp(16),dp(8));
                     TextView name=text(attr.getString("name")+" =",14,AuroraTheme.WARNING);name.setTextIsSelectable(true);fields.addView(name,size(-1,-2));
-                    TextView value=text(JSONObject.quote(attr.optString("value")),13,INK);value.setTypeface(Typeface.MONOSPACE);value.setTextIsSelectable(true);fields.addView(value,size(-1,-2));
+                    TextView value=text(quoteHtmlAttribute(attr.optString("value")),13,INK);value.setTypeface(Typeface.MONOSPACE);value.setTextIsSelectable(true);fields.addView(value,size(-1,-2));
                     ScrollView scroll=new ScrollView(activity);scroll.addView(fields);
                     int total=attr.optInt("total"),totalValue=attr.optInt("totalValue"),next=attr.optInt("nextOffset",-1);
                     AlertDialog.Builder builder=new AlertDialog.Builder(activity).setTitle("Atributo "+(index+1)+"/"+total+" · "+(offset+1)+"–"+Math.min(totalValue,offset+attr.optString("value").length())).setView(scroll).setNegativeButton("Cerrar",null);

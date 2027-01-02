@@ -2839,16 +2839,38 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(activity,"Close Aurora DevTools",Button.class));
         waitForUi("Page visible for image inspection",()->!view(activity,"Aurora native DevTools",View.class).isShown());
         float[] image=contextPoint(activity,surface,28,318);longPressContext(image[0],image[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
-        waitForUi("Actual authored image attributes and complete closing bracket",()->{
-            if(selectedStyle(activity)==null||!"img".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")))return false;
-            TextView label=findMarkupView(tree,"fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9");
-            if(label==null||label.getLayout()==null)return false;
-            String markup=label.getText().toString();int lines=label.getLayout().getLineCount();
-            return markup.contains("id=\"fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9\"")&&markup.contains("class=\"fixture image\"")
-                &&markup.contains("width=\"20\"")&&markup.contains("height=\"20\"")&&markup.contains("src=\"data:image/png;base64,")
-                &&markup.endsWith("title=\"A full final attribute\">")&&!markup.contains("</img>")&&lines>2
-                &&label.getLayout().getLineEnd(lines-1)==markup.length();
-        });
+        final String imageId="fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9",imageSrc="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n1cAAAAASUVORK5CYII=";
+        try{
+            waitForUi("Actual authored image host projection",()->{
+                org.json.JSONObject selected=selectedStyle(activity)==null?null:selectedStyle(activity).optJSONObject("selected");
+                if(selected==null||!"img".equals(selected.optString("tag")))return false;
+                org.json.JSONArray attributes=selected.optJSONArray("attributes");
+                if(attributes==null||attributes.length()!=7)return false;
+                java.util.Map<String,String> values=new java.util.HashMap<>();
+                for(int i=0;i<attributes.length();i++){org.json.JSONObject item=attributes.optJSONObject(i);if(item==null||item.optBoolean("truncated"))return false;values.put(item.optString("name"),item.optString("value"));}
+                return imageId.equals(values.get("id"))&&"fixture image".equals(values.get("class"))&&"position:absolute;left:20px;top:310px".equals(values.get("style"))
+                    &&"20".equals(values.get("width"))&&"20".equals(values.get("height"))&&imageSrc.equals(values.get("src"))&&"A full final attribute".equals(values.get("title"));
+            });
+            waitForUi("Actual authored image row wrapping and complete closing bracket",()->{
+                TextView label=findMarkupView(tree,imageId);
+                if(label==null||label.getLayout()==null)return false;
+                String markup=label.getText().toString();int lines=label.getLayout().getLineCount();
+                String exact="<img id=\""+imageId+"\" class=\"fixture image\" style=\"position:absolute;left:20px;top:310px\" width=\"20\" height=\"20\" src=\""+imageSrc+"\" title=\"A full final attribute\">";
+                return exact.equals(markup)&&!markup.contains("</img>")&&lines>2&&label.getLayout().getLineEnd(lines-1)==markup.length();
+            });
+        }catch(AssertionError error){
+            final String[] diagnostic={""};
+            onMainBounded(()->{
+                org.json.JSONObject selected=selectedStyle(activity)==null?null:selectedStyle(activity).optJSONObject("selected");
+                TextView label=findMarkupView(tree,imageId);
+                ListView list=(ListView)tree;
+                diagnostic[0]="selected="+selected+" first="+list.getFirstVisiblePosition()+" last="+list.getLastVisiblePosition()+" treeHeight="+tree.getHeight()
+                    +" label="+(label==null?"missing":label.getText()+" measured="+label.getMeasuredHeight()+" lines="+(label.getLayout()==null?-1:label.getLayout().getLineCount())+" final="+(label.getLayout()==null?-1:label.getLayout().getLineEnd(label.getLayout().getLineCount()-1)))
+                    +" adapterHasImage="+nativeTreeHas(list,imageId);
+            });
+            phase("DOM_IMAGE_DIAGNOSTIC "+diagnostic[0]);
+            phase("DOM_INSPECTOR_SCREEN devtools-dom-long-markup-failure");SystemClock.sleep(1200);contextScreenshot("devtools-dom-long-markup-failure");throw error;
+        }
         phase("DOM_INSPECTOR_SCREEN devtools-dom-long-markup");SystemClock.sleep(1200);contextScreenshot("devtools-dom-long-markup");
         TextView[] imageRow={null};onMainBounded(()->imageRow[0]=findMarkupView(tree,"fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9"));
         Rect visible=new Rect();onMainBounded(()->{require(imageRow[0]!=null,"Real image markup row");setScreenBounds(imageRow[0],visible);Rect viewport=new Rect();setScreenBounds(tree,viewport);require(visible.intersect(viewport)&&!visible.isEmpty(),"Real visible image node row");});
