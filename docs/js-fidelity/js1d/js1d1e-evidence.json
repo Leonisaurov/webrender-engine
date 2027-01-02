@@ -1656,20 +1656,49 @@
       "meaningOfHostReferences": "Pre-context diagnostic value only; not a handle leak count or post-destruction heap measurement."
     },
     "pendingExactCandidateWorkflows": {
-      "pairedProductionWasm": "completed with paired-resource artifact 18444935380; aggregate run failed only at matchMedia feature assertion",
-      "webApiDifferential": {
-        "run": "53245713375",
-        "head": "8259eaaed47094ee5f87db7b390567a27c317b60",
-        "status": "queued"
+      "pairedProductionWasm": {
+        "run": "53244868559",
+        "head": "537f478d9a777bcd48951e02c916d6d45e655d1c",
+        "result": "paired resource collector passed; artifact 18444935380; aggregate feature suite 186/187 with preserved matchMedia failure"
+      },
+      "js1cLifecycle": {
+        "run": "53245030090",
+        "head": "2bdfcea5ee2954c6a7c834a72dfe3d642e5aa5d7",
+        "result": "success; artifact 18443859360; 13/13 JS1C isolation, 12/12 JS1C runtime, 19/19 JS1B, 14/14 JS1A, 7/7 JS0B"
       },
       "inventory": {
-        "run": "53245671861",
-        "head": "8259eaaed47094ee5f87db7b390567a27c317b60",
+        "run": "53245996295",
+        "head": "cf14044a34ae2aa908f72891f7d918a68df4fdfc",
         "status": "queued"
       },
-      "coreGraphicsMediaTest262Android": "Exact runtime candidate or its test-only successor workflows are still in progress/queued; outcomes are not claimed."
+      "webApiDifferential": {
+        "run": "53245996238",
+        "head": "cf14044a34ae2aa908f72891f7d918a68df4fdfc",
+        "status": "queued"
+      },
+      "test262": {
+        "run": "53245996213",
+        "head": "cf14044a34ae2aa908f72891f7d918a68df4fdfc",
+        "status": "pending"
+      },
+      "coreLua": {
+        "run": "53245996437",
+        "head": "cf14044a34ae2aa908f72891f7d918a68df4fdfc",
+        "status": "queued; Lua-native subjob passed 164892051057"
+      },
+      "graphics": {
+        "run": "53245996315",
+        "head": "cf14044a34ae2aa908f72891f7d918a68df4fdfc",
+        "status": "queued"
+      },
+      "media": {
+        "run": "53245996254",
+        "head": "cf14044a34ae2aa908f72891f7d918a68df4fdfc",
+        "status": "queued"
+      },
+      "android": "No rerun; runtime source change is in the web ScriptRuntime and does not affect the accepted Android native runtime path."
     },
-    "closure": "incomplete until exact-head inventory and differential gates plus applicable cumulative workflows finish; the production paired WASM lifecycle now validates all 4 blocks and 168 samples; the known matchMedia feature assertion remains a preserved aggregate failure.",
+    "closure": "incomplete until latest exact-head cumulative workflows finish and the matchMedia aggregate failure receives its existing-scope disposition.",
     "pairedProductionWasm": {
       "runtimeCandidate": "537f478d9a777bcd48951e02c916d6d45e655d1c",
       "sourceCheckout": "537f478d9a777bcd48951e02c916d6d45e655d1c",
@@ -1701,6 +1730,8 @@
       "localResult": "node --test tests/js-fidelity-inventory-validator.mjs: 37/37 passed",
       "exactHeadRerun": "53245671861",
       "rerunStatus": "queued"
-    }
+    },
+    "qualificationToolRevision": "8259eaaed47094ee5f87db7b390567a27c317b60",
+    "documentaryEvidenceRevision": "cf14044a34ae2aa908f72891f7d918a68df4fdfc"
   }
 }
