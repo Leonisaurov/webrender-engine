@@ -115,14 +115,13 @@ full gain, seek, EOS, replay, DOM events and tab teardown. The test additionally
 requires empty decoded video buffers and real GTK controls matching native
 Cairo output. No general media source or hardware audio support is claimed.
 
-## Bounded HTTP transfer milestone
+## Incremental native decoder feed milestone
 
-Explicit `--media-http-fixture` uses a built-in local-origin HTML document and
-one fixed loopback media URL. The existing Linux native bounded, cancellable
-HTTP transport performs a same-origin GET and redirect, then the existing
-finite fixture decoder accepts only compiled SHA-256 bytes. The source clip
-is absent from the browser working directory. Tampered bytes and cross-origin
-redirects are refused before opening codec/device ownership. This is a finite
-whole-file transfer, not incremental streaming or Range support. The existing
-portable incremental player currently depends on WebCodecs/AudioContext, so
-native replacement adapters are not qualified by this gate.
+A separate fixture authenticates a manifest and each init/fragment response,
+with a fixed loopback sequence and one deliberate slow fragment. The shared
+portable parser validates continuity as each fragment arrives. One decoder
+context per track survives all receipts, encoded fragment bytes are released
+immediately and the bounded decoded window persists. The final finite clock
+starts only after all fragments are admitted. This qualifies incremental
+decode, not playback during buffering; cancellation on a later tampered
+fragment releases the partially decoded owner before audio is opened.

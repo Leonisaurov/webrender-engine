@@ -110,3 +110,23 @@ assert re.findall(r"REQUEST mode=(\w+) path=(\S+) range=(\S+)",s)==[
  ("cross","/fixture.mp4","none")],s
 print(s)
 PY
+
+# Actual incremental decoder feed: separately authenticated init/fragments.
+cd "$out"
+python3 "$root/tests/split-native-media-fixture.py" "$out/http-server"
+manifest_sha="$(sha256sum "$out/http-server/fragment-manifest.json"|cut -d' ' -f1)"
+part_requests="$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1])))+1)' "$out/http-server/fragment-manifest.json")"
+cmake -S "$root/linux/native" -B "$out/build" -DCMAKE_BUILD_TYPE=Release \
+  -DQUICKJS_NG_SOURCE_DIR="$QUICKJS_NG_SOURCE_DIR" -DAURORA_SOURCE_SHA="$GITHUB_SHA" \
+  -DAURORA_BUILD_MEDIA_HOST_TEST=ON -DAURORA_MEDIA_FIXTURE_SHA="$manifest_sha" -DAURORA_MEDIA_BUNDLE_SHA="$bundle_sha"
+cmake --build "$out/build" --target aurora-browser-media-test --parallel 2
+mkdir -p html-fragments/positive html-fragments/negative
+cp "$out/build/aurora-browser-media-test" html-fragments/
+cp aurora-engine.js html-fragments/
+cp media-bundle.js ref.yuv ref.f32 html-fragments/positive/
+cp media-bundle.js html-fragments/negative/
+echo fragment-success > "$out/http-server/mode"
+(cd html-fragments/positive && AURORA_MEDIA_FRAGMENT_TEST=1 AURORA_MEDIA_FRAGMENT_REQUESTS="$part_requests" timeout --foreground 60s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-html-video.py")
+echo fragment-corrupt > "$out/http-server/mode"
+(cd html-fragments/negative && AURORA_MEDIA_FRAGMENT_TEST=1 timeout --foreground 30s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/linux-media-http-negative.py")
+cat "$out/http-server/server.log"

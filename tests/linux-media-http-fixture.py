@@ -7,6 +7,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         mode=(root/"mode").read_text().strip()
         print(f"REQUEST mode={mode} path={self.path} range={self.headers.get('Range','none')}",flush=True)
+        if mode.startswith("fragment"):
+            name=self.path.lstrip("/")
+            allowed={"fragment-manifest.json","fragment-init.mp4"}|{p.name for p in root.glob("fragment-*.m4s")}
+            if name not in allowed:self.send_error(404);return
+            body=(root/name).read_bytes()
+            if name=="fragment-1.m4s":time.sleep(.25)
+            if mode=="fragment-corrupt" and name=="fragment-1.m4s":body=body[:-1]+bytes([body[-1]^1])
+            self.send_response(200);self.send_header("Content-Type","application/octet-stream");self.send_header("Content-Length",str(len(body)));self.end_headers()
+            try:self.wfile.write(body)
+            except BrokenPipeError:pass
+            print(f"PART mode={mode} name={name} bytes={len(body)}",flush=True);return
         if self.path=="/fixture.mp4":
             self.send_response(302)
             self.send_header("Location","http://127.0.0.1:4188/foreign.mp4" if mode=="cross" else "/finite-fragmented.mp4")

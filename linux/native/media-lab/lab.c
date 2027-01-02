@@ -178,9 +178,9 @@ static void open_vm(Lab *l) {
     JSValue r=JS_Eval(l->ctx,(const char *)bundle,sz,"media-bundle.js",JS_EVAL_TYPE_GLOBAL);
     l->deadline=0;jsok(l,r);JS_FreeValue(l->ctx,r);g_free(bundle);
 }
-static void video_frame(Lab *l,AVFrame *src,JsonArray *samples,struct SwsContext *sws){
+static void video_frame(Lab *l,AVFrame *src,JsonArray *samples,struct SwsContext *sws,int track_index){
     check(l->count<MAX_FRAMES&&src->width==WIDTH&&src->height==HEIGHT&&src->format==AV_PIX_FMT_YUV420P,"bounded YUV420P video");
-    JsonObject *sample=json_array_get_object_element(samples,l->count);
+    JsonObject *sample=json_array_get_object_element(samples,track_index);
     int64_t pts=json_object_get_int_member(sample,"pts"),us=json_object_get_int_member(sample,"ptsUs");
     check(src->pts==pts,"decoder presentation timestamp differs from shared parser");
     if(l->count)check(us>l->frames[l->count-1].us,"nonmonotonic video output");
@@ -221,11 +221,15 @@ static void drain(Lab *l,AVCodecContext *codec,AVFrame *frame,gboolean video,Jso
         if(rc==AVERROR_EOF)return;
         if(rc==AVERROR(EAGAIN)){check(!flushing,"incomplete decoder flush");return;}
         ffcheck(rc,"receive frame");
-        if(video){video_frame(l,frame,samples,sws);(*frames)++;}else audio_frame(l,frame,samples,frames);
+        if(video){video_frame(l,frame,samples,sws,*frames);(*frames)++;}else audio_frame(l,frame,samples,frames);
         av_frame_unref(frame);
     }
 }
-static void decode_track(Lab *l,const uint8_t *bytes,size_t size,JsonObject *track) {
+typedef struct {
+    AVCodecContext*codec;AVFrame*frame;AVPacket*packet;struct SwsContext*sws;
+    JsonArray*samples;gboolean video;int timescale,frames;unsigned packets;
+} DecoderTrack;
+static void decoder_open(DecoderTrack*t,JsonObject*track){
     const char *handler=json_object_get_string_member(track,"handler");gboolean video=strcmp(handler,"vide")==0;
     check(video||strcmp(handler,"soun")==0,"track handler");
     const AVCodec *decoder=avcodec_find_decoder(video?AV_CODEC_ID_H264:AV_CODEC_ID_AAC);
@@ -245,9 +249,16 @@ static void decode_track(Lab *l,const uint8_t *bytes,size_t size,JsonObject *tra
     AVFrame *frame=av_frame_alloc();AVPacket *packet=av_packet_alloc();check(frame&&packet,"decoder buffers");
     struct SwsContext *sws=video?sws_getContext(WIDTH,HEIGHT,AV_PIX_FMT_YUV420P,WIDTH,HEIGHT,AV_PIX_FMT_BGRA,SWS_POINT,NULL,NULL,NULL):NULL;
     if(video)check(sws!=NULL,"pixel conversion context");
-    JsonArray *samples=json_object_get_array_member(track,"samples");guint n=json_array_get_length(samples);
-    check(n>0&&n<=512,"packet count");
-    int frames=0;
+
+    t->codec=codec;t->frame=frame;t->packet=packet;t->sws=sws;t->video=video;t->timescale=timescale;t->samples=json_array_new();
+}
+static void decoder_feed(Lab*l,DecoderTrack*t,const uint8_t*bytes,size_t size,JsonObject*track){
+    AVCodecContext*codec=t->codec;AVFrame*frame=t->frame;AVPacket*packet=t->packet;struct SwsContext*sws=t->sws;gboolean video=t->video;
+    JsonArray*samples=json_object_get_array_member(track,"samples");guint n=json_array_get_length(samples);
+    check(n>0&&t->packets+n<=512,"cumulative packet count");
+    check(t->timescale==json_object_get_int_member(track,"timescale")&&t->video==!strcmp(json_object_get_string_member(track,"handler"),"vide"),"stable track identity");
+    for(guint i=0;i<n;i++)json_array_add_element(t->samples,json_node_copy(json_array_get_element(samples,i)));
+    t->packets+=n;
     for(guint i=0;i<n;i++){
         JsonObject *s=json_array_get_object_element(samples,i);
         int64_t offset=json_object_get_int_member(s,"offset"),len=json_object_get_int_member(s,"size");
@@ -258,14 +269,24 @@ static void decode_track(Lab *l,const uint8_t *bytes,size_t size,JsonObject *tra
         packet->duration=json_object_get_int_member(s,"duration");
         if(json_object_get_boolean_member(s,"keyframe"))packet->flags|=AV_PKT_FLAG_KEY;
         ffcheck(avcodec_send_packet(codec,packet),"send portable-parser packet");
-        av_packet_unref(packet);drain(l,codec,frame,video,samples,sws,&frames,FALSE);
+        av_packet_unref(packet);drain(l,codec,frame,video,t->samples,sws,&t->frames,FALSE);
     }
-    ffcheck(avcodec_send_packet(codec,NULL),"flush decoder");
-    drain(l,codec,frame,video,samples,sws,&frames,TRUE);
-    check(frames==(int)n,"one actual decoded frame per admitted sample");
-    fprintf(stdout,"TRACK handler=%s packets=%u decoded=%d timebase=%d decoder=%s\n",handler,n,frames,timescale,decoder->name);
-    if(sws)sws_freeContext(sws);
-    av_packet_free(&packet);av_frame_free(&frame);avcodec_free_context(&codec);
+
+}
+static void decoder_release(DecoderTrack*t){
+    if(t->sws)sws_freeContext(t->sws);
+    av_packet_free(&t->packet);av_frame_free(&t->frame);avcodec_free_context(&t->codec);
+    if(t->samples)json_array_unref(t->samples);memset(t,0,sizeof *t);
+}
+static void decoder_finish(Lab*l,DecoderTrack*t){
+    ffcheck(avcodec_send_packet(t->codec,NULL),"flush decoder");
+    drain(l,t->codec,t->frame,t->video,t->samples,t->sws,&t->frames,TRUE);
+    check(t->frames==(int)t->packets,"one actual decoded frame per admitted sample");
+    fprintf(stdout,"TRACK handler=%s packets=%u decoded=%d timebase=%d decoder=%s\n",t->video?"vide":"soun",t->packets,t->frames,t->timescale,t->codec->codec->name);
+    decoder_release(t);
+}
+static void decode_track(Lab*l,const uint8_t*bytes,size_t size,JsonObject*track){
+    DecoderTrack t={0};decoder_open(&t,track);decoder_feed(l,&t,bytes,size,track);decoder_finish(l,&t);
 }
 static void prepare_bytes(Lab *l,const uint8_t *bytes,size_t size) {
     open_vm(l);

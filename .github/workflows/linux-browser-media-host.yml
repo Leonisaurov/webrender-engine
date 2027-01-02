@@ -1,7 +1,7 @@
-name: Actual Linux browser bounded HTTP media
+name: Actual Linux browser incremental fragment decoder feed
 on:
   push:
-    branches: [diagnostic/linux-browser-media-http]
+    branches: [diagnostic/linux-browser-media-fragment-feed]
   workflow_dispatch:
 permissions:
   contents: read
@@ -87,3 +87,9 @@ jobs:
             artifacts/linux-browser-media-host/html-http/*.f32
             artifacts/linux-browser-media-host/html-http/*/*.log
             artifacts/linux-browser-media-host/http-server/*.log
+
+            artifacts/linux-browser-media-host/html-fragments/*/*.json
+            artifacts/linux-browser-media-host/html-fragments/*/*.log
+            artifacts/linux-browser-media-host/html-fragments/*/*.png
+            artifacts/linux-browser-media-host/html-fragments/*/*.f32
+            artifacts/linux-browser-media-host/http-server/fragment-manifest.json
