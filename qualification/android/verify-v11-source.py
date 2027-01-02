@@ -105,6 +105,13 @@ with zipfile.ZipFile(io.BytesIO(unsigned)) as broadzip,zipfile.ZipFile(io.BytesI
             differing.add(name)
             x[off:off+n]=y[off:off+n]=bytes(n)
         assert differing==expected and x==y
+        # The independently pinned normalization also zeroed the already identical
+        # x86 symbol table. This occurs strictly AFTER raw outside-range equivalence.
+        if path.startswith('lib/x86_64/'):
+            typ,flags,addr,off,n,*_=left['.symtab']
+            assert typ==2 and not flags&2 and 0<n and off+n<=size
+            assert raw[off:off+n]==other[off:off+n] and x[off:off+n]==y[off:off+n]
+            x[off:off+n]=y[off:off+n]=bytes(n)
         assert hashlib.sha256(x).hexdigest()==normalized
         print('V11_ORDINARY_NATIVE_ELF_DEBUG_METADATA_ONLY',path, sorted(differing), normalized)
 print('V11_ORDINARY_NATIVE_ELF_EXECUTABLE_AND_DATA_BYTES_EXACT; ALL 26 OTHER ENTRIES BYTE IDENTICAL')
