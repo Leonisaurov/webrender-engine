@@ -116,6 +116,17 @@ jobs:
           grep -F 'CSS_WHERE_SPECIFICITY_MEASUREMENT=' css-fidelity/case-results.log
           grep -F 'PASS CSS :where() contributes zero specificity through Aurora style application and matches Chromium' css-fidelity/case-results.log
           echo 'OUTCOME=PASS CASE=tests/css-selector-specificity.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure existing layout shorthand production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-layout-shorthand-fidelity.mjs measurement-only' | tee -a css-fidelity/case-results.log
+          node tests/css-layout-shorthand-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_LAYOUT_SHORTHAND_MEASUREMENT=' css-fidelity/case-results.log
+          grep -F 'MEASURED CSS layout shorthands: 30 paired declaration cases plus 7 cascade/CSSOM controls' css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/css-layout-shorthand-fidelity.mjs' | tee -a css-fidelity/case-results.log
       - name: Measure text alignment and repeating gradient production paths
         shell: bash
         env:
