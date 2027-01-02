@@ -8961,6 +8961,445 @@
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
       }
+    },
+    {
+      "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+      "fixture": "tests/css-logical-shorthand-fidelity.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "normativeReferences": [
+        "css-logical-1",
+        "css-box-3",
+        "css-borders-4-logical-component-grammar",
+        "css-writing-modes-4-logical-flow-css1r",
+        "css-cascade-5-logical-mapping",
+        "css-values-4",
+        "cssom"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1R-LOGICAL-VALIDATION-001",
+          "inventoryIds": [
+            "shorthand:margin-block",
+            "shorthand:margin-inline",
+            "shorthand:padding-block",
+            "shorthand:padding-inline",
+            "shorthand:inset-block",
+            "shorthand:inset-inline",
+            "canonical-longhand:margin-block-start",
+            "canonical-longhand:margin-block-end",
+            "canonical-longhand:margin-inline-start",
+            "canonical-longhand:margin-inline-end",
+            "canonical-longhand:padding-block-start",
+            "canonical-longhand:padding-block-end",
+            "canonical-longhand:padding-inline-start",
+            "canonical-longhand:padding-inline-end",
+            "canonical-longhand:inset-block-start",
+            "canonical-longhand:inset-block-end",
+            "canonical-longhand:inset-inline-start",
+            "canonical-longhand:inset-inline-end",
+            "shorthand:scroll-margin-block",
+            "shorthand:scroll-margin-inline",
+            "shorthand:scroll-padding-block",
+            "shorthand:scroll-padding-inline",
+            "canonical-longhand:scroll-margin-block-start",
+            "canonical-longhand:scroll-margin-block-end",
+            "canonical-longhand:scroll-margin-inline-start",
+            "canonical-longhand:scroll-margin-inline-end",
+            "canonical-longhand:scroll-padding-block-start",
+            "canonical-longhand:scroll-padding-block-end",
+            "canonical-longhand:scroll-padding-inline-start",
+            "canonical-longhand:scroll-padding-inline-end"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "method": "Assertion-enabled paired fixture on Aurora production QuickJS guest and independent Chromium; CSS.supports and inline CSSOM setProperty use equivalent values.",
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        },
+        {
+          "id": "CSS1R-LOGICAL-CALC-CSSOM-002",
+          "inventoryIds": [
+            "shorthand:margin-inline",
+            "canonical-longhand:margin-inline-start",
+            "canonical-longhand:margin-inline-end"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "calcConstituents": "5px and 9px",
+            "cssomLonghandReads": "authored calc(2px + 3px) and calc(4px + 5px)"
+          },
+          "observed": {
+            "computed": {
+              "margin-inline-start": "5px",
+              "margin-inline-end": "9px"
+            },
+            "declared": {
+              "margin-inline-start": "calc(2px + 3px)",
+              "margin-inline-end": "calc(4px + 5px)"
+            },
+            "before": {
+              "computed": [
+                "calc(2px",
+                "+"
+              ],
+              "declared": [
+                "33px",
+                "34px"
+              ]
+            }
+          },
+          "method": "Paired inline production-path declaration, computed-style and CSSOM reads.",
+          "limitations": [
+            "Only the selected two-calculation boundary is asserted."
+          ]
+        },
+        {
+          "id": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "inventoryIds": [
+            "shorthand:border-inline-start",
+            "canonical-longhand:border-block-start-width",
+            "canonical-longhand:border-block-start-style",
+            "canonical-longhand:border-block-start-color",
+            "canonical-longhand:border-block-end-width",
+            "canonical-longhand:border-block-end-style",
+            "canonical-longhand:border-block-end-color",
+            "canonical-longhand:border-inline-start-width",
+            "canonical-longhand:border-inline-start-style",
+            "canonical-longhand:border-inline-start-color",
+            "canonical-longhand:border-inline-end-width",
+            "canonical-longhand:border-inline-end-style",
+            "canonical-longhand:border-inline-end-color"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "method": "CSS-wide logical border declaration is read through inline CSSOM and its existing computed style.",
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        },
+        {
+          "id": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "inventoryIds": [
+            "canonical-longhand:margin-inline-start",
+            "canonical-longhand:margin-inline-end",
+            "canonical-longhand:margin-left",
+            "canonical-longhand:margin-right",
+            "canonical-longhand:margin-top",
+            "canonical-longhand:direction",
+            "canonical-longhand:writing-mode"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "method": "Equivalent inline physical/logical declarations run on Aurora and Chromium at a matched viewport and containing-block size.",
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        }
+      ],
+      "fixtureRevision": "0197223a38abfcae8dd285e753807709add0974e",
+      "fixtureSha256": "45978d2faccbfdf1ac864a50f0c01dabff93d52ec3021caff643d0b3c94962ee",
+      "execution": {
+        "runId": "53252207803",
+        "artifactId": "18448036204",
+        "checkoutSha": "99bef664ec9dc8ad520664102f2b6993cc355759",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; viewport 640x480; DPR 1; Aurora production QuickJS guest and independent Chromium",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "340812700440bd1cdaff1707614e9cdfb473f74e9d242ebcd74c56e18f02dd0d",
+        "tokenization-parsing-selectors": "6efe6975ecb767e14852d4dc3ca7512c808d236bf4815614763dd63d976b2f6f",
+        "value-grammars": "092435d97294c031f9d8cbd4d0c7cb2b745810e0e7101f309f7cd0751fab5491",
+        "cssom-registration-exposure": "fdfc665435067cb74091b3ed897eb8ab997e877598303ee24dbc0abd67c81665",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      }
+    },
+    {
+      "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+      "fixture": "tests/css-logical-shorthand-supplemental.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "normativeReferences": [
+        "css-logical-1",
+        "css-box-3",
+        "css-borders-4-logical-component-grammar",
+        "css-writing-modes-4-logical-flow-css1r",
+        "css-cascade-5-logical-mapping",
+        "css-values-4",
+        "cssom"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "inventoryIds": [
+            "shorthand:margin-block",
+            "shorthand:margin-inline",
+            "shorthand:padding-block",
+            "shorthand:padding-inline",
+            "shorthand:inset-block",
+            "shorthand:inset-inline",
+            "canonical-longhand:margin-block-start",
+            "canonical-longhand:margin-block-end",
+            "canonical-longhand:margin-inline-start",
+            "canonical-longhand:margin-inline-end",
+            "canonical-longhand:padding-block-start",
+            "canonical-longhand:padding-block-end",
+            "canonical-longhand:padding-inline-start",
+            "canonical-longhand:padding-inline-end",
+            "canonical-longhand:inset-block-start",
+            "canonical-longhand:inset-block-end",
+            "canonical-longhand:inset-inline-start",
+            "canonical-longhand:inset-inline-end",
+            "at-rule:@supports"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "method": "Single-argument CSS.supports() calls through Aurora guest and Chromium; stylesheet @supports continues to call the separate supportsCondition() parser.",
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        },
+        {
+          "id": "CSS1R-LOGICAL-CSSOM-REMOVAL-006",
+          "inventoryIds": [
+            "shorthand:margin-inline",
+            "canonical-longhand:margin-inline-start",
+            "canonical-longhand:margin-inline-end"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "removeShorthandReturnsSerializedValueBeforeRemoval": true,
+            "removeConstituentReturnsValueAndPreservesSibling": true,
+            "unrelatedDeclarationsPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "shorthandBefore": "4px 8px",
+              "removeShorthandReturn": "4px 8px",
+              "removeConstituentReturn": "4px",
+              "remainingEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "chromium": {
+              "removeShorthandReturn": "",
+              "removeConstituentReturn": "4px"
+            },
+            "normativeReturn": "serialized shorthand before deletion"
+          },
+          "method": "Inline CSSOM property reads and removeProperty() on Aurora and Chromium; return value follows pinned CSSOM algorithm.",
+          "limitations": [
+            "Chromium empty return for representable shorthand is retained as an oracle difference."
+          ]
+        },
+        {
+          "id": "CSS1R-LOGICAL-PERCENT-GEOMETRY-007",
+          "inventoryIds": [
+            "shorthand:padding-inline",
+            "canonical-longhand:padding-inline-start",
+            "canonical-longhand:padding-inline-end",
+            "shorthand:margin-inline",
+            "canonical-longhand:margin-inline-start",
+            "canonical-longhand:margin-inline-end"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "equivalentContainingBlock": {
+              "width": "400px",
+              "height": "300px"
+            },
+            "auroraLogicalPercentSerialization": "5%, 10%, 2%, 3%"
+          },
+          "observed": {
+            "aurora": {
+              "padding-inline-start": "5%",
+              "padding-inline-end": "10%",
+              "margin-inline-start": "2%",
+              "margin-inline-end": "3%"
+            },
+            "chromium": {
+              "padding-inline-start": "20px",
+              "padding-inline-end": "40px",
+              "margin-inline-start": "8px",
+              "margin-inline-end": "12px"
+            }
+          },
+          "method": "Percentage values measured with an explicitly equal 400px containing block in Aurora and Chromium.",
+          "limitations": [
+            "Cross-engine CSSOM serialization difference is measured but not asserted as a conformance result."
+          ]
+        }
+      ],
+      "fixtureRevision": "0197223a38abfcae8dd285e753807709add0974e",
+      "fixtureSha256": "2839c3ce6a9c4c827c69336d7f5d1a6201aa37a2fffda932cc8e4934e1e84797",
+      "execution": {
+        "runId": "53252207803",
+        "artifactId": "18448036204",
+        "checkoutSha": "99bef664ec9dc8ad520664102f2b6993cc355759",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; viewport 640x480; DPR 1; Aurora production QuickJS guest and independent Chromium",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "340812700440bd1cdaff1707614e9cdfb473f74e9d242ebcd74c56e18f02dd0d",
+        "tokenization-parsing-selectors": "6efe6975ecb767e14852d4dc3ca7512c808d236bf4815614763dd63d976b2f6f",
+        "value-grammars": "092435d97294c031f9d8cbd4d0c7cb2b745810e0e7101f309f7cd0751fab5491",
+        "cssom-registration-exposure": "fdfc665435067cb74091b3ed897eb8ab997e877598303ee24dbc0abd67c81665",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      }
+    },
+    {
+      "caseId": "current:run-53253856844:css-logical-order-priority",
+      "fixture": "tests/css-logical-shorthand-supplemental.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "normativeReferences": [
+        "css-logical-1",
+        "css-writing-modes-4-logical-flow-css1r",
+        "css-cascade-5-logical-mapping",
+        "cssom"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1R-LOGICAL-ORDER-PRIORITY-008",
+          "inventoryIds": [
+            "canonical-longhand:margin-left",
+            "canonical-longhand:margin-right",
+            "canonical-longhand:margin-inline-start",
+            "canonical-longhand:margin-inline-end",
+            "canonical-longhand:color"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "reversePhysicalLogicalSourceOrderAndImportantPriorityMatchMeasuredMapping": true,
+            "mixedPriorityRemovalPreservesSiblingAndUnrelatedDeclaration": true,
+            "representableShorthandReadBeforeRemoval": true
+          },
+          "observed": {
+            "reverseLtr": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "reverseRtl": {
+              "marginRight": "3px",
+              "inlineStart": "7px"
+            },
+            "importantOrder": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "mixedPriorityRemoval": {
+              "inlinePriority": "important",
+              "removed": "4px",
+              "remainingInlineEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "shorthandBeforeRemoval": "4px 8px"
+          },
+          "method": "Assertion-enabled supplemental fixture on Aurora production QuickJS guest and independent Chromium; source order, !important, constituent removal, and reconstructed shorthand reads.",
+          "limitations": [
+            "Selected horizontal LTR/RTL combinations only; no exhaustive logical/physical cascade permutation."
+          ]
+        }
+      ],
+      "fixtureRevision": "54bb8a364696bec93cf296bdd6bfba16dfafb06b",
+      "fixtureSha256": "576ada759b9c613a54632dc7e45f2e2d09c985326957d9cd19679af036299142",
+      "execution": {
+        "runId": "53253856844",
+        "artifactId": "18449121142",
+        "checkoutSha": "a9a66fb8feb7e713739b61bd6fdcb605555581ad",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; Aurora production QuickJS guest and independent Chromium",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "340812700440bd1cdaff1707614e9cdfb473f74e9d242bd74c56e18f02dd0d",
+        "tokenization-parsing-selectors": "6efe6975ecb767e14852d4dc3ca7512c808d236bf4815614763dd63d976b2f6f",
+        "cssom-registration-exposure": "fdfc665435067cb74091b3ed897eb8ab997e877598303ee24dbc0abd67c81665",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      }
     }
   ]
 }

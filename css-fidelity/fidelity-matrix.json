@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "e906f9a72ca5e4aff6476ab781226f802e4392353a2f4037b29b632c7d59b85c",
-  "evidenceCaseCount": 62,
-  "assertionCount": 180,
+  "evidenceCaseCount": 65,
+  "assertionCount": 188,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -2311,8 +2311,39 @@
     {
       "inventoryId": "at-rule:@supports",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7188,8 +7219,30 @@
     {
       "inventoryId": "canonical-longhand:border-block-end-color",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7269,8 +7322,30 @@
     {
       "inventoryId": "canonical-longhand:border-block-end-style",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7350,8 +7425,30 @@
     {
       "inventoryId": "canonical-longhand:border-block-end-width",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7431,8 +7528,30 @@
     {
       "inventoryId": "canonical-longhand:border-block-start-color",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7512,8 +7631,30 @@
     {
       "inventoryId": "canonical-longhand:border-block-start-style",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7593,8 +7734,30 @@
     {
       "inventoryId": "canonical-longhand:border-block-start-width",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -9252,8 +9415,30 @@
     {
       "inventoryId": "canonical-longhand:border-inline-end-color",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -9333,8 +9518,30 @@
     {
       "inventoryId": "canonical-longhand:border-inline-end-style",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -9414,8 +9621,30 @@
     {
       "inventoryId": "canonical-longhand:border-inline-end-width",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -9495,8 +9724,30 @@
     {
       "inventoryId": "canonical-longhand:border-inline-start-color",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -9576,8 +9827,30 @@
     {
       "inventoryId": "canonical-longhand:border-inline-start-style",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -9657,8 +9930,30 @@
     {
       "inventoryId": "canonical-longhand:border-inline-start-width",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -12752,6 +13047,42 @@
           "limitations": [
             "Selected :where() nesting and ordinary selector cascade only; does not qualify selector grammar generally."
           ]
+        },
+        {
+          "assertionId": "CSS1R-LOGICAL-ORDER-PRIORITY-008",
+          "caseId": "current:run-53253856844:css-logical-order-priority",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "reversePhysicalLogicalSourceOrderAndImportantPriorityMatchMeasuredMapping": true,
+            "mixedPriorityRemovalPreservesSiblingAndUnrelatedDeclaration": true,
+            "representableShorthandReadBeforeRemoval": true
+          },
+          "observed": {
+            "reverseLtr": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "reverseRtl": {
+              "marginRight": "3px",
+              "inlineStart": "7px"
+            },
+            "importantOrder": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "mixedPriorityRemoval": {
+              "inlinePriority": "important",
+              "removed": "4px",
+              "remainingInlineEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "shorthandBeforeRemoval": "4px 8px"
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL combinations only; no exhaustive logical/physical cascade permutation."
+          ]
         }
       ],
       "reasons": []
@@ -15353,8 +15684,26 @@
     {
       "inventoryId": "canonical-longhand:direction",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -21970,8 +22319,39 @@
     {
       "inventoryId": "canonical-longhand:inset-block-end",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -22024,8 +22404,28 @@
     {
       "inventoryId": "canonical-longhand:inset-block-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -22051,8 +22451,39 @@
     {
       "inventoryId": "canonical-longhand:inset-block-start",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -22105,8 +22536,28 @@
     {
       "inventoryId": "canonical-longhand:inset-block-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -22132,8 +22583,39 @@
     {
       "inventoryId": "canonical-longhand:inset-inline-end",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -22186,8 +22668,28 @@
     {
       "inventoryId": "canonical-longhand:inset-inline-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -22213,8 +22715,39 @@
     {
       "inventoryId": "canonical-longhand:inset-inline-start",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -22267,8 +22800,28 @@
     {
       "inventoryId": "canonical-longhand:inset-inline-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24116,8 +24669,39 @@
     {
       "inventoryId": "canonical-longhand:margin-block-end",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24170,8 +24754,28 @@
     {
       "inventoryId": "canonical-longhand:margin-block-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24197,8 +24801,39 @@
     {
       "inventoryId": "canonical-longhand:margin-block-start",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24251,8 +24886,28 @@
     {
       "inventoryId": "canonical-longhand:margin-block-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24341,17 +24996,167 @@
     {
       "inventoryId": "canonical-longhand:margin-inline-end",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        },
+        {
+          "assertionId": "CSS1R-LOGICAL-CSSOM-REMOVAL-006",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "removeShorthandReturnsSerializedValueBeforeRemoval": true,
+            "removeConstituentReturnsValueAndPreservesSibling": true,
+            "unrelatedDeclarationsPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "shorthandBefore": "4px 8px",
+              "removeShorthandReturn": "4px 8px",
+              "removeConstituentReturn": "4px",
+              "remainingEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "chromium": {
+              "removeShorthandReturn": "",
+              "removeConstituentReturn": "4px"
+            },
+            "normativeReturn": "serialized shorthand before deletion"
+          },
+          "limitations": [
+            "Chromium empty return for representable shorthand is retained as an oracle difference."
+          ]
+        }
+      ],
       "historicalSubcases": [],
-      "staleSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-ORDER-PRIORITY-008",
+          "caseId": "current:run-53253856844:css-logical-order-priority",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "reversePhysicalLogicalSourceOrderAndImportantPriorityMatchMeasuredMapping": true,
+            "mixedPriorityRemovalPreservesSiblingAndUnrelatedDeclaration": true,
+            "representableShorthandReadBeforeRemoval": true
+          },
+          "observed": {
+            "reverseLtr": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "reverseRtl": {
+              "marginRight": "3px",
+              "inlineStart": "7px"
+            },
+            "importantOrder": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "mixedPriorityRemoval": {
+              "inlinePriority": "important",
+              "removed": "4px",
+              "remainingInlineEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "shorthandBeforeRemoval": "4px 8px"
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL combinations only; no exhaustive logical/physical cascade permutation."
+          ]
+        }
+      ],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:margin-inline-end",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-CALC-CSSOM-002",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "calcConstituents": "5px and 9px",
+            "cssomLonghandReads": "authored calc(2px + 3px) and calc(4px + 5px)"
+          },
+          "observed": {
+            "computed": {
+              "margin-inline-start": "5px",
+              "margin-inline-end": "9px"
+            },
+            "declared": {
+              "margin-inline-start": "calc(2px + 3px)",
+              "margin-inline-end": "calc(4px + 5px)"
+            },
+            "before": {
+              "computed": [
+                "calc(2px",
+                "+"
+              ],
+              "declared": [
+                "33px",
+                "34px"
+              ]
+            }
+          },
+          "limitations": [
+            "Only the selected two-calculation boundary is asserted."
+          ]
+        },
+        {
+          "assertionId": "CSS1R-LOGICAL-PERCENT-GEOMETRY-007",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "equivalentContainingBlock": {
+              "width": "400px",
+              "height": "300px"
+            },
+            "auroraLogicalPercentSerialization": "5%, 10%, 2%, 3%"
+          },
+          "observed": {
+            "aurora": {
+              "padding-inline-start": "5%",
+              "padding-inline-end": "10%",
+              "margin-inline-start": "2%",
+              "margin-inline-end": "3%"
+            },
+            "chromium": {
+              "padding-inline-start": "20px",
+              "padding-inline-end": "40px",
+              "margin-inline-start": "8px",
+              "margin-inline-end": "12px"
+            }
+          },
+          "limitations": [
+            "Cross-engine CSSOM serialization difference is measured but not asserted as a conformance result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24359,8 +25164,39 @@
     {
       "inventoryId": "canonical-longhand:margin-inline-end",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24413,8 +25249,28 @@
     {
       "inventoryId": "canonical-longhand:margin-inline-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24422,17 +25278,167 @@
     {
       "inventoryId": "canonical-longhand:margin-inline-start",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        },
+        {
+          "assertionId": "CSS1R-LOGICAL-CSSOM-REMOVAL-006",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "removeShorthandReturnsSerializedValueBeforeRemoval": true,
+            "removeConstituentReturnsValueAndPreservesSibling": true,
+            "unrelatedDeclarationsPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "shorthandBefore": "4px 8px",
+              "removeShorthandReturn": "4px 8px",
+              "removeConstituentReturn": "4px",
+              "remainingEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "chromium": {
+              "removeShorthandReturn": "",
+              "removeConstituentReturn": "4px"
+            },
+            "normativeReturn": "serialized shorthand before deletion"
+          },
+          "limitations": [
+            "Chromium empty return for representable shorthand is retained as an oracle difference."
+          ]
+        }
+      ],
       "historicalSubcases": [],
-      "staleSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-ORDER-PRIORITY-008",
+          "caseId": "current:run-53253856844:css-logical-order-priority",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "reversePhysicalLogicalSourceOrderAndImportantPriorityMatchMeasuredMapping": true,
+            "mixedPriorityRemovalPreservesSiblingAndUnrelatedDeclaration": true,
+            "representableShorthandReadBeforeRemoval": true
+          },
+          "observed": {
+            "reverseLtr": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "reverseRtl": {
+              "marginRight": "3px",
+              "inlineStart": "7px"
+            },
+            "importantOrder": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "mixedPriorityRemoval": {
+              "inlinePriority": "important",
+              "removed": "4px",
+              "remainingInlineEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "shorthandBeforeRemoval": "4px 8px"
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL combinations only; no exhaustive logical/physical cascade permutation."
+          ]
+        }
+      ],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:margin-inline-start",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-CALC-CSSOM-002",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "calcConstituents": "5px and 9px",
+            "cssomLonghandReads": "authored calc(2px + 3px) and calc(4px + 5px)"
+          },
+          "observed": {
+            "computed": {
+              "margin-inline-start": "5px",
+              "margin-inline-end": "9px"
+            },
+            "declared": {
+              "margin-inline-start": "calc(2px + 3px)",
+              "margin-inline-end": "calc(4px + 5px)"
+            },
+            "before": {
+              "computed": [
+                "calc(2px",
+                "+"
+              ],
+              "declared": [
+                "33px",
+                "34px"
+              ]
+            }
+          },
+          "limitations": [
+            "Only the selected two-calculation boundary is asserted."
+          ]
+        },
+        {
+          "assertionId": "CSS1R-LOGICAL-PERCENT-GEOMETRY-007",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "equivalentContainingBlock": {
+              "width": "400px",
+              "height": "300px"
+            },
+            "auroraLogicalPercentSerialization": "5%, 10%, 2%, 3%"
+          },
+          "observed": {
+            "aurora": {
+              "padding-inline-start": "5%",
+              "padding-inline-end": "10%",
+              "margin-inline-start": "2%",
+              "margin-inline-end": "3%"
+            },
+            "chromium": {
+              "padding-inline-start": "20px",
+              "padding-inline-end": "40px",
+              "margin-inline-start": "8px",
+              "margin-inline-end": "12px"
+            }
+          },
+          "limitations": [
+            "Cross-engine CSSOM serialization difference is measured but not asserted as a conformance result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24440,8 +25446,39 @@
     {
       "inventoryId": "canonical-longhand:margin-inline-start",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24494,8 +25531,28 @@
     {
       "inventoryId": "canonical-longhand:margin-inline-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24503,10 +25560,65 @@
     {
       "inventoryId": "canonical-longhand:margin-left",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
-      "staleSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-ORDER-PRIORITY-008",
+          "caseId": "current:run-53253856844:css-logical-order-priority",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "reversePhysicalLogicalSourceOrderAndImportantPriorityMatchMeasuredMapping": true,
+            "mixedPriorityRemovalPreservesSiblingAndUnrelatedDeclaration": true,
+            "representableShorthandReadBeforeRemoval": true
+          },
+          "observed": {
+            "reverseLtr": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "reverseRtl": {
+              "marginRight": "3px",
+              "inlineStart": "7px"
+            },
+            "importantOrder": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "mixedPriorityRemoval": {
+              "inlinePriority": "important",
+              "removed": "4px",
+              "remainingInlineEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "shorthandBeforeRemoval": "4px 8px"
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL combinations only; no exhaustive logical/physical cascade permutation."
+          ]
+        }
+      ],
       "reasons": []
     },
     {
@@ -24584,10 +25696,65 @@
     {
       "inventoryId": "canonical-longhand:margin-right",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
-      "staleSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-ORDER-PRIORITY-008",
+          "caseId": "current:run-53253856844:css-logical-order-priority",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "reversePhysicalLogicalSourceOrderAndImportantPriorityMatchMeasuredMapping": true,
+            "mixedPriorityRemovalPreservesSiblingAndUnrelatedDeclaration": true,
+            "representableShorthandReadBeforeRemoval": true
+          },
+          "observed": {
+            "reverseLtr": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "reverseRtl": {
+              "marginRight": "3px",
+              "inlineStart": "7px"
+            },
+            "importantOrder": {
+              "marginLeft": "3px",
+              "inlineStart": "7px"
+            },
+            "mixedPriorityRemoval": {
+              "inlinePriority": "important",
+              "removed": "4px",
+              "remainingInlineEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "shorthandBeforeRemoval": "4px 8px"
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL combinations only; no exhaustive logical/physical cascade permutation."
+          ]
+        }
+      ],
       "reasons": []
     },
     {
@@ -24665,8 +25832,26 @@
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -28451,8 +29636,39 @@
     {
       "inventoryId": "canonical-longhand:padding-block-end",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28505,8 +29721,28 @@
     {
       "inventoryId": "canonical-longhand:padding-block-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28532,8 +29768,39 @@
     {
       "inventoryId": "canonical-longhand:padding-block-start",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28586,8 +29853,28 @@
     {
       "inventoryId": "canonical-longhand:padding-block-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28685,8 +29972,40 @@
     {
       "inventoryId": "canonical-longhand:padding-inline-end",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-PERCENT-GEOMETRY-007",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "equivalentContainingBlock": {
+              "width": "400px",
+              "height": "300px"
+            },
+            "auroraLogicalPercentSerialization": "5%, 10%, 2%, 3%"
+          },
+          "observed": {
+            "aurora": {
+              "padding-inline-start": "5%",
+              "padding-inline-end": "10%",
+              "margin-inline-start": "2%",
+              "margin-inline-end": "3%"
+            },
+            "chromium": {
+              "padding-inline-start": "20px",
+              "padding-inline-end": "40px",
+              "margin-inline-start": "8px",
+              "margin-inline-end": "12px"
+            }
+          },
+          "limitations": [
+            "Cross-engine CSSOM serialization difference is measured but not asserted as a conformance result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28694,8 +30013,39 @@
     {
       "inventoryId": "canonical-longhand:padding-inline-end",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28748,8 +30098,28 @@
     {
       "inventoryId": "canonical-longhand:padding-inline-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28766,8 +30136,40 @@
     {
       "inventoryId": "canonical-longhand:padding-inline-start",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-PERCENT-GEOMETRY-007",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "equivalentContainingBlock": {
+              "width": "400px",
+              "height": "300px"
+            },
+            "auroraLogicalPercentSerialization": "5%, 10%, 2%, 3%"
+          },
+          "observed": {
+            "aurora": {
+              "padding-inline-start": "5%",
+              "padding-inline-end": "10%",
+              "margin-inline-start": "2%",
+              "margin-inline-end": "3%"
+            },
+            "chromium": {
+              "padding-inline-start": "20px",
+              "padding-inline-end": "40px",
+              "margin-inline-start": "8px",
+              "margin-inline-end": "12px"
+            }
+          },
+          "limitations": [
+            "Cross-engine CSSOM serialization difference is measured but not asserted as a conformance result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28775,8 +30177,39 @@
     {
       "inventoryId": "canonical-longhand:padding-inline-start",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28829,8 +30262,28 @@
     {
       "inventoryId": "canonical-longhand:padding-inline-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -30931,8 +32384,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-margin-block-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -31012,8 +32485,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-margin-block-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -31174,8 +32667,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-margin-inline-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -31255,8 +32768,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-margin-inline-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -31579,8 +33112,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-padding-block-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -31660,8 +33213,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-padding-block-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -31822,8 +33395,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-padding-inline-end",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -31903,8 +33496,28 @@
     {
       "inventoryId": "canonical-longhand:scroll-padding-inline-start",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39577,8 +41190,26 @@
     {
       "inventoryId": "canonical-longhand:writing-mode",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-FLOW-CASCADE-004",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "horizontalLtrRtlVerticalRlAndDynamicWritingModeMappingsMatchMeasuredOracle": true
+          },
+          "observed": {
+            "pairedControls": 4,
+            "auroraMatchesChromium": true
+          },
+          "limitations": [
+            "Selected horizontal LTR/RTL, vertical-rl, and dynamic writing-mode cases only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -51395,8 +53026,30 @@
     {
       "inventoryId": "shorthand:border-inline-start",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-BORDER-WIDE-003",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "cssWideKeywordPropagatesToWidthStyleColor": true
+          },
+          "observed": {
+            "declared": {
+              "border-inline-start-width": "revert-layer",
+              "border-inline-start-style": "revert-layer",
+              "border-inline-start-color": "revert-layer"
+            },
+            "unrelatedColor": "red"
+          },
+          "limitations": [
+            "Computed currentColor resolution differs from Chromium RGB serialization; that observation is retained separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55551,8 +57204,39 @@
     {
       "inventoryId": "shorthand:inset-block",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55605,8 +57289,28 @@
     {
       "inventoryId": "shorthand:inset-block",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55632,8 +57336,39 @@
     {
       "inventoryId": "shorthand:inset-inline",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55686,8 +57421,28 @@
     {
       "inventoryId": "shorthand:inset-inline",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -56195,8 +57950,39 @@
     {
       "inventoryId": "shorthand:margin-block",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -56249,8 +58035,28 @@
     {
       "inventoryId": "shorthand:margin-block",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -56258,8 +58064,38 @@
     {
       "inventoryId": "shorthand:margin-inline",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-CSSOM-REMOVAL-006",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "removeShorthandReturnsSerializedValueBeforeRemoval": true,
+            "removeConstituentReturnsValueAndPreservesSibling": true,
+            "unrelatedDeclarationsPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "shorthandBefore": "4px 8px",
+              "removeShorthandReturn": "4px 8px",
+              "removeConstituentReturn": "4px",
+              "remainingEnd": "8px",
+              "unrelatedColor": "red"
+            },
+            "chromium": {
+              "removeShorthandReturn": "",
+              "removeConstituentReturn": "4px"
+            },
+            "normativeReturn": "serialized shorthand before deletion"
+          },
+          "limitations": [
+            "Chromium empty return for representable shorthand is retained as an oracle difference."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -56267,8 +58103,74 @@
     {
       "inventoryId": "shorthand:margin-inline",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-CALC-CSSOM-002",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "calcConstituents": "5px and 9px",
+            "cssomLonghandReads": "authored calc(2px + 3px) and calc(4px + 5px)"
+          },
+          "observed": {
+            "computed": {
+              "margin-inline-start": "5px",
+              "margin-inline-end": "9px"
+            },
+            "declared": {
+              "margin-inline-start": "calc(2px + 3px)",
+              "margin-inline-end": "calc(4px + 5px)"
+            },
+            "before": {
+              "computed": [
+                "calc(2px",
+                "+"
+              ],
+              "declared": [
+                "33px",
+                "34px"
+              ]
+            }
+          },
+          "limitations": [
+            "Only the selected two-calculation boundary is asserted."
+          ]
+        },
+        {
+          "assertionId": "CSS1R-LOGICAL-PERCENT-GEOMETRY-007",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "equivalentContainingBlock": {
+              "width": "400px",
+              "height": "300px"
+            },
+            "auroraLogicalPercentSerialization": "5%, 10%, 2%, 3%"
+          },
+          "observed": {
+            "aurora": {
+              "padding-inline-start": "5%",
+              "padding-inline-end": "10%",
+              "margin-inline-start": "2%",
+              "margin-inline-end": "3%"
+            },
+            "chromium": {
+              "padding-inline-start": "20px",
+              "padding-inline-end": "40px",
+              "margin-inline-start": "8px",
+              "margin-inline-end": "12px"
+            }
+          },
+          "limitations": [
+            "Cross-engine CSSOM serialization difference is measured but not asserted as a conformance result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -56276,8 +58178,39 @@
     {
       "inventoryId": "shorthand:margin-inline",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -56330,8 +58263,28 @@
     {
       "inventoryId": "shorthand:margin-inline",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -57184,8 +59137,39 @@
     {
       "inventoryId": "shorthand:padding-block",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -57238,8 +59222,28 @@
     {
       "inventoryId": "shorthand:padding-block",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -57256,8 +59260,40 @@
     {
       "inventoryId": "shorthand:padding-inline",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-PERCENT-GEOMETRY-007",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "equivalentContainingBlock": {
+              "width": "400px",
+              "height": "300px"
+            },
+            "auroraLogicalPercentSerialization": "5%, 10%, 2%, 3%"
+          },
+          "observed": {
+            "aurora": {
+              "padding-inline-start": "5%",
+              "padding-inline-end": "10%",
+              "margin-inline-start": "2%",
+              "margin-inline-end": "3%"
+            },
+            "chromium": {
+              "padding-inline-start": "20px",
+              "padding-inline-end": "40px",
+              "margin-inline-start": "8px",
+              "margin-inline-end": "12px"
+            }
+          },
+          "limitations": [
+            "Cross-engine CSSOM serialization difference is measured but not asserted as a conformance result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -57265,8 +59301,39 @@
     {
       "inventoryId": "shorthand:padding-inline",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-CSS-SUPPORTS-CONDITIONTEXT-005",
+          "caseId": "current:run-53252207803:css-logical-shorthand-supplemental",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "bareAndParenthesizedValidDeclarationConditionsAccepted": true,
+            "invalidThreeComponentAndUnknownConditionsRejected": true
+          },
+          "observed": {
+            "validPair": [
+              true,
+              true,
+              true
+            ],
+            "invalidThree": [
+              false,
+              false,
+              false
+            ],
+            "invalidSyntax": [
+              false,
+              false
+            ]
+          },
+          "limitations": [
+            "Selected declaration and invalid-text examples only; no comprehensive supports-condition grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -57319,8 +59386,28 @@
     {
       "inventoryId": "shorthand:padding-inline",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -58364,8 +60451,28 @@
     {
       "inventoryId": "shorthand:scroll-margin-block",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -58445,8 +60552,28 @@
     {
       "inventoryId": "shorthand:scroll-margin-inline",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -58607,8 +60734,28 @@
     {
       "inventoryId": "shorthand:scroll-padding-block",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -58688,8 +60835,28 @@
     {
       "inventoryId": "shorthand:scroll-padding-inline",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1R-LOGICAL-VALIDATION-001",
+          "caseId": "current:run-53252207803:css-logical-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraComponentsNegativePaddingInvalidBorderComponentsAndScrollValuesRejected": true,
+            "invalidInlineWritesPreserveSeededDeclarations": true
+          },
+          "observed": {
+            "selectedInvalidCases": 11,
+            "writeOutcome": "declaration text and seeded constituent values preserved",
+            "logicalBoxCalculations": "top-level whitespace tokenization preserved calc() boundaries"
+          },
+          "limitations": [
+            "Selected invalid forms only; no exhaustive grammar qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
