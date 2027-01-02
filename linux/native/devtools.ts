@@ -19,8 +19,12 @@ const cut = (value: unknown, max = 256): string => typeof value === 'string' ? v
 export class LinuxInspector {
   private consoleSince = 0;
   private generation = 0;
+  private ruleIds=new WeakMap<StyleRule,number>();
+  private nextRuleId=1;
+  private disabledRules=new WeakMap<StyleRule,{item:StyleRule['declarations'][number];index:number;remaining:StyleRule['declarations']}>();
+  private ruleId(rule:StyleRule){let id=this.ruleIds.get(rule);if(!id){id=this.nextRuleId++;this.ruleIds.set(rule,id);}return id;}
   constructor(private readonly engine: () => RenderEngine | null) {}
-  reset(): void { this.generation++; this.consoleSince = 0; }
+  reset(): void { this.generation++; this.consoleSince = 0;this.ruleIds=new WeakMap();this.disabledRules=new WeakMap();this.nextRuleId=1; }
 
   private root(expected: number = this.generation): Element | null {
     if (!Number.isSafeInteger(expected) || expected !== this.generation) return null;
@@ -104,6 +108,46 @@ export class LinuxInspector {
     const engine=this.engine(),root=this.root(expected),node=root&&this.find(root,id);
     return {highlightOnly:true,bounds:engine&&node?this.bounds(engine,node):null};
   }
+  editRule(expected:number,id:number,ruleId:number,index:number,originalName:string,originalValue:string,originalImportant:boolean,name:string,value:string,important:boolean,operation='edit') {
+    const engine=this.engine(),root=this.root(expected),node=root&&this.find(root,id);
+    if(!engine||!node||node.nodeType!==1||!node.isConnected)return {editError:'Element or document changed'};
+    if(!Number.isSafeInteger(ruleId)||!Number.isSafeInteger(index)||index< -1||typeof name!=='string'||typeof value!=='string'||typeof important!=='boolean'||name.length>128||value.length>2048)return {editError:'Invalid declaration'};
+    name=name.trim().toLowerCase();value=value.trim();
+    const safe=/^(?:color|background-color|opacity|display|visibility|font-size|font-weight|line-height|letter-spacing|word-spacing|text-align|text-decoration-color|(?:min-|max-)?(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?|border(?:-(?:top|right|bottom|left))?-(?:color|width|style)|border-radius|flex(?:-grow|-shrink|-basis|-direction|-wrap)?|justify-content|align-items|align-self|gap|row-gap|column-gap|overflow(?:-x|-y)?)$/;
+    if(!safe.test(name)||value&&!supportsEngineDeclaration(name,value)||/url\s*\(/i.test(value))return {editError:'Property or value outside the supported CSS editor'};
+    const parsed=value?parseStylesheet('.aurora-inspector { '+name+': '+value+(important?' !important':'')+'; }',null).rules:[];
+    const candidate=parsed[0] as StyleRule|undefined;
+    if(value&&(parsed.length!==1||candidate?.declarations?.length!==1||candidate.declarations[0].prop!==name||candidate.declarations[0].important!==important))return {editError:'Enter one CSS declaration'};
+    const el=node as Element;
+    if(!['edit','disable','restore'].includes(operation))return {editError:'Invalid declaration operation'};
+    if(ruleId===0){
+      if(operation!=='edit')return {editError:'Disable is currently supported for author rules only'};
+      if(index>=0&&(el.style.getPropertyValue(originalName)!==originalValue||(el.style.getPropertyPriority(originalName)==='important')!==originalImportant))return {editError:'Declaration changed; refresh'};
+      if(value)el.style.setProperty(name,value,important?'important':'');
+      if(index>=0&&(!value||name!==originalName))el.style.removeProperty(originalName);
+    }else{
+      const rule=el._usedRules?.find(entry=>this.ruleIds.get(entry.rule)===ruleId)?.rule;
+      if(!rule||engine.uaSheet.rules.includes(rule)||!engine.styleSheets.some(sheet=>sheet.rules.includes(rule)))return {editError:'Author rule changed; refresh'};
+      const disabled=this.disabledRules.get(rule);
+      if(operation==='restore'){
+        if(!disabled||disabled.index!==index||disabled.item.prop!==originalName||disabled.item.value!==originalValue||!!disabled.item.important!==originalImportant||disabled.remaining!==rule.declarations)return {editError:'Disabled declaration changed; refresh'};
+        const restored=[...rule.declarations];restored.splice(index,0,disabled.item);rule.declarations=restored;this.disabledRules.delete(rule);
+      }else{
+      if(disabled)return {editError:'Restore the disabled declaration before editing this rule'};
+      const current=rule.declarations[index];
+      if(index>=0&&(!current||current.prop!==originalName||current.value!==originalValue||!!current.important!==originalImportant))return {editError:'Declaration changed; refresh'};
+      const next=[...rule.declarations];
+      if(operation==='disable'){
+        if(index<0||!current||rule.declarations.length<2)return {editError:'Disable requires a rule with at least two declarations'};
+        next.splice(index,1);rule.declarations=next;this.disabledRules.set(rule,{item:current,index,remaining:next});
+      }else{
+        next.splice(index<0?next.length:index,index<0?0:1,...(value?[candidate!.declarations[0]]:[]));rule.declarations=next;
+      }
+      }
+    }
+    engine.invalidate('style');engine.flushLayout();engine.requestPaint();
+    return {...this.snapshot(expected,id,0,false),edited:true};
+  }
   edit(expected:number,id:number,name:string,value:string,important:boolean) {
     const engine=this.engine(),root=this.root(expected),node=root&&this.find(root,id);
     if(!engine||!node||node.nodeType!==1||!node.isConnected)return {editError:'Element or document changed'};
@@ -134,6 +178,8 @@ export class LinuxInspector {
     const selected = this.describe(target, 0);
     const el = target.nodeType === 1 ? target as Element : null;
     const styles: string[] = [];
+    const rules:Array<{id:number;selector:string;source:string;editable:boolean;declarations:Array<{name:string;value:string;important:boolean;index:number;lower:boolean;editable:boolean;disabled?:boolean}>}>=[];
+    const canEdit=/^(?:color|background-color|opacity|display|visibility|font-size|font-weight|line-height|letter-spacing|word-spacing|text-align|text-decoration-color|(?:min-|max-)?(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?|border(?:-(?:top|right|bottom|left))?-(?:color|width|style)|border-radius|flex(?:-grow|-shrink|-basis|-direction|-wrap)?|justify-content|align-items|align-self|gap|row-gap|column-gap|overflow(?:-x|-y)?)$/;
     let chars = 0, count = 0, truncated = false;
     const add = (line: string) => {
       if (count >= MAX_STYLE_DECLARATIONS || chars + line.length > MAX_STYLE_CHARS) { truncated = true; return false; }
@@ -146,8 +192,10 @@ export class LinuxInspector {
       add('Lower-ranked same-property declarations marked [lower rank]; expanded/revert outcome not inferred.');
       const winner=(cs as any)?._winner as Map<string,{origin:string;order:number;inlineOrder:number;value:string}>|undefined;
       add('element.style {');
+      const inline={id:0,selector:'element.style',source:'Inline',editable:true,declarations:[] as typeof rules[number]['declarations']};rules.push(inline);let inlineIndex=0;
       for (const [name] of el.style.entries()) {
-        const w=winner?.get(name);
+        const w=winner?.get(name),value=el.style.getPropertyValue(name),important=el.style.getPropertyPriority(name)==='important';
+        inline.declarations.push({name:cut(name,128),value:cut(value,768),important,index:inlineIndex++,lower:!!w&&w.origin!=='inline',editable:canEdit.test(name)&&value===cut(value,768)});
         if (!add('  ' + cut(name,128) + ': ' + cut(el.style.getPropertyValue(name),768)+(el.style.getPropertyPriority(name)==='important'?' !important':'')+(w&&w.origin!=='inline'?' [lower rank]':''))) break;
       }
       add('}');
@@ -157,14 +205,18 @@ export class LinuxInspector {
         const ua=engine.uaSheet.rules.includes(entry.rule);
         if (seen.size >= 64 || !add((ua?'[UA] ':'[Author] ')+cut(entry.rule.selectorText, 256) + ' {')) { truncated = true; break; }
         seen.add(entry.rule);
+        const disabled=this.disabledRules.get(entry.rule);
+        const group={id:this.ruleId(entry.rule),selector:cut(entry.rule.selectorText,256),source:ua?'UA':'Author',editable:!ua&&engine.styleSheets.some(sheet=>sheet.rules.includes(entry.rule)),declarations:[] as typeof rules[number]['declarations']};rules.push(group);
         let index=0;
         for (const item of entry.rule.declarations ?? []) {
           const w=winner?.get(item.prop),start=(entry.rule.cascadeOrder??entry.rule.order)*1_000_000;
           const order=w? w.order-start : NaN;
           const lower=!!w&&(w.origin!==(ua?'ua':'author')||order<0||order>=1_000_000||order%1000!==index);
+          group.declarations.push({name:cut(item.prop,128),value:cut(item.value,768),important:!!item.important,index,lower,editable:!disabled&&group.editable&&canEdit.test(item.prop)&&item.value===cut(item.value,768)});
           if (!add('  ' + cut(item.prop,128) + ': ' + cut(item.value,768) + (item.important ? ' !important' : '') + (lower?' [lower rank]':''))) break;
           index++;
         }
+        if(disabled&&disabled.remaining===entry.rule.declarations){const item=disabled.item;group.declarations.splice(disabled.index,0,{name:cut(item.prop,128),value:cut(item.value,768),important:!!item.important,index:disabled.index,lower:false,editable:true,disabled:true});group.editable=false;}
         add('}');
       }
     }
@@ -184,7 +236,7 @@ export class LinuxInspector {
       crumbs.unshift(element?cut(element.tagName,64)+(id?'#'+id:''):ancestor.nodeType===8?'#comment':'#text');
       if(ancestor===root)break;ancestor=ancestor.parentNode;
     }
-    return { ...tree, selected, breadcrumb:crumbs.join(' › '), computed:computed.join('\n'), parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
+    return { ...tree, selected, rules, breadcrumb:crumbs.join(' › '), computed:computed.join('\n'), parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
       console: this.console().map(e => '['+e.level+' / '+e.source+'] '+e.message).join('\n') };
   }
   currentGeneration() { return this.generation; }

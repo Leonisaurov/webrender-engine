@@ -10,7 +10,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=='/missing.css':self.send_error(404);return
         title='Second page' if self.path=='/second' else 'Inspect fixture'
-        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{position:absolute;left:280px;top:120px;width:200px;height:60px;background-color:rgb(12,34,56);color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="actual"><span>Nested text</span><!--inspect comment--></div><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><script>throw new Error("must not execute")</script></body></html>').encode()
+        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="actual"><span>Nested text</span><!--inspect comment--></div><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><script>throw new Error("must not execute")</script></body></html>').encode()
         self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(content)
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
 origin=f'http://127.0.0.1:{server.server_port}';log=out/'browser.log'
@@ -52,7 +52,7 @@ try:
     dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.4);shot(dt,'elements')
     root=m[1];off=len(read());named(dt,'first-node');mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',off)
     assert mm[1]!=root;shot(dt,'selected-child')
-    styles=copied(dt,'Styles','styles-text');shot(dt,'styles')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text');shot(dt,'styles')
     assert 'Matched rules' in styles,styles[:200]
     computed=copied(dt,'computed-switch','computed-text');assert 'color:' in computed,computed[:200]
     shot(dt,'computed')
@@ -70,9 +70,16 @@ try:
     off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);time.sleep(.2);shot('root','context-menu');key('Return')
     wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
     dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.25);shot(dt,'context-inspected');shot('root','context-page-and-panel')
-    styles=copied(dt,'Styles','styles-text')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text')
     assert '#target' in styles and '[Author]' in styles and '[lower rank]' in styles,styles[-2500:]
     shot(dt,'matched-target-rules')
+    off=len(read());named(dt,'rules-switch');time.sleep(.35);shot(dt,'editable-rules')
+    named(dt,'author-background-value',off);key('ctrl+a');xd('type','rgb(80, 60, 40)')
+    off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(80,60,40)
+    time.sleep(.3);named(dt,'author-background-value',off);key('ctrl+a');xd('type','rgb(12, 34, 56)');off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
+    shot(dt,'author-rule-restored')
+    time.sleep(.3);off=len(read());named(dt,'author-background-disable');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(10,20,30)
+    time.sleep(.3);restore_off=len(read());named(dt,'author-background-apply',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',restore_off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
     named(dt,'property');key('ctrl+a');xd('type','background-color')
     named(dt,'value');key('ctrl+a');xd('type','rgb(30, 90, 150)')
     off=len(read());named(dt,'apply');wait(r'^DEVTOOLS_EDIT_FRAME$',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off)
