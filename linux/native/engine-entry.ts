@@ -1,8 +1,8 @@
 // Native Linux host only. Reuse the actual shared Aurora SVG parser/painter.
 import { setNativeMediaBackendFactory } from '../../android/engine/entry';
-import { nativeFixtureFactory } from './media-backend-fixture';
+import { nativeFixtureFactory, installFixtureHostPrimitives } from './media-backend-fixture';
 const nativeMediaHost=(globalThis as any).__auroraLinuxNativeMedia as ((operation:string,argument?:number|string)=>string)|undefined;
-if(typeof nativeMediaHost==='function'){delete (globalThis as any).__auroraLinuxNativeMedia;setNativeMediaBackendFactory(nativeFixtureFactory(nativeMediaHost));}
+if(typeof nativeMediaHost==='function'){delete (globalThis as any).__auroraLinuxNativeMedia;installFixtureHostPrimitives();setNativeMediaBackendFactory(nativeFixtureFactory(nativeMediaHost));}
 import { CanvasRecorder } from '../../android/engine/canvas-recorder';
 import { HTMLParser } from '../../src/engine/html/parser';
 import { Element } from '../../src/engine/dom/nodes';

@@ -8,6 +8,9 @@ out="$root/artifacts/linux-browser-media-host"
 mkdir -p "$out"
 cp "$old"/{fixture.mp4,media-bundle.js,ref.yuv,ref.f32} "$out/"
 node scripts/build-linux-engine.mjs "$out/aurora-engine.js"
+# Source slices from exact generated trusted bundle for native exception correlation.
+sed -n '44912,44936p;45060,45092p;57415,57435p' "$out/aurora-engine.js" > "$out/engine-source-trace.txt"
+cat "$out/engine-source-trace.txt"
 fixture_sha="$(sha256sum "$out/fixture.mp4"|cut -d' ' -f1)"
 bundle_sha="$(sha256sum "$out/media-bundle.js"|cut -d' ' -f1)"
 cmake -S linux/native -B "$out/build" -DCMAKE_BUILD_TYPE=Release \

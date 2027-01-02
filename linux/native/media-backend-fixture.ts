@@ -69,3 +69,36 @@ export const nativeFixtureFactory=(native:NativeHost):MediaBackendFactory=>{
   let used=false;
   return kind=>{if(used||kind!=='video')throw new Error('Only one bounded video fixture admitted');used=true;return new FixtureBackend(native,kind)};
 };
+
+// The native QuickJS renderer is not a browser global realm. Supply just the
+// cancellation and fixed-origin primitives required by the shared MediaSession,
+// only when the authenticated fixture hook was installed. The guest runtime
+// and normal Linux engine are deliberately unaffected.
+export function installFixtureHostPrimitives(){
+  const host=globalThis as any;
+  if(typeof host.AbortController!=='function'){
+    class FixtureSignal {
+      aborted=false;
+      private listeners=new Set<()=>void>();
+      addEventListener(name:string,fn:()=>void){if(name==='abort')this.listeners.add(fn);}
+      removeEventListener(name:string,fn:()=>void){if(name==='abort')this.listeners.delete(fn);}
+      abort(){if(this.aborted)return;this.aborted=true;const callbacks=[...this.listeners];this.listeners.clear();for(const cb of callbacks)cb();}
+    }
+    host.AbortController=class {readonly signal=new FixtureSignal();abort(){this.signal.abort();}};
+  }
+  if(typeof host.DOMException!=='function')host.DOMException=class extends Error {constructor(message:string,name='Error'){super(message);this.name=name;}};
+  if(typeof host.location==='undefined')host.location=Object.freeze({href:'https://aurora-media.invalid/fixture.html',origin:'https://aurora-media.invalid',protocol:'https:'});
+  if(typeof host.URL!=='function')host.URL=class {
+    readonly origin='https://aurora-media.invalid';
+    readonly protocol='https:';readonly hostname='aurora-media.invalid';readonly host='aurora-media.invalid';readonly port='';
+    readonly href:string;readonly pathname:string;readonly search='';readonly hash='';readonly username='';readonly password='';
+    constructor(raw:string,base?:string){
+      const url=String(raw),baseText=base===undefined?'':String(base);
+      if(url==='fixture.mp4'&&baseText==='https://aurora-media.invalid/fixture.html')this.href=URL_FIXTURE;
+      else if(url==='https://aurora-media.invalid/fixture.html'||url===URL_FIXTURE)this.href=url;
+      else throw new TypeError('Only authenticated native fixture URLs are admitted');
+      this.pathname=this.href.slice(this.origin.length);
+    }
+    toString(){return this.href;}
+  };
+}
