@@ -1394,6 +1394,8 @@ export class LayoutEngine {
             break;
           }
           if (!childBox) {
+            bandLeft = geom.x;
+            bandRight = geom.x + geom.width;
             const floatCb: ContainingBlock = {
               ...geom.cb, width: geom.width, height: geom.cbHeight,
               x: geom.x, y: floatY, box, floats: allFloats,
