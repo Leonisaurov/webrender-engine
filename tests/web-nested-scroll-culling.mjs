@@ -15,6 +15,22 @@ const webBase=process.env.BASE_URL;
 try{
  for(const kind of ['root','nested','nested-control']){
   const p=await bounded(kind+' reference newPage',()=>browser.newPage({viewport:{width:640,height:400},deviceScaleFactor:1}));await bounded(kind+' reference goto',()=>p.goto('about:blank'));await bounded(kind+' reference document',()=>p.evaluate(html=>{document.open();document.write(html);document.close();},pages[kind]));
+  // Capture the complete independent Chromium reference while its tab is
+  // foreground. Repeated captureScreenshot on a background target can stall
+  // headless compositing; Aurora is deliberately opened only after closure.
+  await bounded(kind+' reference foreground',()=>p.send('Page.bringToFront'));
+  const count=kind==='root'?10:9;const refs=[];
+  for(let n=0;n<=count;n++){
+   const scroll=await bounded(kind+' '+n+' reference scroll',()=>p.evaluate(({kind,y})=>{if(kind==='root'){window.scrollTo(0,y);return window.scrollY;}const s=document.querySelector('.nested');s.scrollTop=y;return s.scrollTop;},{kind,y:n*80}));
+   if(scroll!==n*80)throw Error('unexpected reference scroll '+scroll);
+   await bounded(kind+' '+n+' reference compositor frame',()=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+   const file=kind+'-'+n+'-chromium.png';
+   await bounded(kind+' '+n+' reference screenshot',()=>p.screenshot({path:path.join(out,file)}));
+   const heading=kind==='root'?undefined:await bounded(kind+' '+n+' reference geometry',()=>p.evaluate(()=>{const r=document.querySelector('.nested h2').getBoundingClientRect();const s=document.querySelector('.nested'),b=s.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,clipTop:b.top+s.clientTop,clipBottom:b.top+s.clientTop+s.clientHeight};}));
+   refs.push({scroll,file,heading});
+   console.log('WEB_REFERENCE_CAPTURED',kind,n,scroll);
+  }
+  await bounded(kind+' reference close',()=>p.close());
   let aurora;
   if(webBase){
    aurora=await bounded(kind+' Aurora newPage',()=>browser.newPage({viewport:{width:640,height:400},deviceScaleFactor:1}));
@@ -23,11 +39,9 @@ try{
    await bounded(kind+' Aurora goto',()=>aurora.goto(webBase+'/?doc='+encodeURIComponent(doc)+'&vw=640&vh=400'),20000);
    await bounded(kind+' Aurora ready',()=>aurora.waitForFunction(kind=>{const e=window.__ENGINE__;return e?.ready===true&&!!e.document?.querySelector(kind==='root'?'.card':'.nested')?._primaryBox;},kind,{timeout:60000}),62000);
   }
-  const count=kind==='root'?10:9;let prev={};
+  let prev={};
   for(let n=0;n<=count;n++){
-   const scroll=await bounded(kind+' '+n+' reference scroll',()=>p.evaluate(({kind,y})=>{if(kind==='root'){window.scrollTo(0,y);return window.scrollY;}const s=document.querySelector('.nested');s.scrollTop=y;return s.scrollTop;},{kind,y:n*80}));
-   if(scroll!==n*80)throw Error('unexpected reference scroll '+scroll);
-   await new Promise(r=>setTimeout(r,80));const file=kind+'-'+n+'-chromium.png';await bounded(kind+' '+n+' reference screenshot',()=>p.screenshot({path:path.join(out,file)}));
+   const {scroll,file,heading}=refs[n];
    const images={chromium:load(file)};
    let webEvidence=null;
    if(aurora){
@@ -64,7 +78,7 @@ try{
     }
    }
 
-   if(kind!=='root'&&webEvidence){row.web.evidence=webEvidence;row.chromium.heading=await bounded(kind+' '+n+' reference geometry',()=>p.evaluate(()=>{const r=document.querySelector('.nested h2').getBoundingClientRect();const s=document.querySelector('.nested'),b=s.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,clipTop:b.top+s.clientTop,clipBottom:b.top+s.clientTop+s.clientHeight};}));}
+   if(kind!=='root'&&webEvidence){row.web.evidence=webEvidence;row.chromium.heading=heading;}
    if(kind==='root'&&n>0){
     for(const backend of Object.keys(images)){
      let before=0,after=0,diff=0;const img=images[backend],old=prev[backend];
@@ -84,7 +98,7 @@ try{
    fs.writeFileSync(path.join(out,'partial-report.json'),JSON.stringify(report,null,2));
    console.log('WEB_SCROLL_PROGRESS',kind,n,row.scroll,row.web?.pixels,row.chromium.pixels);
   }
-  await bounded(kind+' reference close',()=>p.close());if(aurora)await bounded(kind+' Aurora close',()=>aurora.close());
+  if(aurora)await bounded(kind+' Aurora close',()=>aurora.close());
  }
  // The deepest position places the heading fully above its clip.
  // Color-transparent control preserves layout and scroll and identifies any
