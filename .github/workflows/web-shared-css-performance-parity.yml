@@ -1,0 +1,83 @@
+name: Shared Web CSS performance parity
+on:
+  push:
+    branches: [diagnostic/web-shared-css-performance-parity]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Shared core exact differential semantics
+        run: |
+          set -euxo pipefail
+          base=bf9411218c72bf4b76a9d1d21308d415688f23fe
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$base"
+          bun install --frozen-lockfile
+          npm run typecheck
+          mkdir -p test-results
+          trap 'rm -f src/engine/engine-baseline-ci.ts src/engine/engine-candidate-ci.ts src/engine/css/cascade-legacy.ts' EXIT
+          git show "$base:src/engine/engine.ts" > src/engine/engine-baseline-ci.ts
+          cp src/engine/engine.ts src/engine/engine-candidate-ci.ts
+          git show "$base:src/engine/css/cascade.ts" > src/engine/css/cascade-legacy.ts
+          bun tests/linux-prelayout-container-parity.ts | tee test-results/prelayout.log
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/engine/engine-baseline-ci.ts')
+          x=Path('src/engine/engine.ts').read_text()
+          old="""    // The signature walk is synchronous and read-only with respect to CSSOM.
+              // Reuse the same trusted index snapshot as a style pass; otherwise each
+              // element re-fingerprints every stylesheet before reading candidates.
+              const root = this.document.documentElement;
+              this.styleEngine.withRuleIndexPass(() => walk(root));"""
+          assert x.count(old)==1
+          p.write_text(x.replace(old,'    walk(this.document.documentElement);'))
+          PY
+          bun tests/linux-container-signature-snapshot.ts | tee test-results/signature.log
+          bun tests/linux-pseudo-candidate-precheck.ts | tee test-results/pseudo.log
+          bun tests/rule-index-pass.ts | tee test-results/index.log
+          bun tests/linux-generic-data-attribute-index.ts | tee test-results/data-attribute.log
+      - name: Actual before/after Web Canvas, Chromium geometry and regression suites
+        run: |
+          set -euxo pipefail
+          base=bf9411218c72bf4b76a9d1d21308d415688f23fe
+          before="$RUNNER_TEMP/web-before"
+          git worktree add --detach "$before" "$base"
+          ln -s "$PWD/node_modules" "$before/node_modules"
+          (cd "$before" && npm run build)
+          npm run build
+          mkdir -p test-results/pixels evidence
+          node scripts/serve.mjs --port 3000 --dir dist > test-results/server.log 2>&1 &
+          newer=$!
+          (cd "$before" && exec node scripts/serve.mjs --port 3001 --dir dist) > test-results/before-server.log 2>&1 &
+          older=$!
+          trap 'kill "$newer" "$older" 2>/dev/null || true' EXIT
+          for port in 3000 3001; do
+            for i in $(seq 1 100); do curl --fail --silent "http://127.0.0.1:$port/" >/dev/null && break; sleep .1; done
+            curl --fail --silent "http://127.0.0.1:$port/" >/dev/null
+          done
+          export BASE_URL=http://127.0.0.1:3000 BASE_BEFORE=http://127.0.0.1:3001
+          timeout 150s node tests/shared-web-performance-pixels.mjs test-results/pixels
+          for suite in css-container-prelayout container-scroll-state geometry-matrix css-flex-vertical-writing css-grid-vertical-writing css-scope-complex css-position-validation css-solid-box-pixels css-flex-wrap-gaps css-scroll-anchoring form-submission ordinary-preference-hit-testing android-engine-input; do
+            timeout 120s node "tests/$suite.mjs" | tee "test-results/$suite.log"
+          done
+          npm test | tee test-results/unit.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: web-shared-performance-qualified-${{ github.sha }}
+          path: |
+            test-results
+            evidence
