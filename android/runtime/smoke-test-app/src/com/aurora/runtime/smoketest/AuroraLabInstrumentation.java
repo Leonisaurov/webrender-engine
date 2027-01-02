@@ -444,9 +444,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 require(red>0&&white>0&&red+white==map.getWidth()*map.getHeight(),"Actual reference and engine pixels must produce both exact mask values");
                 phase("comparison-pixel-difference: red="+red+" white="+white);
             });
+            checkDarkAppearance(comparisonActivity,null,"comparison-pixel-diff");
             tapView(capture);
             waitForUi("Return to side views",()->!diffView.isShown());
-            if(wasBubbleVisible)toggleBubbleMenu(comparison,"Mostrar burbuja DevTools","BubbleDiffAfter");
+            if(wasBubbleVisible){
+                toggleBubbleMenu(comparison,"Mostrar burbuja DevTools","BubbleDiffAfter");
+                waitForUi("Bubble restored and comparison owns input before Slider",()->
+                        bubbleInSide.isShown()&&comparisonActivity.getWindow().getDecorView().hasWindowFocus());
+            }
             result.putString("comparisonDiff","AURORA_ANDROID_ACTUAL_PIXEL_DIFF_OK equal native/WebView viewports at linked middle scroll");
 
 
