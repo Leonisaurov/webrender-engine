@@ -1,7 +1,7 @@
-name: Linux L19 local favicon and inline decode diagnostic
+name: Linux L19 bounded ordinary inline raster qualification
 on:
   push:
-    branches: [diagnostic/linux-l19-favicon]
+    branches: [diagnostic/linux-inline-raster-formats]
 permissions:
   contents: read
 jobs:
@@ -25,12 +25,15 @@ jobs:
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libwebp-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
+          pkg-config --exists libwebp
           bun install --frozen-lockfile
+          bun run typecheck
           QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-favicon-diagnostic.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/favicon-diagnostic
+          ldd artifacts/aurora-linux/aurora-browser | grep -F libwebp
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-inline-raster-qualification.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/inline-raster
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: local-favicon-diagnostic
-          path: artifacts/favicon-diagnostic
+          name: ordinary-inline-raster-qualification
+          path: artifacts/inline-raster
