@@ -212,7 +212,9 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
             if (!"ok".equals(guest.getString("result"))) throw new AssertionError(language + " result failed: " + guest);
         }
         if (count != 6) throw new AssertionError(language + " verified " + count + "/6 workload outputs for pair " + pair + ": " + displayList);
-        return new JSONObject().put("result", "ok").put("sampleMs", totalMs).put("luaHeapKiB", heapKiB);
+        JSONObject combined = new JSONObject().put("result", "ok").put("sampleMs", totalMs);
+        if (!Double.isNaN(heapKiB)) combined.put("luaHeapKiB", heapKiB);
+        return combined;
     }
 
     private static final class Sample {
