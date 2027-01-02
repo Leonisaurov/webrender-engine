@@ -80,9 +80,14 @@ void media_host_destroy(MediaHost **owner){
 }
 
 static MediaHost *media_owner_alloc(gboolean audio_only){
+#ifndef AURORA_MEDIA_PACKAGED
     check(g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")==0,"explicit local media lab disabled");
+#endif
     MediaHost *host=g_new0(MediaHost,1);
     Lab *l=&host->lab;l->index=-1;l->drawn=-1;l->test_audio=TRUE;l->audio_only=audio_only;
+#ifdef AURORA_MEDIA_PACKAGED
+    l->system_audio=g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_TEST_SINK"),"1")!=0;
+#endif
     l->pcm_window=g_malloc0((size_t)MAX_AUDIO_TICKS*sizeof(float));
     return host;
 }
@@ -112,8 +117,14 @@ MediaHost *media_feed_open(const uint8_t*bytes,size_t size,gboolean progressive,
     JSValue args[]={JS_NewArrayBufferCopy(l->ctx,bytes,size),JS_NewBool(l->ctx,progressive)};jsok(l,args[0]);
     JsonParser*p=host_call(l,"__auroraMediaFeedInit",2,args);JS_FreeValue(l->ctx,args[0]);JS_FreeValue(l->ctx,args[1]);
     check(json_object_get_int_member(json_node_get_object(json_parser_get_root(p)),"tracks")==(audio_only?1:2),"incremental audio-only or AVC/AAC identity");g_object_unref(p);
+    #ifdef AURORA_MEDIA_PACKAGED
+    if(!l->system_audio){
+#endif
     l->rawv=fopen("decoded.yuv","wb");l->rawa=fopen("decoded.f32","wb");l->rawrgb=fopen("decoded.bgra","wb");l->metadata=fopen("frames.txt","w");
     check(l->rawv&&l->rawa&&l->rawrgb&&l->metadata,"incremental evidence");
+#ifdef AURORA_MEDIA_PACKAGED
+    }
+#endif
     return host;
 }
 void media_feed_append(MediaHost*host,const uint8_t*bytes,size_t size,gboolean final){
@@ -133,13 +144,13 @@ void media_feed_append(MediaHost*host,const uint8_t*bytes,size_t size,gboolean f
         decoder_feed(l,t,bytes,size,track);
         printf("MEDIA_FEED_TRACK fragment=%u handler=%s packets=%u decoded=%d\n",host->feed_count,t->video?"vide":"soun",t->packets,t->frames);
     }
-    if(host->progressive){check(fflush(l->rawrgb)==0&&fflush(l->rawv)==0&&fflush(l->rawa)==0,"flush incremental evidence");}
+    if(host->progressive&&l->rawrgb){check(fflush(l->rawrgb)==0&&fflush(l->rawv)==0&&fflush(l->rawa)==0,"flush incremental evidence");}
     printf("MEDIA_FEED_RECEIPT fragment=%u final=%d bytes=%zu retained_encoded=0 video_frames=%d pcm_ticks=%"PRId64" retained_rgb=%zu\n",host->feed_count++,final,size,l->count,l->decoded_audio_ticks,l->retained);fflush(stdout);
     g_object_unref(p);
     if(host->progressive&&host->feed_count==1)media_owner_finish(host);
     if(final){
         for(unsigned i=0;i<count;i++)decoder_finish(l,&host->feed_tracks[i]);
-        check(fclose(l->rawv)==0&&fclose(l->rawa)==0&&fclose(l->rawrgb)==0&&fclose(l->metadata)==0,"close incremental evidence");
+        if(l->rawv)check(fclose(l->rawv)==0&&fclose(l->rawa)==0&&fclose(l->rawrgb)==0&&fclose(l->metadata)==0,"close incremental evidence");
         l->rawv=l->rawa=l->rawrgb=l->metadata=NULL;host->feeding=FALSE;
         printf("MEDIA_FEED_FINAL video_frames=%d pcm_ticks=%"PRId64" duration_us=%"PRId64"\n",l->count,l->decoded_audio_ticks,l->duration_us);fflush(stdout);
         if(!host->progressive)media_owner_finish(host);else step(l,"snapshot",0,FALSE);

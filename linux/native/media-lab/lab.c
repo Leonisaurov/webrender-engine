@@ -11,6 +11,9 @@
 #include <stdlib.h>
 #include <inttypes.h>
 #include <math.h>
+#ifdef AURORA_MEDIA_PACKAGED
+#include "embedded_media.h"
+#endif
 #ifdef AURORA_MEDIA_TEST_AUDIO
 #include <alsa/asoundlib.h>
 #endif
@@ -43,6 +46,9 @@ typedef struct {
     char state[16];
 #ifdef AURORA_MEDIA_TEST_AUDIO
     gboolean test_audio;
+#ifdef AURORA_MEDIA_PACKAGED
+    gboolean system_audio;
+#endif
     snd_pcm_t *pcm;
     float *pcm_window;
     int64_t audio_cursor,device_frames;
@@ -62,6 +68,9 @@ static void ffcheck(int code,const char *operation) {
     fprintf(stderr,"LAB_FAILURE %s: %s\n",operation,error);exit(1);
 }
 static void exact_write(FILE *f,const void *bytes,size_t n){
+    #ifdef AURORA_MEDIA_PACKAGED
+    if(!f)return;
+#endif
     check(f&&fwrite(bytes,1,n,f)==n,"write evidence");
 }
 #ifdef AURORA_MEDIA_TEST_AUDIO
@@ -73,6 +82,13 @@ static void alsacheck(int rc,const char *op){
     fprintf(stderr,"LAB_FAILURE ALSA %s: %s\n",op,snd_strerror(rc));exit(1);
 }
 static void open_test_audio(Lab *l){
+#ifdef AURORA_MEDIA_PACKAGED
+    if(l->system_audio){
+        alsacheck(snd_pcm_open(&l->pcm,"default",SND_PCM_STREAM_PLAYBACK,SND_PCM_NONBLOCK),"open system PCM");
+        alsacheck(snd_pcm_set_params(l->pcm,SND_PCM_FORMAT_FLOAT_LE,SND_PCM_ACCESS_RW_INTERLEAVED,1,44100,1,50000),"configure system PCM");
+        puts("AUDIO_DEVICE_OPEN backend=alsa-default physical=unmeasured rate=44100 channels=1 format=FLOAT_LE");fflush(stdout);return;
+    }
+#endif
     const char config[]="pcm.aurora_test { type file slave.pcm { type null } file \"audio-consumed.f32\" format \"raw\" }";
     snd_config_t *conf=NULL;snd_input_t *input=NULL;
     alsacheck(snd_config_top(&conf),"local config root");
@@ -109,6 +125,13 @@ static void test_audio_due(Lab *l,int64_t due){
             samples=mixed;
         }
         snd_pcm_sframes_t got=snd_pcm_writei(l->pcm,samples,n);
+#ifdef AURORA_MEDIA_PACKAGED
+        if(l->system_audio){
+            gint64 deadline=g_get_monotonic_time()+120000;
+            while(got==-EAGAIN&&g_get_monotonic_time()<deadline){int wait=snd_pcm_wait(l->pcm,20);if(wait<0)alsacheck(wait,"wait system PCM");got=snd_pcm_writei(l->pcm,samples,n);}
+            if(got==-EPIPE||got==-ESTRPIPE){alsacheck(snd_pcm_recover(l->pcm,(int)got,1),"recover system PCM");got=snd_pcm_writei(l->pcm,samples,n);}
+        }
+#endif
         if(got<0)alsacheck((int)got,"write test PCM");
         check(got>0&&(snd_pcm_uframes_t)got<=n,"progress of test PCM write");
         l->audio_cursor+=got;l->device_frames+=got;
@@ -122,6 +145,9 @@ static void test_audio_due(Lab *l,int64_t due){
 }
 static void close_test_audio(Lab *l){
     check(l->pcm!=NULL,"test PCM owner");
+    #ifdef AURORA_MEDIA_PACKAGED
+    if(l->system_audio)alsacheck(snd_pcm_drop(l->pcm),"discard queued system PCM");else
+#endif
     alsacheck(snd_pcm_drain(l->pcm),"drain test PCM");
     alsacheck(snd_pcm_close(l->pcm),"close test PCM");
     l->pcm=NULL;g_free(l->pcm_window);l->pcm_window=NULL;
@@ -166,7 +192,15 @@ static JsonParser *host_call(Lab *l,const char *name,int argc,JSValue *argv) {
     check(JSON_NODE_HOLDS_OBJECT(json_parser_get_root(p)),"host reply shape");return p;
 }
 static void open_vm(Lab *l) {
-    size_t sz=0;uint8_t *bundle=authenticated_file("media-bundle.js",LAB_MAX_INPUT,AURORA_MEDIA_BUNDLE_SHA,&sz);
+    size_t sz=0;uint8_t *bundle=NULL;
+#ifdef AURORA_MEDIA_PACKAGED
+    sz=sizeof aurora_media_bundle;
+    check(sz>0&&sz<=LAB_MAX_INPUT,"embedded media bundle limit");
+    char*hash=g_compute_checksum_for_data(G_CHECKSUM_SHA256,aurora_media_bundle,sz);check(hash&&!strcmp(hash,AURORA_MEDIA_BUNDLE_SHA),"embedded media bundle digest");g_free(hash);
+    bundle=g_memdup2(aurora_media_bundle,sz);
+#else
+    bundle=authenticated_file("media-bundle.js",LAB_MAX_INPUT,AURORA_MEDIA_BUNDLE_SHA,&sz);
+#endif
     l->rt=JS_NewRuntime();check(l->rt!=NULL,"QuickJS runtime");
     JS_SetMemoryLimit(l->rt,24*1024*1024);JS_SetMaxStackSize(l->rt,512*1024);
     JS_SetInterruptHandler(l->rt,interrupted,l);
@@ -195,7 +229,7 @@ static void video_frame(Lab *l,AVFrame *src,JsonArray *samples,struct SwsContext
     f->surface=cairo_image_surface_create_for_data(f->bgra,CAIRO_FORMAT_RGB24,WIDTH,HEIGHT,WIDTH*4);
     check(cairo_surface_status(f->surface)==CAIRO_STATUS_SUCCESS,"Cairo decoded surface");
     exact_write(l->rawrgb,f->bgra,RGB_BYTES);l->retained+=RGB_BYTES;
-    fprintf(l->metadata,"%d %"PRId64" %"PRId64"\n",l->count,f->pts,f->us);
+    if(l->metadata)fprintf(l->metadata,"%d %"PRId64" %"PRId64"\n",l->count,f->pts,f->us);
     l->count++;
 }
 static void audio_frame(Lab *l,AVFrame *src,JsonArray *samples,int *frames){
@@ -334,6 +368,9 @@ static void step(Lab *l,const char *action,int64_t target,gboolean force){
             printf("AUDIO_CURSOR action=%s start=%"PRId64" device_total=%"PRId64"\n",action,l->audio_cursor,l->device_frames);fflush(stdout);
         }
         if((was_playing&&!seek)||strcmp(state,"playing")==0)test_audio_due(l,ticks);
+#ifdef AURORA_MEDIA_PACKAGED
+        if(l->system_audio&&(seek||(!strcmp(action,"pause"))||!strcmp(action,"dispose"))){alsacheck(snd_pcm_drop(l->pcm),"discard stale queued system PCM");alsacheck(snd_pcm_prepare(l->pcm),"prepare system PCM");}
+#endif
     }
 #endif
     if(l->index!=idx){l->index=idx;if(l->drawing)gtk_widget_queue_draw(l->drawing);}

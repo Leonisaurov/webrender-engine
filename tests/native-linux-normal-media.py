@@ -5,13 +5,18 @@ import hashlib,json,os,re,subprocess,sys,threading,time
 from PIL import Image
 root=Path(sys.argv[1]).resolve()
 kind=sys.argv[2];mode=sys.argv[3]
-assert kind in ("audio","video") and mode in ("play","close","navigate","default","wrong-document","wrong-source","redirect","corrupt","cross-spec","disable","bad-manifest")
+assert kind in ("audio","video") and mode in ("play","close","navigate","default","wrong-document","wrong-source","redirect","corrupt","cross-spec","disable","bad-manifest","decoder-invalid","default-noenv")
 log=Path("normal-media.log");requests=[]
 source="/media/clip.mp4"
-ui=os.getenv("AURORA_MEDIA_UI_TEST")=="1"
+package=os.getenv("AURORA_MEDIA_PACKAGE")
+ui=bool(package) or os.getenv("AURORA_MEDIA_UI_TEST")=="1"
 wrong=mode=="wrong-source"
 sha=lambda b:hashlib.sha256(b).hexdigest()
-manifest_sha=sha((root/"fragment-manifest.json").read_bytes())
+manifest_bytes=(root/"fragment-manifest.json").read_bytes()
+invalid_init=b"Not an audio or video file."
+if mode=="decoder-invalid":
+    entries=json.loads(manifest_bytes);entries[0].update(bytes=len(invalid_init),sha256=sha(invalid_init));manifest_bytes=json.dumps(entries).encode()
+manifest_sha=sha(manifest_bytes)
 declared_manifest="http://127.0.0.1:9/media/fragment-manifest.json" if mode=="cross-spec" else "/media/fragment-manifest.json"
 decl=f' data-aurora-fragment-manifest="{declared_manifest}" data-aurora-fragment-sha256="{manifest_sha}"' if ui else ""
 markup=f"""<!doctype html><html><head><title>Owned {kind} player</title><style>html,body{{margin:0;background:white}}h1{{font:16px sans-serif;margin:0}}a{{position:absolute;top:28px;left:10px;width:70px;height:26px;background:#eee}}{kind}{{display:block;position:absolute;left:120px;top:64px;width:288px;height:{40 if kind=="audio" else 192}px;object-fit:fill}}</style></head><body><h1>Owner media workshop</h1><a href="/other.html">Next page</a><{kind} id="playback" src="{"/media/unapproved.mp4" if wrong else source}" width="288" height="{40 if kind=="audio" else 192}" controls preload="auto"{decl}></{kind}></body></html>""".encode()
@@ -23,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path=="/other.html":
             self.send_response(200);body=b"<!doctype html><title>Other ordinary page</title><h1>Other ordinary page</h1>";mime="text/html; charset=utf-8"
         elif self.path=="/media/fragment-manifest.json":
-            self.send_response(200);body=(root/"fragment-manifest.json").read_bytes()+(b" " if mode=="bad-manifest" else b"");mime="application/json"
+            self.send_response(200);body=manifest_bytes+(b" " if mode=="bad-manifest" else b"");mime="application/json"
         elif re.fullmatch(r"/media/fragment-(?:init\.mp4|[0-7]\.m4s)",self.path):
             path=root/self.path.split("/")[-1]
             if not path.is_file():self.send_error(404);return
@@ -31,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(5.0 if mode=="disable" else 3.5)
                 if mode=="redirect":self.send_response(302);self.send_header("Location","/forbidden-target");self.end_headers();return
             elif self.path.endswith("fragment-2.m4s"):time.sleep(3.5)
-            body=path.read_bytes()
+            body=invalid_init if mode=="decoder-invalid" and self.path.endswith("fragment-init.mp4") else path.read_bytes()
             if mode=="corrupt" and self.path.endswith("fragment-1.m4s"):body=body[:-1]+bytes([body[-1]^1])
             self.send_response(200);mime="application/octet-stream"
         else:self.send_error(404);return
@@ -44,9 +49,16 @@ doc=origin+"/player.html"
 sha=lambda b:hashlib.sha256(b).hexdigest()
 spec={"document":doc,"documentSha256":("0"*64 if mode=="wrong-document" else sha(markup)),"source":origin+source if mode!="cross-spec" else "http://127.0.0.1:9/media/clip.mp4","manifest":origin+"/media/fragment-manifest.json","manifestSha256":sha((root/"fragment-manifest.json").read_bytes()),"kind":kind}
 if not ui:Path("permission.json").write_text(json.dumps(spec))
-cmd=["../aurora-browser","../aurora-engine.js",doc,"--evidence-dir","evidence","--no-update-check"]
+cmd=([str(Path(package)/"run.sh")] if package else ["../aurora-browser","../aurora-engine.js"])+[doc,"--no-update-check"]
+if mode!="default-noenv":cmd+=["--evidence-dir","evidence"]
 if mode!="default" and not ui:cmd+=["--experimental-media-spec","permission.json"]
-env={**os.environ,"AURORA_LINUX_MEDIA_LAB":"1","XDG_CONFIG_HOME":str(Path("config").resolve()),"XDG_DATA_HOME":str(Path("data").resolve())}
+env={**os.environ,"XDG_CONFIG_HOME":str(Path("config").resolve()),"XDG_DATA_HOME":str(Path("data").resolve())}
+if package:
+    env.pop("AURORA_LINUX_MEDIA_LAB",None)
+    if mode!="default-noenv":env["AURORA_LINUX_MEDIA_TEST_SINK"]="1"
+    else:env.pop("AURORA_LINUX_MEDIA_TEST_SINK",None)
+else:env["AURORA_LINUX_MEDIA_LAB"]="1"
+assert not package or not Path("permission.json").exists()
 if mode=="cross-spec" and not ui:
     p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env,text=True,timeout=5)
     assert p.returncode==2 and "Explicit matching normal-media" in p.stdout and not requests,p.stdout
@@ -78,6 +90,14 @@ with log.open("w") as output:
                     c=frames[-1];return tuple(int(c[k]) for k in ("x","y","width","height")),f
         return None
     try:
+        if mode=="default-noenv":
+            deadline=time.monotonic()+10
+            while True:
+                try:wid=xdo("search","--onlyvisible","--name","^Aurora.*Owned "+kind+" player").splitlines()[0];break
+                except subprocess.CalledProcessError:assert time.monotonic()<deadline;time.sleep(.05)
+            time.sleep(.4);assert requests==["/player.html"] and "MEDIA_DECODER_CHILD" not in lines(),requests
+            xdo("windowfocus",wid);xdo("key","ctrl+q");assert p.wait(timeout=6)==0
+            print("PACKAGED_MEDIA_DEFAULT_NOENV_OK");sys.exit(0)
         wait(r"^DOCUMENT_RESPONSE status=200 ")
         wait(r"^FRAME \d+ action=\w+ url="+re.escape(doc)+r" ")
         area=wait(r"^AREA (\d+) (\d+) (\d+) (\d+)$");ax,ay,aw,ah=map(int,area.groups())
@@ -103,8 +123,17 @@ with log.open("w") as output:
                 off=media_button(0,1)
                 if mode=="wrong-document":
                     wait(r"^FRAME \d+ action=\w+ url="+re.escape(doc)+r" ",off)
-                elif mode=="bad-manifest":
+                elif mode in ("bad-manifest","decoder-invalid"):
                     wait(r"^MEDIA_FRAGMENT_REFUSED$",off)
+            if mode=="decoder-invalid":
+                assert package and "MEDIA_DECODER_ERROR_CONTAINED" in lines() and "MEDIA_DECODER_CHILD" in lines()
+                assert requests.count("/media/fragment-init.mp4")==1 and "/media/fragment-0.m4s" not in requests
+                assert p.poll() is None
+                # Browser remains usable after its child rejects plain non-media bytes.
+                start=len(lines());xdo("key","ctrl+l");xdo("key","ctrl+a");xdo("type","--clearmodifiers",origin+"/other.html");xdo("key","Return")
+                wait(r"^FRAME \d+ action=\w+ url="+re.escape(origin+"/other.html")+r" ",start)
+                xdo("key","ctrl+q");assert p.wait(timeout=6)==0
+                print("PACKAGED_MEDIA_DECODER_FAILURE_CONTAINED");sys.exit(0)
             if mode=="bad-manifest":
                 assert requests.count("/media/fragment-manifest.json")==1 and not any("fragment-init" in x for x in requests)
                 xdo("key","ctrl+q");assert p.wait(timeout=6)==0
@@ -168,6 +197,7 @@ with log.open("w") as output:
                     assert elapsed<2.5 and re.search(r"^MEDIA_PART_JOIN cancelled=1 response=0 live_jobs=0$",lines(),re.M)
                 assert "/forbidden-target" not in requests
                 xdo("key","ctrl+q");assert p.wait(timeout=6)==0
+                if package:assert "MEDIA_DECODER_CHILD" in lines() and "MEDIA_DECODER_REAP" in lines()
                 print("NORMAL_MEDIA_CANCEL_OK",mode,elapsed)
             else:
                 time.sleep(.14);start=len(lines());click(playx,controly)
@@ -194,6 +224,7 @@ with log.open("w") as output:
                 xdo("key","ctrl+w");wait(r"^AUDIO_DEVICE_CLOSED accepted_frames=\d+ pcm_owner=0 retained_pcm_bytes=0$");wait(r"^CLOSED cancelled=0 timer=0 retained=0 runtime_freed=1$")
                 xdo("key","ctrl+q");assert p.wait(timeout=6)==0
                 ref=(root/"ref.f32").read_bytes();assert Path("decoded.f32").read_bytes()==ref
+                if package:assert "MEDIA_DECODER_CHILD" in lines() and "MEDIA_DECODER_REAP" in lines()
                 if kind=="audio":assert Path("decoded.yuv").stat().st_size==0 and Path("decoded.bgra").stat().st_size==0
                 else:assert Path("decoded.yuv").read_bytes()==(root/"ref.yuv").read_bytes()
                 assert Path("audio-consumed.f32").read_bytes()==ref[:ptick*4]+ref[stick*4:etick*4]

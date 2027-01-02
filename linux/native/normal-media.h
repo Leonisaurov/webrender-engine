@@ -1,3 +1,23 @@
+/* The qualification path is preserved; packaged beta uses a contained child. */
+#ifdef AURORA_MEDIA_PACKAGED
+#define normal_media_owner_playing mw_playing
+#define normal_media_owner_frame mw_frame
+#define normal_media_owner_command mw_command
+#define normal_media_owner_pause mw_pause
+#define normal_media_owner_destroy mw_destroy
+#define normal_media_owner_open mw_open
+#define normal_media_owner_append mw_append
+static gboolean normal_media_runtime_available(const char*evidence){(void)evidence;return TRUE;}
+#else
+#define normal_media_owner_playing media_owner_playing
+#define normal_media_owner_frame media_owner_frame
+#define normal_media_owner_command media_owner_command
+#define normal_media_owner_pause media_host_pause
+#define normal_media_owner_destroy media_host_destroy
+#define normal_media_owner_open media_feed_open
+static gboolean normal_media_owner_append(MediaHost*owner,const uint8_t*bytes,size_t size,gboolean final){media_feed_append(owner,bytes,size,final);return TRUE;}
+static gboolean normal_media_runtime_available(const char*evidence){return evidence&&!g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")&&g_file_test("media-bundle.js",G_FILE_TEST_IS_REGULAR);}
+#endif
 /* Native normal-document media qualification. Immutable local owner grant;
  * exactly one document and source, same-origin manifest, bounded parts. No
  * guest invocation or arbitrary remote transport permissions. */
@@ -60,10 +80,10 @@ static void normal_media_job_free(NormalMediaJob*j,gboolean cancel){
     net_free(j->response);g_free(j->url);g_free(j->document);g_free(j);
 }
 static void normal_media_close(Page*p){
-    if(p->media_owner){media_host_pause(p->media_owner);g_print("MEDIA_CANCEL_QUIESCED\n");fflush(stdout);}
+    if(p->media_owner){normal_media_owner_pause(p->media_owner);g_print("MEDIA_CANCEL_QUIESCED\n");fflush(stdout);}
     if(p->media_job){normal_media_job_free(p->media_job,TRUE);p->media_job=NULL;}
     g_clear_object(&p->media_manifest);
-    if(p->media_owner){g_hash_table_remove(p->host.images,NORMAL_MEDIA_IMAGE_ID);media_host_destroy(&p->media_owner);}
+    if(p->media_owner){g_hash_table_remove(p->host.images,NORMAL_MEDIA_IMAGE_ID);normal_media_owner_destroy(&p->media_owner);}
     p->media_closed=TRUE;
 }
 static gboolean normal_media_part_spec(JsonArray*parts,guint i,gsize cumulative,const char**sha,gsize*size){
@@ -101,7 +121,7 @@ static gboolean normal_media_poll(Page*p){
         guint i=p->media_part_index,n=json_array_get_length(json_node_get_array(json_parser_get_root(p->media_manifest)));
         p->media_cumulative+=j->size;p->total_bytes+=j->size;
         g_print("MEDIA_PART_AUTH index=%u bytes=%zu transport_us=%"G_GINT64_FORMAT"\n",i,j->size,g_get_monotonic_time()-j->start);fflush(stdout);
-        media_feed_append(p->media_owner,j->response->body->data,j->size,i+1==n);p->media_part_index++;
+        ok=normal_media_owner_append(p->media_owner,j->response->body->data,j->size,i+1==n);p->media_part_index++;
         if(i+1==n)g_clear_object(&p->media_manifest);
     }
     normal_media_job_free(j,FALSE);
@@ -109,7 +129,7 @@ static gboolean normal_media_poll(Page*p){
     if(!ok){normal_media_close(p);g_print("MEDIA_PROGRESSIVE_REFUSED\n");fflush(stdout);}
     return ok;
 }
-static MediaHost*normal_media_load(Page*p){
+static NormalMediaOwner*normal_media_load(Page*p){
     NormalMediaPermission*m=p->media_grant;
     char*error=NULL;NetResponse*r=fetch_url_bounded_policy(&p->host,m->manifest,FALSE,p->url,NULL,8192,TRUE,TRUE,&error);g_free(error);error=NULL;
     if(!r||r->status!=200||r->redirected||strcmp(r->url,m->manifest)||r->body->len>NET_LIMIT_PAGE-p->total_bytes||
@@ -117,7 +137,7 @@ static MediaHost*normal_media_load(Page*p){
     p->total_bytes+=r->body->len;
     JsonParser*parser=json_parser_new();gboolean valid=json_parser_load_from_data(parser,(const char*)r->body->data,r->body->len,NULL);net_free(r);
     if(!valid||!JSON_NODE_HOLDS_ARRAY(json_parser_get_root(parser))){g_object_unref(parser);return NULL;}
-    JsonArray*parts=json_node_get_array(json_parser_get_root(parser));guint n=json_array_get_length(parts);MediaHost*owner=NULL;size_t cumulative=0;
+    JsonArray*parts=json_node_get_array(json_parser_get_root(parser));guint n=json_array_get_length(parts);NormalMediaOwner*owner=NULL;size_t cumulative=0;
     if(n<3||n>8)goto refuse;
     /* Preflight all exact manifest entries before decoder construction. */
     for(guint i=0;i<n;i++){const char*sha=NULL;gsize size=0;if(!normal_media_part_spec(parts,i,cumulative,&sha,&size))goto refuse;cumulative+=size;}
@@ -129,14 +149,14 @@ static MediaHost*normal_media_load(Page*p){
         gboolean ok=normal_media_response(r,url,sha,size);g_free(url);if(!ok){net_free(r);goto refuse;}
         cumulative+=size;p->total_bytes+=size;
         g_print("MEDIA_PART_AUTH index=%u bytes=%zu transport_us=%"G_GINT64_FORMAT"\n",i,size,g_get_monotonic_time()-start);fflush(stdout);
-        if(!i)owner=media_feed_open(r->body->data,r->body->len,TRUE,m->audio_only);
-        else media_feed_append(owner,r->body->data,r->body->len,FALSE);
-        net_free(r);if(cancelled(&p->host))goto refuse;
+        if(!i)owner=normal_media_owner_open(r->body->data,r->body->len,TRUE,m->audio_only);
+        else if(!normal_media_owner_append(owner,r->body->data,r->body->len,FALSE)){net_free(r);goto refuse;}
+        net_free(r);if(!owner||cancelled(&p->host))goto refuse;
     }
     p->media_manifest=parser;p->media_part_index=2;p->media_cumulative=cumulative;
     if(!normal_media_start(p)){p->media_manifest=NULL;goto refuse;}return owner;
 refuse:
-    g_object_unref(parser);media_host_destroy(&owner);return NULL;
+    g_object_unref(parser);normal_media_owner_destroy(&owner);return NULL;
 }
 static JSValue native_normal_media(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
@@ -152,8 +172,8 @@ static JSValue native_normal_media(JSContext*c,JSValueConst self,int argc,JSValu
         const char*url=JS_ToCString(c,argv[1]);
         if(url&&!strcmp(url,p->media_grant->source)){
             p->media_owner=normal_media_load(p);
-            if(p->media_owner)reply=media_owner_command(p->media_owner,"snapshot",0);
-            else {normal_media_close(p);puts("MEDIA_FRAGMENT_REFUSED");fflush(stdout);}
+            if(p->media_owner)reply=normal_media_owner_command(p->media_owner,"snapshot",0);
+            if(!reply){normal_media_close(p);puts("MEDIA_FRAGMENT_REFUSED");fflush(stdout);}
         }else {puts("MEDIA_SOURCE_REFUSED");fflush(stdout);}
         if(url)JS_FreeCString(c,url);
     }else if(!strcmp(op,"dispose")){normal_media_close(p);ok=TRUE;}
@@ -167,9 +187,10 @@ static JSValue native_normal_media(JSContext*c,JSValueConst self,int argc,JSValu
         if(name)JS_FreeCString(c,name);
     }else if(p->media_owner&&(!strcmp(op,"snapshot")||!strcmp(op,"play")||!strcmp(op,"pause")||!strcmp(op,"seek")||!strcmp(op,"volume")||!strcmp(op,"muted"))){
         int64_t target=0;if(argc==2&&JS_ToInt64(c,&target,argv[1]))target=-1;
-        reply=media_owner_command(p->media_owner,op,target);
+        reply=normal_media_owner_command(p->media_owner,op,target);
+        if(!reply){normal_media_close(p);puts("MEDIA_DECODER_COMMAND_REFUSED");fflush(stdout);}
     }
-    if(reply){cairo_surface_t*frame=media_owner_frame(p->media_owner);if(frame)g_hash_table_replace(p->host.images,g_strdup(NORMAL_MEDIA_IMAGE_ID),frame);}
+    if(reply){cairo_surface_t*frame=normal_media_owner_frame(p->media_owner);if(frame)g_hash_table_replace(p->host.images,g_strdup(NORMAL_MEDIA_IMAGE_ID),frame);}
     JS_FreeCString(c,op);
     if(reply){JSValue out=JS_NewString(c,reply);g_free(reply);return out;}
     return ok?JS_NewString(c,"{}"):JS_ThrowTypeError(c,"Native media command refused");

@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "render_host.h"
 #include <stdint.h>
 #include "http_host.h"
@@ -5,6 +6,12 @@
 #include "updater.h"
 #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
 #include "media-lab/media-host.h"
+#ifdef AURORA_MEDIA_PACKAGED
+#include "media-worker.h"
+typedef MediaWorker NormalMediaOwner;
+#else
+typedef MediaHost NormalMediaOwner;
+#endif
 #define NORMAL_MEDIA_IMAGE_ID "aurora-native-media-fixture"
 typedef struct {char*document,*document_sha,*source,*manifest,*manifest_sha,*origin;gboolean audio_only;gint used;} NormalMediaPermission;
 typedef struct {GThread*thread;gint stop,done;unsigned attempts;gint64 start;char*url,*document;char sha[65];gsize size;NetResponse*response;} NormalMediaJob;
@@ -65,7 +72,7 @@ typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
 typedef struct { Host host; LinuxGuestPilot pilot;
 #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
-    NormalMediaPermission*media_grant,*media_candidate,*media_owned_grant;MediaHost*media_owner;NormalMediaJob*media_job;JsonParser*media_manifest;gboolean media_closed;unsigned media_pulses,media_part_index;gsize media_cumulative;
+    NormalMediaPermission*media_grant,*media_candidate,*media_owned_grant;NormalMediaOwner*media_owner;NormalMediaJob*media_job;JsonParser*media_manifest;gboolean media_closed;unsigned media_pulses,media_part_index;gsize media_cumulative;
 #endif
  JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post,ordinary_https_candidate; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; gint lua_pilot_id; gboolean external_lua_admitted; char*document_hash; GHashTable*observed_scripts,*observed_resources,*granted_scripts,*granted_resources,*granted_script_hashes; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
@@ -423,7 +430,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
 #endif
 #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
     NormalMediaPermission*grant=cmd->media_grant?cmd->media_grant:a->shell->media_permission;
-    gboolean media_document_candidate=a->evidence&&!g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")&&g_file_test("media-bundle.js",G_FILE_TEST_IS_REGULAR)&&!r->redirected&&r->status==200&&!post_body&&!strcmp(url,r->url)&&!consent&&!p->pilot.enabled&&!g_atomic_int_get(&a->remote_script_enabled)&&g_str_has_prefix(url,"http://127.0.0.1:");
+    gboolean media_document_candidate=normal_media_runtime_available(a->evidence)&&!r->redirected&&r->status==200&&!post_body&&!strcmp(url,r->url)&&!consent&&!p->pilot.enabled&&!g_atomic_int_get(&a->remote_script_enabled)&&g_str_has_prefix(url,"http://127.0.0.1:");
     media_raw_digest=media_document_candidate?g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len):NULL;
     const char*media_mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");
     gboolean media_bundle_ok=FALSE;
@@ -967,7 +974,7 @@ static gpointer worker(gpointer data){
         Command*c=NULL;
         gboolean media_tick=FALSE;
 #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
-        media_tick=p&&p->media_grant&&!p->media_closed&&((!p->media_owner&&p->media_pulses<25)||p->media_job||media_owner_playing(p->media_owner)||p->frames->len);
+        media_tick=p&&p->media_grant&&!p->media_closed&&((!p->media_owner&&p->media_pulses<25)||p->media_job||normal_media_owner_playing(p->media_owner)||p->frames->len);
 #endif
         if(p&&(media_tick||next_timer_due(p)!=G_MAXINT64)&&p->host.epoch==g_atomic_int_get(&a->epoch)){
             gint64 wait=media_tick?40000:MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
@@ -1836,7 +1843,7 @@ static void settings_probe(gpointer opaque){
 static void shell_setup_preferences(Shell*s){
     GtkWidget*box=s->updater.preferences;
 #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
-    if(s->evidence&&!g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")&&g_file_test("media-bundle.js",G_FILE_TEST_IS_REGULAR)){s->media_control=gtk_button_new_with_label("Activar multimedia local (experimental)");gtk_widget_add_css_class(s->media_control,"settings-row");gtk_widget_set_tooltip_text(s->media_control,"Solo esta página local y su recurso declarado. Desactivado por defecto; se revoca al navegar o recargar. No admite sitios remotos ni scripts simultáneos.");gtk_widget_set_sensitive(s->media_control,FALSE);g_signal_connect(s->media_control,"clicked",G_CALLBACK(media_control_clicked),s);gtk_box_append(GTK_BOX(box),s->media_control);}
+    if(normal_media_runtime_available(s->evidence)){s->media_control=gtk_button_new_with_label("Activar multimedia local (experimental)");gtk_widget_add_css_class(s->media_control,"settings-row");gtk_widget_set_tooltip_text(s->media_control,"Solo esta página local y su recurso declarado. Desactivado por defecto; se revoca al navegar o recargar. No admite sitios remotos ni scripts simultáneos.");gtk_widget_set_sensitive(s->media_control,FALSE);g_signal_connect(s->media_control,"clicked",G_CALLBACK(media_control_clicked),s);gtk_box_append(GTK_BOX(box),s->media_control);}
 #endif
     if(script_control_available()&&!script_test_auto(s->evidence)){
         s->script_control=gtk_button_new_with_label("Ejecutar scripts locales una vez");
@@ -1886,8 +1893,14 @@ static void shell_construct(Shell*s){
     gtk_window_set_child(GTK_WINDOW(s->window),s->overlay);
 }
 int main(int argc,char**argv){
+#ifdef AURORA_MEDIA_PACKAGED
+    if(argc==2&&!strcmp(argv[1],"--native-media-worker"))return media_worker_main();
+#endif
     gint64 started_us=g_get_monotonic_time();
     if(argc==2&&!strcmp(argv[1],"--identity")){g_print("%s\n",AURORA_BINARY_IDENTITY);return 0;}
+#ifdef AURORA_MEDIA_PACKAGED
+    if(argc==2&&!strcmp(argv[1],"--media-capability")){puts("AURORA-NATIVE-MEDIA-V1|contained-local-beta|END");return 0;}
+#endif
     if(argc==2&&!strcmp(argv[1],"--version")){g_print("Aurora Linux %s versionCode=%d arch=%s source=%s\n",AURORA_LINUX_VERSION_NAME,AURORA_LINUX_VERSION_CODE,AURORA_LINUX_ARCH,AURORA_SOURCE_SHA);return 0;}
     if(argc<2){fprintf(stderr,"usage: %s bundle.js [http(s)://url] [evidence-dir | --evidence-dir PATH] [--smoke] [--no-update-check]\n",argv[0]);return 2;}
     const char*initial=AURORA_HOME,*evidence=NULL,*update_feed=AURORA_LINUX_UPDATE_ORIGIN AURORA_LINUX_UPDATE_PATH,*update_origin=AURORA_LINUX_UPDATE_ORIGIN,*test_ca=NULL;
