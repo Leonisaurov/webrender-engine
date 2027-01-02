@@ -27,6 +27,10 @@ function measureLogical(selected) {
     borderWidthKeyword: ['border-block-width', 'thin thick'], marginZero: ['margin-inline', '0'],
     paddingPercent: ['padding-block', '2% 3%'], insetNegative: ['inset-inline', '-4px 8px'],
     borderSideWide: ['border-inline-start', 'revert-layer'], borderWidthCalc: ['border-inline-width', 'calc(1px + 2px)'],
+    cascadeLtr: ['__cascade','writing-mode:horizontal-tb;direction:ltr;margin-left:3px;margin-inline-start:7px'],
+    cascadeRtl: ['__cascade','writing-mode:horizontal-tb;direction:rtl;margin-right:3px;margin-inline-start:7px'],
+    cascadeVertical: ['__cascade','writing-mode:vertical-rl;direction:ltr;margin-top:3px;margin-inline-start:7px'],
+    cascadeDynamic: ['__cascade','writing-mode:horizontal-tb;direction:ltr;margin-inline-start:7px'],
   };
   const constituents = {
     'margin-block': ['margin-block-start','margin-block-end'], 'margin-inline': ['margin-inline-start','margin-inline-end'],
@@ -38,6 +42,7 @@ function measureLogical(selected) {
     'border-inline-end': ['border-inline-end-width','border-inline-end-style','border-inline-end-color'],
     'border-block-width': ['border-block-start-width','border-block-end-width'], 'border-inline-width': ['border-inline-start-width','border-inline-end-width'],
     'border-block-style': ['border-block-start-style','border-block-end-style'], 'border-inline-style': ['border-inline-start-style','border-inline-end-style'],
+    'border-block-color': ['border-block-start-color','border-block-end-color'], 'border-inline-color': ['border-inline-start-color','border-inline-end-color'],
     'border-block-color': ['border-block-start-color','border-block-end-color'], 'border-inline-color': ['border-inline-start-color','border-inline-end-color'],
     'scroll-margin-block': ['scroll-margin-block-start','scroll-margin-block-end'], 'scroll-padding-inline': ['scroll-padding-inline-start','scroll-padding-inline-end'],
     'scroll-margin-inline': ['scroll-margin-inline-start','scroll-margin-inline-end'], 'scroll-padding-block': ['scroll-padding-block-start','scroll-padding-block-end'],
@@ -60,18 +65,25 @@ function measureLogical(selected) {
   const result = {};
   for (const id of selected) {
     const [property, value] = cases[id];
+    if (property === '__cascade') {
+      const el = document.createElement('div'); el.style.cssText = value; document.body.appendChild(el);
+      const read = () => Object.fromEntries(['margin-left','margin-right','margin-top','margin-inline-start','margin-inline-end'].map(n => [n, getComputedStyle(el).getPropertyValue(n)]));
+      const before = read();
+      if (id === 'cascadeDynamic') el.style.writingMode = 'vertical-rl';
+      result[id] = { cssText: el.style.cssText, before, after: read() }; el.remove(); continue;
+    }
     const names = constituents[property] ?? [property];
     const el = document.createElement('div'); el.style.cssText = seed; document.body.appendChild(el);
-    const before = snapshot(el, names, property), supports = CSS.supports(property, value);
+    const before = snapshot(el, names, property), supports = CSS.supports(property, value), conditionSupports = CSS.supports(`${property}: ${value}`);
     el.style.setProperty(property, value);
     const after = snapshot(el, names, property), removed = el.style.removeProperty(property);
-    result[id] = { property, value, supports, before, after, removed, afterRemove: snapshot(el, names, property) };
+    result[id] = { property, value, supports, conditionSupports, before, after, removed, afterRemove: snapshot(el, names, property) };
     el.remove();
   }
   return { cases, result };
 }
 
-const ids = ['marginBlockOne','marginBlockTwo','marginInlineCalc','marginInlineExtra','marginNegative','paddingBlockOne','paddingInlineCalc','paddingNegative','paddingExtra','insetBlockAuto','insetInlineCalc','insetExtra','borderBlockOrder','borderInlineOrder','borderBlockStart','borderInlineEnd','borderBlockWidthPair','borderInlineStylePair','borderBlockColorPair','borderWidthInvalid','borderStyleInvalid','borderDuplicate','borderBadColor','borderBadCalc','borderCssWide','scrollMarginBlock','scrollPaddingInline','scrollMarginCalc','scrollPaddingNegative','marginVarValid','paddingVarInvalid','borderVarValid','insetWide','logicalBoxRecovery','borderColorOne','borderWidthKeyword','marginZero','paddingPercent','insetNegative','borderSideWide','borderWidthCalc'];
+const ids = ['marginBlockOne','marginBlockTwo','marginInlineCalc','marginInlineExtra','marginNegative','paddingBlockOne','paddingInlineCalc','paddingNegative','paddingExtra','insetBlockAuto','insetInlineCalc','insetExtra','borderBlockOrder','borderInlineOrder','borderBlockStart','borderInlineEnd','borderBlockWidthPair','borderInlineStylePair','borderBlockColorPair','borderWidthInvalid','borderStyleInvalid','borderDuplicate','borderBadColor','borderBadCalc','borderCssWide','scrollMarginBlock','scrollPaddingInline','scrollMarginCalc','scrollPaddingNegative','marginVarValid','paddingVarInvalid','borderVarValid','insetWide','logicalBoxRecovery','borderColorOne','borderWidthKeyword','marginZero','paddingPercent','insetNegative','borderSideWide','borderWidthCalc','cascadeLtr','cascadeRtl','cascadeVertical','cascadeDynamic'];
 const groups = Array.from({length: Math.ceil(ids.length / 4)}, (_, i) => ids.slice(i * 4, i * 4 + 4));
 const source = measureLogical.toString();
 try {
