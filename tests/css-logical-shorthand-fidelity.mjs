@@ -94,6 +94,7 @@ try {
     const merged = {cases:{}, result:{}};
     for (const group of groups) {
       const encoded = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${source})(${JSON.stringify(group)})}catch(e){return {__guestError:String(e)}}})())`);
+      if (typeof encoded !== 'string') throw new Error(`Aurora guest returned no JSON for ${group.join(',')}`);
       const part = JSON.parse(encoded);
       if (part.__guestError) throw new Error(part.__guestError);
       Object.assign(merged.cases, part.cases); Object.assign(merged.result, part.result);
