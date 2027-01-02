@@ -10,7 +10,12 @@
     "previousExecutableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
     "commonFoundation": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
     "pr": 9,
-    "prState": "open-draft"
+    "prState": "open-draft",
+    "remoteHeadVerifiedBeforeQualification": "5d8ba87fc5f78ee33c159bee4995c990e3ab4c50",
+    "latestDocumentaryHeadBeforeThisEvidenceUpdate": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
+    "executableRuntimeCandidate": "0e30e859a33a38be4247a8e2e9d83abbe2cc2263",
+    "pr9": "open-draft",
+    "latestIntegrationCheckout": "ca5161534dea8eb458eacf32437bb26ffc3731a3"
   },
   "changes": {
     "executableCandidate": "207668c8c99b654d40fdd5b1f0bc043eac0003bb",
@@ -348,17 +353,16 @@
       }
     },
     "productionWasm": {
-      "level": "not-qualified",
-      "legacySamples": 0,
-      "sharedSamples": 0,
-      "workflowRun": null,
-      "job": null,
-      "artifact": null,
-      "historicalRawPairsPreserved": [
-        "53052758325",
-        "53056720689",
-        "53058239265"
-      ]
+      "level": "paired-resource-executed-incomplete",
+      "workflowRun": "53236119486",
+      "job": "164860413688",
+      "artifact": "18440391699",
+      "legacySamples": 84,
+      "sharedSamples": 84,
+      "totalWarmSamples": 168,
+      "rawSamples": "Artifact measurement.rawSamples; artifact 18440391699",
+      "complete": false,
+      "reason": "Production runtime disposal assertion and renderer-process memory unavailable; see productionWasmQualification."
     }
   },
   "resourceQualification": {
@@ -498,6 +502,47 @@
         "result": "expected Aurora conformance failures retained: 35 selected / 34 measured / 119 assertions, 101 pass / 18 fail / 1 unsupported; 0 execution failures / omissions / timeouts",
         "artifact": "18429660586",
         "checkout": "ed542fb981d17e512c6d088a577ab2f6651f7839"
+      },
+      {
+        "run": "53236119486",
+        "job": "164860413688",
+        "workflow": "JS-1D shared bindings and portable ABI",
+        "result": "browser pair executed; collector validation failed because QuickJS runtime disposal failed and renderer process memory was unavailable",
+        "artifact": "18440391699",
+        "integrationCheckout": "ca5161534dea8eb458eacf32437bb26ffc3731a3",
+        "head": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a"
+      },
+      {
+        "run": "53236119494",
+        "job": "164860413625",
+        "workflow": "JS fidelity inventory validation",
+        "result": "passed"
+      },
+      {
+        "run": "53236119526",
+        "job": "164860413628",
+        "workflow": "Aurora Graphics Phase X-A/X-B/X-C/X-D",
+        "result": "passed"
+      },
+      {
+        "run": "53236119451",
+        "job": "164860413643",
+        "workflow": "Aurora Media Phase XI",
+        "result": "passed"
+      },
+      {
+        "run": "53236119426",
+        "job": "164860622509",
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "result": "507 passed / 29 failed across 536 variants; failures match accepted baseline, 0 omissions/timeouts",
+        "artifact": "18440357315",
+        "artifactSha256": "27265ca0d7f262ad4d0d9ed3ddae283f2cd5fba04a4cc194b56659a071e8d189"
+      },
+      {
+        "run": "53236119520",
+        "job": "164861015029",
+        "workflow": "JS-1C script isolation and runtime failures",
+        "result": "passed"
       }
     ],
     "historicalAcceptedAndroidCorrectnessRuns": [
@@ -584,9 +629,41 @@
       "status": "passed",
       "artifact": "18428925648",
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
+    },
+    "pendingAtEvidenceCapture": [
+      {
+        "run": "53236119414",
+        "job": "164860412982",
+        "workflow": "Android native runtime smoke",
+        "status": "in progress"
+      },
+      {
+        "run": "53236119433",
+        "workflow": "Aurora integration core qualification",
+        "status": "in progress; 31 distinct jobs expected, pagination must be checked"
+      },
+      {
+        "run": "53236119520",
+        "job": "164861015029",
+        "workflow": "JS-1C script isolation and runtime failures",
+        "status": "queued"
+      }
+    ],
+    "coreLuaExactCandidate": {
+      "run": "53236119433",
+      "workflow": "Aurora integration core qualification",
+      "distinctJobs": 31,
+      "stateAtLastCheck": "queued/in progress; 9 completed, 1 active, 21 queued, no failed jobs",
+      "jobPagination": "GitHub REST jobs endpoint with per_page=100 reports total_count=31"
+    },
+    "androidExactCandidate": {
+      "run": "53236119414",
+      "job": "164860412982",
+      "workflow": "Android native runtime smoke",
+      "stateAtLastCheck": "in progress in Aurora browser regressions; APK build and archive/signature checks passed"
     }
   },
-  "smallestRemainingBlocker": "The focused trace shows that the browser-synthesized trusted input did not reach the production canvas listener: 0 canvas events, 0 guest handler markers, 0 guest timer registrations, no pending QuickJS jobs and no page errors. The fixture target position is being corrected to use the existing canvas-relative coordinate convention. The same-source WASM pair still has 0/168 samples and is not qualified.",
+  "smallestRemainingBlocker": "The exact paired production WASM run completed with 168/168 warm samples and all lifecycle controls except runtime destruction. On all four blocks, disposeContext succeeded but QuickJSRuntime.dispose failed at JS_FreeRuntime with list_empty(&rt->gc_obj_list); runtimeAliveAfterDispose=true. Chromium process-memory bytes were unavailable from SystemInfo.getProcessInfo. Coordinator disposition or an authorized supported-GC/runtime revision is required, followed by exact-candidate requalification. The final exact-candidate cumulative Android and Core/Lua gates were still running at evidence capture.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -601,7 +678,7 @@
     "limitation": "does not establish universal memory-leak freedom"
   },
   "wasmQualificationImplementation": {
-    "status": "implemented-locally-awaiting-github-actions-execution",
+    "status": "executed-on-production-WASM-but-incomplete",
     "sameSourceRoutes": {
       "control": "AURORA_JS1D_QUALIFICATION_BUILD=1 and trusted route legacy|shared",
       "productionDefault": "shared",
@@ -680,36 +757,22 @@
       "git diff --check passed"
     ],
     "execution": {
-      "firstRun": "53222697899",
-      "firstJob": "164816925776",
-      "firstResult": "stale inventory source references",
-      "secondRun": "53223520941",
-      "secondJob": "164819593064",
-      "secondResult": "cross-step build identity handoff corrected",
-      "thirdRun": "53231366702",
-      "thirdJob": "164844993863",
-      "thirdResult": "collector lacked error output; route preflight/logging added",
-      "thirdArtifact": "18438840376",
-      "fourthRun": "53231595189",
-      "fourthJob": "164845726652",
-      "fourthResult": "trusted-input timer marker timeout before samples",
-      "fourthArtifact": "18437762910",
-      "fifthRun": "53232022297",
-      "fifthJob": "164847075126",
-      "fifthResult": "inventory references stale by runtime diagnostic insertion; rebased and validated",
-      "sixthRun": "53232279110",
-      "sixthJob": "164847900402",
-      "integrationCheckout": "ec781b7e394a9831ac35489d07ae26fd14bd8068",
-      "sixthResult": "diagnostic proved no trusted input reached canvas; guest handler/timer never entered",
-      "sixthArtifact": "18438937610",
-      "nextRun": "pending push after canvas-relative input fixture correction",
-      "nextJob": "pending",
-      "artifact": "pending"
+      "run": "53236119486",
+      "job": "164860413688",
+      "artifact": "18440391699",
+      "artifactSha256": "32c6f407e0bef51b81e66752e2649559755115a181772b20f887126c41e7f2c3",
+      "integrationCheckout": "ca5161534dea8eb458eacf32437bb26ffc3731a3",
+      "candidate": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
+      "collector": "verified=true complete=false, 4/4 blocks, 168/168 warm samples",
+      "blockingFailures": [
+        "legacy and shared old-generation runtime disposal failed with the same QuickJS gc_obj_list assertion in all four blocks",
+        "renderer process memory not returned by SystemInfo.getProcessInfo for either route"
+      ]
     },
     "remaining": [
-      "real browser execution and artifact inspection",
-      "exact-candidate applicable cumulative gates",
-      "WASM resource availability disposition if any required boundary is inaccessible"
+      "QuickJS runtime disposal fails on cyclic guest object/function graphs in all four exact-source blocks; requires coordinator disposition or an authorized supported runtime/API revision followed by requalification",
+      "Chromium renderer process memory bytes were not exposed by SystemInfo.getProcessInfo; closest valid measured alternatives and the unavailable reason are recorded, but full required resource qualification remains incomplete",
+      "Final exact-candidate Android and Core/Lua Actions gates were still running at evidence capture; exact-candidate WPT will be rerun by the documentation evidence push"
     ]
   },
   "acceptedNativeBenchmark": {
@@ -824,5 +887,224 @@
       "rootBoundary": "The trusted CDP input did not reach the production canvas listener in this fixture; guest callback and timer delivery were never entered. This is host input transport/fixture-coordinate evidence, not evidence of a guest timer scheduler defect.",
       "correction": "Align the test target to the same canvas-relative page position used by the existing accepted production web fixture, and retain both mouse and pointer event observations."
     }
-  ]
+  ],
+  "productionWasmQualification": {
+    "status": "executed-but-incomplete",
+    "workflow": {
+      "name": "JS-1D shared bindings and portable ABI",
+      "run": "53236119486",
+      "job": "164860413688",
+      "artifact": "18440391699",
+      "artifactName": "js1d-web-ca5161534dea8eb458eacf32437bb26ffc3731a3",
+      "artifactZipSha256": "32c6f407e0bef51b81e66752e2649559755115a181772b20f887126c41e7f2c3",
+      "artifactBytes": 25554,
+      "head": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
+      "integrationCheckout": "ca5161534dea8eb458eacf32437bb26ffc3731a3",
+      "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/53236119486"
+    },
+    "pair": {
+      "verified": true,
+      "complete": false,
+      "routeOrder": [
+        "shared",
+        "legacy",
+        "legacy",
+        "shared"
+      ],
+      "modeOrderByBlock": [
+        [
+          "instrumented",
+          "uninstrumented"
+        ],
+        [
+          "uninstrumented",
+          "instrumented"
+        ],
+        [
+          "uninstrumented",
+          "instrumented"
+        ],
+        [
+          "instrumented",
+          "uninstrumented"
+        ]
+      ],
+      "blocksCompleted": 4,
+      "blocksExpected": 4,
+      "samplesTotal": 168,
+      "samplesExpected": 168,
+      "instrumentedSamplesPerRoute": 42,
+      "uninstrumentedSamplesPerRoute": 42,
+      "warmupsPerModePerBlock": 3,
+      "measuredPerModePerBlock": 21,
+      "operationsPerBatch": 81,
+      "classListTogglesPerBatch": 80,
+      "geometryReadsPerBatch": 1,
+      "coldPageReadySamplesPerRoute": 2,
+      "coldWrapperAcquisitionSamplesPerRoute": 2,
+      "rawSamples": "Preserved in downloadable artifact 18440391699 (measurement.rawSamples); artifact ZIP SHA-256 is recorded above."
+    },
+    "identity": {
+      "sourceFoundation": "ca5161534dea8eb458eacf32437bb26ffc3731a3",
+      "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "fixtureSha256": "0ca8faf3b201a1db7ff1f35c2bbbbcdc5795481f143b24c05364f5ffa682180e",
+      "legacyBundleSha256": "a98b25fe82cb3253959e643e319401274a70654b9dcc9f849a71398b2b661b44",
+      "sharedBundleSha256": "7c188c9b6c75a81440d46f4af2909443180305718791618b22adabea272612df",
+      "chromium": "Chrome for Testing 158.0.8127.88 revision 1727472",
+      "viewport": "1024x768",
+      "dpr": 1,
+      "routes": "Same corrected source foundation; trusted compile-time selector confirmed selected production binding route; selector not guest-visible."
+    },
+    "timing": {
+      "clock": "node process.hrtime.bigint monotonic host clock; CDP and process metrics are separately scoped",
+      "legacy": {
+        "instrumented": {
+          "n": 42,
+          "p50Ns": 2672455,
+          "p95Ns": 4222424,
+          "populationStddevNs": 635396.6033561039
+        },
+        "uninstrumented": {
+          "n": 42,
+          "p50Ns": 2752949,
+          "p95Ns": 4040264,
+          "populationStddevNs": 566926.5032742231
+        },
+        "coldPageReady": {
+          "n": 2,
+          "p50Ns": 2266751671,
+          "p95Ns": 2398201061,
+          "populationStddevNs": 65724695
+        },
+        "coldWrapperAcquisition": {
+          "n": 2,
+          "p50Ns": 7244735,
+          "p95Ns": 7649256,
+          "populationStddevNs": 202260.5
+        }
+      },
+      "shared": {
+        "instrumented": {
+          "n": 42,
+          "p50Ns": 3109789,
+          "p95Ns": 5591400,
+          "populationStddevNs": 812856.1658917194
+        },
+        "uninstrumented": {
+          "n": 42,
+          "p50Ns": 2880914,
+          "p95Ns": 5371253,
+          "populationStddevNs": 857018.5079433756
+        },
+        "coldPageReady": {
+          "n": 2,
+          "p50Ns": 2492849570,
+          "p95Ns": 2556005272,
+          "populationStddevNs": 31577851
+        },
+        "coldWrapperAcquisition": {
+          "n": 2,
+          "p50Ns": 6114049,
+          "p95Ns": 6859636,
+          "populationStddevNs": 372793.5
+        }
+      },
+      "interpretation": "Single controlled run with material dispersion; diagnostic deltas do not support a universal performance conclusion."
+    },
+    "resourceCounters": {
+      "legacy": {
+        "guestExecutionNs": 94900000,
+        "pendingJobExecutionNs": 100000,
+        "hostWallNs": 123952078,
+        "rendererCpuNs": 180000000,
+        "rendererTaskDurationNs": 134900000,
+        "rendererScriptDurationNs": 9324000,
+        "hostToGuestEvaluations": 42,
+        "hostToGuestFunctionInvocations": 0,
+        "guestToHostBindingCallbacks": 3612,
+        "wasmFfiOperations": 39942,
+        "hostToGuestStringConversions": 420,
+        "hostToGuestUtf8Bytes": 1974,
+        "guestToHostStringConversions": 3402,
+        "guestToHostUtf8Bytes": 37800,
+        "quickJsRuntimeMemoryUsedBytes": 7834265,
+        "wasmLinearMemoryCapacityBytes": 20185088,
+        "browserJsHeapUsedBytes": 86801912,
+        "browserJsHeapTotalBytes": 135897088,
+        "rendererProcessMemoryBytes": {
+          "status": "unavailable",
+          "reason": "SystemInfo.getProcessInfo did not return renderer memory bytes"
+        },
+        "ownedQuickJsHandlesMax": 81,
+        "schedulerRegistrationsMax": 2,
+        "engineGuestRafRegistrationsMax": 0,
+        "engineRenderLoopFrameRegistrations": 1,
+        "jniCrossings": {
+          "status": "not-applicable",
+          "reason": "No Java/native JNI boundary in production WebAssembly"
+        },
+        "androidJsonRpc": {
+          "status": "not-applicable",
+          "reason": "WASM uses QuickJS FFI and typed binding callbacks, not Android JSON RPC"
+        }
+      },
+      "shared": {
+        "guestExecutionNs": 118600000,
+        "pendingJobExecutionNs": 0,
+        "hostWallNs": 146739677,
+        "rendererCpuNs": 230000000,
+        "rendererTaskDurationNs": 157017000,
+        "rendererScriptDurationNs": 5345000,
+        "hostToGuestEvaluations": 42,
+        "hostToGuestFunctionInvocations": 0,
+        "guestToHostBindingCallbacks": 3612,
+        "wasmFfiOperations": 39942,
+        "hostToGuestStringConversions": 420,
+        "hostToGuestUtf8Bytes": 1974,
+        "guestToHostStringConversions": 3402,
+        "guestToHostUtf8Bytes": 37800,
+        "quickJsRuntimeMemoryUsedBytes": 7885281,
+        "wasmLinearMemoryCapacityBytes": 20185088,
+        "browserJsHeapUsedBytes": 96673592,
+        "browserJsHeapTotalBytes": 138518528,
+        "rendererProcessMemoryBytes": {
+          "status": "unavailable",
+          "reason": "SystemInfo.getProcessInfo did not return renderer memory bytes"
+        },
+        "ownedQuickJsHandlesMax": 83,
+        "schedulerRegistrationsMax": 4,
+        "engineGuestRafRegistrationsMax": 3,
+        "engineRenderLoopFrameRegistrations": 1,
+        "jniCrossings": {
+          "status": "not-applicable",
+          "reason": "No Java/native JNI boundary in production WebAssembly"
+        },
+        "androidJsonRpc": {
+          "status": "not-applicable",
+          "reason": "WASM uses QuickJS FFI and typed binding callbacks, not Android JSON RPC"
+        }
+      }
+    },
+    "lifecycle": {
+      "trustedInputAndObserverChecks": "passed in all four blocks",
+      "promiseMicrotaskExceptionRecovery": "passed",
+      "cancellationBeyondDue": "passed",
+      "staleCallback": "armed; suppressed past original due time after document replacement",
+      "replacementPositiveControl": "passed",
+      "activeRenderEngineLoop": "one engine-owned loop frame distinct from guest rAF",
+      "afterDisconnectGuestTimers": "0 in lifecycle snapshots",
+      "disposal": {
+        "attemptedInAllFourBlocks": true,
+        "contextAliveAfterDispose": false,
+        "runtimeAliveAfterDispose": true,
+        "result": "failed",
+        "ownerMapEntriesAfterExplicitRelease": 0,
+        "postDestructionGuestHeap": "unavailable; not represented as zero",
+        "error": "QuickJSRuntime.dispose: Aborted(Assertion failed: list_empty(&rt->gc_obj_list), at JS_FreeRuntime)",
+        "diagnostic": "post-context-dispose liveHostReferences=1944; QuickJS lifetime scope counts unavailable because quickjs-emscripten exposes them as private fields; bounded QuickJS memory dump retained in artifact"
+      }
+    },
+    "validator": "Rejected complete qualification due both routes failing actual runtime disposal and renderer process memory unavailable. verified=true means route/workload/sample integrity only; complete=false means resource/lifecycle qualification is incomplete.",
+    "technicalDispositionNeeded": "The fixed shipped QuickJS WASM distribution exposes no supported GC entrypoint through the installed quickjs-emscripten API. Coordinator must disposition the teardown defect or authorize a new pinned runtime/API exposing supported collection followed by requalification. Do not claim closure or work around with fabricated success."
+  }
 }
