@@ -4,8 +4,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const viewport = { width: 640, height: 480 };
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 
-function measureCascade(selected) {
-  const cases = {
+const cases = {
     normalLayerOrder: { css: '@layer early,late;@layer early{#target{color:red}}@layer late{#target{color:blue}}', html: '<div id="target"></div>', read: ['color'] },
     importantLayerOrder: { css: '@layer early,late;@layer early{#target{color:red!important}}@layer late{#target{color:blue!important}}', html: '<div id="target"></div>', read: ['color'] },
     unlayeredNormal: { css: '@layer named{#target{color:red}#other{color:red}}#other{color:blue}', html: '<div id="target" style="color:green"></div><div id="other"></div>', read: ['color'], also: ['#other'] },
@@ -36,7 +35,7 @@ function measureCascade(selected) {
     allInitialExclusions: { css: '#target{all:initial}', html: '<div id="target" style="direction:rtl;unicode-bidi:isolate;--keep:yes;color:red;margin-top:9px"></div>', read: ['direction','unicode-bidi','color','margin-top','--keep'] },
     allUnsetExclusions: { css: '#target{all:unset}', html: '<div id="target" style="direction:rtl;--keep:yes;color:red;margin-top:9px"></div>', read: ['direction','color','margin-top','--keep'] },
     customPropertyRollback: { css: '@layer base,top;@layer base{#target{--token:base}}@layer top{#target{--token:top;--token:revert-layer}}', html: '<div id="target"></div>', read: ['--token'] },
-    supportsTrueFalse: { css: '#a{color:black}@supports (display:grid){#a{color:green}}@supports (display:not-a-real-value){#a{color:red}}', html: '<div id="a"></div>', selectors: ['#a'], read: ['color'] },
+    supportsTrueFalse: { css: '#target{color:black}@supports (display:grid){#target{color:green}}@supports (display:not-a-real-value){#target{color:red}}', html: '<div id="target"></div>', read: ['color'] },
     supportsBoolean: { css: '@supports not (display:not-a-real-value){#target{color:red}}@supports ((display:grid) and (color:blue)){#target{background-color:green}}@supports ((display:not-a-real-value) or (color:blue)){#target{border-top-width:3px}}', html: '<div id="target"></div>', read: ['color','background-color','border-top-width'] },
     supportsInvalidBoolean: { css: '@supports ((display:grid) and or (color:red)){#target{color:red}}@supports not ((display:grid) and or (color:red)){#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
     supportsSelector: { css: '@supports selector(:has(> i)){#target{color:red}}@supports selector(:definitely-unknown){#target{background-color:blue}}', html: '<div id="target"><i></i></div>', read: ['color','background-color'] },
@@ -48,30 +47,15 @@ function measureCascade(selected) {
     conditionalLayerRegistration: { css: '@media (min-width:800px){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
     supportsLayerRegistration: { css: '@supports (display:not-a-real-value){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
     supportsActiveLayerRegistration: { css: '@supports (display:grid){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
+};
+
+function readCascade(spec) {
+  const element = document.querySelector(spec.target ?? '#target');
+  const read = node => {
+    const style = getComputedStyle(node);
+    return Object.fromEntries(spec.read.map(name => [name, style.getPropertyValue(name)]));
   };
-  const result = {};
-  for (const id of selected) {
-    const item = cases[id];
-    document.body.innerHTML = item.html;
-    const element = document.querySelector(item.selectors?.[0] ?? '#target');
-    const aurora = typeof window.__auroraParseCSS === 'function';
-    const sheet = aurora ? window.__auroraParseCSS(item.css) : null;
-    let nativeSheet = null;
-    if (aurora) document.styleSheets.push(sheet);
-    else {
-      nativeSheet = document.createElement('style'); nativeSheet.textContent = item.css; document.head.appendChild(nativeSheet);
-    }
-    const read = (node = element) => {
-      const style = getComputedStyle(node);
-      return Object.fromEntries(item.read.map(name => [name, style.getPropertyValue(name)]));
-    };
-    result[id] = { computed: read(), also: item.also?.map(selector => ({ selector, computed: read(document.querySelector(selector)) })), layers: aurora ? [...(sheet.layerOrder ?? [])] : undefined,
-      rules: aurora ? sheet.rules.map(rule => ('selectorText' in rule ? `${rule.selectorText}@${rule.layerName ?? 'unlayered'}` : rule.type)) : undefined,
-      declarations: item.css };
-    if (aurora) document.styleSheets.pop(); else nativeSheet.remove();
-    element.remove();
-  }
-  return result;
+  return { computed: read(element), also: spec.also?.map(selector => ({ selector, computed: read(document.querySelector(selector)) })) };
 }
 
 const ids = [
@@ -83,39 +67,62 @@ const ids = [
   'supportsSelector','mediaViewport','mediaUnknownType','mediaUnknownFeature','mediaInvalidNot','mediaBoolean','conditionalLayerRegistration','supportsLayerRegistration','supportsActiveLayerRegistration',
 ];
 const groups = Array.from({ length: Math.ceil(ids.length / 2) }, (_, index) => ids.slice(index * 2, index * 2 + 2));
-const source = measureCascade.toString();
+const readSource = readCascade.toString();
+
+async function prepareAurora(page, id) {
+  const item = cases[id];
+  return page.evaluate(({ html, css }) => {
+    const engine = window.__ENGINE__;
+    engine.document.body.innerHTML = html;
+    const sheet = window.__auroraParseCSS(css);
+    engine.styleSheets.push(sheet);
+    engine.invalidate('style');
+    return { layers: [...(sheet.layerOrder ?? [])], rules: sheet.rules.map(rule =>
+      'selectorText' in rule ? `${rule.selectorText}@${rule.layerName ?? 'unlayered'}` : rule.type) };
+  }, item);
+}
+
+async function measureAurora(page, id) {
+  const metadata = await prepareAurora(page, id);
+  const spec = { target: cases[id].target ?? '#target', read: cases[id].read, also: cases[id].also };
+  const encoded = await page.evaluate(({ source, spec }) => window.__ENGINE__.scriptRuntime.evalScript(
+    `JSON.stringify((${source})(${JSON.stringify(spec)}))`), { source: readSource, spec });
+  if (typeof encoded !== 'string') throw new Error(`Aurora guest returned no JSON for ${id}`);
+  const measured = JSON.parse(encoded);
+  await page.evaluate(() => { window.__ENGINE__.styleSheets.pop(); window.__ENGINE__.invalidate('style'); });
+  return { ...measured, ...metadata, declarations: cases[id].css };
+}
+
+async function measureChromium(page, id) {
+  const item = cases[id];
+  const spec = { target: item.target ?? '#target', read: item.read, also: item.also };
+  return page.evaluate(({ html, css, source, spec }) => {
+    document.body.innerHTML = html;
+    const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
+    const measured = (0, eval)(`(${source})(${JSON.stringify(spec)})`);
+    style.remove();
+    return { ...measured, declarations: css };
+  }, { html: item.html, css: item.css, source: readSource, spec });
+}
+
 try {
   const auroraPage = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   await auroraPage.goto(`${base}/?vw=${viewport.width}&vh=${viewport.height}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await auroraPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  const aurora = await auroraPage.evaluate(({ groups, source }) => {
-    const merged = {};
-    for (const group of groups) {
-      const encoded = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${source})(${JSON.stringify(group)})}catch(e){return {__guestError:String(e)}}})())`);
-      if (typeof encoded !== 'string') throw new Error(`Aurora guest returned no JSON for ${group.join(',')}`);
-      const part = JSON.parse(encoded);
-      if (part.__guestError) throw new Error(part.__guestError);
-      Object.assign(merged, part);
-    }
-    return merged;
-  }, { groups, source });
   const chromiumPage = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   await chromiumPage.goto('about:blank');
-  const chromium = await chromiumPage.evaluate(({ groups, source }) => {
-    const merged = {};
-    for (const group of groups) Object.assign(merged, (0, eval)(`(${source})(${JSON.stringify(group)})`));
-    return merged;
-  }, { groups, source });
+  const aurora = {}, chromium = {};
+  for (const group of groups) {
+    for (const id of group) {
+      aurora[id] = await measureAurora(auroraPage, id);
+      chromium[id] = await measureChromium(chromiumPage, id);
+    }
+  }
   await auroraPage.evaluate(() => window.__ENGINE__.setViewport(800, 480));
   await chromiumPage.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 480, deviceScaleFactor: 1, mobile: false });
-  const afterChangeGroup = ['mediaViewport'];
-  const auroraAfterChange = await auroraPage.evaluate(({ source, selected }) => {
-    const encoded = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((${source})(${JSON.stringify(selected)}))`);
-    if (typeof encoded !== 'string') throw new Error('Aurora guest returned no JSON after viewport change');
-    return JSON.parse(encoded);
-  }, { source, selected: afterChangeGroup });
-  const chromiumAfterChange = await chromiumPage.evaluate(({ source, selected }) => (0, eval)(`(${source})(${JSON.stringify(selected)})`), { source, selected: afterChangeGroup });
+  const auroraAfterChange = await measureAurora(auroraPage, 'mediaViewport');
+  const chromiumAfterChange = await measureChromium(chromiumPage, 'mediaViewport');
   if (Object.keys(aurora).length !== ids.length || Object.keys(chromium).length !== ids.length) throw new Error('Incomplete CSS cascade/layer paired measurement');
   console.log('CSS_CASCADE_1S_MEASUREMENT=' + JSON.stringify({ aurora, chromium, auroraAfterChange, chromiumAfterChange }));
-  console.log(`MEASURED CSS cascade and conditional layers: ${ids.length} paired cases in ${groups.length} two-case guest batches plus a paired viewport-change control`);
+  console.log(`MEASURED CSS cascade and conditional layers: ${ids.length} paired cases in ${groups.length} two-case batches plus a paired viewport-change control`);
 } finally { await browser.close(); }
