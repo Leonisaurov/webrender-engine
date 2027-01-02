@@ -261,6 +261,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("favicon-root".equals(suite)){runRootFaviconSuite();return;}
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
@@ -1979,7 +1980,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         final byte[] red,blue;
         volatile boolean closed;
         final java.util.concurrent.atomic.AtomicInteger missing=new java.util.concurrent.atomic.AtomicInteger(),redCount=new java.util.concurrent.atomic.AtomicInteger(),blueCount=new java.util.concurrent.atomic.AtomicInteger();
-        ZenLoopback()throws Exception{
+        final java.util.concurrent.atomic.AtomicInteger rootCount=new java.util.concurrent.atomic.AtomicInteger();
+        final String rootMode,redirectTarget;
+        ZenLoopback()throws Exception{this("missing","");}
+        ZenLoopback(String rootMode,String redirectTarget)throws Exception{
+            this.rootMode=rootMode;this.redirectTarget=redirectTarget;
             server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
             red=png(0xffff3333);blue=png(0xff3355ff);
             thread=new Thread(()->{while(!closed){try(java.net.Socket socket=server.accept()){
@@ -1988,8 +1993,17 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 String request=reader.readLine();if(request==null)continue;
                 String line;int count=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++count<64){}
                 String path=request.split(" ")[1];
-                byte[] body;String type;int status=200;
-                if("/red.png".equals(path)){redCount.incrementAndGet();body=red;type="image/png";}
+                byte[] body;String type;int status=200;String extra="";
+                if("/favicon.ico".equals(path)){
+                    rootCount.incrementAndGet();
+                    if("direct".equals(rootMode)){body=blue;type="image/png";}
+                    else if("same".equals(rootMode)||"cross".equals(rootMode)){
+                        status=302;body=new byte[0];type="text/plain";
+                        extra="Location: "+("same".equals(rootMode)?"/blue.png":redirectTarget)+"\r\n";
+                    }else{status=404;body=new byte[0];type="text/plain";}
+                }else if("/root-only".equals(path)){
+                    body="<!doctype html><title>Zen Root</title><h1>Zen Root</h1>".getBytes(java.nio.charset.StandardCharsets.UTF_8);type="text/html";
+                }else if("/red.png".equals(path)){redCount.incrementAndGet();body=red;type="image/png";}
                 else if("/blue.png".equals(path)){blueCount.incrementAndGet();body=blue;type="image/png";}
                 else if("/one".equals(path)||"/two".equals(path)||"/fallback".equals(path)||"/implicit".equals(path)){
                     String label="/one".equals(path)?"Zen One":"/two".equals(path)?"Zen Two":"/implicit".equals(path)?"Zen Implicit":"Zen Fallback";
@@ -1998,7 +2012,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     body=html.getBytes(java.nio.charset.StandardCharsets.UTF_8);type="text/html; charset=utf-8";
                 }else{if("/missing.png".equals(path))missing.incrementAndGet();status=404;body=new byte[0];type="text/plain";}
                 java.io.OutputStream out=socket.getOutputStream();
-                out.write(("HTTP/1.1 "+status+(status==200?" OK":" Not Found")+"\r\nContent-Type: "+type+"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(("HTTP/1.1 "+status+(status==200?" OK":status==302?" Found":" Not Found")+"\r\n"+extra+"Content-Type: "+type+"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 out.write(body);out.flush();
             }catch(Exception error){if(!closed)android.util.Log.w("AuroraLabSmoke","Zen fixture request",error);}}},"aurora-zen-loopback");
             thread.setDaemon(true);thread.start();
@@ -2011,6 +2025,38 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             bitmap.recycle();return bytes.toByteArray();
         }
         @Override public void close()throws Exception{closed=true;server.close();thread.join(2500);}
+    }
+    private void runRootFaviconSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(ZenLoopback direct=new ZenLoopback("direct","");ZenLoopback same=new ZenLoopback("same","");ZenLoopback foreign=new ZenLoopback("direct","");ZenLoopback cross=new ZenLoopback("cross",foreign.url("/favicon.ico"));ZenLoopback missing=new ZenLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Local HTML fixture",20);
+            navigateNative(owner,direct.url("/one"),"Zen One");openTabs(owner);
+            waitForUi("Explicit favicon remains preferred",()->faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen One",0xffff3333));
+            require(direct.rootCount.get()==0,"No root request after declared icon success");
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,direct.url("/root-only"),"Zen Root");openTabs(owner);
+            waitForUi("Actual root-only icon in tab",()->direct.rootCount.get()==1&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Root",0xff3355ff));
+            contextScreenshot("favicon-root-only");
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,same.url("/fallback"),"Zen Fallback");openTabs(owner);
+            waitForUi("Missing declaration followed by same-origin root redirect",()->same.missing.get()>0&&same.rootCount.get()==1&&same.blueCount.get()==1&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Fallback",0xff3355ff));
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,cross.url("/root-only"),"Zen Root");openTabs(owner);
+            waitForUi("Conventional icon requested",()->cross.rootCount.get()==1);
+            SystemClock.sleep(450);
+            require(foreign.rootCount.get()==0&&view(owner,"Select browser tab 1",Button.class).getCompoundDrawablesRelative()[0]==null,"No foreign implicit redirect or stale icon");
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,missing.url("/root-only"),"Zen Root");openTabs(owner);
+            waitForUi("404 conventional icon observed",()->missing.rootCount.get()==1);
+            SystemClock.sleep(450);
+            require(view(owner,"Select browser tab 1",Button.class).getCompoundDrawablesRelative()[0]==null,"404 remains generic fallback");
+            contextScreenshot("favicon-root-missing");
+            phase("AURORA_ANDROID_ROOT_FAVICON_OK actual root-only tab bitmap, same-origin redirect, 404, cross-origin refusal, declared precedence");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("root-favicon-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void openBrowserControls(Activity owner){
         waitForUi("Browser owns window",()->owner.getWindow().getDecorView().hasWindowFocus());
