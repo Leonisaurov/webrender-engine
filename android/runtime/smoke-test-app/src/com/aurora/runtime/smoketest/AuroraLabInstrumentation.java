@@ -461,6 +461,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("shared-css-performance".equals(suite)){runSharedCssPerformanceSuite();return;}
         if("paint-recovery-ui".equals(suite)){runPaintRecoveryUiSuite();return;}
         if("ordinary-form-ownership".equals(suite)){runOrdinaryFormOwnershipSuite();return;}
         if("ordinary-preference-hit".equals(suite)){runOrdinaryPreferenceHitSuite();return;}
@@ -1735,6 +1736,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     }else html=ordinary+"</body></html>";
                     extra="Cache-Control: no-store\r\n";
                 }
+                else if(path.matches("/shared-css-performance/[0-3]")){html=sharedCssPerformancePage(Integer.parseInt(path.substring(path.length()-1)));}
                 else if("/ordinary-preferences".equals(path)){html="<!doctype html><html><head><style> html,body{margin:0;padding:0;background:white;font:16px Arial,sans-serif} .row{position:relative;height:54px;width:290px;margin:5px 0 0 10px} .choice{display:block;width:240px;height:42px;background:rgb(238,238,238);line-height:42px;padding-left:10px} input:checked + .choice{background:rgb(32,140,80)} .hidden{display:none} .visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden} .implicit{position:relative;display:block;width:240px;height:42px;background:rgb(238,238,238)} .implicit .choice{position:absolute;top:0;left:0} .opacity{position:absolute;opacity:0;left:0;top:0;width:18px;height:18px} #under{position:absolute;left:10px;top:0;width:240px;height:42px;background:rgb(90,130,200);border:0} #decoration{position:absolute;left:10px;top:0;width:240px;height:42px;z-index:3;pointer-events:none;line-height:42px;background:transparent} #active-decoration{position:absolute;left:170px;top:0;width:55px;height:32px;pointer-events:auto} #save{display:block;margin:8px 10px;width:160px;height:36px} </style></head><body><form action=\"/preferences-result\"> <div class=\"row\"><input id=\"news\" class=\"hidden\" type=\"checkbox\" name=\"news\" value=\"yes\"><label class=\"choice\" id=\"news-label\" for=\"news\">Weekly newsletter</label></div> <div class=\"row\"><input id=\"reminders\" class=\"visually-hidden\" type=\"checkbox\" name=\"reminders\" value=\"yes\"><label class=\"choice\" id=\"rem-label\" for=\"reminders\"><span>Appointment reminders</span></label></div> <div class=\"row\"><label class=\"implicit\"><input id=\"sounds\" class=\"opacity\" type=\"checkbox\" name=\"sounds\" value=\"yes\"><span class=\"choice\" id=\"sounds-label\">Notification sounds</span></label></div> <div class=\"row\"><input id=\"digest\" type=\"checkbox\" name=\"digest\" value=\"yes\"><label for=\"digest\">Daily digest</label></div> <div class='row'><span>Additional settings</span></div> <button id=\"save\" type=\"submit\">Save</button></form></body></html>";}
                 else if("/preferences-result?news=yes&reminders=yes&sounds=yes&digest=yes".equals(path)){html="<!doctype html><h1>Preferences saved</h1>";}
                 else if("/ordinary-overlay".equals(path)){html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;font:16px sans-serif}#under{position:absolute;left:10px;top:60px;width:240px;height:42px;line-height:42px;background:#5a82c8}#decor{position:absolute;left:10px;top:60px;width:240px;height:42px;z-index:3;pointer-events:none;line-height:42px;color:#18283f}#help{position:absolute;left:170px;top:0;width:55px;height:32px;pointer-events:auto;background:#eee}</style></head><body><h1 style=\"font:16px sans-serif;margin:0\">Preview preferences</h1><a id=\"under\" href=\"/ordinary-preview\">Preview</a><div id=\"decor\">Decorative watermark<a id=\"help\" href=\"/ordinary-help\">Help</a></div></body></html>";}
@@ -2099,6 +2101,61 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
             resultCode=Activity.RESULT_OK;
         }catch(Throwable error){phase("finish-choice-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
+    }
+    /** Original scriptless local CSS geometry/pixel fixture, never a third-party site. */
+    private static String sharedCssPerformancePage(int state){
+        StringBuilder html=new StringBuilder("<!doctype html><html><head><title>Shared CSS probe</title><style>");
+        html.append("html,body{margin:0;padding:0;background:white;color:#273044;font:14px sans-serif}h1{font:14px sans-serif;margin:0;height:24px}.outer{position:absolute;left:0;top:32px;height:90px;container-type:size;container-name:outer;width:")
+          .append(state==1||state==2?80:240).append("px;--token:").append(state==1||state==2?"no":"yes").append("}.inner{width:").append(state==2?70:180).append("px;container-type:inline-size;container-name:inner}")
+          .append(".target{display:block;width:30px;height:12px;background:#aa2222;border-left:0 solid black;padding-left:0}@container outer (width > 200px){.target{width:40px;background:#448844}}@container outer not (width > 200px){.target{width:18px;background:#2222aa}}@container outer style(--token: yes){.target{border-left-width:2px}}@container outer (width > 200px) and style(--token: yes){.target{height:20px}}@container inner (inline-size > 100px){.target{padding-left:4px}}@container missing not (width > 0px){.target{border-left-width:99px}}")
+          .append(".cards{position:absolute;top:135px;left:8px;width:248px;display:grid;grid-template-columns:repeat(4,58px);gap:4px}.card{position:relative;width:56px;height:22px;background:#ccd;box-sizing:border-box}[data-kind='k1']::before{content:'';position:absolute;left:1px;top:1px;width:12px;height:10px;background:#bb2200}[data-kind='k2']::after{content:'';position:absolute;right:2px;bottom:2px;width:15px;height:9px;background:#229966}[data-kind='K1' i]{background:#aaccaa}[data-kind='k1']+[data-kind='k2']{background:#aaaa88}");
+        for(int i=0;i<60;i++)html.append("[data-name-").append(i).append("='x']{margin-left:").append(i%5).append("px}");
+        for(int i=0;i<140;i++)html.append("[data-index='").append(i%17).append("'][data-kind='k").append(i%7).append("']{border-left:").append(i%4).append("px solid rgb(").append(i%255).append(",3,33);padding-left:").append(i%4).append("px}");
+        html.append("</style></head><body><h1>CSS probe state ").append(state).append("</h1><main class='outer'><div class='inner'><div class='target'></div></div></main><section class='cards'>");
+        for(int i=0;i<28;i++){
+            int kind=i%7,index=i%17;if(state>=2&&i==1)kind=2;if(state>=2&&i==2)index=15;if(state==3&&i==3)kind=1;
+            html.append("<div class='card' data-index='").append(index).append("' data-kind='k").append(kind).append("'></div>");
+        }
+        return html.append("</section></body></html>").toString();
+    }
+    private int sharedCssCommandCount(View surface){
+        final int[] count={0};
+        onMainBounded(()->{try{Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);
+            require(list!=null,"Actual CSS probe display list");for(Object ignored:(Iterable<?>)list.getClass().getMethod("commands").invoke(list))count[0]++;
+        }catch(ReflectiveOperationException failure){throw new RuntimeException(failure);}});
+        return count[0];
+    }
+    private void runSharedCssPerformanceSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);require(surface!=null,"Actual native Canvas");
+            waitForSurface(surface,"Local HTML fixture",20);memoryPhase("shared-css-pss-before");
+            for(int state=0;state<4;state++){
+                String route="/shared-css-performance/"+state;
+                long start=SystemClock.elapsedRealtimeNanos();navigateNative(owner,fixture.url(route),"CSS probe state "+state);
+                require(fixture.count(route)==1,"Exact owned local CSS route HTTP response");
+                Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                expectFinishPixel(surface,6,37,(state==1||state==2)?0xff2222aa:0xff448844,"container query computed color "+state);
+                long elapsed=(SystemClock.elapsedRealtimeNanos()-start)/1000;
+                Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));float d=surface.getResources().getDisplayMetrics().density;
+                int width=Math.round(265*d),height=Math.round(335*d);
+                require(width<=b.width()&&height<=b.height(),"Stable native CSS crop must fit viewport "+b);
+                android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Actual native CSS screenshot");
+                require(b.left>=0&&b.top>=0&&b.left+width<=shot.getWidth()&&b.top+height<=shot.getHeight(),"Actual screen crop");
+                android.graphics.Bitmap crop=android.graphics.Bitmap.createBitmap(shot,b.left,b.top,width,height);
+                java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream();require(crop.compress(android.graphics.Bitmap.CompressFormat.PNG,100,png),"Native CSS crop");
+                android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw("dd of=/data/local/tmp/aurora-shared-css-"+state+".png");
+                try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){out.write(png.toByteArray());}
+                try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){while(in.read()!=-1){}}
+                crop.recycle();shot.recycle();long geometry=geometryHash(surface);int commands=sharedCssCommandCount(surface);require(geometry!=0&&commands>0&&elapsed>0,"Actual geometry and resource measurements");
+                phase("SHARED_CSS_NATIVE_STATE state="+state+" width="+width+" height="+height+" geometry="+geometry+" commands="+commands+" navigationUs="+elapsed+" pssKiB="+Debug.getPss()+" nativeBytes="+Debug.getNativeHeapAllocatedSize());
+            }
+            memoryPhase("shared-css-pss-after");
+            phase("SHARED_CSS_NATIVE_MATCHED_FIXTURE_OK four ordinary local states, actual Canvas crop and geometry");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("shared-css-performance-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
         finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void runOrdinaryPreferenceHitSuite(){

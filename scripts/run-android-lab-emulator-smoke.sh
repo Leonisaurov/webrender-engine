@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  page-theme|devtools-chrome|context-menu|dom-inspector|favicon-root|nested-scroll-culling|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  page-theme|devtools-chrome|context-menu|dom-inspector|favicon-root|nested-scroll-culling|ordinary-form-ownership|ordinary-preference-hit|shared-css-performance|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -286,6 +286,12 @@ elif [[ "$suite" == nested-scroll-culling ]]; then
   grep -Fq AURORA_ANDROID_NATIVE_NESTED_SCROLL_CULLING_OK "${artifact_prefix}-instrumentation.log"
   for name in nested-scroll-title-visible nested-scroll-title-clipped; do
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
+  done
+elif [[ "$suite" == shared-css-performance ]]; then
+  grep -Fq SHARED_CSS_NATIVE_MATCHED_FIXTURE_OK "${artifact_prefix}-instrumentation.log"
+  for state in 0 1 2 3; do
+    timeout 15s adb pull "/data/local/tmp/aurora-shared-css-$state.png" "${artifact_prefix}-state-$state.png"
+    test -s "${artifact_prefix}-state-$state.png"
   done
 elif [[ "$suite" == ordinary-preference-hit ]]; then
   grep -Fq NATIVE_ORDINARY_PREFERENCE_HIT_OK "${artifact_prefix}-instrumentation.log"

@@ -1,0 +1,218 @@
+name: Android shared CSS performance parity
+on:
+  push:
+    branches: [diagnostic/android-shared-css-performance-parity]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quickjs-native:
+    name: Build and instrument QuickJS-NG APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+
+    steps:
+      - name: Checkout Aurora
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify exact integration checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "CHECKED_OUT_TREE=$(git rev-parse HEAD^{tree})"
+          test "$(git rev-parse HEAD^)" = 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9
+          test "$(git diff --name-only HEAD^ HEAD -- src android/browser android/engine android/runtime/src android/runtime/native)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts)"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+
+      - name: Checkout pinned APKC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          path: apkc-source
+          persist-credentials: false
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up Go for APKC
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: apkc-source/go.sum
+
+      - name: Set up Bun for Aurora engine build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install pinned Aurora JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install explicit CJK font fallback for text conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk python3-pil
+          sudo fc-cache -f
+          dpkg-query -W -f='fonts-noto-cjk=${Version}\n' fonts-noto-cjk
+          fc-match -f 'CJK-serif=%{family} style=%{style} file=%{file}\n' 'serif:charset=6f22'
+
+      - name: Verify APKC and its tests
+        working-directory: apkc-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
+
+      - name: Select pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+
+      - name: Build matched baseline and candidate APKC packages with ephemeral CI signer
+        id: package_apks
+        shell: bash
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_NATIVE_LUA_HOST_TEST: "1"
+          AURORA_ANDROID_KEYSTORE_B64: ''
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ''
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: "0"
+        run: |
+          set -euxo pipefail
+          base=80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9
+          mkdir -p artifacts/android-css-before artifacts/android-css-after
+          trap 'git restore -- src/engine/engine.ts src/engine/css/cascade.ts' EXIT
+          git show "$base:src/engine/engine.ts" > src/engine/engine.ts
+          git show "$base:src/engine/css/cascade.ts" > src/engine/css/cascade.ts
+          test "$(git hash-object src/engine/engine.ts)" = aaa1ce664f52c9590d3a79f28e8bb39c6c9e0680
+          test "$(git hash-object src/engine/css/cascade.ts)" = 4a0e8ebe0f00c944deec453c3e6b63ab77f639cf
+          bash scripts/build-android-runtime-smoke.sh
+          cp android/runtime/build/runtime-smoke/*.apk artifacts/android-css-before/
+          unzip -p artifacts/android-css-before/aurora-browser-smoke.apk assets/aurora-engine.js | sha256sum | tee artifacts/android-css-before/engine-bundle.sha256
+          git restore -- src/engine/engine.ts src/engine/css/cascade.ts
+          test "$(git diff --name-only)" = ""
+          bash scripts/build-android-runtime-smoke.sh
+          cp android/runtime/build/runtime-smoke/*.apk artifacts/android-css-after/
+          unzip -p artifacts/android-css-after/aurora-browser-smoke.apk assets/aurora-engine.js | sha256sum | tee artifacts/android-css-after/engine-bundle.sha256
+          ! cmp -s artifacts/android-css-before/engine-bundle.sha256 artifacts/android-css-after/engine-bundle.sha256
+          for folder in artifacts/android-css-before artifacts/android-css-after; do
+            for apk in "$folder"/*.apk; do unzip -t "$apk"; "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"; done
+          done
+
+      - name: Enable KVM access
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+
+      - name: Matched actual Android native Canvas and ordinary control regressions
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-css-performance
+          emulator-port: 5558
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash -euo pipefail scripts/run-android-shared-css-performance.sh
+
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-shared-css-performance-${{ github.sha }}
+          path: |
+            artifacts/android-css-before/*.png
+            artifacts/android-css-before/*.log
+            artifacts/android-css-before/*.sha256
+            artifacts/android-css-after/*.png
+            artifacts/android-css-after/*.log
+            artifacts/android-css-after/*.sha256
+            artifacts/android-css-report/*
+            android/runtime/build/runtime-smoke/*-instrumentation.log
+            android/runtime/build/runtime-smoke/*-logcat-final.txt
+            android/runtime/build/runtime-smoke/*-meminfo-final.txt
+          if-no-files-found: warn
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: {bun-version: '1.4.5'}
+      - name: Shared differential semantics and exact recorder gates
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          npm run typecheck
+          mkdir -p test-results
+          trap 'rm -f src/engine/engine-baseline-ci.ts src/engine/engine-candidate-ci.ts src/engine/css/cascade-legacy.ts' EXIT
+          git show 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
+          cp src/engine/engine.ts src/engine/engine-candidate-ci.ts
+          git show 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9:src/engine/css/cascade.ts > src/engine/css/cascade-legacy.ts
+          bun tests/linux-prelayout-container-parity.ts | tee test-results/prelayout.log
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/engine/engine-baseline-ci.ts')
+          x=Path('src/engine/engine.ts').read_text()
+          old="""    // The signature walk is synchronous and read-only with respect to CSSOM.
+              // Reuse the same trusted index snapshot as a style pass; otherwise each
+              // element re-fingerprints every stylesheet before reading candidates.
+              const root = this.document.documentElement;
+              this.styleEngine.withRuleIndexPass(() => walk(root));"""
+          assert x.count(old)==1
+          p.write_text(x.replace(old,'    walk(this.document.documentElement);'))
+          PY
+          bun tests/linux-container-signature-snapshot.ts | tee test-results/signature.log
+          bun tests/linux-pseudo-candidate-precheck.ts | tee test-results/pseudo.log
+          bun tests/rule-index-pass.ts | tee test-results/index.log
+          bun tests/linux-generic-data-attribute-index.ts | tee test-results/data-attr.log
+          node tests/android-recorder-serialization.mjs
+          node tests/android-page-canvas-registry.mjs
+          bun tests/android-native-clip-boundary.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-shared-css-semantics-${{ github.sha }}
+          path: test-results
