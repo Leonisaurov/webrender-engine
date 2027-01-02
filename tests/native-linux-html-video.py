@@ -5,8 +5,11 @@ from PIL import Image
 log=Path("native-html-video.log")
 gain_test=os.environ.get("AURORA_MEDIA_GAIN_TEST")=="1"
 audio_only=os.environ.get("AURORA_MEDIA_AUDIO_ONLY")=="1"
+fragment_mode=os.environ.get("AURORA_MEDIA_FRAGMENT_TEST")=="1"
+http_mode=os.environ.get("AURORA_MEDIA_HTTP_TEST")=="1" or fragment_mode
+expected_requests=int(os.environ.get("AURORA_MEDIA_FRAGMENT_REQUESTS","2")) if http_mode else 0
 with log.open("w") as output:
-    p=subprocess.Popen(["./aurora-browser-media-test" if audio_only else "../aurora-browser-media-test","../aurora-engine.js","--media-audio-fixture" if audio_only else "--media-dom-fixture","--evidence-dir","evidence"],stdout=output,stderr=subprocess.STDOUT,env={**os.environ,"AURORA_LINUX_MEDIA_LAB":"1"})
+    p=subprocess.Popen(["./aurora-browser-media-test" if audio_only else "../aurora-browser-media-test","../aurora-engine.js","--media-audio-fixture" if audio_only else ("--media-fragment-fixture" if fragment_mode else ("--media-http-fixture" if http_mode else "--media-dom-fixture")),"--evidence-dir","evidence"],stdout=output,stderr=subprocess.STDOUT,env={**os.environ,"AURORA_LINUX_MEDIA_LAB":"1"})
     def lines():return log.read_text(errors="replace")
     def wait(regex,start=0,limit=12):
         until=time.monotonic()+limit
@@ -34,10 +37,13 @@ with log.open("w") as output:
     try:
         wait(r"^MEDIA_DOM_STATIC_DOCUMENT no_network=1")
         wait(r"^MEDIA_DOM_NATIVE_OWNER_OPEN$")
+        if fragment_mode:wait(r"^MEDIA_FEED_FINAL video_frames=30 pcm_ticks=134144")
+        elif http_mode:wait(r"^MEDIA_HTTP_RECEIPT status=200 redirects=1 attempts=2 bytes=\d+ transport_us=\d+")
         if not audio_only:wait(r"^MEDIA_DOM_FRAME index=0 ")
         area=wait(r"^AREA (\d+) (\d+) (\d+) (\d+)$")
         ax,ay,aw,ah=map(int,area.groups())
-        wait(r"^FRAME \d+ action=\w+ url=https://aurora-media.invalid/fixture.html .* requests=0 images="+("0" if audio_only else "1"))
+        target="http://127.0.0.1:4187/fixture.html" if http_mode else "https://aurora-media.invalid/fixture.html"
+        wait(r"^FRAME \d+ action=\w+ url="+re.escape(target)+r" .* requests="+str(expected_requests)+" images="+("0" if audio_only else "1"))
         t=time.monotonic()+6
         while image_command() is None:
             if time.monotonic()>t:raise AssertionError("No actual media image display command")
@@ -154,8 +160,9 @@ with log.open("w") as output:
         if gain_test:assert mix_counts["mute"]>3000 and mix_counts["half"]>3000 and mix_counts["unity"]>3000,mix_counts
         assert total>50000 and Path("audio-consumed.f32").read_bytes()==accepted
         assert re.search(rf"^AUDIO_DEVICE_CLOSED accepted_frames={total} pcm_owner=0 retained_pcm_bytes=0$",s,re.M)
-        assert all(int(v)==0 for v in re.findall(r"^FRAME .* requests=(\d+)",s,re.M))
-        report={"actualHtmlVideo":not audio_only,"actualHtmlAudio":audio_only,"sharedMediaController":True,"displayListImageId":cmd["imageId"],"exactGtkPixels":pixels,"videoFrames":0 if audio_only else 30,"decodedPcmTicks":Path("decoded.f32").stat().st_size//4,"audioDeviceFramesAccepted":total,"actualPcmExact":True,"audioSha256":sha("audio-consumed.f32"),"pauseUs":pos,"seekUs":spos,"durationUs":duration,"domEvents":re.findall(r"^MEDIA_DOM_EVENT (\w+)$",s,re.M),"networkRequests":0,"tabCloseReleasedOwner":True,"hardwareOutput":False,"gainControlTest":gain_test,"mixFrames":mix_counts,"unsupported":["rate change","arbitrary media","remote streaming"]}
+        requests=[int(v) for v in re.findall(r"^FRAME .* requests=(\d+)",s,re.M)]
+        assert requests and max(requests)==expected_requests
+        report={"actualHtmlVideo":not audio_only,"actualHtmlAudio":audio_only,"sharedMediaController":True,"displayListImageId":cmd["imageId"],"exactGtkPixels":pixels,"videoFrames":0 if audio_only else 30,"decodedPcmTicks":Path("decoded.f32").stat().st_size//4,"audioDeviceFramesAccepted":total,"actualPcmExact":True,"audioSha256":sha("audio-consumed.f32"),"pauseUs":pos,"seekUs":spos,"durationUs":duration,"domEvents":re.findall(r"^MEDIA_DOM_EVENT (\w+)$",s,re.M),"networkRequests":max(requests),"finiteHttpFixture":http_mode,"httpRedirect":http_mode and not fragment_mode,"incrementalNativeDecode":fragment_mode,"progressivePlayback":False,"tabCloseReleasedOwner":True,"hardwareOutput":False,"gainControlTest":gain_test,"mixFrames":mix_counts,"unsupported":["rate change","arbitrary media","remote streaming"]}
         if fragment_mode:
             receipts=re.findall(r"^MEDIA_FEED_RECEIPT fragment=(\d+) final=(\d+) bytes=(\d+) retained_encoded=0 video_frames=(\d+) pcm_ticks=(\d+) retained_rgb=(\d+)",s,re.M)
             rows=[list(map(int,row)) for row in receipts]
