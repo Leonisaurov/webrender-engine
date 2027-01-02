@@ -1,4 +1,4 @@
-import http.server,json,pathlib,re,subprocess,sys,tempfile,threading
+import http.server,json,os,pathlib,re,subprocess,sys,tempfile,threading
 binary,bundle,out=sys.argv[1:]
 dest=pathlib.Path(out);dest.mkdir(parents=True,exist_ok=True)
 def large_style(cards,rules):
@@ -28,8 +28,12 @@ def media_control(n=160,groups=24,rules=16):
  css='html,body{margin:0}.item{display:block;width:160px;height:12px;background:#8cc}'+''.join('@media '+features[i%len(features)]+'{'+''.join('.item[data-i="'+str((i+j)%23)+'"]{padding-left:'+str(j%6)+'px;background-color:rgb('+str(i)+','+str(j)+',34)}' for j in range(rules))+'}' for i in range(groups))
  return ('<!doctype html><title>Media condition control</title><style>'+css+'</style><main>'+''.join('<div class="item" data-i="'+str(i%23)+'"></div>' for i in range(n))+'</main>').encode()
 fixtures['media-control']=media_control()
+seen=[]
+fixtures["guard-challenge"]=b'<!doctype html><p>verify you are human</p><img src="/guard-subresource">'
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
+  seen.append(self.path)
+  if self.path=="/guard-redirect":self.send_response(302);self.send_header("Location","/guard-target");self.end_headers();return
   data=fixtures.get(self.path.strip('/'),fixtures['small']);self.send_response(200);self.send_header('Content-Type','text/html');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
  def log_message(self,*a):pass
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -66,5 +70,13 @@ try:
    if key in ['small','token-control','media-control']:assert result['frame'] and result['returncode']==0,result
    assert result['frame'] or result['error'],result
    result['htmlBytes']=len(fixtures.get(key,fixtures['small']));results[key]=result;print('CONTROLLED_GITHUB_PRESSURE',key,json.dumps(result,sort_keys=True),flush=True)
+ for path,reason in [('guard-redirect','redirect'),('guard-challenge','verification response')]:
+  with tempfile.TemporaryDirectory(prefix='aurora-guard-') as tmp:
+   proc=subprocess.run([binary,bundle,f'http://127.0.0.1:{server.server_port}/{path}','--no-update-check','--smoke','--evidence-dir',tmp],capture_output=True,text=True,timeout=35,env=dict(os.environ,AURORA_SINGLE_ROOT_OBSERVATION='1'))
+   log=proc.stdout+proc.stderr
+   assert 'Root observation stopped at '+reason in log and not re.search(r'^FRAME \d+ action=navigate',log,re.M),path
+ assert '/guard-target' not in seen and '/guard-subresource' not in seen,seen
+ results['oneShotStopGuard']={'redirectNotFollowed':True,'challengeSubresourcesNotRequested':True}
+ print('ONE_SHOT_STOP_GUARDS PASS',flush=True)
  (dest/'controlled.json').write_text(json.dumps(results,indent=2))
 finally:server.shutdown()
