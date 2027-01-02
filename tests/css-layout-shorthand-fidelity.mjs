@@ -144,8 +144,9 @@ try {
     }
     return merged;
   }, { groups, measureSource });
-  if (Object.keys(aurora.result).length !== ids.length || Object.keys(chromium.result).length !== ids.length) {
-    throw new Error('Incomplete paired CSS layout shorthand baseline');
+  if (Object.keys(aurora.cases).length !== ids.length || Object.keys(chromium.cases).length !== ids.length ||
+      Object.keys(aurora.result).length !== ids.length + 1 || Object.keys(chromium.result).length !== ids.length + 1) {
+    throw new Error(`Incomplete paired CSS layout shorthand baseline: Aurora ${Object.keys(aurora.cases).length}/${Object.keys(aurora.result).length}, Chromium ${Object.keys(chromium.cases).length}/${Object.keys(chromium.result).length}`);
   }
   console.log('CSS_LAYOUT_SHORTHAND_MEASUREMENT=' + JSON.stringify({ aurora, chromium }));
   console.log(`MEASURED CSS layout shorthands: ${ids.length} paired declaration cases plus 7 cascade/CSSOM controls`);
