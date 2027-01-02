@@ -1,0 +1,38 @@
+name: Qualify safe native error causes on controlled stress
+on:
+  push:
+    branches: [diagnostic/github-next-cause]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
+          bun install --frozen-lockfile
+          npm run typecheck
+          AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_NATIVE_BUNDLE_MODE=auto GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-github-controlled-stress.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/github-controlled-stress
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: github-controlled-stress
+          path: |
+            artifacts/github-controlled-stress

@@ -60,14 +60,23 @@ static void shell_title(App*a){
 static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","devtools","cursor-query","quit"};return names[type];}
 /* Exceptions may include author-controlled strings. Retain only recognized
  * error class/cause and locations in the trusted bundled engine. */
+static void append_trusted_stack(JSContext*ctx,JSValueConst e,GString*out,const char*label){
+    if(!JS_IsObject(e))return;JSValue v=JS_GetPropertyStr(ctx,e,"stack");
+    if(!JS_IsException(v)){const char*stack=JS_ToCString(ctx,v);if(stack){const char*p=stack;for(int i=0;i<8&&(p=strstr(p,"aurora-engine.js:"));i++){p+=strlen("aurora-engine.js:");gsize len=strspn(p,"0123456789:");if(len&&len<=24)g_string_append_printf(out,"\n  %s aurora-engine.js:%.*s",label,(int)len,p);p+=len;}JS_FreeCString(ctx,stack);}}else{JSValue ex=JS_GetException(ctx);JS_FreeValue(ctx,ex);}JS_FreeValue(ctx,v);
+}
 static char* safe_engine_error(JSContext*ctx,JSValueConst e){
-    const char*s=JS_ToCString(ctx,e);const char*name="Engine error",*reason="Unclassified engine failure";
+    const char*s=JS_ToCString(ctx,e);const char*name="Engine error",*reason="Unclassified engine failure",*phase=NULL,*inner=NULL;
     const char*types[]={"InternalError","TypeError","RangeError","ReferenceError","SyntaxError","Error"};
     if(s){for(gsize i=0;i<G_N_ELEMENTS(types);i++)if(g_str_has_prefix(s,types[i])&&(s[strlen(types[i])]==':'||!s[strlen(types[i])])){name=types[i];break;}
         if(strstr(s,"stack overflow"))reason="Stack overflow";
         else if(strstr(s,"out of memory"))reason="Engine memory limit or allocation failure";
         else if(strstr(s,"interrupted"))reason="Engine execution interrupted (deadline or cancellation)";
-        else if(strstr(s,"display list exceeds"))reason="Display list serialization limit exceeded";
+        else if(strstr(s,"display list exceeds 10000 commands"))reason="Display list command limit exceeded";
+        else if(strstr(s,"display list exceeds")||strstr(s,"snapshot exceeds the 1 MiB"))reason="Display list serialization limit exceeded";
+        else if(strstr(s,"display-list nesting exceeds"))reason="Nested display-list depth limit exceeded";
+        else if(strstr(s,"Canvas path exceeds"))reason="Canvas path segment limit exceeded";
+        else if(strstr(s,"Canvas save stack exceeds")||strstr(s,"snapshot save stack exceeds"))reason="Canvas save-stack limit exceeded";
+        else if(strstr(s,"Canvas text exceeds"))reason="Canvas text character limit exceeded";
         else if(strstr(s,"text budget"))reason="Native text measurement budget exceeded";
         else if(strstr(s,"text request size"))reason="Native text measurement request size exceeded";
         else if(strstr(s,"unsupported"))reason="Unsupported engine operation";
@@ -75,9 +84,18 @@ static char* safe_engine_error(JSContext*ctx,JSValueConst e){
          * dispatcher. Do not expose arbitrary suffixes or page-supplied data. */
         const char*form_policy[]={"Native POST supports URL-encoded forms only","Native POST does not open other browsing contexts","Native POST file controls are unsupported","Native POST form entry budget exceeded","Native POST body budget exceeded"};
         if(g_str_has_prefix(s,"Error: "))for(gsize i=0;i<G_N_ELEMENTS(form_policy);i++)if(!strcmp(s+7,form_policy[i])){reason=form_policy[i];break;}
+        const char*prefix="Error: Android page load failed during ";
+        if(g_str_has_prefix(s,prefix)){
+            const char*p=s+strlen(prefix);const char*phases[]={"page reset","document request and parse","document image loading","initial layout","initial style computation","initial paint","document network request","display-list serialization"};
+            for(gsize i=0;i<G_N_ELEMENTS(phases);i++){gsize n=strlen(phases[i]);if(g_str_has_prefix(p,phases[i])&&(p[n]==';'||p[n]==':')){phase=phases[i];break;}}
+            for(gsize i=0;i<G_N_ELEMENTS(types);i++){char*token=g_strdup_printf(": %s:",types[i]);if(strstr(p,token))inner=types[i];g_free(token);if(inner)break;}
+        }
         JS_FreeCString(ctx,s);}
     GString*out=g_string_new(name);g_string_append_printf(out,": %s",reason);
-    if(JS_IsObject(e)){JSValue v=JS_GetPropertyStr(ctx,e,"stack");if(!JS_IsException(v)){const char*stack=JS_ToCString(ctx,v);if(stack){const char*p=stack;for(int i=0;i<6&&(p=strstr(p,"aurora-engine.js:"));i++){p+=strlen("aurora-engine.js:");gsize len=strspn(p,"0123456789:");if(len&&len<=24)g_string_append_printf(out,"\n  aurora-engine.js:%.*s",(int)len,p);p+=len;}JS_FreeCString(ctx,stack);}}else{JSValue ex=JS_GetException(ctx);JS_FreeValue(ctx,ex);}JS_FreeValue(ctx,v);}
+    if(phase)g_string_append_printf(out,"\n  load-phase: %s",phase);
+    if(inner)g_string_append_printf(out,"\n  inner-type: %s",inner);
+    append_trusted_stack(ctx,e,out,"outer");
+    if(JS_IsObject(e)){JSValue cause=JS_GetPropertyStr(ctx,e,"cause");if(JS_IsException(cause)){JSValue ex=JS_GetException(ctx);JS_FreeValue(ctx,ex);}else append_trusted_stack(ctx,cause,out,"cause");JS_FreeValue(ctx,cause);}
     return g_string_free(out,FALSE);
 }
 static char *js_error(JSContext*ctx){JSValue e=JS_GetException(ctx);char*r=safe_engine_error(ctx,e);JS_FreeValue(ctx,e);return r;}
