@@ -30,7 +30,10 @@ for(const key of ['firstChild','lastChild','childNodes'])yes({op:'document.get',
 for(const method of ['querySelector','querySelectorAll','matches','closest'])yes({op:'node.call',id:2,method,args:['.sample']});
 for(const method of ['hasChildNodes','getRootNode'])yes({op:'node.call',id:2,method,args:[]});
 for(const method of ['getAttribute','hasAttribute'])yes({op:'node.call',id:2,method,args:['class']});
-for(const key of ['childNodes','children'])yes({op:'collection.get',id:2,key});
+for(const key of ['childNodes','children']) {
+  yes({op:'collection.get',id:2,key});
+  yes({op:'collection.get',id:2,key,query:null});
+}
 yes({op:'classList.set',id:2,value:'tile enabled'});
 yes({op:'location.get',key:'href'});
 yes({op:'performance.now'});
@@ -70,6 +73,9 @@ for(const row of [
   {op:'node.call',id:2,method:'hasAttribute',args:['href']},
   {op:'collection.get',id:2,key:'forms'},
   {op:'collection.get',id:2,key:'children',query:'*'},
+  {op:'collection.get',id:2,key:'children',query:''},
+  {op:'collection.get',id:2,key:'children',query:0},
+  {op:'collection.get',id:2,key:'children',query:[]},
   {op:'collection.get',id:0,key:'childNodes'},
   {op:'collection.get',id:'2',key:'children'},
   {op:'node.get',id:2,key:'value'},
