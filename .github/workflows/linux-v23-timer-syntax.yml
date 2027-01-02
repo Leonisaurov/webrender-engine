@@ -1,0 +1,202 @@
+name: Linux 0.1.23 combined timer and syntax beta qualification (no publication)
+on:
+  push:
+    branches: [qualification/linux-v23-timer-syntax]
+permissions:
+  contents: read
+jobs:
+  normal-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Install pinned dependencies and verify exact source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          base=c29666306303977fb29faf2c6f24f5e275856932
+          git fetch --no-tags --depth=1 origin "$base"
+          test "$(git diff --name-only "$base" HEAD -- src linux/native scripts | sort | paste -sd, -)" = 'linux/native/version.h,src/engine/engine.ts,src/engine/layout/flexbox.ts'
+          test "$(git hash-object src/engine/engine.ts)" = 2fc7afc1a8b90eabce6341b060e55e3ddf94da86
+          test "$(git hash-object src/engine/layout/flexbox.ts)" = 01b8aa6da75c653bce8490936486edd689ac7418
+          test "$(git hash-object src/engine/media/fragmented-iso-bmff.ts)" = 6d8eaa99668a0ceb1cb4b928d83b1d596f37cf99
+          test "$(git hash-object src/engine/media/portable-playback-clock.ts)" = 619e2844f8b104a700f8a02ae65977422790ef83
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libpango1.0-dev libcurl4-openssl-dev libjson-glib-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev libwebp-dev ffmpeg xvfb xauth xdotool openssl imagemagick python3-pil openbox xclip fonts-dejavu-core
+          git clone --no-checkout https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
+          git -C "$RUNNER_TEMP/quickjs" checkout 6ec23107805f2bec02cd06d70eceee037c6095b9
+          test "$(git -C "$RUNNER_TEMP/quickjs" rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
+          (cd "$RUNNER_TEMP" && curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz -o lua-5.4.9.tar.gz && echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum --check && tar -xzf lua-5.4.9.tar.gz)
+          node scripts/patch-lua-string-budget.mjs "$RUNNER_TEMP/lua-5.4.9/src/lstrlib.c" "$RUNNER_TEMP/lstrlib-patched.c"
+          pkg-config --exists libwebp
+          bun run typecheck
+      - name: Real normal browser build, finite decoder, media tab and script gate
+        env:
+          QUICKJS_NG_SOURCE_DIR: ${{ runner.temp }}/quickjs
+          LUA_SOURCE_DIR: ${{ runner.temp }}/lua-5.4.9/src
+          LUA_PATCHED_STRING_SOURCE: ${{ runner.temp }}/lstrlib-patched.c
+          AURORA_LINUX_UPDATE_TEST: '1'
+        run: |
+          set -euxo pipefail
+          previous_pages=bf9411218c72bf4b76a9d1d21308d415688f23fe
+          git fetch --no-tags --depth=1 origin "$previous_pages"
+          git show "$previous_pages:public/linux/update.json" > "$RUNNER_TEMP/linux22-feed.json"
+          git show "$previous_pages:public/linux/aurora-linux-x86_64-22.tar.gz" > "$RUNNER_TEMP/actual-public22.tar.gz"
+          echo '8771c5629e01a7d9e2e7a843de650da2b18cb6abe8580bff0c62bbc5aeb00767  '"$RUNNER_TEMP/actual-public22.tar.gz" | sha256sum -c
+          test "$(stat -c%s "$RUNNER_TEMP/actual-public22.tar.gz")" = 2576079
+          python3 -c 'import json,sys;m=json.load(open(sys.argv[1]));assert m["versionCode"]==22 and m["sourceRevision"]=="c29666306303977fb29faf2c6f24f5e275856932" and m["sha256"]=="8771c5629e01a7d9e2e7a843de650da2b18cb6abe8580bff0c62bbc5aeb00767" and m["size"]==2576079' "$RUNNER_TEMP/linux22-feed.json"
+          export AURORA_PREVIOUS_PUBLIC_MANIFEST="$RUNNER_TEMP/linux22-feed.json"
+          export AURORA_LINUX_RELEASE_NOTES='Mejoras del cálculo de consultas CSS y del redimensionado flex tras temporizadores. Conserva multimedia local experimental, Zen, JS/Lua HTTPS experimental y actualización/reversión.'
+          bash tests/native-linux-packaged-media.sh
+          grep -F "versionCode=23" artifacts/linux-packaged-media/browser-version.txt
+          cmp artifacts/linux-packaged-media/distribution/update.json artifacts/linux-packaged-media/repeated/update.json
+          python3 -c 'import json,sys;m=json.load(open(sys.argv[1]));assert m["versionCode"]==23 and m["versionName"]=="0.1.23" and m["sourceRevision"]==sys.argv[2]' artifacts/linux-packaged-media/distribution/update.json "$GITHUB_SHA"
+      - name: Actual extracted browser timer deep-wide, consent and owned HTTPS
+        shell: bash
+        run: |
+          set -euxo pipefail
+          root="$PWD/artifacts/linux-packaged-media"
+          package="$(find "$root/extracted" -mindepth 1 -maxdepth 1 -type d)"
+          evidence="$root/timer-ordinary"
+          mkdir -p "$evidence"
+          export GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none
+          timeout --foreground 180s xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-owned-flex-timer-cumulative.py "$package/aurora-browser" "$package/aurora-engine.js" "$evidence/timer"
+          timeout --foreground 180s xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-script-consent.py "$package/aurora-browser" "$package/aurora-engine.js" "$evidence/consent"
+          certdir="$RUNNER_TEMP/aurora-owned-tls"
+          mkdir -p "$certdir"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Aurora-CI-Root -keyout "$certdir/ca.key" -out "$certdir/ca.crt"
+          openssl req -newkey rsa:2048 -nodes -subj /CN=aurora-owned.test -keyout "$certdir/owned.key" -out "$certdir/owned.csr"
+          printf '%s\n' 'subjectAltName=DNS:aurora-owned.test,DNS:aurora-second.test' 'extendedKeyUsage=serverAuth' > "$certdir/owned.ext"
+          openssl x509 -req -days 1 -in "$certdir/owned.csr" -CA "$certdir/ca.crt" -CAkey "$certdir/ca.key" -CAcreateserial -extfile "$certdir/owned.ext" -out "$certdir/owned.crt"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=aurora-untrusted.test -addext subjectAltName=DNS:aurora-untrusted.test -keyout "$certdir/untrusted.key" -out "$certdir/untrusted.crt"
+          sudo cp "$certdir/ca.crt" /usr/local/share/ca-certificates/aurora-owned-ci.crt
+          sudo update-ca-certificates
+          printf '%s\n' '127.0.0.1 aurora-owned.test aurora-second.test aurora-untrusted.test' | sudo tee -a /etc/hosts
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-ordinary-https-optin.py "$package/aurora-browser" "$package/aurora-engine.js" "$evidence/owned-https" "$certdir/owned.crt" "$certdir/owned.key" "$certdir/untrusted.crt" "$certdir/untrusted.key"
+      - name: Managed updater actual 22-to-23 migration and rollback
+        env:
+          QUICKJS_NG_SOURCE_DIR: ${{ runner.temp }}/quickjs
+          LUA_SOURCE_DIR: ${{ runner.temp }}/lua-5.4.9/src
+          LUA_PATCHED_STRING_SOURCE: ${{ runner.temp }}/lstrlib-patched.c
+        run: |
+          set -euxo pipefail
+          old=c29666306303977fb29faf2c6f24f5e275856932
+          if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
+          oldtree="$RUNNER_TEMP/aurora-l22-source"
+          git worktree add --detach "$oldtree" "$old"
+          ln -s "$PWD/node_modules" "$oldtree/node_modules"
+          out="$PWD/artifacts/linux-packaged-media"
+          AURORA_LINUX_OUT="$out/l22-reference" AURORA_LINUX_EMBED_BUNDLE=1 AURORA_LINUX_UPDATE_TEST=1 AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0 AURORA_LINUX_NATIVE_MEDIA_BETA=1 bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/l22-reference/aurora-browser-update-test" --version | grep "versionCode=22.*source=$old"
+          "$out/aurora-browser-update-test" --version | grep "versionCode=23.*source=$GITHUB_SHA"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l22-reference/aurora-browser-update-test" "$out/l22-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
+          test -s "$out/managed-tests/managed-results.json"
+          cp "$RUNNER_TEMP/linux22-feed.json" "$out/prior-public-feed.json"
+          package="$(find "$out/extracted" -mindepth 1 -maxdepth 1 -type d)"
+          AURORA_NATIVE_BUNDLE_MODE=source GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a /usr/bin/python3 tests/linux-container-lookup-paired.py "$package/aurora-browser" "$out/l22-reference/aurora-engine.js" "$package/aurora-engine.js" "$out/container-pairs"
+      - name: Actual extracted native browser forms, favicon, raster and inspector
+        shell: bash
+        run: |
+          set -euxo pipefail
+          root="$PWD/artifacts/linux-packaged-media"
+          package="$(find "$root/extracted" -mindepth 1 -maxdepth 1 -type d)"
+          ldd "$package/aurora-browser" | grep -F libwebp
+          export GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none
+          for suite in linux-native-transport linux-favicon-diagnostic linux-inline-raster-qualification linux-native-devtools; do
+            timeout --foreground 180s xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 "tests/$suite.py" "$package/aurora-browser" "$package/aurora-engine.js" "$root/$suite"
+          done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-v23-native-evidence-${{ github.sha }}
+          path: |
+            artifacts/linux-packaged-media/prior-public-feed.json
+            artifacts/linux-packaged-media/timer-ordinary/**
+            artifacts/linux-packaged-media/container-pairs/**
+            artifacts/linux-packaged-media/managed-tests/**
+            artifacts/linux-packaged-media/linux-native-transport/**
+            artifacts/linux-packaged-media/linux-favicon-diagnostic/**
+            artifacts/linux-packaged-media/linux-inline-raster-qualification/**
+            artifacts/linux-packaged-media/linux-native-devtools/**
+            artifacts/linux-packaged-media/*.txt
+            artifacts/linux-packaged-media/*/*.log
+            artifacts/linux-packaged-media/*/*.json
+            artifacts/linux-packaged-media/*/*.png
+            artifacts/linux-packaged-media/*/*.f32
+            artifacts/linux-packaged-media/*/*.yuv
+            artifacts/linux-packaged-media/*/*.bgra
+            artifacts/linux-packaged-media/*/*.txt
+            artifacts/linux-packaged-media/*/evidence/*.png
+            artifacts/linux-packaged-media/*/evidence/*.json
+            artifacts/linux-native-media-lab/*.json
+            artifacts/linux-native-media-lab/*.log
+            artifacts/linux-native-media-lab/audio-device/*.json
+          if-no-files-found: warn
+      - if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aurora-linux-v23-qualified-release-staging
+          path: artifacts/linux-packaged-media/distribution/*
+          if-no-files-found: error
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Exact shared source and differential semantics
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          npm run typecheck
+          mkdir -p test-results
+          trap 'rm -f src/engine/engine-baseline-ci.ts src/engine/engine-candidate-ci.ts src/engine/css/cascade-legacy.ts' EXIT
+          git show c29666306303977fb29faf2c6f24f5e275856932:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
+          cp src/engine/engine.ts src/engine/engine-candidate-ci.ts
+          git show c29666306303977fb29faf2c6f24f5e275856932:src/engine/css/cascade.ts > src/engine/css/cascade-legacy.ts
+          bun tests/linux-container-boolean-compact.ts | tee test-results/boolean-semantics.log
+          bun tests/linux-container-syntax-memo.ts | tee test-results/syntax-lifecycle.log
+          bun tests/rule-index-pass.ts | tee test-results/rule-index.log
+          bun tests/linux-native-dom-edits.ts | tee test-results/dom-edit.log
+      - name: Actual local browser ordinary forms, paint and CSS gates
+        shell: bash
+        run: |
+          set -euxo pipefail
+          npm run build
+          mkdir -p test-results evidence
+          node scripts/serve.mjs --port 3000 --dir dist > test-results/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          ready=0;for i in $(seq 1 60); do if curl --fail --silent --max-time 1 http://127.0.0.1:3000/ >/dev/null; then ready=1;break;fi;sleep 1;done;test "$ready" = 1
+          export BASE_URL=http://127.0.0.1:3000
+          npm test | tee test-results/unit.log
+          for suite in form-submission ordinary-preference-hit-testing android-engine-input css-generic-attribute-index css-container-prelayout container-scroll-state geometry-matrix css-flex-vertical-writing css-grid-vertical-writing css-scope-complex css-position-validation css-solid-box-pixels css-flex-wrap-gaps css-scroll-anchoring; do
+            timeout 120s node "tests/$suite.mjs" | tee "test-results/$suite.log"
+          done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-v23-shared-qualified-${{ github.sha }}
+          path: |
+            test-results
+            evidence
