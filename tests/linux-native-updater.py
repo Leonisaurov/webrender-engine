@@ -143,7 +143,10 @@ try:
     assert not update_hits and 'UPDATE_STARTED' not in base.text()
     offset=len(base.text());xd('mousemove','--window',base.wid,320,1);base.click_from('CHROME_UPDATE_BUTTON',offset)
     base.rootshot('manual-panel-open-window.png')
-    base.wait(lambda:'UPDATE_POPOVER_MAPPED' in base.text()[offset:],'actual floating Configuración/Versiones popover map')
+    base.wait(lambda:'UPDATE_POPOVER_MAPPED' in base.text()[offset:],'actual floating settings popover map')
+    base.click_from('SETTINGS_UPDATES_BOUNDS',offset);base.wait(lambda:'SETTINGS_ACTIONS page=updates check=1 cancel=0 close=1' in base.text()[offset:],'idle updates only check and close')
+    assert not update_hits and 'UPDATE_STARTED' not in base.text()[offset:],'opening settings or updates initiated a request'
+    base.rootshot('updates-idle-window.png');base.click_from('UPDATE_CHECK_BOUNDS',offset)
     report['states'].append(base.result('current',offset));assert len(update_hits)==1 and 'UPDATE_STARTED mode=manual' in base.text()[offset:]
     # Recheck is also a genuine pointer action on the visible panel.
     offset=len(base.text());base.click_from('UPDATE_CHECK_BOUNDS')

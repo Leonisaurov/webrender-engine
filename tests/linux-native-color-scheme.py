@@ -46,7 +46,9 @@ def check(tab,action,mode,off=0,directory=None):
  expect=((18,52,86),(208,16,48)) if mode=='dark' else ((240,227,181),(0,160,80))
  assert (im.getpixel((500,300)),im.getpixel((330,220)))==expect,(mode,p,im.getpixel((500,300)),im.getpixel((330,220)))
  return frame
-def screenshot(name):subprocess.run(['import','-window',wid,str(out/(name+'.png'))],check=True,timeout=10)
+def screenshot(name):subprocess.run(['import','-window','root',str(out/(name+'.png'))],check=True,timeout=10)
+def open_settings(mode):
+ off=mark();xd('mousemove','--window',wid,320,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^GUEST_THEME_BOUNDS mode='+mode+r' ',off);time.sleep(.2)
 def choose(mode):
  # Actual mapped GTK radio controls, evidence coordinates from widget hierarchy.
  txt=log.read_text();m=list(re.finditer(r'^GUEST_THEME_BOUNDS mode='+mode+r' (\d+) (\d+) (\d+) (\d+)$',txt,re.M))[-1]
@@ -63,14 +65,14 @@ try:
  wait(r'^GUEST_THEME mode=auto effective=light source=desktop$')
  check(1,'navigate','light');wid=xd('search','--name','^Aurora — Theme probe$').splitlines()[-1];xd('windowactivate','--sync',wid)
  off=mark();system('prefer-dark');wait(r'^GUEST_THEME mode=auto effective=dark source=desktop$',off);check(1,'color-scheme','dark',off);screenshot('real-auto-dark')
- off=mark();key('ctrl+b');wait(r'^GUEST_THEME_BOUNDS mode=light ',off);time.sleep(.25);screenshot('actual-theme-control')
+ open_settings('light');screenshot('actual-theme-control')
  off=choose('light');check(1,'color-scheme','light',off)
  assert (out/'config/aurora-linux/color-scheme').read_text()=='light'
- off=mark();key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 0$',off);time.sleep(.2)
+ off=mark();key('Escape');wait(r'^CHROME_REVEALED 0$',off);time.sleep(.2)
  key('ctrl+t');wait(r'^TAB_CREATED id=2 count=2$');key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return')
  check(2,'navigate','light',off)
  # Real user explicit dark updates active and inactive pages, without reload.
- xd('mousemove','--window',wid,400,230);time.sleep(.35);off=mark();key('ctrl+b');wait(r'^GUEST_THEME_BOUNDS mode=dark ',off);time.sleep(.25)
+ xd('mousemove','--window',wid,400,230);time.sleep(.45);open_settings('dark')
  before=list(hits);off=choose('dark');check(1,'color-scheme','dark',off);check(2,'color-scheme','dark',off);assert hits==before
  screenshot('real-explicit-dark-control')
  # Explicit mode ignores desktop changes.
@@ -78,7 +80,7 @@ try:
  # Return to auto, physical control updates both; then use explicit dark for reload/restart.
  off=choose('auto');check(1,'color-scheme','light',off);check(2,'color-scheme','light',off)
  off=choose('dark');check(1,'color-scheme','dark',off);check(2,'color-scheme','dark',off)
- off=mark();key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 0$',off);key('ctrl+Tab');wait(r'^TAB_ACTIVATED id=1 ',off);key('ctrl+r');check(1,'reload','dark',off)
+ off=mark();key('Escape');wait(r'^CHROME_REVEALED 0$',off);key('ctrl+Tab');wait(r'^TAB_ACTIVATED id=1 ',off);key('ctrl+r');check(1,'reload','dark',off)
  report['liveX11']=True;report['inactiveTabs']=True;report['noReloadOnThemeChange']=True;report['desktopAuto']=True
  stop(proc);proc=start(out/'restarted');log=out/'restarted/browser.log';wait(r'^GUEST_THEME mode=dark effective=dark source=explicit$');check(1,'navigate','dark',directory=out/'restarted');report['persistedRestart']=True;stop(proc)
  # Actual headless Weston: persisted preference is applied to the first GTK

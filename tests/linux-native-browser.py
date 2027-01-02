@@ -113,19 +113,19 @@ try:
     ui=Image.open(output/"native-floating-controls.png").convert("RGB")
     assert ui.size==(640,400) and sum(1 for p in ui.crop((0,0,ui.width,60)).getdata() if p==(23,35,55))>500,"floating toolbar palette missing"
     icons=re.findall(r"^CHROME_ICON (\w+) (\d+) (\d+) (\d+) (\d+)$",logs(),re.M)
-    assert [i[0] for i in icons]==["Back","Forward","Home","Reload","Stop","Go","Search"],icons
+    assert [i[0] for i in icons]==["Tabs","Back","Forward","Home","Reload","Search"],icons
     crops=[]
     for name,ix,iy,iw,ih in icons:
         ix,iy,iw,ih=map(int,(ix,iy,iw,ih));assert iw>=18 and ih>=18 and iy+ih<=60,(name,ix,iy,iw,ih)
-        crop=ui.crop((ix,iy,ix+iw,iy+ih));expected=(104,124,150) if name in ("Back","Forward","Stop") else (220,231,246)
+        crop=ui.crop((ix,iy,ix+iw,iy+ih));expected=(104,124,150) if name in ("Back","Forward") else (220,231,246)
         assert sum(1 for p in crop.getdata() if max(abs(a-b) for a,b in zip(p,expected))<=12)>=4,(name,expected)
         crops.append(crop.tobytes())
-    assert len(set(crops))==7,"chrome icon shapes are not distinct"
+    assert len(set(crops))==6,"chrome icon shapes are not distinct"
     assert ui.getpixel((10,115))==im.getpixel((10,115)) and ui.getpixel((500,390))==im.getpixel((500,390)),"floating controls changed page or added bottom strip"
     assert not any(int(f[0])>before and f[1]=="resize" for f in frames()),"revealing chrome resized page"
     xd("mousemove","--window",wid,330,200);wait(lambda:"CHROME_REVEALED 0" in logs(),"edge leave hides controls");time.sleep(.23)
     assert not any(int(f[0])>before and f[1]=="resize" for f in frames()),"hiding chrome resized page"
-    print("SEVEN_NATIVE_VECTOR_ICONS_VISIBLE_WITH_DISABLED_STATES_AND_STABLE_FULL_VIEWPORT",flush=True)
+    print("SIX_NATIVE_VECTOR_ICONS_VISIBLE_WITH_DISABLED_STATES_AND_STABLE_FULL_VIEWPORT",flush=True)
     xd("key","ctrl+k");wait(lambda:"SEARCH_EDIT_READY ? " in logs(),"explicit search shortcut")
     xd("type","not submitted");subprocess.run(["import","-window",wid,str(output/"native-search-mode.png")],check=True,timeout=8)
     xd("key","Escape");assert not any("not submitted" in f[2] for f in frames()),"draft unexpectedly navigated"
@@ -146,7 +146,11 @@ try:
     before=frame_num();goto(base+"/redirect");redir=wait(lambda:latest_action("navigate",base+"/second",before),"redirect");assert redir[8:10]==("3","3"),redir
     before=frame_num();xd("windowsize","--sync",wid,760,540);resized=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[3])>=750),None),"resize")
     assert snap(resized).size==(int(resized[3]),int(resized[4]))
-    before=frame_num();goto(base+"/slow");assert slow_started.wait(8),"slow server was never reached";xd("key","Escape");wait(lambda:"STOP_REQUESTED" in logs() and "STALE_RESULT_DISCARDED" in logs(),"cancel");assert not latest_action("navigate",base+"/slow",before)
+    before=frame_num();off=len(logs());goto(base+"/slow");assert slow_started.wait(8),"slow server was never reached"
+    xd("mousemove","--window",wid,320,1);m=wait(lambda:re.search(r"^CHROME_ICON Stop (\d+) (\d+) (\d+) (\d+)$",logs()[off:],re.M),"same reload control shows X while loading")
+    sx,sy,sw,sh=map(int,m.groups());xd("mousemove","--window",wid,sx+sw//2,sy+sh//2);time.sleep(.55);subprocess.run(["import","-window","root",str(output/"native-loading-stop.png")],check=True,timeout=8)
+    click(sx+sw//2,sy+sh//2);wait(lambda:"STOP_REQUESTED" in logs()[off:] and "STALE_RESULT_DISCARDED" in logs()[off:],"physical stop")
+    assert "RELOAD_CONTROL mode=reload sensitive=1" in logs()[off:] and not latest_action("navigate",base+"/slow",before)
     goto("file:///etc/passwd");wait(lambda:"CHROME_STATUS error URL scheme or credentials rejected" in logs(),"scheme refusal")
     subprocess.run(["import","-window",wid,str(output/"native-error-window.png")],check=True,timeout=8)
     goto(base+"/unsafe");wait(lambda:"Redirect violates scheme or TLS policy" in logs(),"redirect refusal")
@@ -170,6 +174,7 @@ try:
     subprocess.run(["import","-window",wid,str(output/"native-form-get-window.png")],check=True,timeout=8)
     before=frame_num();xd("key","ctrl+r");reloaded=wait(lambda:latest_action("reload",expected,before),"GET reload")
     assert reloaded[8:10]==keyed[8:10],"reload added a history entry"
+    before=frame_num();off=len(logs());xd("mousemove","--window",wid,320,1);m=wait(lambda:re.search(r"^CHROME_ICON Reload (\d+) (\d+) (\d+) (\d+)$",logs()[off:],re.M),"actual reload control");rx,ry,rw,rh=map(int,m.groups());click(rx+rw//2,ry+rh//2);again=wait(lambda:latest_action("reload",expected,before),"physical GET reload");assert again[8:10]==keyed[8:10]
     before=frame_num();xd("key","alt+Left");form_back=wait(lambda:latest_action("back",base+"/forms/start",before),"GET history back")
     assert int(form_back[8])+1==int(form_back[9]),form_back
     click(x+60,y+32);xd("type","native click");wait(lambda:next((f for f in reversed(frames()) if f[1]=="text" and json.loads(f[11]).get("value")=="native click"),None),"click form input")

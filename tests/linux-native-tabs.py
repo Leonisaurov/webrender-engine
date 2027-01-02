@@ -63,6 +63,9 @@ try:
     wait(r'^CHROME_REVEALED 1$',off);wait(r'^CHROME_VIEWPORT id=1 size=640x400$',off);shot('floating-top-controls')
     shown=Image.open(out/'floating-top-controls.png').convert('RGB');assert shown.size==(640,400)
     assert sum(1 for p in shown.crop((0,0,640,60)).getdata() if p==(23,35,55))>300 and shown.getpixel((500,390))==page_pixels.getpixel((500,390))
+    # Click the actual new native tabs icon and dismiss its panel without layout change.
+    m=wait(r'^CHROME_ICON Tabs (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());off=len(read());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR_VISIBLE 1$',off)
+    m=wait(r'^TAB_HIDE_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR_VISIBLE 0$',off)
     off=len(read());xd('mousemove','--window',wid,400,230);wait(r'^CHROME_REVEALED 0$',off);time.sleep(.23);shot('compact-page-restored')
     assert len(re.findall(r'^TAB_FRAME .* action=resize ',read(),re.M))==resize_count,'normal edge chrome resized content'
     off=len(read());click(285,129);assert frame(1,'tap',off)['url']==origin+'/beta'
@@ -89,8 +92,12 @@ try:
     resize_count=len(re.findall(r'^TAB_FRAME .* action=resize ',read(),re.M));off=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 1$',off);time.sleep(.28);shot('vertical-tabs-left')
     # Click the actual GtkButton bounds (not guessed row metrics).
     m=wait(r'^TAB_OPEN_BOUNDS id=2 (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());assert w>30 and h>10;xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+'/slow'),off);assert title()=='Aurora — Slow tab'
-    # Use the existing sidebar native control to move the panel right.
-    m=wait(r'^TAB_SIDE_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());off=len(read());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR side=right$',off);time.sleep(.3);shot('vertical-tabs-right')
+    # Gear opens a distinct appearance panel, not a sidebar control.
+    off=len(read());xd('mousemove','--window',wid,320,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
+    m=wait(r'^TAB_SIDE_BOUNDS right (\d+) (\d+) (\d+) (\d+)$',off);time.sleep(.2);subprocess.run(['import','-window','root',str(out/'zen-appearance-settings.png')],check=True,timeout=10)
+    x,y,w,h=map(int,m.groups());off=len(read());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR side=right$',off)
+    assert (out/'config/aurora-linux/sidebar-position').read_text()=='right'
+    off=len(read());key('Escape');wait(r'^CHROME_REVEALED 0$',off);time.sleep(.3);shot('vertical-tabs-right')
     off=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 0$',off);time.sleep(.23)
     assert len(re.findall(r'^TAB_FRAME .* action=resize ',read(),re.M))==resize_count,'sidebar reveal/switch resized content'
     # Native window manager acknowledges full screen; edge reveal restores actual address.
@@ -105,7 +112,10 @@ try:
     off=len(read());key('ctrl+w');wait(r'^TAB_CLOSED id=2 count=1$',off);assert title()=='Aurora — Beta tab'
     before=list(hits);off=len(read());key('ctrl+w');wait(r'^TAB_CLOSED id=1 count=1$',off);assert title()=='Aurora — New tab';assert hits==before
     off=len(read());nav('/gamma');assert frame(3,'navigate',off)['history']==[1,1];shot('reopened-new-tab')
-    report={'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
+    # Native new-tab button and keyboard close remain independent of page layout.
+    off=len(read());key('ctrl+b');m=wait(r'^TAB_ADD_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_CREATED id=4 count=2$',off);assert title()=='Aurora — New tab'
+    key('ctrl+w');wait(r'^TAB_CLOSED id=4 count=1$',off)
+    report={'physicalNewTab':True,'settingsSidebarPersisted':True,'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
     (out/'tabs-results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_TABS_IMMERSIVE_PASS',json.dumps(report),flush=True)
 finally:
     if proc.poll() is None:proc.terminate()

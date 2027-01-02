@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification, diagnostic/linux-zen-polish]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification') && 'auto' || 'source') }}
+      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')) && 'auto' || 'source') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,7 +58,7 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
-          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification') && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')) && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -76,7 +76,7 @@ jobs:
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
       - name: Qualify native DevTools and failed-page console
-        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification'
+        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -87,7 +87,7 @@ jobs:
           grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/renderer.log"
           ! grep -q DO_NOT_LEAK_TEST_TOKEN "$out/github-errors/renderer.log"
       - name: Qualify real native GDK cursor hover states
-        if: github.ref_name == 'preview/linux-v16-selector-qualification'
+        if: (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -256,6 +256,14 @@ jobs:
           GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$address" "$out/wayland-compact" --smoke-chrome | tee "$out/wayland-compact-results.log"
           grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-compact-results.log"
           grep -q 'CHROME_VIEWPORT id=1 size=640x400' "$out/wayland-compact-results.log"
+          if [ "$GITHUB_REF_NAME" = diagnostic/linux-zen-polish ]; then
+            mkdir -p "$out/wayland-settings"
+            GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$address" "$out/wayland-settings" --smoke-settings | tee "$out/wayland-settings-results.log"
+            grep -q "GTK_SETTINGS_CAPTURE backend=GdkWaylandDisplay" "$out/wayland-settings-results.log"
+            grep -q "GUEST_THEME_BOUNDS mode=light" "$out/wayland-settings-results.log"
+            grep -q "TAB_SIDE_BOUNDS right" "$out/wayland-settings-results.log"
+            test -s "$out/wayland-settings/gtk-settings.png"
+          fi
           /usr/bin/python3 - "$out" <<'PY'
           from PIL import Image
           from pathlib import Path
@@ -267,7 +275,7 @@ jobs:
           assert hidden.size==page.size==visible.size==(640,400), (hidden.size,page.size,visible.size)
           for xy in ((500,4),(500,390),(10,395),(320,115)): assert hidden.getpixel(xy)==page.getpixel(xy),(xy,hidden.getpixel(xy),page.getpixel(xy))
           assert sum(1 for px in visible.crop((0,0,640,60)).getdata() if px==(23,35,55))>500
-          assert sum(1 for px in visible.getdata() if px==(36,88,77))>100
+          assert sum(1 for px in visible.getdata() if px==(37,75,69))>100
           assert visible.getpixel((500,390))==hidden.getpixel((500,390))
           print('WAYLAND_REAL_GTK_COMPACT_OVERLAY_PIXELS_OK',hidden.size)
           PY
@@ -366,6 +374,7 @@ jobs:
           print('GOOGLE_CHARSET_OBSERVATION',json.dumps(report))
           PY
       - name: Prepare immutable exact Linux release archive and update feed (no publication)
+        if: github.ref_name != 'diagnostic/linux-zen-polish'
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -489,6 +498,8 @@ jobs:
             artifacts/aurora-linux/live/native.log
             artifacts/aurora-linux/wayland/*.png
             artifacts/aurora-linux/wayland-compact/*.png
+            artifacts/aurora-linux/wayland-settings/*.png
+            artifacts/aurora-linux/wayland-settings-results.log
             artifacts/aurora-linux/wayland-compact-results.log
             artifacts/aurora-linux/aurora-engine.js
             artifacts/aurora-linux/SOURCE_SHA

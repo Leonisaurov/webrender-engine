@@ -17,8 +17,8 @@ static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
 static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g_ptr_array_index(history,at);if(e->requires_repost){*err=g_strdup("Form result cannot be reloaded or restored without a new explicit submission");return NULL;}return g_strdup(e->url);}
 typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,CURSOR_QUERY,QUIT } Kind;
-typedef enum { ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_STOP,ICON_GO,ICON_SEARCH,ICON_COUNT } ChromeIcon;
-static const char*icon_names[]={"Back","Forward","Home","Reload","Stop","Go","Search"};
+typedef enum { ICON_TABS,ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_SEARCH,ICON_COUNT } ChromeIcon;
+static const char*icon_names[]={"Tabs","Back","Forward","Home","Reload","Search"};
 typedef struct { Kind type; gint epoch; guint64 document_id,focus_serial; int w,h; double x,y,dx,dy; char *text; NetResponse*icon_response; guint icon_index; } Command;
 typedef struct App App;
 typedef struct Shell Shell;
@@ -28,17 +28,17 @@ typedef struct {
     App*app; gint epoch; guint64 document_id; gboolean navigated,noop,loading; Kind action; cairo_surface_t *surface; char *url,*title,*error,*input,*display,*diagnostics; const char *error_stage; int history_index,history_count,w,h; unsigned commands,requests,images; gint64 elapsed_ms; gboolean clipboard_reply,clipboard_allowed; char *clipboard,*clipboard_token; guint64 focus_serial; gboolean holds_app,icon_reply,history_private; cairo_surface_t*icon_surface; char*devtools; char*cursor;
 } Result;
 struct App {
-    GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
+    GtkWidget *window,*area,*address,*status,*back,*forward,*reload_stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
     GMutex resize_lock; Command *queued_resize;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     Shell*shell; GtkWidget*root,*bar,*bar_box,*footer,*toast,*toast_button,*error_popover,*error_detail,*tab_row,*tab_label,*tab_open,*tab_icon,*suggestion_popup,*suggestion_list,*suggestion_scroll; GPtrArray*suggestion_urls; guint suggestion_source,suggestion_probe_source,suggestion_probe_attempts; gboolean blank,suppress_suggestions; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
     GtkWidget *devtools_window,*devtools_list,*devtools_selected,*devtools_styles,*devtools_console,*devtools_up,*devtools_prev,*devtools_next; guint devtools_generation,devtools_target,devtools_parent,devtools_offset; guint64 devtools_serial; char*devtools_error;
     guint64 cursor_serial,cursor_inflight; gboolean cursor_inside; char cursor_name[32];
-    gint epoch,color_dark,scheme_queued; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
+    gint epoch,color_dark,scheme_queued; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon,smoke_settings; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
 };
 struct Shell {
-    GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*side_button;
+    GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*tab_add,*tab_hide,*side_options[2];
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater; GThreadPool*icon_pool; GdkTexture*brand_icon; GPtrArray*local_history;
     GtkWidget*theme_options[3],*theme_status; GSettings*desktop_settings; GDBusConnection*portal_bus; guint portal_subscription; int theme_mode,portal_scheme,effective_dark;
     const char*bundle,*evidence; guint next_tab,sidebar_probe_source,chrome_probe_source,chrome_hide_source,sidebar_hide_source,chrome_probe_attempts,sidebar_probe_attempts; gboolean closing,sidebar_pinned,sidebar_right,immersive,chrome_revealed;
@@ -451,7 +451,13 @@ static void show_error_detail(GtkButton*b,gpointer opaque){(void)b; App*a=opaque
 #include "cursor_ui.h"
 static void chrome_status(App*a,const char*state,const char*message,const char*details){
     if(!strcmp(state,"loading")||!strcmp(state,"stopped")||!strcmp(state,"error"))cursor_reset(a);
-    a->busy=!strcmp(state,"loading");gtk_widget_set_sensitive(a->stop,a->busy);
+    a->busy=!strcmp(state,"loading");
+    if(a->reload_stop){g_object_set_data(G_OBJECT(a->reload_stop),"aurora-loading",GINT_TO_POINTER(a->busy));
+        gtk_widget_set_sensitive(a->reload_stop,a->busy||a->document_id>0);
+        gtk_widget_set_tooltip_text(a->reload_stop,a->busy?"Stop loading (Esc)":"Reload (Ctrl+R)");
+        gtk_accessible_update_property(GTK_ACCESSIBLE(a->reload_stop),GTK_ACCESSIBLE_PROPERTY_LABEL,a->busy?"Stop loading":"Reload",-1);
+        gtk_widget_queue_draw(a->icons[ICON_RELOAD]);}
+    if(a->evidence)g_print("RELOAD_CONTROL mode=%s sensitive=%d\n",a->busy?"stop":"reload",gtk_widget_get_sensitive(a->reload_stop));
     gtk_widget_set_opacity(a->spinner,a->busy?1.0:0.0);
     if(a->busy)gtk_spinner_start(GTK_SPINNER(a->spinner));else gtk_spinner_stop(GTK_SPINNER(a->spinner));
     const char*classes[]={"ready","loading","error","stopped"};
@@ -758,12 +764,12 @@ static void search_button(GtkButton*b,gpointer opaque){App*a=opaque;const char*v
     search_mode(b,a);
 }
 static void home(GtkButton*b,gpointer opaque){(void)b;enqueue(opaque,NAV,AURORA_HOME,0,0,0,0);}
-static void go(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;activate(GTK_ENTRY(a->address),a);}
 static void back(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(gtk_widget_get_sensitive(a->back))enqueue(a,BACK,NULL,0,0,0,0);}
 static void forward(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(gtk_widget_get_sensitive(a->forward))enqueue(a,FORWARD,NULL,0,0,0,0);}
 static void reload(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(a->document_id)enqueue(a,RELOAD,NULL,0,0,0,0);}
 static void hard_reload(App*a){if(a->document_id)enqueue(a,HARD_RELOAD,NULL,0,0,0,0);}
 static void stop(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;g_atomic_int_inc(&a->epoch);chrome_status(a,"stopped","Stopped",NULL);if(a->evidence){g_print("STOP_REQUESTED\n");fflush(stdout);}}
+static void reload_or_stop(GtkButton*b,gpointer opaque){App*a=opaque;if(a->busy)stop(b,a);else reload(b,a);}
 static void click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){(void)g;(void)count;App*a=opaque;gtk_widget_grab_focus(a->area);enqueue(a,TAP,NULL,x,y,0,0);}
 static void motion(GtkEventControllerMotion*c,double x,double y,gpointer opaque){(void)c;App*a=opaque;a->mx=x;a->my=y;a->cursor_inside=TRUE;cursor_refresh(a);}
 static void cursor_leave(GtkEventControllerMotion*c,gpointer opaque){(void)c;App*a=opaque;a->cursor_inside=FALSE;cursor_reset(a);}
@@ -864,10 +870,23 @@ static gboolean capture_chrome(App*a){
 /* The compositor may not have published a nonempty widget paintable on the first draw.
  * Retry only the actual widget capture, never synthesize a screenshot; the existing deadline
  * fails explicitly if no authentic capture is available. */
+#ifdef AURORA_UPDATE_TESTING
+static gboolean capture_settings(App*a){
+    GtkWidget*w=a->shell->updater.popover;if(!gtk_widget_get_mapped(w))return FALSE;
+    int width=gtk_widget_get_width(w),height=gtk_widget_get_height(w);if(width<=0||height<=0)return FALSE;
+    GdkPaintable*p=gtk_widget_paintable_new(w);GtkSnapshot*s=gtk_snapshot_new();gdk_paintable_snapshot(p,GDK_SNAPSHOT(s),width,height);
+    GskRenderNode*n=gtk_snapshot_free_to_node(s);GskRenderer*r=gtk_native_get_renderer(GTK_NATIVE(w));gboolean ok=FALSE;
+    if(n){graphene_rect_t bounds=GRAPHENE_RECT_INIT(0,0,width,height);GdkTexture*t=r?gsk_renderer_render_texture(r,n,&bounds):NULL;if(t){char*path=g_build_filename(a->evidence,"gtk-settings.png",NULL);ok=gdk_texture_save_to_png(t,path);g_free(path);g_object_unref(t);}gsk_render_node_unref(n);}g_object_unref(p);
+    if(ok){g_print("GTK_SETTINGS_CAPTURE backend=%s size=%dx%d\n",G_OBJECT_TYPE_NAME(gdk_display_get_default()),width,height);fflush(stdout);}return ok;
+}
+#endif
 static gboolean smoke_done(gpointer opaque){App*a=opaque;
 #ifdef AURORA_UPDATE_TESTING
     if(a->drawn&&a->smoke_chrome){if(!a->smoke_reveal_sent){a->smoke_reveal_sent=TRUE;a->smoke_reveal_due=g_get_monotonic_time()+420000;a->shell->sidebar_pinned=TRUE;shell_show_chrome(a->shell,TRUE);shell_show_sidebar(a->shell,TRUE);return G_SOURCE_CONTINUE;}if((a->smoke_expect_icon&&a->icon_loaded_doc!=a->document_id)||g_get_monotonic_time()<a->smoke_reveal_due||!gtk_revealer_get_child_revealed(GTK_REVEALER(a->bar))||!gtk_revealer_get_child_revealed(GTK_REVEALER(a->shell->sidebar))||a->shell->chrome_probe_source||a->shell->sidebar_probe_source)return G_SOURCE_CONTINUE;}
 #endif
+    #ifdef AURORA_UPDATE_TESTING
+    if(a->drawn&&a->smoke_settings){LinuxUpdater*u=&a->shell->updater;if(!gtk_widget_get_mapped(u->popover)){gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));return G_SOURCE_CONTINUE;}if(u->popup_source||!capture_settings(a))return G_SOURCE_CONTINUE;}
+    #endif
     if(a->drawn&&capture_chrome(a)){close_app(GTK_WINDOW(a->window),a->shell);return G_SOURCE_REMOVE;}return G_SOURCE_CONTINUE;}
 static gboolean smoke_deadline(gpointer opaque){App*a=opaque;a->result_code=1;g_printerr("SMOKE_CAPTURE_DEADLINE drawn=%d\n",a->drawn);close_app(GTK_WINDOW(a->window),a->shell);return G_SOURCE_REMOVE;}
 static void label_accessible(GtkWidget*w,const char*label){gtk_accessible_update_property(GTK_ACCESSIBLE(w),GTK_ACCESSIBLE_PROPERTY_LABEL,label,-1);}
@@ -879,14 +898,15 @@ static void draw_chrome_icon(GtkDrawingArea*area,cairo_t*cr,int w,int h,gpointer
     double scale=MIN(w,h)/18.0;cairo_translate(cr,(w-18*scale)/2,(h-18*scale)/2);cairo_scale(cr,scale,scale);
     cairo_set_line_width(cr,1.8);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
     switch(icon){
+    case ICON_TABS:cairo_rectangle(cr,3,5,12,10);cairo_move_to(cr,6,2.5);cairo_line_to(cr,15,2.5);cairo_move_to(cr,6,8);cairo_line_to(cr,6,12);break;
     case ICON_BACK:cairo_move_to(cr,11.5,3.5);cairo_line_to(cr,5.5,9);cairo_line_to(cr,11.5,14.5);break;
     case ICON_FORWARD:cairo_move_to(cr,6.5,3.5);cairo_line_to(cr,12.5,9);cairo_line_to(cr,6.5,14.5);break;
     case ICON_HOME:cairo_move_to(cr,2.5,8);cairo_line_to(cr,9,2.5);cairo_line_to(cr,15.5,8);
         cairo_move_to(cr,4.5,7);cairo_line_to(cr,4.5,15);cairo_line_to(cr,7.5,15);cairo_line_to(cr,7.5,10.5);
         cairo_line_to(cr,10.5,10.5);cairo_line_to(cr,10.5,15);cairo_line_to(cr,13.5,15);cairo_line_to(cr,13.5,7);break;
-    case ICON_RELOAD:cairo_arc(cr,9,9,5.6,0.25,5.65);cairo_move_to(cr,14.8,3.3);cairo_line_to(cr,14.8,7);cairo_line_to(cr,11.1,7);break;
-    case ICON_STOP:cairo_rectangle(cr,4,4,10,10);cairo_fill(cr);return;
-    case ICON_GO:cairo_move_to(cr,3,9);cairo_line_to(cr,14.5,9);cairo_move_to(cr,10,4.5);cairo_line_to(cr,14.5,9);cairo_line_to(cr,10,13.5);break;
+    case ICON_RELOAD:
+        if(parent&&GPOINTER_TO_INT(g_object_get_data(G_OBJECT(parent),"aurora-loading"))){cairo_move_to(cr,4.5,4.5);cairo_line_to(cr,13.5,13.5);cairo_move_to(cr,13.5,4.5);cairo_line_to(cr,4.5,13.5);}
+        else {cairo_arc(cr,9,9,5.6,.25,5.65);cairo_move_to(cr,14.8,3.3);cairo_line_to(cr,14.8,7);cairo_line_to(cr,11.1,7);}break;
     case ICON_SEARCH:cairo_arc(cr,7.5,7.5,4.6,0,2*G_PI);cairo_move_to(cr,11,11);cairo_line_to(cr,15.5,15.5);break;
     default:return;
     }
@@ -907,6 +927,7 @@ static void style_chrome(void){
       "#aurora-toolbar { background: #172337; padding: 4px 6px; border:1px solid #40536b; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,0.32); }"
       "#aurora-toolbar button { min-width: 18px; min-height: 27px; padding: 1px 1px; border: 1px solid transparent; border-radius: 6px; color: #dce7f6; background: transparent; box-shadow: none; }"
       "#aurora-toolbar button:hover { background: #283a52; }"
+      "#aurora-toolbar button.window-close:hover { background:#8b3946; color:white; }"
       "#aurora-toolbar button:focus-visible { outline: 2px solid #7ee5c5; outline-offset: -2px; }"
       "#aurora-toolbar button:disabled { color: #687c96; background: transparent; }"
       "#aurora-toolbar entry { min-height: 27px; padding: 0 7px; border-radius: 7px; border: 1px solid #40536b; background: #0d1725; color: #e4edf9; box-shadow: none; }"
@@ -920,13 +941,21 @@ static void style_chrome(void){
       "#aurora-footer .stopped { color: #f2ca80; }"
       "#aurora-updates button { min-height:27px; min-width:18px; padding:1px 1px; border-radius:7px; font-size:15px; background:transparent; color:#deebf9; box-shadow:none; border:1px solid transparent; }"
       "#aurora-updates.update-available button { background: #255e50; color: #e2fff1; border-color: #66c7a7; }"
-      "#aurora-sidebar { background: #101c2b; color:#dce7f6; padding: 10px 9px; border: 1px solid #40536b; border-radius: 14px; box-shadow:0 4px 14px rgba(0,0,0,0.36); }"
+      "#aurora-sidebar { background: #101c2b; color:#dce7f6; padding: 10px 10px; border: 1px solid #40536b; border-radius: 14px; box-shadow:0 4px 14px rgba(0,0,0,0.36); }"
+      "#aurora-sidebar button.new-tab { background:#21344a; color:#e2edf9; font-weight:600; padding:8px 10px; }"
+      "#aurora-sidebar button.new-tab:hover { background:#304963; }"
+      "#aurora-sidebar button.tab-close { padding:4px 8px; color:#a6bace; }"
       "#aurora-sidebar button { background: transparent; color:#dce7f6; border: 0; border-radius: 8px; box-shadow: none; padding: 5px 7px; }"
       "#aurora-sidebar button:hover, #aurora-sidebar .aurora-tab:hover { background: #283a52; }"
       "#aurora-sidebar button:focus-visible { outline:2px solid #7ee5c5; outline-offset:-2px; }"
-      "#aurora-sidebar .aurora-tab { padding: 2px; border-radius: 8px; }"
-      "#aurora-sidebar .aurora-tab.selected { background:#24584d; color:#e2fff1; }"
+      "#aurora-sidebar .aurora-tab { padding: 2px; border:1px solid transparent; border-radius:9px; }"
+      "#aurora-sidebar .aurora-tab.selected { background:#254b45; color:#e2fff1; border-color:#497f71; }"
       "#aurora-sidebar .tab-favicon { color:#7ee5c5; background:#1b3542; border-radius:6px; font-size:12px; }"
+      "#aurora-settings { background:#172337; color:#e4edf9; padding:10px; border-radius:14px; }"
+      "#aurora-settings .settings-heading { font-weight:600; color:#e4edf9; }"
+      "#aurora-settings .settings-description { font-size:11px; color:#a6bace; }"
+      "#aurora-settings button:checked { background:#24584d; color:#e2fff1; }"
+      "#aurora-settings separator { background:#40536b; margin:4px 0; }"
       "#aurora-navigation-toast { background:#172337; color:#e4edf9; padding:7px 12px; border:1px solid #40536b; border-radius:12px; font-size:12px; }"
       "#aurora-navigation-toast.error { color:#ffabaa; }"
       "#aurora-suggestions { background:#172337; color:#e4edf9; padding:5px; border-radius:12px; }"
@@ -943,16 +972,14 @@ static void style_chrome(void){
 static gboolean shell_probe_sidebar(gpointer opaque){
     Shell*s=opaque;
     if(s->closing||!gtk_revealer_get_reveal_child(GTK_REVEALER(s->sidebar))){s->sidebar_probe_source=0;return G_SOURCE_REMOVE;}
-    graphene_rect_t r;gboolean ready=gtk_revealer_get_child_revealed(GTK_REVEALER(s->sidebar))&&gtk_widget_get_mapped(s->side_button)&&gtk_widget_compute_bounds(s->side_button,s->window,&r)&&r.origin.x>=0&&r.origin.y>=0;
+    graphene_rect_t r;gboolean ready=gtk_revealer_get_child_revealed(GTK_REVEALER(s->sidebar))&&gtk_widget_get_mapped(s->tab_add)&&gtk_widget_compute_bounds(s->tab_add,s->window,&r)&&r.origin.x>=0&&r.origin.y>=0;
     if(!ready){if(++s->sidebar_probe_attempts<40)return G_SOURCE_CONTINUE;s->sidebar_probe_source=0;g_printerr("SIDEBAR_PROBE_TIMEOUT\n");return G_SOURCE_REMOVE;}
     s->sidebar_probe_source=0;
     for(guint i=0;i<s->tabs->len;i++){App*a=g_ptr_array_index(s->tabs,i);
         if(gtk_widget_get_mapped(a->tab_open)&&gtk_widget_compute_bounds(a->tab_open,s->window,&r))
             g_print("TAB_OPEN_BOUNDS id=%u %d %d %d %d\n",a->tab_id,(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);}
-    if(gtk_widget_get_mapped(s->side_button)&&gtk_widget_compute_bounds(s->side_button,s->window,&r))
-        g_print("TAB_SIDE_BOUNDS %d %d %d %d\n",(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);
-    for(int i=0;i<3;i++)if(gtk_widget_get_mapped(s->theme_options[i])&&gtk_widget_compute_bounds(s->theme_options[i],s->window,&r))
-        g_print("GUEST_THEME_BOUNDS mode=%s %d %d %d %d\n",theme_values[i],(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);
+    if(gtk_widget_compute_bounds(s->tab_add,s->window,&r))g_print("TAB_ADD_BOUNDS %d %d %d %d\n",(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);
+    if(gtk_widget_compute_bounds(s->tab_hide,s->window,&r))g_print("TAB_HIDE_BOUNDS %d %d %d %d\n",(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);
     fflush(stdout);return G_SOURCE_REMOVE;
 }
 static void shell_show_sidebar(Shell*s,gboolean show){
@@ -964,12 +991,27 @@ static void shell_show_sidebar(Shell*s,gboolean show){
 }
 static void toggle_sidebar(GtkButton*button,gpointer opaque){(void)button;Shell*s=opaque;s->sidebar_pinned=!s->sidebar_pinned;shell_show_sidebar(s,s->sidebar_pinned);}
 static void hide_sidebar(GtkButton*b,gpointer opaque){(void)b;Shell*s=opaque;s->sidebar_pinned=FALSE;shell_show_sidebar(s,FALSE);if(s->active)gtk_widget_grab_focus(s->active->area);}
-static void shell_side(GtkButton*button,gpointer opaque){
-    (void)button;Shell*s=opaque;s->sidebar_right=!s->sidebar_right;gtk_widget_set_halign(s->sidebar,s->sidebar_right?GTK_ALIGN_END:GTK_ALIGN_START);
+static char*sidebar_file(void){return g_build_filename(g_get_user_config_dir(),"aurora-linux","sidebar-position",NULL);}
+static void sidebar_apply(Shell*s){
+    gtk_widget_set_halign(s->sidebar,s->sidebar_right?GTK_ALIGN_END:GTK_ALIGN_START);
     gtk_revealer_set_transition_type(GTK_REVEALER(s->sidebar),s->sidebar_right?GTK_REVEALER_TRANSITION_TYPE_SLIDE_LEFT:GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
-    gtk_button_set_label(GTK_BUTTON(s->side_button),s->sidebar_right?"Left":"Right");
     if(s->evidence){g_print("TAB_SIDEBAR side=%s\n",s->sidebar_right?"right":"left");fflush(stdout);}
 }
+static void sidebar_load(Shell*s){
+    char*path=sidebar_file(),*value=NULL;gsize n=0;
+    if(g_file_test(path,G_FILE_TEST_IS_REGULAR)&&read_bounded(path,&value,&n,16))s->sidebar_right=n==5&&!memcmp(value,"right",5);
+    g_free(value);g_free(path);
+}
+static void shell_side(GtkCheckButton*button,gpointer opaque){
+    Shell*s=opaque;if(s->closing||!gtk_check_button_get_active(button))return;
+    gboolean right=button==GTK_CHECK_BUTTON(s->side_options[1]);if(s->sidebar_right==right)return;
+    s->sidebar_right=right;sidebar_apply(s);
+    char*path=sidebar_file(),*dir=g_path_get_dirname(path);GError*error=NULL;
+    if(g_mkdir_with_parents(dir,0700)||!g_file_set_contents_full(path,right?"right":"left",-1,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,&error)){
+        gtk_widget_set_tooltip_text(GTK_WIDGET(button),"No se pudo guardar la posición");g_clear_error(&error);
+    }g_free(dir);g_free(path);
+}
+static void toolbar_tabs(GtkButton*b,gpointer opaque){App*a=opaque;toggle_sidebar(b,a->shell);}
 
 
 static gboolean shell_probe_chrome(gpointer opaque){
@@ -981,7 +1023,7 @@ static gboolean shell_probe_chrome(gpointer opaque){
     if(!ready){if(++s->chrome_probe_attempts<40)return G_SOURCE_CONTINUE;s->chrome_probe_source=0;g_printerr("CHROME_PROBE_TIMEOUT\n");return G_SOURCE_REMOVE;}
     s->chrome_probe_source=0;
     for(int i=0;i<ICON_COUNT;i++)if(gtk_widget_compute_bounds(a->icons[i],a->window,&bounds))
-        g_print("CHROME_ICON %s %d %d %d %d\n",icon_names[i],(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
+        g_print("CHROME_ICON %s %d %d %d %d\n",i==ICON_RELOAD&&a->busy?"Stop":icon_names[i],(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
     if(s->updater.button&&gtk_widget_compute_bounds(s->updater.button,a->window,&bounds))
         g_print("CHROME_UPDATE_BUTTON %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
     g_print("CHROME_VIEWPORT id=%u size=%dx%d\n",a->tab_id,gtk_widget_get_width(a->area),gtk_widget_get_height(a->area));fflush(stdout);return G_SOURCE_REMOVE;
@@ -1076,19 +1118,18 @@ static void shell_new_tab(Shell*s,const char*initial){
     if(s->evidence){if(a->tab_id==1)a->evidence=s->evidence;else{a->evidence_owned=g_strdup_printf("%s/tab-%u",s->evidence,a->tab_id);if(!g_mkdir_with_parents(a->evidence_owned,0700))a->evidence=a->evidence_owned;}}
     a->blank=initial==NULL;g_mutex_init(&a->resize_lock);a->queue=g_async_queue_new_full((GDestroyNotify)free_command);
     GtkWidget*root=a->root=gtk_overlay_new(),*bar=a->bar_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);gtk_widget_set_name(bar,"aurora-toolbar");
-    GtkWidget*tabs=gtk_button_new_with_label("☰");label_accessible(tabs,"Tabs");gtk_widget_set_tooltip_text(tabs,"Tabs (Ctrl+B)");g_signal_connect(tabs,"clicked",G_CALLBACK(toggle_sidebar),s);gtk_box_append(GTK_BOX(bar),tabs);
+    button(bar,ICON_TABS,"Tabs","Tabs (Ctrl+B)",G_CALLBACK(toolbar_tabs),a);
     a->back=button(bar,ICON_BACK,"Back","Back (Alt+Left)",G_CALLBACK(back),a);
     a->forward=button(bar,ICON_FORWARD,"Forward","Forward (Alt+Right)",G_CALLBACK(forward),a);
     button(bar,ICON_HOME,"Home","Home (Alt+Home)",G_CALLBACK(home),a);
-    button(bar,ICON_RELOAD,"Reload","Reload (Ctrl+R)",G_CALLBACK(reload),a);
-    a->stop=button(bar,ICON_STOP,"Stop loading","Stop loading (Esc)",G_CALLBACK(stop),a);
+    a->reload_stop=button(bar,ICON_RELOAD,"Reload","Reload (Ctrl+R)",G_CALLBACK(reload_or_stop),a);
     a->address=gtk_entry_new();gtk_widget_set_hexpand(a->address,TRUE);gtk_editable_set_width_chars(GTK_EDITABLE(a->address),8);label_accessible(a->address,"Address or search");
     gtk_editable_set_text(GTK_EDITABLE(a->address),initial?initial:"");gtk_entry_set_placeholder_text(GTK_ENTRY(a->address),"Address or ? search");gtk_widget_set_tooltip_text(a->address,"HTTP(S) address, or ? followed by a search");
     g_signal_connect(a->address,"activate",G_CALLBACK(activate),a);gtk_box_append(GTK_BOX(bar),a->address);suggestions_init(a);
-    button(bar,ICON_GO,"Go","Open address or explicit search (Enter)",G_CALLBACK(go),a);
     button(bar,ICON_SEARCH,"Search","Start search or submit ? query (Ctrl+K opens draft)",G_CALLBACK(search_button),a);
     GtkWidget*minimize=gtk_button_new_with_label("−"),*maximize=gtk_button_new_with_label("□"),*close_window=gtk_button_new_with_label("×");
     label_accessible(minimize,"Minimize window");label_accessible(maximize,"Maximize or restore window");label_accessible(close_window,"Close window");
+    gtk_widget_set_tooltip_text(minimize,"Minimize");gtk_widget_set_tooltip_text(maximize,"Maximize or restore (F11 fullscreen)");gtk_widget_set_tooltip_text(close_window,"Close Aurora (Ctrl+Q)");gtk_widget_add_css_class(close_window,"window-close");
     g_signal_connect(minimize,"clicked",G_CALLBACK(shell_minimize),s);g_signal_connect(maximize,"clicked",G_CALLBACK(shell_maximize),s);g_signal_connect(close_window,"clicked",G_CALLBACK(shell_close_window),s);
     gtk_box_append(GTK_BOX(bar),minimize);gtk_box_append(GTK_BOX(bar),maximize);gtk_box_append(GTK_BOX(bar),close_window);
     GtkWidget*handle=gtk_window_handle_new();gtk_window_handle_set_child(GTK_WINDOW_HANDLE(handle),bar);
@@ -1114,13 +1155,13 @@ static void shell_new_tab(Shell*s,const char*initial){
     gtk_box_append(GTK_BOX(footer),a->page_title);
 
     gtk_box_append(GTK_BOX(footer),a->spinner);gtk_box_append(GTK_BOX(footer),a->status);
-    GtkWidget*row=a->tab_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);gtk_widget_add_css_class(row,"aurora-tab");
+    GtkWidget*row=a->tab_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);gtk_widget_add_css_class(row,"aurora-tab");
     GtkWidget*open=a->tab_open=gtk_button_new();gtk_widget_set_hexpand(open,TRUE);gtk_button_set_has_frame(GTK_BUTTON(open),FALSE);
     a->tab_label=gtk_label_new(initial?"Loading":"New tab");gtk_label_set_xalign(GTK_LABEL(a->tab_label),0);gtk_label_set_ellipsize(GTK_LABEL(a->tab_label),PANGO_ELLIPSIZE_END);gtk_label_set_max_width_chars(GTK_LABEL(a->tab_label),23);
     GtkWidget*label_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,7);GtkWidget*site_icon=a->tab_icon=gtk_image_new();gtk_widget_set_size_request(site_icon,18,18);gtk_widget_add_css_class(site_icon,"tab-favicon");tab_icon_fallback(a);gtk_box_append(GTK_BOX(label_box),site_icon);gtk_widget_set_hexpand(a->tab_label,TRUE);gtk_box_append(GTK_BOX(label_box),a->tab_label);gtk_button_set_child(GTK_BUTTON(open),label_box);g_signal_connect(open,"clicked",G_CALLBACK(shell_tab_clicked),a);gtk_box_append(GTK_BOX(row),open);
-    GtkWidget*close=gtk_button_new_with_label("×");gtk_button_set_has_frame(GTK_BUTTON(close),FALSE);label_accessible(close,"Close tab");g_signal_connect(close,"clicked",G_CALLBACK(shell_tab_closed),a);gtk_box_append(GTK_BOX(row),close);
+    GtkWidget*close=gtk_button_new_with_label("×");gtk_button_set_has_frame(GTK_BUTTON(close),FALSE);gtk_widget_add_css_class(close,"tab-close");label_accessible(close,"Close tab");gtk_widget_set_tooltip_text(close,"Close tab (Ctrl+W)");g_signal_connect(close,"clicked",G_CALLBACK(shell_tab_closed),a);gtk_box_append(GTK_BOX(row),close);
     gtk_box_append(GTK_BOX(s->tab_list),row);gtk_stack_add_child(GTK_STACK(s->stack),root);
-    gtk_widget_set_sensitive(a->back,FALSE);gtk_widget_set_sensitive(a->forward,FALSE);gtk_widget_set_sensitive(a->stop,FALSE);
+    gtk_widget_set_sensitive(a->back,FALSE);gtk_widget_set_sensitive(a->forward,FALSE);gtk_widget_set_sensitive(a->reload_stop,FALSE);
     g_ptr_array_add(s->tabs,a);a->worker=g_thread_new("aurora-engine-owner",worker,a);shell_activate(s,a);
     if(s->evidence){g_print("TAB_CREATED id=%u count=%u\n",a->tab_id,s->tabs->len);fflush(stdout);}
     if(initial)enqueue(a,NAV,initial,0,0,0,0);else{chrome_status(a,"ready","Ready · enter an address",NULL);if(s->tabs->len>1)shell_show_sidebar(s,TRUE);}
@@ -1189,6 +1230,31 @@ static void theme_changed(GtkCheckButton*button,gpointer opaque){
         return;
     }
 }
+static void settings_devtools(GtkButton*b,gpointer opaque){Shell*s=opaque;gtk_menu_button_popdown(GTK_MENU_BUTTON(s->updater.button));devtools_open_clicked(b,s);}
+static void settings_probe(gpointer opaque){
+    Shell*s=opaque;LinuxUpdater*u=&s->updater;
+    if(!gtk_widget_get_mapped(u->preferences))return;
+    for(int i=0;i<3;i++)if(gtk_widget_get_mapped(s->theme_options[i])){char*tag=g_strdup_printf("GUEST_THEME_BOUNDS mode=%s",theme_values[i]);update_widget_bounds(u,s->theme_options[i],tag);g_free(tag);}
+    for(int i=0;i<2;i++)if(gtk_widget_get_mapped(s->side_options[i]))update_widget_bounds(u,s->side_options[i],i?"TAB_SIDE_BOUNDS right":"TAB_SIDE_BOUNDS left");
+}
+static void settings_heading(GtkWidget*box,const char*label,const char*desc){
+    GtkWidget*h=gtk_label_new(label),*d=gtk_label_new(desc);gtk_widget_add_css_class(h,"settings-heading");gtk_label_set_xalign(GTK_LABEL(h),0);gtk_label_set_xalign(GTK_LABEL(d),0);gtk_label_set_wrap(GTK_LABEL(d),TRUE);gtk_widget_add_css_class(d,"settings-description");gtk_box_append(GTK_BOX(box),h);gtk_box_append(GTK_BOX(box),d);
+}
+static void shell_setup_preferences(Shell*s){
+    GtkWidget*box=s->updater.preferences;
+    settings_heading(box,"Tema de páginas","El esquema CSS de los sitios, no el aspecto de Aurora.");
+    GtkWidget*theme_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);const char*theme_labels[]={"Auto","Claro","Oscuro"};
+    for(int i=0;i<3;i++){GtkWidget*b=s->theme_options[i]=gtk_check_button_new_with_label(theme_labels[i]);if(i)gtk_check_button_set_group(GTK_CHECK_BUTTON(b),GTK_CHECK_BUTTON(s->theme_options[0]));gtk_box_append(GTK_BOX(theme_row),b);gtk_check_button_set_active(GTK_CHECK_BUTTON(b),i==s->theme_mode);g_signal_connect(b,"toggled",G_CALLBACK(theme_changed),s);}
+    gtk_box_append(GTK_BOX(box),theme_row);s->theme_status=gtk_label_new("");gtk_label_set_xalign(GTK_LABEL(s->theme_status),0);gtk_widget_add_css_class(s->theme_status,"settings-description");gtk_box_append(GTK_BOX(box),s->theme_status);theme_apply(s);
+    gtk_box_append(GTK_BOX(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    settings_heading(box,"Posición de pestañas","La barra flotante aparece al acercarte al borde.");
+    GtkWidget*side_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12);const char*side_labels[]={"Izquierda","Derecha"};
+    for(int i=0;i<2;i++){GtkWidget*b=s->side_options[i]=gtk_check_button_new_with_label(side_labels[i]);if(i)gtk_check_button_set_group(GTK_CHECK_BUTTON(b),GTK_CHECK_BUTTON(s->side_options[0]));gtk_box_append(GTK_BOX(side_row),b);gtk_check_button_set_active(GTK_CHECK_BUTTON(b),i==s->sidebar_right);g_signal_connect(b,"toggled",G_CALLBACK(shell_side),s);}
+    gtk_box_append(GTK_BOX(box),side_row);
+    gtk_box_append(GTK_BOX(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    GtkWidget*devtools=gtk_button_new_with_label("Herramientas de desarrollo (F12)");gtk_widget_set_tooltip_text(devtools,"Open DevTools");g_signal_connect(devtools,"clicked",G_CALLBACK(settings_devtools),s);gtk_box_append(GTK_BOX(box),devtools);
+    s->updater.settings_probe=settings_probe;s->updater.settings_data=s;
+}
 static void shell_construct(Shell*s){
     s->tabs=g_ptr_array_new();s->local_history=g_ptr_array_new_with_free_func(local_suggestion_free);GError*icon_error=NULL;s->icon_pool=g_thread_pool_new(icon_network_job,NULL,2,FALSE,&icon_error);if(icon_error){g_printerr("Favicon worker unavailable\n");g_clear_error(&icon_error);}
     /* Trusted Aurora chrome asset only; site SVG uses Aurora's own decoder. */
@@ -1198,19 +1264,13 @@ static void shell_construct(Shell*s){
     gtk_widget_set_hexpand(s->stack,TRUE);gtk_widget_set_vexpand(s->stack,TRUE);
     s->sidebar=gtk_revealer_new();gtk_widget_set_halign(s->sidebar,GTK_ALIGN_START);gtk_widget_set_valign(s->sidebar,GTK_ALIGN_FILL);
     gtk_widget_set_margin_start(s->sidebar,8);gtk_widget_set_margin_end(s->sidebar,8);gtk_widget_set_margin_top(s->sidebar,8);gtk_widget_set_margin_bottom(s->sidebar,8);gtk_revealer_set_transition_duration(GTK_REVEALER(s->sidebar),180);gtk_revealer_set_transition_type(GTK_REVEALER(s->sidebar),GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
-    GtkWidget*panel=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);gtk_widget_set_name(panel,"aurora-sidebar");gtk_widget_set_size_request(panel,225,-1);
-    GtkWidget*head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3),*title=gtk_label_new("Aurora · Tabs");gtk_widget_set_hexpand(title,TRUE);gtk_label_set_xalign(GTK_LABEL(title),0);gtk_box_append(GTK_BOX(head),title);
-    GtkWidget*add=gtk_button_new_with_label("+");label_accessible(add,"New tab");gtk_widget_set_tooltip_text(add,"New tab (Ctrl+T)");g_signal_connect(add,"clicked",G_CALLBACK(shell_add_clicked),s);gtk_box_append(GTK_BOX(head),add);
-    s->side_button=gtk_button_new_with_label("Right");label_accessible(s->side_button,"Move tab sidebar");g_signal_connect(s->side_button,"clicked",G_CALLBACK(shell_side),s);gtk_box_append(GTK_BOX(head),s->side_button);
-    GtkWidget*hide=gtk_button_new_with_label("‹");label_accessible(hide,"Hide tabs");g_signal_connect(hide,"clicked",G_CALLBACK(hide_sidebar),s);gtk_box_append(GTK_BOX(head),hide);gtk_box_append(GTK_BOX(panel),head);
-    GtkWidget*theme_label=gtk_label_new("Tema de páginas"),*theme_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);gtk_label_set_xalign(GTK_LABEL(theme_label),0);gtk_box_append(GTK_BOX(panel),theme_label);
-    const char*theme_labels[]={"Auto","Claro","Oscuro"};
-    for(int i=0;i<3;i++){GtkWidget*b=s->theme_options[i]=gtk_check_button_new_with_label(theme_labels[i]);if(i)gtk_check_button_set_group(GTK_CHECK_BUTTON(b),GTK_CHECK_BUTTON(s->theme_options[0]));gtk_box_append(GTK_BOX(theme_row),b);gtk_check_button_set_active(GTK_CHECK_BUTTON(b),i==s->theme_mode);g_signal_connect(b,"toggled",G_CALLBACK(theme_changed),s);}
-    gtk_box_append(GTK_BOX(panel),theme_row);s->theme_status=gtk_label_new("");gtk_label_set_xalign(GTK_LABEL(s->theme_status),0);gtk_box_append(GTK_BOX(panel),s->theme_status);theme_apply(s);
-    GtkWidget*devtools=gtk_button_new_with_label("DevTools (F12)");g_signal_connect(devtools,"clicked",G_CALLBACK(devtools_open_clicked),s);gtk_box_append(GTK_BOX(panel),devtools);
+    GtkWidget*panel=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);gtk_widget_set_name(panel,"aurora-sidebar");gtk_widget_set_size_request(panel,225,-1);
+    GtkWidget*head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,5);
+    s->tab_add=gtk_button_new_with_label("+  Nueva pestaña");gtk_widget_set_hexpand(s->tab_add,TRUE);gtk_widget_add_css_class(s->tab_add,"new-tab");label_accessible(s->tab_add,"New tab");gtk_widget_set_tooltip_text(s->tab_add,"New tab (Ctrl+T)");g_signal_connect(s->tab_add,"clicked",G_CALLBACK(shell_add_clicked),s);gtk_box_append(GTK_BOX(head),s->tab_add);
+    s->tab_hide=gtk_button_new_with_label("×");label_accessible(s->tab_hide,"Hide tabs");gtk_widget_set_tooltip_text(s->tab_hide,"Hide tabs (Ctrl+B)");g_signal_connect(s->tab_hide,"clicked",G_CALLBACK(hide_sidebar),s);gtk_box_append(GTK_BOX(head),s->tab_hide);gtk_box_append(GTK_BOX(panel),head);
     GtkWidget*scroll=gtk_scrolled_window_new();gtk_widget_set_vexpand(scroll,TRUE);gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
     s->tab_list=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),s->tab_list);gtk_box_append(GTK_BOX(panel),scroll);
-    gtk_revealer_set_child(GTK_REVEALER(s->sidebar),panel);gtk_overlay_add_overlay(GTK_OVERLAY(s->overlay),s->sidebar);gtk_overlay_set_measure_overlay(GTK_OVERLAY(s->overlay),s->sidebar,FALSE);shell_show_sidebar(s,FALSE);
+    gtk_revealer_set_child(GTK_REVEALER(s->sidebar),panel);gtk_overlay_add_overlay(GTK_OVERLAY(s->overlay),s->sidebar);gtk_overlay_set_measure_overlay(GTK_OVERLAY(s->overlay),s->sidebar,FALSE);sidebar_load(s);sidebar_apply(s);shell_show_sidebar(s,FALSE);
     GtkEventController*m=gtk_event_controller_motion_new();gtk_event_controller_set_propagation_phase(m,GTK_PHASE_CAPTURE);g_signal_connect(m,"motion",G_CALLBACK(shell_edge),s);g_signal_connect(m,"leave",G_CALLBACK(shell_edge_leave),s);gtk_widget_add_controller(s->overlay,m);
     gtk_window_set_child(GTK_WINDOW(s->window),s->overlay);
 }
@@ -1222,7 +1282,7 @@ int main(int argc,char**argv){
     const char*initial=AURORA_HOME,*evidence=NULL,*update_feed=AURORA_LINUX_UPDATE_ORIGIN AURORA_LINUX_UPDATE_PATH,*update_origin=AURORA_LINUX_UPDATE_ORIGIN,*test_ca=NULL;
     gboolean smoke=FALSE,explicit_url=FALSE,no_update=FALSE;
 #ifdef AURORA_UPDATE_TESTING
-    char*owned_origin=NULL;gboolean test_feed=FALSE,test_chrome=FALSE,test_icon=FALSE;
+    char*owned_origin=NULL;gboolean test_feed=FALSE,test_chrome=FALSE,test_icon=FALSE,test_settings=FALSE;
 #endif
     for(int i=2;i<argc;i++){
         if(!strcmp(argv[i],"--smoke"))smoke=TRUE;
@@ -1230,6 +1290,7 @@ int main(int argc,char**argv){
 #ifdef AURORA_UPDATE_TESTING
         else if(!strcmp(argv[i],"--smoke-chrome")){smoke=TRUE;test_chrome=TRUE;}
         else if(!strcmp(argv[i],"--smoke-chrome-icon")){smoke=TRUE;test_chrome=TRUE;test_icon=TRUE;}
+        else if(!strcmp(argv[i],"--smoke-settings")){smoke=TRUE;test_chrome=TRUE;test_settings=TRUE;}
         else if(!strcmp(argv[i],"--update-test-feed")&&i+1<argc&&!test_feed){update_feed=argv[++i];test_feed=TRUE;owned_origin=update_test_origin(update_feed);if(!owned_origin){fprintf(stderr,"Invalid loopback TLS update test feed\n");return 2;}update_origin=owned_origin;}
         else if(!strcmp(argv[i],"--update-test-ca")&&i+1<argc&&!test_ca)test_ca=argv[++i];
 #endif
@@ -1249,9 +1310,9 @@ int main(int argc,char**argv){
     style_chrome();s.window=gtk_window_new();gtk_window_set_icon_name(GTK_WINDOW(s.window),DESKTOP_ICON_NAME);gtk_widget_add_css_class(s.window,"aurora-window");gtk_window_set_title(GTK_WINDOW(s.window),"Aurora — Loading");gtk_window_set_decorated(GTK_WINDOW(s.window),FALSE);
     theme_init(&s);shell_construct(&s);shell_new_tab(&s,initial);App*a=app_ref(s.active);a->smoke=smoke;a->started_us=started_us;
 #ifdef AURORA_UPDATE_TESTING
-    a->smoke_chrome=test_chrome;a->smoke_expect_icon=test_icon;
+    a->smoke_chrome=test_chrome;a->smoke_expect_icon=test_icon;a->smoke_settings=test_settings;
 #endif
-    update_init(&s.updater,a->bar_box,!smoke&&!no_update,s.evidence!=NULL,update_origin,update_feed,test_ca,argv[1],initial,s.evidence);
+    update_init(&s.updater,a->bar_box,!smoke&&!no_update,s.evidence!=NULL,update_origin,update_feed,test_ca,argv[1],initial,s.evidence);shell_setup_preferences(&s);
     gtk_box_reorder_child_after(GTK_BOX(a->bar_box),s.updater.button,gtk_widget_get_parent(a->icons[ICON_SEARCH]));s.updater.reveal=shell_update_reveal;s.updater.reveal_data=&s;g_signal_connect(s.updater.popover,"map",G_CALLBACK(updater_suggestions_hide),&s);
 #ifdef AURORA_UPDATE_TESTING
     g_free(owned_origin);
