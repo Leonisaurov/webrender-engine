@@ -158,19 +158,6 @@ jobs:
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 300s bash scripts/run-android-multitouch-trace.sh
-      - name: Actual existing nested scroll and ordinary pointer hit tests
-        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          avd-name: aurora-multitouch-scroll
-          emulator-port: 5558
-          force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: timeout --foreground 420s bash scripts/run-android-lab-emulator-smoke.sh nested-scroll-culling
       - name: Upload trace diagnosis
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

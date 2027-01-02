@@ -74,7 +74,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("Aurora rendered "+stressUrl,waitForStatus(status,"Aurora rendered "+stressUrl,120));
             if(!waitForSurfaceText(surface,"POINTER_SCRIPT_READY",20)||!waitForSurfaceText(surface,"TOUCH_SCRIPT_READY",20))throw new AssertionError("Single-contact listeners missing");
             dispatchPointerCaptureSequence(surface);
-            if(!waitForSurfaceText(surface,"AURORA_POINTER_CAPTURE_OK",20))throw new AssertionError("Pointer capture regression: "+surfaceTextSummary(surface));
+            if(!waitForSurfaceText(surface,"AURORA_POINTER_CAPTURE_OK",20)){
+                final String[] state={""};runOnMainSync(()->state[0]=status.getText().toString());
+                throw new AssertionError("Pointer capture regression: status="+state[0]+" viewport="+surface.getWidth()+"x"+surface.getHeight()+" density="+surface.getResources().getDisplayMetrics().density+" "+surfaceTextSummary(surface));
+            }
             result.putString("capture","AURORA_POINTER_CAPTURE_OK");
             long framesBefore=scrollFrameCount(browser);
             dispatchScrollBurst(surface,400);
@@ -2116,9 +2119,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
     private void dispatchPointerCaptureSequence(View surface) {
         long downTime = SystemClock.uptimeMillis();
-        float startX = 50f;
-        float endX = Math.max(startX + 120f, surface.getWidth() - 24f);
-        float y = 80f;
+        // The owned capture-target is in CSS pixels; MotionEvent coordinates
+        // are native pixels. Use its center and preserve a real move beyond
+        // the target edge regardless of the emulator's actual density.
+        float density = surface.getResources().getDisplayMetrics().density;
+        float startX = 70f * density;
+        float endX = Math.min(surface.getWidth() - 1f, Math.max(190f * density, surface.getWidth() - 24f * density));
+        float y = 90f * density;
+        if (!(density > 0 && endX / density > 100f && y < surface.getHeight()))
+            throw new AssertionError("Capture fixture viewport cannot contain requested physical sequence");
+        phase("pointer-capture-native-coordinates density="+density+" startCSS="+(startX/density)+","+(y/density)+" endCSS="+(endX/density)+" startPhysical="+startX+","+y+" endPhysical="+endX+","+y+" surface="+surface.getWidth()+"x"+surface.getHeight());
         runOnMainSync(() -> {
             dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, startX, y);
             dispatchTouch(surface, downTime, downTime + 1, MotionEvent.ACTION_MOVE, endX, y);
