@@ -407,6 +407,37 @@ export class PaintEngine {
    * el scroll se aplica como traslación (fixed lo ignora).
    */
   paint(root: Box, opts: PaintOptions) {
+    // Native root lists are whole-frame replacements; browser page and guest
+    // Canvas state must never be reset for ordinary repaint/damage.
+    const boundary = (this.ctx as any).__auroraPaintFrameBoundary as
+      ((phase: 'begin' | 'end' | 'abort') => void) | undefined;
+    if (!boundary) return this.paintInternal(root, opts);
+    boundary('begin');
+    try {
+      this.paintInternal(root, { ...opts, damageRects: undefined });
+      boundary('end');
+    } catch (error) {
+      // No incomplete list, clips, save stack, or scratch snapshots may cross
+      // a failed transaction. Preserve the actual error and existing caps.
+      boundary('abort');
+      this.isolationDepth = 0;
+      this.paintingTopLayerDialog = false;
+      this.isolationCanvasPool = [];
+      this.clipPathCanvasPool = [];
+      this.backdropSource = this.shadowScratch = this.alphaWarpScratch = this.damageScratch = null;
+      this.blurLayerCache.clear();
+      this.shadowCache.clear();
+      this.svgRasterCache.clear();
+      this.backgroundCache.clear();
+      this.generatedImageCache.clear();
+      this.maskCache.clear();
+      this.backdropLayerCache = new WeakMap();
+      this.paintedRunsWithStyle = [];
+      throw error;
+    }
+  }
+
+  private paintInternal(root: Box, opts: PaintOptions) {
     const damage = opts.damageRects;
     this.stats.partial = !!damage?.length;
     this.stats.damagePixels = (damage?.length ? damage.reduce((sum, r) => sum + r.w * r.h, 0)

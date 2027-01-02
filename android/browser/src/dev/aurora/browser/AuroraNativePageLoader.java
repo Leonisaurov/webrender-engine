@@ -244,6 +244,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
         executeTask(callback, () -> {
             if (closed.get() || generation != pageGeneration.get()) return;
             try {
+                if (runtimeNeedsReplacement && runtime != null) {
+                    NativeQuickJsRuntime previous = runtime;
+                    runtime = null;
+                    previous.close();
+                }
+                runtimeNeedsReplacement = false;
                 ensureRuntimeLoaded();
                 applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
@@ -767,8 +773,16 @@ final class AuroraNativePageLoader implements AutoCloseable {
         return key.length() <= 64 ? key : key.substring(0, 64);
     }
 
+    // Runtime-thread confined: a fatal allocation rejection may leave the
+    // engine unable to allocate even during close. Recreate only on explicit
+    // page navigation, not repeatedly from animation/resize callbacks.
+    private boolean runtimeNeedsReplacement;
+
     private String withMemoryDiagnostic(String source, Throwable error) {
         String detail = error.getMessage() == null ? "<no message>" : error.getMessage();
+        String lower = detail.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("out of memory") || lower.contains("null rejection")
+                || lower.contains("heap exhaustion")) runtimeNeedsReplacement = true;
         String message = source + ": " + error.getClass().getSimpleName() + ": " + detail;
         if (runtime != null) {
             try {

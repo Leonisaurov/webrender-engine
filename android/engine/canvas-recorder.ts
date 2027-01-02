@@ -487,6 +487,24 @@ export class CanvasRecorder {
   }
 
 
+  /** The renderer's root owns a complete display list, unlike a page canvas.
+   * A failed or repeated frame must never inherit the prior save stack/clip.
+   * Only entry.ts opts its private root recorder into this transaction. */
+  enableRootFrameTransactions(): void {
+    Object.defineProperty(this.context, '__auroraPaintFrameBoundary', {
+      configurable: false, enumerable: false, writable: false,
+      value: (phase: 'begin' | 'end' | 'abort') => {
+        if (phase === 'end') {
+          if (this.stack.length !== 0) {
+            throw new Error('Android paint frame has unbalanced Canvas save/restore: ' + this.stack.length);
+          }
+        } else {
+          this.resetCanvasState();
+        }
+      },
+    });
+  }
+
   resetCommands(): void {
     this.discardCommands();
   }

@@ -966,6 +966,7 @@ host.AuroraAndroid = Object.freeze({
     collectStyleGc();
     moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
+    recorder.enableRootFrameTransactions();
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
     invalidateActiveTextBackend = () => textBackend.invalidateCache();
     const engine = new RenderEngine({
