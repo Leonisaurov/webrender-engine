@@ -142,13 +142,14 @@ try {
     ['production heap limit rejects an oversized guest ArrayBuffer and reports its source', observed.failureContainment.heapErrorReported && observed.failureContainment.heapSource === 'js1c-heap.js'],
     ['guest execution recovers after bounded heap exhaustion', observed.failureContainment.afterHeap === 42],
     ['guest exceptions preserve source attribution', observed.failureContainment.attributedSource === 'js1c-source-attribution.js' && observed.failureContainment.attributedException?.includes('js1c source diagnostic')],
-    ['pending registrations are released on failed-runtime teardown', observed.failureContainment.liveBeforeDestroy.guestRecords === 1 && observed.failureContainment.liveBeforeDestroy.engineTimers === 1 && observed.failureContainment.failedRuntimeDisposed && observed.failureContainment.hostSchedulerEmpty],
+    ['pending registrations and stress handles are released on runtime teardown', observed.failureContainment.liveBeforeDestroy.guestRecords === 1 && observed.failureContainment.liveBeforeDestroy.engineTimers === 1 && observed.failureContainment.failedRuntimeDisposed && observed.failureContainment.hostSchedulerEmpty],
+    ['stack-only, heap-only, and recovered stress controls all destroy their runtimes', observed.failureContainment.disposalControls.every(control => control.disposal?.succeeded === true && control.runtimeAlive === false && control.contextAlive === false)],
     ['a healthy independent engine remains functional after peer failures', observed.failureContainment.independentGuest],
     ['cleanup failure diagnostics preserve source and cleared ownership state', observed.disposal.disposalFailureReported && observed.disposal.disposalStateCleared],
   ];
   const failed = checks.filter(([, passed]) => !passed);
   console.log('JS1C_RUNTIME_FAILURES ' + JSON.stringify({ passed: checks.length - failed.length, failed: failed.length, checks, observed,
-    limits: { memoryBytes: 268435456, stackBytes: 1048576, interruptBudgetMs: 2000 } }));
+    limits: { memoryBytes: 268435456, stackBytes: 262144, interruptBudgetMs: 2000 } }));
   assert.equal(failed.length, 0, `${failed.length}/${checks.length} JS-1C runtime failure checks failed`);
 } finally {
   await browser.close();

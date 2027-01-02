@@ -204,7 +204,7 @@ export class ScriptRuntime {
       if (rt.isQualificationBuild()) rt.instrumentFfiBoundary(vm);
       // límites de recursos
       vm.setMemoryLimit?.(256 * 1024 * 1024);
-      vm.setMaxStackSize?.(1024 * 1024);
+      vm.setMaxStackSize?.(256 * 1024); // Stay below the pinned WASM native-stack trap threshold so QuickJS can return and dispose normally.
       vm.setInterruptHandler(() => {
         return performance.now() - rt.taskStartTime > rt.taskBudgetMs;
       });
