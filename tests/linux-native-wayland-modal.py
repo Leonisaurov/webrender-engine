@@ -11,7 +11,7 @@ class H(BaseHTTPRequestHandler):
   hits.append(self.path);self.send_response(200);self.send_header('Content-Type','text/html');self.end_headers();self.wfile.write(html)
  def log_message(self,*a):pass
 srv=ThreadingHTTPServer(('127.0.0.1',0),H);threading.Thread(target=srv.serve_forever,daemon=True).start()
-runtime=out/'runtime';runtime.mkdir(mode=0o700,exist_ok=True);env=dict(os.environ,XDG_RUNTIME_DIR=str(runtime),WAYLAND_DISPLAY='aurora-nested',GSK_RENDERER='cairo')
+runtime_tmp=tempfile.TemporaryDirectory(prefix='aurora-wl-');runtime=Path(runtime_tmp.name);env=dict(os.environ,XDG_RUNTIME_DIR=str(runtime),WAYLAND_DISPLAY='aurora-nested',GSK_RENDERER='cairo')
 def xd(*args):return subprocess.check_output(['xdotool',*map(str,args)],text=True,timeout=5).strip()
 def txt():return log.read_text(errors='replace') if log.exists() else ''
 def wait(fn,label,seconds=20):
@@ -27,7 +27,7 @@ weston=subprocess.Popen(['weston','--backend=x11-backend.so','--shell=kiosk-shel
 app=None
 try:
  wait(lambda:(runtime/'aurora-nested').is_socket() if hasattr(Path,'is_socket') else (runtime/'aurora-nested').exists(),'nested compositor socket')
- wid=wait(lambda:xd('search','--onlyvisible','--class','weston').splitlines()[-1],'nested Weston X11 window')
+ m=wait(lambda:re.search(r'x11 output 640x400, window id (\d+)',wlog.read_text(errors='replace')),'nested Weston X11 window');wid=m.group(1)
  # Physical pointer events go to the compositor, never to the Wayland client via X11.
  geom=xd('getwindowgeometry','--shell',wid);assert 'WIDTH=640' in geom and 'HEIGHT=400' in geom,geom
  app=subprocess.Popen([str(base),str(bundle),f'http://127.0.0.1:{srv.server_port}/',str(out),'--no-update-check'],env=dict(env,GDK_BACKEND='wayland'),stdout=log.open('w'),stderr=subprocess.STDOUT)
@@ -45,4 +45,4 @@ try:
  (out/'report.json').write_text(json.dumps(report));print('WAYLAND_MODAL_PHYSICAL_OK',json.dumps(report))
 finally:
  if app and app.poll() is None:app.terminate();app.wait(timeout=5)
- weston.terminate();weston.wait(timeout=5);srv.shutdown()
+ weston.terminate();weston.wait(timeout=5);srv.shutdown();runtime_tmp.cleanup()
