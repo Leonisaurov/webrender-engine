@@ -1,5 +1,6 @@
 #include "render_host.h"
 #include <stdint.h>
+#include <stdio.h>
 #include "http_host.h"
 #include "updater.h"
 #ifdef AURORA_EMBEDDED_BUNDLE
@@ -65,7 +66,8 @@ static void append_trusted_stack(JSContext*ctx,JSValueConst e,GString*out,const 
     if(!JS_IsException(v)){const char*stack=JS_ToCString(ctx,v);if(stack){const char*p=stack;for(int i=0;i<8&&(p=strstr(p,"aurora-engine.js:"));i++){p+=strlen("aurora-engine.js:");gsize len=strspn(p,"0123456789:");if(len&&len<=24)g_string_append_printf(out,"\n  %s aurora-engine.js:%.*s",label,(int)len,p);p+=len;}JS_FreeCString(ctx,stack);}}else{JSValue ex=JS_GetException(ctx);JS_FreeValue(ctx,ex);}JS_FreeValue(ctx,v);
 }
 static char* safe_engine_error(JSContext*ctx,JSValueConst e){
-    const char*s=JS_ToCString(ctx,e);const char*name="Engine error",*reason="Unclassified engine failure",*phase=NULL,*inner=NULL;
+    const char*s=JS_ToCString(ctx,e);const char*name="Engine error",*reason="Unclassified engine failure",*phase=NULL,*inner=NULL,*status=NULL;
+    unsigned visited=0,computed=0;gboolean style_counts=FALSE;
     const char*types[]={"InternalError","TypeError","RangeError","ReferenceError","SyntaxError","Error"};
     if(s){for(gsize i=0;i<G_N_ELEMENTS(types);i++)if(g_str_has_prefix(s,types[i])&&(s[strlen(types[i])]==':'||!s[strlen(types[i])])){name=types[i];break;}
         if(strstr(s,"stack overflow"))reason="Stack overflow";
@@ -89,13 +91,18 @@ static char* safe_engine_error(JSContext*ctx,JSValueConst e){
             const char*p=s+strlen(prefix);const char*phases[]={"page reset","document request and parse","document image loading","initial layout","initial style computation","initial paint","document network request","display-list serialization"};
             for(gsize i=0;i<G_N_ELEMENTS(phases);i++){gsize n=strlen(phases[i]);if(g_str_has_prefix(p,phases[i])&&(p[n]==';'||p[n]==':')){phase=phases[i];break;}}
             for(gsize i=0;i<G_N_ELEMENTS(types);i++){char*token=g_strdup_printf(": %s:",types[i]);if(strstr(p,token))inner=types[i];g_free(token);if(inner)break;}
+            const char*states[]={"parseando","cargando fuentes","calculando estilos","calculando layout","pintando","ejecutando scripts","listo"};
+            const char*status_start=strstr(p,"; Aurora status=");if(status_start){status_start+=strlen("; Aurora status=");for(gsize i=0;i<G_N_ELEMENTS(states);i++){gsize n=strlen(states[i]);if(g_str_has_prefix(status_start,states[i])&&(status_start[n]==';'||status_start[n]==':')){status=states[i];break;}}}
+            const char*counters=strstr(p,"; style elements visited/computed=");if(counters){counters+=strlen("; style elements visited/computed=");if(sscanf(counters,"%u/%u",&visited,&computed)==2&&visited<=1000000&&computed<=visited)style_counts=TRUE;}
         }
         JS_FreeCString(ctx,s);}
     GString*out=g_string_new(name);g_string_append_printf(out,": %s",reason);
     if(phase)g_string_append_printf(out,"\n  load-phase: %s",phase);
     if(inner)g_string_append_printf(out,"\n  inner-type: %s",inner);
+    if(status)g_string_append_printf(out,"\n  load-status: %s",status);
+    if(style_counts)g_string_append_printf(out,"\n  style-counts: %u/%u",visited,computed);
     append_trusted_stack(ctx,e,out,"outer");
-    if(JS_IsObject(e)){JSValue cause=JS_GetPropertyStr(ctx,e,"cause");if(JS_IsException(cause)){JSValue ex=JS_GetException(ctx);JS_FreeValue(ctx,ex);}else append_trusted_stack(ctx,cause,out,"cause");JS_FreeValue(ctx,cause);}
+    if(JS_IsObject(e)){JSValue cause=JS_GetPropertyStr(ctx,e,"cause");if(JS_IsException(cause)){JSValue ex=JS_GetException(ctx);JS_FreeValue(ctx,ex);}else {if(phase){const char*kind=JS_IsNull(cause)?"null":JS_IsUndefined(cause)?"undefined":JS_IsString(cause)?"string":JS_IsObject(cause)?"object":JS_IsNumber(cause)?"number":JS_IsBool(cause)?"boolean":"other";g_string_append_printf(out,"\n  cause-kind: %s",kind);}append_trusted_stack(ctx,cause,out,"cause");}JS_FreeValue(ctx,cause);}
     return g_string_free(out,FALSE);
 }
 static char *js_error(JSContext*ctx){JSValue e=JS_GetException(ctx);char*r=safe_engine_error(ctx,e);JS_FreeValue(ctx,e);return r;}
@@ -272,7 +279,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     *stage="Engine color scheme";char*scheme=linux_action(p,"color-scheme",p->color_dark?"dark":"light",error);
     if(!scheme||strcmp(scheme,"{\"ok\":true,\"paint\":false}")){g_free(scheme);if(!*error)*error=g_strdup("Native color-scheme initialization failed");net_free(r);goto fail;}g_free(scheme);
     JSValue args[]={JS_NewStringLen(c,html,html_len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
-    *stage="Engine document layout and paint";net_free(r);g_clear_pointer(&html,g_free);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v))goto fail;
+    *stage="Engine document layout and paint";net_free(r);g_clear_pointer(&html,g_free);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v)){if(a->evidence){JSMemoryUsage usage;JS_ComputeMemoryUsage(h->rt,&usage);g_print("ENGINE_FAILURE_LIMITS memory_used=%"G_GINT64_FORMAT" malloc=%"G_GINT64_FORMAT" malloc_limit=%"G_GINT64_FORMAT" deadline_remaining_us=%"G_GINT64_FORMAT"\n",(gint64)usage.memory_used_size,(gint64)usage.malloc_size,(gint64)usage.malloc_limit,h->deadline-g_get_monotonic_time());fflush(stdout);}goto fail;}
     *stage="Display list generation";*display=js_string(c,v);JS_FreeValue(c,v);if(!*display){*error=g_strdup("Invalid display list");goto fail;}
     JSValue d=invoke(p,"getModuleDiagnostics",0,NULL);
     JSValue e=JS_GetPropertyStr(c,d,"scriptEvaluations"),m=JS_GetPropertyStr(c,d,"moduleEvaluations");int32_t ev=-1,me=-1;JS_ToInt32(c,&ev,e);JS_ToInt32(c,&me,m);JS_FreeValue(c,e);JS_FreeValue(c,m);JS_FreeValue(c,d);
