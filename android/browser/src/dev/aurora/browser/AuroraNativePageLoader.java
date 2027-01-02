@@ -245,6 +245,20 @@ final class AuroraNativePageLoader implements AutoCloseable {
             if (closed.get() || generation != pageGeneration.get()) return;
             try {
                 if (runtimeNeedsReplacement && runtime != null) {
+                    // A poisoned runtime cannot reliably cancel JS callbacks.
+                    // Main-queue ordering clears old IDs before the new owner
+                    // can enqueue callbacks that reuse those same IDs.
+                    runOnMainThread(() -> {
+                        Choreographer choreographer = Choreographer.getInstance();
+                        for (Choreographer.FrameCallback pending : pendingFrameCallbacks.values())
+                            choreographer.removeFrameCallback(pending);
+                        pendingFrameCallbacks.clear();
+                        for (ScheduledTimer timer : pendingTimers.values()) {
+                            timer.cancelled = true;
+                            if (timer.runnable != null) mainHandler.removeCallbacks(timer.runnable);
+                        }
+                        pendingTimers.clear();
+                    });
                     NativeQuickJsRuntime previous = runtime;
                     runtime = null;
                     previous.close();
@@ -782,7 +796,10 @@ final class AuroraNativePageLoader implements AutoCloseable {
         String detail = error.getMessage() == null ? "<no message>" : error.getMessage();
         String lower = detail.toLowerCase(java.util.Locale.ROOT);
         if (lower.contains("out of memory") || lower.contains("null rejection")
-                || lower.contains("heap exhaustion")) runtimeNeedsReplacement = true;
+                || lower.contains("heap exhaustion")) {
+            runtimeNeedsReplacement = true;
+            pageLoaded = false;
+        }
         String message = source + ": " + error.getClass().getSimpleName() + ": " + detail;
         if (runtime != null) {
             try {
@@ -1035,7 +1052,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     private void dispatchScheduledTimer(ScheduledTimer timer) {
-        if (closed.get() || timer.cancelled || timer.generation != pageGeneration.get() || runtime == null) return;
+        if (closed.get() || timer.cancelled || timer.generation != pageGeneration.get() || runtime == null || runtimeNeedsReplacement) return;
         try {
             String result = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timer.id + ")",
                     "android-page-timer.js", EVALUATION_BUDGET_MS);
@@ -1048,7 +1065,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         } catch (Exception | LinkageError error) {
             if (currentPageCallback != null) currentPageCallback.onError(withMemoryDiagnostic("android-page-timer.js", error));
         } finally {
-            if (timer.repeat && !timer.cancelled && !closed.get()) {
+            if (timer.repeat && !timer.cancelled && !closed.get() && !runtimeNeedsReplacement) {
                 mainHandler.post(() -> postTimerOnMain(timer));
             }
         }
