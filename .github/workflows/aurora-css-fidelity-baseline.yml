@@ -164,7 +164,7 @@ jobs:
           echo 'CASE=tests/css-cascade-wide-layers-fidelity.mjs pre-fix measurement' | tee -a css-fidelity/case-results.log
           node tests/css-cascade-wide-layers-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'CSS_CASCADE_1S_MEASUREMENT=' css-fidelity/case-results.log
-          grep -F 'MEASURED CSS cascade and conditional layers: 40 paired cases in 20 two-case guest batches' css-fidelity/case-results.log
+          grep -F 'MEASURED CSS cascade and conditional layers: 40 paired cases in 20 two-case guest batches plus a paired viewport-change control' css-fidelity/case-results.log
           echo 'OUTCOME=MEASURED CASE=tests/css-cascade-wide-layers-fidelity.mjs' | tee -a css-fidelity/case-results.log
       - name: Measure text alignment and repeating gradient production paths
         shell: bash

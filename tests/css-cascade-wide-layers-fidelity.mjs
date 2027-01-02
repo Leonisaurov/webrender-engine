@@ -8,7 +8,7 @@ function measureCascade(selected) {
   const cases = {
     normalLayerOrder: { css: '@layer early,late;@layer early{#target{color:red}}@layer late{#target{color:blue}}', html: '<div id="target"></div>', read: ['color'] },
     importantLayerOrder: { css: '@layer early,late;@layer early{#target{color:red!important}}@layer late{#target{color:blue!important}}', html: '<div id="target"></div>', read: ['color'] },
-    unlayeredNormal: { css: '@layer named{#target{color:red}}#target{color:blue}', html: '<div id="target"></div>', read: ['color'] },
+    unlayeredNormal: { css: '@layer named{#target{color:red}#other{color:red}}#other{color:blue}', html: '<div id="target" style="color:green"></div><div id="other"></div>', read: ['color'], also: ['#other'] },
     unlayeredImportant: { css: '@layer named{#target{color:red!important}}#target{color:blue!important}', html: '<div id="target"></div>', read: ['color'] },
     inlineNormal: { css: '@layer named{#target{color:red}}#target{color:blue}', html: '<div id="target" style="color:green"></div>', read: ['color'] },
     inlineVsImportant: { css: '#target{color:red!important}', html: '<div id="target" style="color:green"></div>', read: ['color'] },
@@ -45,8 +45,9 @@ function measureCascade(selected) {
     mediaUnknownFeature: { css: '@media (unknown-feature:value){#target{color:red}}@media not (unknown-feature:value){#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
     mediaInvalidNot: { css: '@media not (min-width:){#target{color:red}}', html: '<div id="target"></div>', read: ['color'] },
     mediaBoolean: { css: '@media (min-width:600px) and (max-width:700px){#target{color:red}}@media (min-width:800px) or (orientation:portrait){#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
-    conditionalLayerRegistration: { css: '@media (min-width:800px){@layer conditional{#target{color:red}}}@layer stable{#target{color:blue}}', html: '<div id="target"></div>', read: ['color'] },
-    supportsLayerRegistration: { css: '@supports (display:not-a-real-value){@layer conditional{#target{color:red}}}@layer stable{#target{color:blue}}', html: '<div id="target"></div>', read: ['color'] },
+    conditionalLayerRegistration: { css: '@media (min-width:800px){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
+    supportsLayerRegistration: { css: '@supports (display:not-a-real-value){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
+    supportsActiveLayerRegistration: { css: '@supports (display:grid){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
   };
   const result = {};
   for (const id of selected) {
@@ -60,11 +61,11 @@ function measureCascade(selected) {
     else {
       nativeSheet = document.createElement('style'); nativeSheet.textContent = item.css; document.head.appendChild(nativeSheet);
     }
-    const read = () => {
-      const style = getComputedStyle(element);
+    const read = (node = element) => {
+      const style = getComputedStyle(node);
       return Object.fromEntries(item.read.map(name => [name, style.getPropertyValue(name)]));
     };
-    result[id] = { computed: read(), layers: aurora ? [...(sheet.layerOrder ?? [])] : undefined,
+    result[id] = { computed: read(), also: item.also?.map(selector => ({ selector, computed: read(document.querySelector(selector)) })), layers: aurora ? [...(sheet.layerOrder ?? [])] : undefined,
       rules: aurora ? sheet.rules.map(rule => ('selectorText' in rule ? `${rule.selectorText}@${rule.layerName ?? 'unlayered'}` : rule.type)) : undefined,
       declarations: item.css };
     if (aurora) document.styleSheets.pop(); else nativeSheet.remove();
@@ -78,8 +79,8 @@ const ids = [
   'reopenLayerOrder','anonymousIsolation','nestedSiblingsNormal','nestedSiblingsImportant','parentChildNormal','parentChildImportant',
   'sameLayerSpecificity','sameLayerSourceOrder','initialColor','initialMargin','inheritColor','inheritMargin','unsetColor','unsetMargin',
   'revertToUa','revertToHint','inlineRevert','normalRevertLayer','importantRevertLayer','unlayeredRevertLayer','inlineRevertLayer',
-  'allInitialExclusions','allUnsetExclusions','customPropertyRollback','supportsTrueFalse','supportsBoolean','supportsInvalidBoolean',
-  'supportsSelector','mediaViewport','mediaUnknownType','mediaUnknownFeature','mediaInvalidNot','mediaBoolean','conditionalLayerRegistration','supportsLayerRegistration',
+  'allInitialExclusions','customPropertyRollback','supportsTrueFalse','supportsBoolean','supportsInvalidBoolean',
+  'supportsSelector','mediaViewport','mediaUnknownType','mediaUnknownFeature','mediaInvalidNot','mediaBoolean','conditionalLayerRegistration','supportsLayerRegistration','supportsActiveLayerRegistration',
 ];
 const groups = Array.from({ length: Math.ceil(ids.length / 2) }, (_, index) => ids.slice(index * 2, index * 2 + 2));
 const source = measureCascade.toString();
@@ -105,7 +106,16 @@ try {
     for (const group of groups) Object.assign(merged, (0, eval)(`(${source})(${JSON.stringify(group)})`));
     return merged;
   }, { groups, source });
+  await auroraPage.evaluate(() => window.__ENGINE__.setViewport(800, 480));
+  await chromiumPage.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 480, deviceScaleFactor: 1, mobile: false });
+  const afterChangeGroup = ['mediaViewport'];
+  const auroraAfterChange = await auroraPage.evaluate(({ source, selected }) => {
+    const encoded = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((${source})(${JSON.stringify(selected)}))`);
+    if (typeof encoded !== 'string') throw new Error('Aurora guest returned no JSON after viewport change');
+    return JSON.parse(encoded);
+  }, { source, selected: afterChangeGroup });
+  const chromiumAfterChange = await chromiumPage.evaluate(({ source, selected }) => (0, eval)(`(${source})(${JSON.stringify(selected)})`), { source, selected: afterChangeGroup });
   if (Object.keys(aurora).length !== ids.length || Object.keys(chromium).length !== ids.length) throw new Error('Incomplete CSS cascade/layer paired measurement');
-  console.log('CSS_CASCADE_1S_MEASUREMENT=' + JSON.stringify({ aurora, chromium }));
-  console.log(`MEASURED CSS cascade and conditional layers: ${ids.length} paired cases in ${groups.length} two-case guest batches`);
+  console.log('CSS_CASCADE_1S_MEASUREMENT=' + JSON.stringify({ aurora, chromium, auroraAfterChange, chromiumAfterChange }));
+  console.log(`MEASURED CSS cascade and conditional layers: ${ids.length} paired cases in ${groups.length} two-case guest batches plus a paired viewport-change control`);
 } finally { await browser.close(); }
