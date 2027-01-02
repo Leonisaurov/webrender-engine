@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification, diagnostic/linux-zen-polish]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification, diagnostic/linux-zen-polish, preview/linux-v17-zen-only-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')) && 'auto' || 'source') }}
+      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v17-zen-only-qualification'))) && 'auto' || 'source') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,7 +58,7 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
-          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')) && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v17-zen-only-qualification'))) && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -76,7 +76,7 @@ jobs:
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
       - name: Qualify real native GDK cursor hover states
-        if: (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')
+        if: (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v17-zen-only-qualification'))
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -102,23 +102,27 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tab-metadata.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tab-metadata-tests" | tee "$out/tab-metadata-results.log"
           test -s "$out/tab-metadata-tests/tab-metadata-results.json"
-      - name: Qualify actual managed download install restart rollback from exact L15
+      - name: Qualify actual managed download install restart rollback from exact previous release
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
           old=68520820abfbd13fc087c76e3254273ccc270bd3
+          oldcode=15
+          if [ "$GITHUB_REF_NAME" = preview/linux-v17-zen-only-qualification ]; then old=0ed9e2a033feb1314a746ff7feaf729071f4d96b; oldcode=16; fi
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
-          oldtree="$RUNNER_TEMP/aurora-l15-source"
+          oldtree="$RUNNER_TEMP/aurora-l16-source"
           git worktree add --detach "$oldtree" "$old"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
-          AURORA_LINUX_OUT="$out/l15-reference" AURORA_LINUX_EMBED_BUNDLE=1 AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
-          "$out/l15-reference/aurora-browser-update-test" --version | grep "versionCode=15.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l15-reference/aurora-browser-update-test" "$out/l15-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
+          AURORA_LINUX_OUT="$out/l16-reference" AURORA_LINUX_EMBED_BUNDLE=1 AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/l16-reference/aurora-browser-update-test" --version | grep "versionCode=$oldcode.*source=$old"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l16-reference/aurora-browser-update-test" "$out/l16-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
           test -s "$out/managed-tests/managed-results.json"
-      - name: Qualify direct managed L8 to L16 upgrade and rollback (skip L9–L15)
+      - name: Qualify direct managed L8 to candidate upgrade and rollback
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
+          direct=--l8-direct-to-l16
+          if [ "$GITHUB_REF_NAME" = preview/linux-v17-zen-only-qualification ]; then direct=--l8-direct-to-l17; fi
           old=e2bbc636915ae1607c594157855c43df7b7f3286
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
           oldtree="$RUNNER_TEMP/aurora-l8-direct-source"
@@ -126,7 +130,7 @@ jobs:
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
           AURORA_LINUX_OUT="$out/l8-direct-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
           "$out/l8-direct-reference/aurora-browser-update-test" --version | grep "versionCode=8.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l16 | tee "$out/managed-direct-results.log"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" "$direct" | tee "$out/managed-direct-results.log"
           test -s "$out/managed-direct-tests/managed-results.json"
       - name: Verify live Pages favicon and qualify authentic L7 to L8 desktop migration
         run: |
@@ -245,7 +249,7 @@ jobs:
           GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$address" "$out/wayland-compact" --smoke-chrome | tee "$out/wayland-compact-results.log"
           grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-compact-results.log"
           grep -q 'CHROME_VIEWPORT id=1 size=640x400' "$out/wayland-compact-results.log"
-          if [ "$GITHUB_REF_NAME" = diagnostic/linux-zen-polish ]; then
+          if [ "$GITHUB_REF_NAME" = diagnostic/linux-zen-polish ] || [ "$GITHUB_REF_NAME" = preview/linux-v17-zen-only-qualification ]; then
             mkdir -p "$out/wayland-settings"
             GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$address" "$out/wayland-settings" --smoke-settings | tee "$out/wayland-settings-results.log"
             grep -q "GTK_SETTINGS_CAPTURE backend=GdkWaylandDisplay" "$out/wayland-settings-results.log"
@@ -253,6 +257,7 @@ jobs:
             grep -q "TAB_SIDE_BOUNDS right" "$out/wayland-settings-results.log"
             test -s "$out/wayland-settings/gtk-settings.png"
             grep -q "SETTINGS_COMPOSITION mode=rounded composited=1 rgba=1" "$out/wayland-settings-results.log"
+            grep -q "WAYLAND_SETTINGS_CAPTURE passive-no-input-seat modal-user-input=unverified" "$out/wayland-settings-results.log"
             /usr/bin/python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGBA"); assert im.getpixel((0,0))[3]<32 and im.getpixel((im.width//2,im.height//2))[3]>240, (im.getpixel((0,0)),im.size)' "$out/wayland-settings/gtk-settings.png"
           fi
           /usr/bin/python3 - "$out" <<'PY'
@@ -365,7 +370,7 @@ jobs:
           print('GOOGLE_CHARSET_OBSERVATION',json.dumps(report))
           PY
       - name: Qualify native DevTools and failed-page console
-        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')
+        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v17-zen-only-qualification'))
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -391,7 +396,7 @@ jobs:
           package="$(find "$RUNNER_TEMP/aurora-linux-extracted" -mindepth 1 -maxdepth 1 -type d -print)"
           (cd "$package" && sha256sum -c SHA256SUMS && ./run.sh --version) | tee "$out/packaged-version.log"
           grep -q "source=$GITHUB_SHA$" "$out/packaged-version.log"
-          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v15-devtools-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v16-selector-qualification ]; then
+          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v15-devtools-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v16-selector-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v17-zen-only-qualification ]; then
             python3 -m http.server 8766 --bind 127.0.0.1 --directory linux/native >"$out/packaged-http.log" 2>&1 &
             server=$!; trap 'kill "$server" 2>/dev/null || true' EXIT
             for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8766/fixture.html >/dev/null && break; sleep .1; done
