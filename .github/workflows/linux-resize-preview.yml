@@ -1,7 +1,7 @@
 name: Native Linux resize preview and maximize qualification
 on:
   push:
-    branches: [diagnostic/linux-resize-preview-v16, preview/linux-v17-zen-qualification]
+    branches: [diagnostic/linux-resize-burst-latched]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      AURORA_INTEGRATED_CONTEXT: ${{ github.ref_name == 'preview/linux-v17-zen-qualification' && '1' || '0' }}
+      AURORA_INTEGRATED_CONTEXT: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,6 +41,9 @@ jobs:
           AURORA_LINUX_OUT="$out/baseline" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$RUNNER_TEMP/aurora-old/scripts/build-linux-native.sh"
           "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
           "$out/baseline/aurora-browser" --version | grep "source=$old$"
+          cumulative=3175b78588729e2618eec2b0734e4793caf3f1e4
+          if ! git cat-file -e "$cumulative^{commit}"; then git fetch --no-tags --depth=1 origin "$cumulative"; fi
+          test "$(git diff --name-only "$cumulative" -- src/engine android/engine linux/native)" = "linux/native/browser.c"
           if [ "$AURORA_INTEGRATED_CONTEXT" = 1 ]; then
             test -z "$(git diff --name-only "$old" -- src/engine android/engine)"
             test "$(git diff --name-only "$old" -- linux/native)" = "$(printf '%s\n' linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/updater.h linux/native/version.h)"
@@ -53,6 +56,11 @@ jobs:
           set -euxo pipefail
           out="$PWD/artifacts/resize-preview"
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x900x24' /usr/bin/python3 tests/linux-native-resize-preview.py "$out/baseline/aurora-browser" "$out/candidate/aurora-browser" "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js" "$out/x11" | tee "$out/x11.log"
+      - name: Repeat matched physical X11 allocation trace
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/resize-preview"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x900x24' /usr/bin/python3 tests/linux-native-resize-preview.py "$out/baseline/aurora-browser" "$out/candidate/aurora-browser" "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js" "$out/x11-repeat" | tee "$out/x11-repeat.log"
       - name: Actual wide-screen unsupported viewport stays bounded
         run: |
           set -euxo pipefail
@@ -84,5 +92,6 @@ jobs:
           path: |
             artifacts/resize-preview/*.log
             artifacts/resize-preview/x11
+            artifacts/resize-preview/x11-repeat
             artifacts/resize-preview/wide
             artifacts/resize-preview/wayland
