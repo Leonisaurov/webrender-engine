@@ -38,7 +38,7 @@ const markup = `
 <main id="fixture">
   <section class="case" id="wide-block"><span class="label">720px ordinary block image</span><div class="box normal-block" id="ordinary-block"><img id="img-block" src="${image}"></div></section>
   <section class="case" id="wide-table"><span class="label">720px nonfloating table image and text</span><div class="box normal-table" id="ordinary-table"><img id="img-table" src="${image}"><span> second anonymous table child</span></div></section>
-  <section class="case" id="anonymous-case"><span class="label">Anonymous table grouping and explicit roles</span><div id="anonymous-groups"><img id="img-anonymous" src="${image}"><span id="anon-text-a">first anonymous run</span><span id="anon-text-b">second anonymous run</span><span id="contents-parent">text inherited through display contents</span><div class="gone">hidden content</div><div class="styled-row" id="authored-row"><span>row content for anonymous cell</span><span class="styled-cell" id="authored-cell">explicit cell</span></div><span class="styled-cell" id="styled-cell-a">first direct cell</span><span class="styled-cell" id="styled-cell-b">second direct cell</span></div></section>
+  <section class="case" id="anonymous-case"><span class="label">Anonymous table grouping and explicit roles</span><div id="anonymous-groups"><img id="img-anonymous" src="${image}"><span id="anon-text-a">first anonymous run</span> <span id="anon-text-b">second anonymous run</span><span id="contents-parent">text inherited through display contents</span><div class="gone">hidden content</div><div class="styled-row" id="authored-row"><span>row content for anonymous cell</span><span class="styled-cell" id="authored-cell">explicit cell</span></div><span class="styled-cell" id="styled-cell-a">first direct cell</span><span class="styled-cell" id="styled-cell-b">second direct cell</span></div></section>
   <section class="case" id="wide-float-block"><span class="label">720px floating block and wrapping text</span><div class="flow"><div class="box float-block" id="block-float"><img id="img-block-float" src="${image}"></div>Float-adjacent text repeats around the image to expose line wrapping and the float exclusion area. Float-adjacent text repeats around the image to expose line wrapping and the float exclusion area. Float-adjacent text continues after the image.</div></section>
   <section class="case" id="wide-float-table"><span class="label">720px auto floating table with image and caption</span><div class="flow"><figure class="box float-table" id="auto-float"><img id="img-auto" src="${image}"><figcaption class="caption" id="caption-auto">A caption with enough words to contribute intrinsic width</figcaption></figure>Float-adjacent text repeats around this table figure to expose line wrapping and the float exclusion area. Float-adjacent text repeats around the table figure and continues below it.</div></section>
   <section class="case" id="wide-explicit"><span class="label">720px explicit-width floating table</span><div class="flow"><figure class="box float-table explicit" id="explicit-float"><img id="img-explicit" src="${image}"><figcaption class="caption" id="caption-explicit">Explicit width figure caption</figcaption></figure>Text beside an explicit-width floating table checks that fixed width remains stable and surrounding text wraps correctly. More words continue below the float.</div></section>
@@ -89,6 +89,8 @@ try {
       if(box) visit(box);
       return { id, box:rect(id), lineCount:box?.lineInfos?.length ?? 0, lines:(box?.lineInfos ?? []).map(line=>({x:line.x,y:line.y,width:line.width,text:line.text})), fragments };
     });
+    const hitTarget=engine.scriptRuntime.evalScript(`(()=>{const r=document.getElementById('anon-text-a').getBoundingClientRect();return document.elementFromPoint(r.x+3,r.y+r.height/2)?.id??''})()`);
+    const authorDom=JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({elementCount:document.querySelectorAll('*').length,contentsParent:document.getElementById('contents-parent').parentElement?.id??'',anonymousOwnerCount:document.querySelectorAll('[data-anonymous-layout]').length})`));
     const computed = ['ordinary-table','block-float','auto-float','explicit-float','narrow-auto'].map(id => {
       const el=doc.getElementById(id); return { id, display:el?._computedStyle?.display, width:el?._computedStyle?.get('width'), intrinsicWidth:el?engine.layoutEngine.measureIntrinsicWidth(el):null, float:el?._computedStyle?.get('float') };
     });
@@ -98,7 +100,7 @@ try {
     engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
     engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
     const afterRepeat={childCount:doc.getElementById('anonymous-groups').childNodes.length,boxes:['ordinary-table','anonymous-groups','auto-float'].map(id=>tree(id))};
-    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), guestGeometry, repeated:{before:beforeRepeat,after:afterRepeat}, images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','anonymous-groups','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
+    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), guestGeometry, authorDom, hitTarget, repeated:{before:beforeRepeat,after:afterRepeat}, images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','anonymous-groups','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
   }, { markup, css });
 
   const referencePage = await browser.newPage({ viewport: { width, height } });
@@ -139,6 +141,11 @@ try {
     const contentsFragments=engine.text.find(item=>item.id==='anonymous-groups').fragments;
     assert.ok(contentsFragments.some(fragment=>fragment.text==='text' && fragment.width>30),'display:contents text remains visible with its inherited 20px font in the anonymous cell');
     assert.ok(contentsFragments.map(fragment=>fragment.text).join(' ').includes('text inherited through display contents'),'display:contents text remains in order');
+    const firstRun=contentsFragments.find(fragment=>fragment.text==='run'),secondRun=contentsFragments.find(fragment=>fragment.text==='second');
+    assert.ok(firstRun&&secondRun&&secondRun.x>=firstRun.x+firstRun.width+2,'whitespace between ordinary inline children remains a collapsed inter-word space');
+    assert.equal(engine.authorDom.contentsParent,'anonymous-groups','internal text owner does not replace or reparent the author element');
+    assert.equal(engine.authorDom.anonymousOwnerCount,0,'anonymous layout owners are absent from author selectors');
+    assert.equal(engine.hitTarget,'anon-text-a','hit testing on anonymous table content resolves to its author inline child');
     for (const id of ['auto-float','explicit-float']) {
       close(engine.rects[id].width,chromium.rects[id].width,`${id} outer float width`);
       close(engine.rects[id].height,chromium.rects[id].height,`${id} outer float height`);
