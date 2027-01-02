@@ -793,7 +793,7 @@ static void forward(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(gtk_wid
 static void reload(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(a->document_id)enqueue(a,RELOAD,NULL,0,0,0,0);}
 static void hard_reload(App*a){if(a->document_id)enqueue(a,HARD_RELOAD,NULL,0,0,0,0);}
 static void stop(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;g_atomic_int_inc(&a->epoch);chrome_status(a,"stopped","Stopped",NULL);if(a->evidence){g_print("STOP_REQUESTED\n");fflush(stdout);}}
-static void click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){(void)g;(void)count;App*a=opaque;gtk_widget_grab_focus(a->area);enqueue(a,TAP,NULL,x,y,0,0);}
+static void click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){(void)g;(void)count;App*a=opaque;if(a->context_menu)g_object_set_data(G_OBJECT(a->context_menu),"context-pending",NULL);gtk_widget_grab_focus(a->area);enqueue(a,TAP,NULL,x,y,0,0);}
 static void motion(GtkEventControllerMotion*c,double x,double y,gpointer opaque){(void)c;App*a=opaque;a->mx=x;a->my=y;a->cursor_inside=TRUE;cursor_refresh(a);}
 static void cursor_leave(GtkEventControllerMotion*c,gpointer opaque){(void)c;App*a=opaque;a->cursor_inside=FALSE;cursor_reset(a);}
 static gboolean scroll(GtkEventControllerScroll*c,double dx,double dy,gpointer opaque){(void)c;App*a=opaque;enqueue(a,SCROLL,NULL,a->mx,a->my,dx*80,dy*80);return TRUE;}

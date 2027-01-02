@@ -5,7 +5,7 @@ static void devtools_set_highlight(App*a,gboolean visible,double x,double y,doub
     if(a->evidence&&visible){g_print("DEVTOOLS_HIGHLIGHT tab=%u bounds=%.2f,%.2f,%.2f,%.2f\n",a->tab_id,x,y,w,h);fflush(stdout);}
 }
 static void devtools_close(App*a){
-    if(a->context_menu)gtk_popover_popdown(GTK_POPOVER(a->context_menu));
+    if(a->context_menu){g_object_set_data(G_OBJECT(a->context_menu),"context-pending",NULL);gtk_popover_popdown(GTK_POPOVER(a->context_menu));}
     if(!devtools_opened(a))return;
     if(a->devtools_window)gtk_window_destroy(GTK_WINDOW(a->devtools_window));
     else gtk_overlay_remove_overlay(GTK_OVERLAY(a->root),a->devtools_panel);
@@ -169,10 +169,17 @@ static void context_build(App*a,gboolean editable,gboolean selected,const char*l
     a->context_inspect=context_row(a,box,"applications-development-symbolic","Inspect Element",NULL,a->document_id!=0,NULL);
     gtk_popover_set_child(GTK_POPOVER(a->context_menu),box);
 }
+static void context_show(App*a,gboolean editable,gboolean selected,const char*link){
+    context_build(a,editable,selected,link);
+    GdkRectangle rect={(int)a->context_x,(int)a->context_y,1,1};gtk_popover_set_pointing_to(GTK_POPOVER(a->context_menu),&rect);
+    gtk_popover_popup(GTK_POPOVER(a->context_menu));gtk_widget_grab_focus(a->context_inspect);
+}
 static void context_click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){
-    (void)g;(void)count;App*a=opaque;a->context_x=x;a->context_y=y;context_build(a,FALSE,FALSE,NULL);
-    GdkRectangle rect={(int)x,(int)y,1,1};gtk_popover_set_pointing_to(GTK_POPOVER(a->context_menu),&rect);gtk_popover_popup(GTK_POPOVER(a->context_menu));gtk_widget_grab_focus(a->context_inspect);
-    if(a->document_id){char*query=g_strdup_printf("{\"op\":\"context\",\"x\":%.4f,\"y\":%.4f}",x,y);enqueue(a,DEVTOOLS,query,0,0,0,0);g_free(query);}
+    (void)g;(void)count;App*a=opaque;a->context_x=x;a->context_y=y;
+    if(a->document_id){
+        g_object_set_data(G_OBJECT(a->context_menu),"context-pending",GINT_TO_POINTER(1));
+        char*query=g_strdup_printf("{\"op\":\"context\",\"x\":%.4f,\"y\":%.4f}",x,y);enqueue(a,DEVTOOLS,query,0,0,0,0);g_free(query);
+    }else context_show(a,FALSE,FALSE,NULL);
     if(a->evidence){g_print("WEB_CONTEXT_MENU tab=%u x=%.2f y=%.2f\n",a->tab_id,x,y);fflush(stdout);}
 }
 static void devtools_open_clicked(GtkButton*b,gpointer opaque){(void)b;Shell*s=opaque;if(s->active)devtools_open(s->active);}
@@ -196,7 +203,8 @@ static gboolean context_evidence(gpointer opaque){
 }
 static gboolean context_publish(App*a,Result*r){
     if(!r->devtools||!g_str_has_prefix(r->devtools,"{\"context\":true"))return FALSE;
-    if(a->closing||a->shell->active!=a||r->document_id!=a->document_id||r->focus_serial!=a->devtools_serial||!gtk_widget_get_mapped(a->context_menu))return TRUE;
+    if(a->closing||a->shell->active!=a||r->document_id!=a->document_id||r->focus_serial!=a->devtools_serial||!g_object_get_data(G_OBJECT(a->context_menu),"context-pending"))return TRUE;
+    g_object_set_data(G_OBJECT(a->context_menu),"context-pending",NULL);
     JsonParser*p=json_parser_new();
     if(json_parser_load_from_data(p,r->devtools,-1,NULL)&&JSON_NODE_HOLDS_OBJECT(json_parser_get_root(p))){
         JsonObject*o=json_node_get_object(json_parser_get_root(p));const char*href=dt_string(o,"href"),*base=dt_string(o,"base");
@@ -204,7 +212,7 @@ static gboolean context_publish(App*a,Result*r){
         char*link=*href&&a->committed_url?g_uri_resolve_relative(resolved_base?resolved_base:a->committed_url,href,G_URI_FLAGS_ENCODED,NULL):NULL;
         GUri*u=link?g_uri_parse(link,G_URI_FLAGS_ENCODED,NULL):NULL;const char*scheme=u?g_uri_get_scheme(u):NULL;
         if(!scheme||(!g_str_equal(scheme,"http")&&!g_str_equal(scheme,"https"))||!g_uri_get_host(u)||g_uri_get_userinfo(u)||strlen(link)>4096)g_clear_pointer(&link,g_free);
-        context_build(a,boolean(o,"editable"),boolean(o,"selected"),link);gtk_popover_popup(GTK_POPOVER(a->context_menu));gtk_widget_grab_focus(a->context_inspect);
+        context_show(a,boolean(o,"editable"),boolean(o,"selected"),link);
         if(a->evidence){g_timeout_add(120,context_evidence,app_ref(a));g_print("WEB_CONTEXT_READY editable=%d selected=%d link=%d\n",boolean(o,"editable"),boolean(o,"selected"),link!=NULL);fflush(stdout);}
         if(u)g_uri_unref(u);g_free(link);g_free(resolved_base);
     }g_object_unref(p);return TRUE;
