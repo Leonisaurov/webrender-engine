@@ -1025,9 +1025,8 @@
       "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "path": "css/css-cascade/revert-layer-006.html",
       "blob": "678c3e1e9bce6b18b2b56b634e728cb15aa550b3",
-      "usedFor": "Selected revert-layer fallback behavior when no lower-precedence declaration remains in the same origin.",
-      "execution": "adapted-execution",
-      "adaptation": "The selected rollback cases execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; the upstream rendering reference test was not run directly.",
+      "usedFor": "Reference-only inspection of revert-layer fallback to a previous origin when no lower-precedence same-origin declaration remains; this exact case is outside the measured CSS-1S corpus.",
+      "execution": "not-executed",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     },
     {
@@ -1040,6 +1039,30 @@
       "usedFor": "Selected stylesheet @supports boolean-condition behavior and invalid condition interaction.",
       "execution": "adapted-execution",
       "adaptation": "Selected true, false, boolean, and invalid stylesheet supports conditions execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-revert-layer-009-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/revert-layer-009.html",
+      "blob": "e5c8e62ae0a0464eb15bde96fa92a1e6f91b96ba",
+      "usedFor": "Inline normal revert-layer returns to the stylesheet declaration.",
+      "execution": "adapted-execution",
+      "adaptation": "The corresponding inline normal/important rollback assertion executes in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and independent Chromium; the upstream testharness/rendering file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-revert-layer-012-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/revert-layer-012.html",
+      "blob": "e065defb53b5cc1d320ce511ccb59bca18e85a2e",
+      "usedFor": "Inline important revert-layer returns to the stylesheet important declaration.",
+      "execution": "adapted-execution",
+      "adaptation": "The corresponding inline normal/important rollback assertion executes in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and independent Chromium; the upstream testharness/rendering file was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]

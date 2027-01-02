@@ -9400,6 +9400,248 @@
         "cssom-registration-exposure": "fdfc665435067cb74091b3ed897eb8ab997e877598303ee24dbc0abd67c81665",
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
       }
+    },
+    {
+      "caseId": "current:run-53267177197:css-cascade-layers",
+      "fixture": "tests/css-cascade-wide-layers-fidelity.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors"
+      ],
+      "normativeReferences": [
+        "css-cascade-5"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1S-LAYERS-001",
+          "inventoryIds": [
+            "canonical-longhand:color",
+            "at-rule:@layer"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "normalSibling": "later layer wins",
+            "importantSibling": "earlier layer wins",
+            "normalParentVsChild": "child wins",
+            "importantParentVsChild": "parent wins"
+          },
+          "observed": {
+            "normalSibling": "blue",
+            "importantSibling": "red",
+            "normalParentVsChild": "blue",
+            "importantParentVsChild": "red"
+          }
+        }
+      ],
+      "method": "Assertion-enabled paired production-path fixture: 41 cases measured in 21 two-case QuickJS guest batches, matched Chromium viewport, plus 2 viewport-change controls; 38 selected assertions executed.",
+      "limitations": [
+        "Selected named, nested, reopened, anonymous, and same-layer cases only; no exhaustive layer permutation."
+      ],
+      "fixtureRevision": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+      "fixtureSha256": "67b3415588af97f6f1ecf9b96e81ede87a7f9708c78ed3c055f38758f7d1f73a",
+      "execution": {
+        "runId": "53267177197",
+        "artifactId": "18453297296",
+        "checkoutSha": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; viewport 640x480; DPR 1; Aurora production QuickJS guest and independent Chromium",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "e010e56023d6d9e4f6b4c1064917c52faa42dc76913da019ec53f5eca16cc5a7",
+        "tokenization-parsing-selectors": "9174d39139e40ad8d7f3393d6c0e06b6ee29d7227674f16ff111f89dfb949e0d"
+      }
+    },
+    {
+      "caseId": "current:run-53267177197:css-revert-layer",
+      "fixture": "tests/css-cascade-wide-layers-fidelity.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors"
+      ],
+      "normativeReferences": [
+        "css-cascade-5",
+        "cssom",
+        "wpt-revert-layer-009-css1s",
+        "wpt-revert-layer-012-css1s"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1S-ROLLBACK-002",
+          "inventoryIds": [
+            "canonical-longhand:color",
+            "canonical-longhand:fill",
+            "canonical-longhand:stroke",
+            "css-wide-keyword:revert-layer"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "normalLayerRollback": "earlier layer red",
+            "importantLayerRollback": "lower-priority layer blue per pinned CSS Cascade 5",
+            "inlineNormalRollback": "stylesheet author red",
+            "inlineImportantRollback": "stylesheet author important red",
+            "hintBoundary": "fill revert initial black; stroke revert-layer keeps hint"
+          },
+          "observed": {
+            "normalLayerRollback": "red",
+            "importantLayerRollback": "blue (Chromium observed initial black)",
+            "inlineNormalRollback": "red",
+            "inlineImportantRollback": "red",
+            "hintBoundary": {
+              "fill": "black",
+              "stroke": "green"
+            }
+          }
+        }
+      ],
+      "method": "Assertion-enabled paired production-path fixture: 41 cases measured in 21 two-case QuickJS guest batches, matched Chromium viewport, plus 2 viewport-change controls; 38 selected assertions executed.",
+      "limitations": [
+        "No user origin or animation-origin candidates are implemented in this corpus; Chromium differs on important layer rollback."
+      ],
+      "fixtureRevision": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+      "fixtureSha256": "67b3415588af97f6f1ecf9b96e81ede87a7f9708c78ed3c055f38758f7d1f73a",
+      "execution": {
+        "runId": "53267177197",
+        "artifactId": "18453297296",
+        "checkoutSha": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; viewport 640x480; DPR 1; Aurora production QuickJS guest and independent Chromium",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "e010e56023d6d9e4f6b4c1064917c52faa42dc76913da019ec53f5eca16cc5a7",
+        "tokenization-parsing-selectors": "9174d39139e40ad8d7f3393d6c0e06b6ee29d7227674f16ff111f89dfb949e0d"
+      }
+    },
+    {
+      "caseId": "current:run-53267177197:css-wide-defaulting",
+      "fixture": "tests/css-cascade-wide-layers-fidelity.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors"
+      ],
+      "normativeReferences": [
+        "css-cascade-5",
+        "cssom"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1S-WIDE-DEFAULTS-003",
+          "inventoryIds": [
+            "canonical-longhand:color",
+            "canonical-longhand:margin-top",
+            "canonical-longhand:direction",
+            "shorthand:all"
+          ],
+          "dimension": "inheritance-defaults",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "initialColor": "initial value",
+            "initialMargin": "0px",
+            "inheritColor": "parent value",
+            "inheritMargin": "parent value",
+            "unsetColor": "inherited",
+            "unsetMargin": "0px",
+            "allExclusions": "direction, unicode-bidi, custom properties preserved"
+          },
+          "observed": {
+            "initialColor": "#000000",
+            "initialMargin": "0px",
+            "inheritColor": "rgb(12, 34, 56)",
+            "inheritMargin": "17px",
+            "unsetColor": "rgb(12, 34, 56)",
+            "unsetMargin": "0px",
+            "allExclusions": {
+              "direction": "rtl",
+              "unicodeBidi": "isolate",
+              "customProperty": "yes"
+            }
+          }
+        }
+      ],
+      "method": "Assertion-enabled paired production-path fixture: 41 cases measured in 21 two-case QuickJS guest batches, matched Chromium viewport, plus 2 viewport-change controls; 38 selected assertions executed.",
+      "limitations": [
+        "Selected inherited and non-inherited properties; not a property-wide CSS-wide-keyword qualification."
+      ],
+      "fixtureRevision": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+      "fixtureSha256": "67b3415588af97f6f1ecf9b96e81ede87a7f9708c78ed3c055f38758f7d1f73a",
+      "execution": {
+        "runId": "53267177197",
+        "artifactId": "18453297296",
+        "checkoutSha": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; viewport 640x480; DPR 1; Aurora production QuickJS guest and independent Chromium",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "e010e56023d6d9e4f6b4c1064917c52faa42dc76913da019ec53f5eca16cc5a7",
+        "tokenization-parsing-selectors": "9174d39139e40ad8d7f3393d6c0e06b6ee29d7227674f16ff111f89dfb949e0d"
+      }
+    },
+    {
+      "caseId": "current:run-53267177197:conditional-media-layers",
+      "fixture": "tests/css-cascade-wide-layers-fidelity.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors"
+      ],
+      "normativeReferences": [
+        "css-cascade-5",
+        "css-conditional-3-cascade-1s",
+        "mediaqueries-4-conditional-cascade-1s"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1S-CONDITIONAL-004",
+          "inventoryIds": [
+            "at-rule:@media",
+            "at-rule:@supports",
+            "at-rule:@layer"
+          ],
+          "dimension": "dynamic-behavior",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "inactiveMediaLayerDoesNotRegister": "later unconditional layer a wins green at 640px",
+            "activeMediaLayerRegistersEarlier": "layer b wins blue at 800px",
+            "unknownFeatureUnderNot": "false at media-query boundary",
+            "invalidNotAndMixedBoolean": "invalid conditions do not apply"
+          },
+          "observed": {
+            "inactiveMediaLayer": "green at 640px",
+            "activeMediaLayer": "blue at 800px",
+            "unknownFeatureUnderNot": "transparent",
+            "invalidNotAndMixedBoolean": "no conditional declarations applied"
+          }
+        }
+      ],
+      "method": "Assertion-enabled paired production-path fixture: 41 cases measured in 21 two-case QuickJS guest batches, matched Chromium viewport, plus 2 viewport-change controls; 38 selected assertions executed.",
+      "limitations": [
+        "Existing media features only; no new media feature family was added. Supports true/false conditions are controls, not a full @supports grammar audit."
+      ],
+      "fixtureRevision": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+      "fixtureSha256": "67b3415588af97f6f1ecf9b96e81ede87a7f9708c78ed3c055f38758f7d1f73a",
+      "execution": {
+        "runId": "53267177197",
+        "artifactId": "18453297296",
+        "checkoutSha": "71bc0eefc09499ab9b19d56977fee3e549919c3c",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; viewport 640x480; DPR 1; Aurora production QuickJS guest and independent Chromium",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "e010e56023d6d9e4f6b4c1064917c52faa42dc76913da019ec53f5eca16cc5a7",
+        "tokenization-parsing-selectors": "9174d39139e40ad8d7f3393d6c0e06b6ee29d7227674f16ff111f89dfb949e0d"
+      }
     }
   ]
 }
