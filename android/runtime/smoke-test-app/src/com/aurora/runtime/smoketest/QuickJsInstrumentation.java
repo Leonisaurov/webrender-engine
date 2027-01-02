@@ -398,6 +398,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 rows.put(aggregate);if(aggregate.getBoolean("completed")&&aggregate.getJSONArray("missing").length()==0)aggregatePass++;
             }
             result.putString("fileApiMeasurements",rows.toString());result.putString("fileApiSummary","small="+smallPass+"/3 aggregate="+aggregatePass+"/3 guestCapMs="+NativeQuickJsRuntime.DEFAULT_GUEST_TIME_BUDGET_MS);
+            if(smallPass!=3||aggregatePass!=3)throw new AssertionError("Normal FileReader/aggregate regression");
+            String ordinaryHtml="<!doctype html><body><p id=o>ordinary pending</p><script>throw new TypeError('ordinary exception')</script><script>document.getElementById('o').textContent='ORDINARY_SCRIPT_RECOVERED'</script></body>";
+            String ordinaryPage=runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(ordinaryHtml)+",320,600,'http://127.0.0.1:4174/ordinary-exception.html')","ordinary-exception-load.js",20_000);
+            if(!ordinaryPage.contains("ORDINARY_SCRIPT_RECOVERED"))throw new AssertionError("Ordinary guest exception incorrectly retired owner");
             String interruptHtml="<!doctype html><style>body{margin:0}button{position:absolute;left:8px;top:8px;width:100px;height:35px}</style><body><button id=b>owned</button><p id=o>INTERRUPT_PENDING</p><script>"
                 +"document.getElementById('b').addEventListener('click',()=>document.getElementById('o').textContent='STALE_LISTENER_RAN');"
                 +"setTimeout(()=>document.getElementById('o').textContent='STALE_TIMER_RAN',1);requestAnimationFrame(()=>document.getElementById('o').textContent='STALE_FRAME_RAN');while(true){}</script></body>";
@@ -405,6 +409,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String initialErrors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","owned-interrupt-errors.js",2_000);
             if(!initialErrors.contains("Android guest script exceeded its execution budget"))throw new AssertionError("Owned guest cap not observed: "+initialErrors);
             int timerCount=timers.size(),frameCount=frames.size();
+            if(timerCount!=0||frameCount>1)throw new AssertionError("Terminated guest retained callbacks: "+scheduledCallbackDiagnostics(frames,timers));
             Integer timerId=timers.keySet().stream().findFirst().orElse(null);
             Integer frameId=frames.keySet().stream().findFirst().orElse(null);
             String timerOutput="",frameOutput="";
@@ -412,6 +417,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if(frameId!=null){frames.remove(frameId);frameOutput=runtime.evaluate("AuroraAndroid.runScheduledFrame("+frameId+","+System.currentTimeMillis()+")","owned-stale-frame.js",2_000);}
             String tap=runtime.evaluate("AuroraAndroid.tapAt(40,25)","owned-stale-listener.js",2_000);
             String staleErrors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","owned-post-interrupt-errors.js",2_000);
+            if(!initialErrors.equals(staleErrors))throw new AssertionError("Secondary stale callback/listener errors: "+staleErrors);
             JSONObject lifecycle=new JSONObject().put("beforeTimers",timerCount).put("beforeFrames",frameCount)
                  .put("initialErrors",new JSONArray(initialErrors)).put("afterErrors",new JSONArray(staleErrors))
                  .put("timerText",timerOutput.isEmpty()?"":displayListText(timerOutput)).put("frameText",frameOutput.isEmpty()?"":displayListText(frameOutput)).put("tapOutput",tap.substring(0,Math.min(tap.length(),500)));
@@ -419,11 +425,28 @@ public final class QuickJsInstrumentation extends Instrumentation {
                tap.contains("STALE_TIMER_RAN")||tap.contains("STALE_FRAME_RAN")||tap.contains("STALE_LISTENER_RAN")||timerOutput.contains("STALE_TIMER_RAN")||frameOutput.contains("STALE_FRAME_RAN"))throw new AssertionError("Stale guest mutation leaked");
             JSONObject recovery=measureFileApiPage(runtime,frames,timers,"small-file-reader-recovery",3,fileReaderSmallFixture(),"AURORA_SMALL_FILE_READER_OK",new String[]{"AURORA_SMALL_FILE_READER_OK"});
             lifecycle.put("recovery",recovery);
+            String consoleHtml="<!doctype html><style>body{margin:0}button{position:absolute;left:8px;top:8px;width:100px;height:35px}</style><body><button id=b>owned</button><p id=o>CONSOLE_READY</p><script>globalThis.consoleProbe=41</script></body>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(consoleHtml)+",320,600,'http://127.0.0.1:4174/owned-console-budget.html')","owned-console-load.js",20_000);
+            JSONObject consoleOrdinary=new JSONObject(runtime.evaluateAwaitingPromise("AuroraAndroid.inspectEvaluate('js',"+JSONObject.quote("throw new TypeError('ordinary console exception')")+").then(v=>JSON.stringify(v))","owned-console-ordinary.js",20_000));
+            JSONObject consoleRecovery=new JSONObject(runtime.evaluateAwaitingPromise("AuroraAndroid.inspectEvaluate('js',"+JSONObject.quote("document.getElementById('o').textContent='CONSOLE_ORDINARY_RECOVERED'; consoleProbe+1")+").then(v=>JSON.stringify(v))","owned-console-ordinary-recovery.js",20_000));
+            if(consoleOrdinary.getBoolean("success")||!consoleRecovery.getBoolean("success")||!consoleRecovery.getString("display").contains("CONSOLE_ORDINARY_RECOVERED"))throw new AssertionError("Ordinary console exception incorrectly retired owner");
+            String consoleBudgetSource="document.getElementById('b').addEventListener('click',()=>document.getElementById('o').textContent='STALE_CONSOLE_LISTENER');setTimeout(()=>document.getElementById('o').textContent='STALE_CONSOLE_TIMER',1);requestAnimationFrame(()=>document.getElementById('o').textContent='STALE_CONSOLE_FRAME');while(true){}";
+            JSONObject consoleBudget=new JSONObject(runtime.evaluateAwaitingPromise("AuroraAndroid.inspectEvaluate('js',"+JSONObject.quote(consoleBudgetSource)+").then(v=>JSON.stringify(v))","owned-console-interrupt.js",20_000));
+            String consoleErrors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","owned-console-errors.js",2_000);
+            int consoleTimers=timers.size(),consoleFrames=frames.size();
+            if(consoleBudget.getBoolean("success")||!consoleErrors.contains("Android guest script exceeded its execution budget")||consoleTimers!=0||consoleFrames>1)throw new AssertionError("Console terminated owner retained callback: "+consoleErrors+" "+scheduledCallbackDiagnostics(frames,timers));
+            String consoleTap=runtime.evaluate("AuroraAndroid.tapAt(40,25)","owned-console-stale-listener.js",2_000);
+            String consoleAfterErrors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","owned-console-after-errors.js",2_000);
+            if(!consoleErrors.equals(consoleAfterErrors)||consoleTap.contains("STALE_CONSOLE_"))throw new AssertionError("Console stale listener delivered");
+            JSONObject consoleRecoveryPage=measureFileApiPage(runtime,frames,timers,"small-file-reader-console-recovery",4,fileReaderSmallFixture(),"AURORA_SMALL_FILE_READER_OK",new String[]{"AURORA_SMALL_FILE_READER_OK"});
+            if(!consoleRecoveryPage.getBoolean("completed")||consoleRecoveryPage.getJSONArray("missing").length()!=0)throw new AssertionError("Fresh navigation after console termination failed");
+            lifecycle.put("consoleOrdinaryRecovered",true).put("consoleTimersAfterTermination",consoleTimers).put("consoleFramesAfterTermination",consoleFrames)
+                .put("consoleErrors",new JSONArray(consoleErrors)).put("consoleAfterErrors",new JSONArray(consoleAfterErrors)).put("consoleFreshNavigation",consoleRecoveryPage);
             runtime.evaluate("AuroraAndroid.close()","owned-budget-close.js",2_000);
             lifecycle.put("closedTimers",timers.size()).put("closedFrames",frames.size());
             result.putString("fileApiLifecycle",lifecycle.toString());
             if(smallPass!=3||recovery.getJSONArray("missing").length()!=0||!recovery.getBoolean("completed")||!timers.isEmpty()||!frames.isEmpty())throw new AssertionError("Small FileReader or later navigation/close failed");
-            result.putString("result","AURORA_FILE_API_BUDGET_DIAGNOSTIC_COMPLETE small="+smallPass+"/3 aggregate="+aggregatePass+"/3; no aggregate qualification claim");
+            result.putString("result","AURORA_GUEST_TERMINATION_LIFECYCLE_OK small="+smallPass+"/3 aggregate="+aggregatePass+"/3 ordinary exceptions recover, script and console owners retire, fresh navigation, zero stale callbacks");
             outcome=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("failure",Log.getStackTraceString(error));result.putString("fileApiMeasurements",rows.toString());}
         finish(outcome,result);

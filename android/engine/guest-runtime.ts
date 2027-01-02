@@ -1276,16 +1276,26 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   evaluateConsole(source: string): string {
     if (this.disposed || this.evaluating) throw new Error('Android guest runtime is not ready');
     this.evaluating = true;
+    let terminated = false;
     try {
       const outcome = this.nativeEval(source, '<aurora-devtools-js>', false, this.origin);
+      terminated = this.nativeOutcomeTerminated(outcome);
       const failure = outcome && typeof outcome === 'object'
         ? Object.getOwnPropertyDescriptor(outcome, '__auroraGuestError')?.value : undefined;
       if (typeof failure === 'string') throw new Error(failure);
       return typeof outcome === 'string' ? outcome : 'undefined';
     } finally {
       this.evaluating = false;
-      this.drainGuestCalls();
+      if (terminated) this.dispose();
+      else this.drainGuestCalls();
     }
+  }
+
+  // The native bridge creates this disposition in the host context only
+  // after destroying the guest. Ordinary guest exceptions have no flag.
+  private nativeOutcomeTerminated(outcome: unknown): boolean {
+    return Boolean(outcome && typeof outcome === 'object'
+      && Object.getOwnPropertyDescriptor(outcome, '__auroraGuestTerminated')?.value === true);
   }
 
   setVisibilityState(state: 'visible' | 'hidden'): boolean {
@@ -1396,8 +1406,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return;
     }
     this.evaluating = true;
+    let terminated = false;
     try {
       const outcome = this.nativeEval(source, filename, module, this.origin);
+      terminated = this.nativeOutcomeTerminated(outcome);
       const errorResult = outcome && typeof outcome === 'object'
         ? Object.getOwnPropertyDescriptor(outcome, '__auroraGuestError')?.value
         : undefined;
@@ -1407,6 +1419,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     } finally {
       this.evaluating = false;
       if (releaseEvent !== undefined) this.eventsById.delete(releaseEvent);
+      // Native guest has already been destroyed: retire its host-side owner
+      // immediately instead of delivering timers/listeners to a fresh context.
+      if (terminated) this.dispose();
     }
     this.drainGuestCalls();
   }

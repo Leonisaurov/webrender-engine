@@ -1313,7 +1313,7 @@ static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
  * tagged failure and (when available) one allowlisted standard error category;
  * exception message text from an untrusted page never reaches the host context.
  */
-static JSValue guest_eval_error_result(JSContext *context, const char *message) {
+static JSValue guest_eval_error_result(JSContext *context, const char *message, int terminated) {
     JSValue result = JS_NewObject(context);
     if (JS_IsException(result)) return result;
     JSValue error = JS_NewString(context, message);
@@ -1323,6 +1323,13 @@ static JSValue guest_eval_error_result(JSContext *context, const char *message) 
     }
     if (JS_DefinePropertyValueStr(context, result, "__auroraGuestError", error,
                                   JS_PROP_CONFIGURABLE) < 0) {
+        JS_FreeValue(context, result);
+        return JS_EXCEPTION;
+    }
+    /* This is a host-owned outcome, never a guest return value. Only the
+     * native path which actually destroyed the guest sets this disposition. */
+    if (terminated && JS_DefinePropertyValueStr(context, result, "__auroraGuestTerminated",
+                                                JS_NewBool(context, 1), JS_PROP_CONFIGURABLE) < 0) {
         JS_FreeValue(context, result);
         return JS_EXCEPTION;
     }
@@ -1591,20 +1598,22 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     const int interrupted = guest->interrupted;
     const int host_interrupted = guest->host_interrupted;
     const int disposed = guest->dispose_requested;
-    if (disposed || interrupted || host_interrupted ||
-        jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
-        destroy_guest_runtime(host);
-    }
-    if (failed) {
+    const int terminated = disposed || interrupted || host_interrupted ||
+        jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION;
+    if (terminated) destroy_guest_runtime(host);
+    /* A caught guest interrupt may finish JS_Eval, but the native owner is
+     * still gone. Never report a successful result from that terminated owner. */
+    if (failed || terminated) {
+        JS_FreeValue(context, console_result);
         if (host_interrupted) {
-            return guest_eval_error_result(context, "Android host execution budget expired during guest evaluation");
+            return guest_eval_error_result(context, "Android host execution budget expired during guest evaluation", 1);
         }
         if (interrupted) {
-            return guest_eval_error_result(context, "Android guest script exceeded its execution budget");
+            return guest_eval_error_result(context, "Android guest script exceeded its execution budget", 1);
         }
-        if (disposed) return guest_eval_error_result(context, "Android guest runtime was disposed");
+        if (disposed) return guest_eval_error_result(context, "Android guest runtime was disposed", 1);
         if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
-            return guest_eval_error_result(context, "Android guest script exceeded its job limit");
+            return guest_eval_error_result(context, "Android guest script exceeded its job limit", 1);
         }
         if (guest_error_category != NULL) {
             char error_message[128];
@@ -1616,9 +1625,9 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
                 snprintf(error_message, sizeof(error_message),
                          "Android guest script threw an exception (%s)", guest_error_category);
             }
-            return guest_eval_error_result(context, error_message);
+            return guest_eval_error_result(context, error_message, 0);
         }
-        return guest_eval_error_result(context, "Android guest script threw an exception");
+        return guest_eval_error_result(context, "Android guest script threw an exception", 0);
     }
     return console_mode ? console_result : JS_UNDEFINED;
 }

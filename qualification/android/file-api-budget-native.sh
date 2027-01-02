@@ -23,5 +23,5 @@ grep -Eq '^instrumentation:com\.aurora\.runtime\.smoketest/(com\.aurora\.runtime
 timeout --foreground 300s adb shell am instrument -w -r -e suite file-api-budget \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$out/file-budget-instrumentation.log"
-grep -Fq 'INSTRUMENTATION_RESULT: result=AURORA_FILE_API_BUDGET_DIAGNOSTIC_COMPLETE' "$out/file-budget-instrumentation.log"
+grep -Fq 'INSTRUMENTATION_RESULT: result=AURORA_GUEST_TERMINATION_LIFECYCLE_OK small=3/3 aggregate=3/3' "$out/file-budget-instrumentation.log"
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/file-budget-instrumentation.log"
