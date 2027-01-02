@@ -99,7 +99,8 @@ export function createLinuxGuestAdapter(dispatch: (request: string) => string): 
         case 'collection.get':
           // Only existing per-document child collections. No form, storage,
           // URL queries or other live-collection carrier keys.
-          ok = positiveId(r.id) && collectionReads.has(r.key) && r.query === undefined; break;
+          // Shared native value() encodes an omitted sourceQuery as JSON null.
+          ok = positiveId(r.id) && collectionReads.has(r.key) && (r.query === undefined || r.query === null); break;
         case 'classList.get': ok = positiveId(r.id) && tokenReads.has(r.key); break;
         case 'classList.set': ok = positiveId(r.id) && tokenWrites.has('value') && boundedString(r.value); break;
         case 'classList.call':
