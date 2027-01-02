@@ -2467,15 +2467,12 @@ export class ScriptRuntime {
       const query = ctx.getString(args[0]);
       const mq = ctx.newObject();
       let record: MediaQueryListRecord | null = null;
-      // The record belongs to this matchMedia result. quickjs-emscripten
-      // newFunction callbacks receive argument handles only; host `this` is
-      // not the guest method receiver, so retain the closure-owned `mq`.
-      const ensureRecord = () => {
+      const ensureRecord = (target: QuickJSHandle) => {
         if (!record) {
           record = {
             query,
             lastMatches: this.engine.evaluateMediaQuery(query),
-            object: mq.dup(),
+            object: target.dup(),
             listeners: [],
             onchange: null,
           };
@@ -2512,10 +2509,10 @@ export class ScriptRuntime {
         method.dispose();
         return valid;
       };
-      const addListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
+      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
         if (!acceptsListener(listener)) return;
         const { capture, once } = legacy ? { capture: false, once: false } : listenerOptions(options);
-        const active = ensureRecord();
+        const active = ensureRecord(target);
         if (active.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return;
         active.listeners.push({ handle: listener!.dup(), capture, once });
       };
@@ -2534,41 +2531,63 @@ export class ScriptRuntime {
         get: () => ctx.newString(query),
         set: undefined, enumerable: true, configurable: true,
       });
-      ctx.defineProp(mq, 'onchange', {
-        get: () => record?.onchange?.dup() ?? ctx.null,
-        set: (handler) => {
+      const onchangeGetter = ctx.newFunction('get onchange', (target) => {
+        void target;
+        return record?.onchange?.dup() ?? ctx.null;
+      });
+      const onchangeSetter = ctx.newFunction('set onchange', (target, handler) => {
           if (record?.onchange) {
             record.onchange.dispose();
             record.onchange = null;
           }
-          if (handler && ctx.typeof(handler) === 'function') ensureRecord().onchange = handler.dup();
+          if (handler && ctx.typeof(handler) === 'function') ensureRecord(target).onchange = handler.dup();
           releaseRecordIfUnused();
           return undefined;
-        }, enumerable: true, configurable: true,
       });
+      const receiverForwarder = ctx.unwrapResult(ctx.evalCode(
+        '(host) => function(...args) { return host(this, ...args); }',
+        '<aurora-match-media-receiver-forwarder>',
+      ));
+      const installReceiverMethod = (name: string, host: QuickJSHandle) => {
+        const method = ctx.unwrapResult(ctx.callFunction(receiverForwarder, ctx.undefined, host));
+        ctx.setProp(mq, name, method);
+        method.dispose();
+        host.dispose();
+      };
       const addEventListener = ctx.newFunction('addEventListener', (...listenerArgs) => {
-        if (ctx.getString(listenerArgs[0]) === 'change') addListener(listenerArgs[1], listenerArgs[2]);
+        if (ctx.getString(listenerArgs[1]) === 'change') addListener(listenerArgs[0], listenerArgs[2], listenerArgs[3]);
         return ctx.undefined;
       });
       const removeEventListener = ctx.newFunction('removeEventListener', (...listenerArgs) => {
-        if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);
+        if (ctx.getString(listenerArgs[1]) === 'change') removeListener(listenerArgs[2], listenerArgs[3]);
         return ctx.undefined;
       });
       const addLegacyListener = ctx.newFunction('addListener', (...listenerArgs) => {
-        addListener(listenerArgs[0], undefined, true);
+        addListener(listenerArgs[0], listenerArgs[1], undefined, true);
         return ctx.undefined;
       });
       const removeLegacyListener = ctx.newFunction('removeListener', (...listenerArgs) => {
-        removeListener(listenerArgs[0], undefined, true);
+        removeListener(listenerArgs[1], undefined, true);
         return ctx.undefined;
       });
-      for (const [name, handle] of [
-        ['addEventListener', addEventListener], ['removeEventListener', removeEventListener],
-        ['addListener', addLegacyListener], ['removeListener', removeLegacyListener],
-      ] as const) {
-        ctx.setProp(mq, name, handle);
-        handle.dispose();
-      }
+      installReceiverMethod('addEventListener', addEventListener);
+      installReceiverMethod('removeEventListener', removeEventListener);
+      installReceiverMethod('addListener', addLegacyListener);
+      installReceiverMethod('removeListener', removeLegacyListener);
+      const onchangeDescriptorFactory = ctx.unwrapResult(ctx.evalCode(
+        '(get, set) => ({ get() { return get(this); }, set(value) { return set(this, value); }, enumerable: true, configurable: true })',
+        '<aurora-match-media-onchange-descriptor>',
+      ));
+      const onchangeDescriptor = ctx.unwrapResult(ctx.callFunction(onchangeDescriptorFactory, ctx.undefined, onchangeGetter, onchangeSetter));
+      const objectHandle = ctx.getProp(ctx.global, 'Object');
+      const definePropertyHandle = ctx.getProp(objectHandle, 'defineProperty');
+      const onchangeKey = ctx.newString('onchange');
+      const defineResult = ctx.callFunction(definePropertyHandle, objectHandle, mq, onchangeKey, onchangeDescriptor);
+      onchangeKey.dispose();
+      definePropertyHandle.dispose(); objectHandle.dispose();
+      onchangeDescriptor.dispose(); onchangeDescriptorFactory.dispose(); receiverForwarder.dispose();
+      onchangeGetter.dispose(); onchangeSetter.dispose();
+      ctx.unwrapResult(defineResult).dispose();
       return mq;
     }));
 
