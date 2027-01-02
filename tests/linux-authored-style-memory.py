@@ -119,7 +119,15 @@ try:
         assert 0<y['nodes']<x['nodes']/2,(key,x,y)
         assert a['containers']==b['containers'],(key,a['containers'],b['containers'])
         assert a['candidates']['candidateEntries']==b['candidates']['candidateEntries']
-    print('PASS exact immutable boolean syntax node reuse, live leaf/resolver and pixels unchanged; pressure outcomes separately reported',flush=True)
+    # A renderer already approaching a memory guard must not silently trade
+    # a large peak increase for time. Compare only completed matched frames;
+    # pressure samples at unequal progress remain evidence, not equivalence.
+    for key in ('small','container-balanced','container-medium','container-heavy','container-limit'):
+        row=report[key];a=row['baseline'];b=row['candidate']
+        if a['frame'] and b['frame']:
+            allowance=a['peakMalloc']*1.05+1024*1024
+            assert b['peakMalloc']<=allowance,(key,a['peakMalloc'],b['peakMalloc'],allowance)
+    print('PASS compact immutable boolean syntax, live semantics/exact pixels and near-neutral sampled matched peak',flush=True)
 
 finally:
     server.shutdown();server.server_close()
