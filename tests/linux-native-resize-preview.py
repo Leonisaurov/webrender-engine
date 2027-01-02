@@ -29,6 +29,8 @@ env={**os.environ,'GSK_RENDERER':'cairo','XDG_DATA_HOME':str(out/'data'),'XDG_CO
 wm=subprocess.Popen(['openbox','--sm-disable'],stdout=(out/'openbox.log').open('w'),stderr=subprocess.STDOUT,env=env);time.sleep(.5)
 def xd(*args):return subprocess.check_output(['xdotool',*map(str,args)],text=True).strip()
 def rows(log):return [(int(m[1]),m[2],int(m[3]),int(m[4]),int(m[5])) for m in re.finditer(r'^FRAME (\d+) action=(\w+) .*? size=(\d+)x(\d+) .*? ms=(\d+) ',log,re.M)]
+def maximize(wid,on):
+ subprocess.run(['wmctrl','-i','-r',hex(int(wid)), '-b',('add' if on else 'remove')+',maximized_vert,maximized_horz'],check=True,timeout=5)
 def geom(wid):
  s=xd('getwindowgeometry','--shell',wid);d=dict(re.findall(r'^([A-Z]+)=(\d+)$',s,re.M));return int(d['WIDTH']),int(d['HEIGHT'])
 def run(binary,label,complexity,storm=False):
@@ -59,7 +61,7 @@ def run(binary,label,complexity,storm=False):
     xd('windowsize','--sync',wid,660+i%42*8,430+i%25*10);time.sleep(.014)
    xd('windowsize','--sync',wid,1130,770);w,h=1130,770
   else:
-   xd('key','alt+F10')
+   maximize(wid,True)
    w,h=wait(lambda:geom(wid) if geom(wid)[0]>640 and geom(wid)[1]>400 else None,'WM maximize')
   allocation=time.monotonic()
   first_cover=None;first_shot=None;cover_shot=None;settled=None
@@ -80,7 +82,7 @@ def run(binary,label,complexity,storm=False):
   if binary==cand and complexity=='complex' and not storm:
    # Return to normal size. A pointer attempt during the provisional viewport
    # is explicitly refused, not dispatched against a stale layout.
-   off=len(log());old=nframe();xd('key','alt+F10')
+   off=len(log());old=nframe();maximize(wid,False)
    wait(lambda:'RESIZE_ALLOCATION' in log()[off:],'unmaximize allocation')
    xd('mousemove','--window',wid,300,200,'click',1)
    refused=wait(lambda:'RESIZE_PREVIEW_INPUT_REFUSED action=tap' in log()[off:] or getframe(old,640,400),'preview input state')
@@ -95,6 +97,7 @@ def run(binary,label,complexity,storm=False):
    before=nframe();xd('mousemove','--window',wid,300,200,'click',5);wait(lambda:any(q[0]>before and q[1]=='scroll' for q in rows(log())),'scroll after exact viewport')
    off=len(log());xd('key','ctrl+t');wait(lambda:'TAB_ACTIVATED id=2' in log()[off:],'new tab');xd('key','ctrl+Tab');wait(lambda:'TAB_ACTIVATED id=1' in log()[off:],'return tab')
    rec['exactInputScrollTab']=True
+  print('NATIVE_RESIZE_CASE',label,json.dumps(rec),flush=True)
   return rec
  finally:
   p.terminate()
@@ -111,11 +114,11 @@ if '--oversize' in sys.argv:
     time.sleep(.025)
    raise AssertionError('oversize timeout '+pattern)
   wait_text(r'^FRAME \d+ action=navigate .*size=640x400')
-  wid=xd('search','--name','^Aurora — Resize small$').splitlines()[-1];xd('windowactivate','--sync',wid);xd('key','alt+F10')
+  wid=xd('search','--name','^Aurora — Resize small$').splitlines()[-1];xd('windowactivate','--sync',wid);maximize(wid,True)
   over=wait_text(r'^RESIZE_UNSUPPORTED size=(\d+)x(\d+) max=2048');assert int(over[1])>2048 or int(over[2])>2048
   time.sleep(.15);subprocess.run(['import','-window',wid,str(d/'unsupported-window.png')],check=True,timeout=5)
   assert all(q[2]<=2048 and q[3]<=2048 for q in rows(lp.read_text(errors='replace')))
-  xd('key','alt+F10');time.sleep(.4);assert geom(wid)==(640,400),geom(wid)
+  maximize(wid,False);time.sleep(.4);assert geom(wid)==(640,400),geom(wid)
   subprocess.run(['import','-window',wid,str(d/'restored-window.png')],check=True,timeout=5)
   print('OVERSIZE_GUARD_OBSERVED',over[0],flush=True)
  finally:
