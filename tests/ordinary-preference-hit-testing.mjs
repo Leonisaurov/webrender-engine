@@ -59,7 +59,11 @@ try{
  });
  const rows=[];
  const click=async(x,y,name)=>{
-   await page.mouse.click(x,y);await page.mouse.click(x+380,y);await page.waitForTimeout(120);
+   for(const at of [x,x+380]){
+     await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:at,y,button:'none'});
+     await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x:at,y,button:'left',buttons:1,clickCount:1});
+     await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:at,y,button:'left',buttons:0,clickCount:1});
+   }await page.waitForTimeout(120);
    const result=await state();rows.push({name,...result});console.log(name,JSON.stringify(result));
  };
  await click(105,24,'newsletter label');
