@@ -937,7 +937,7 @@ export class RenderEngine {
 
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; memoryObservation?: (phase: string, stats: string) => void } = {}): Promise<void> {
     this.memoryObservation = options.memoryObservation ?? null;
-    this.styleEngine.memoryProfile = this.memoryObservation ? { candidateArrays: 0, candidateEntries: 0, indexBuilds: 0 } : null;
+    this.styleEngine.memoryProfile = this.memoryObservation ? { candidateArrays: 0, candidateEntries: 0, indexBuilds: 0, fingerprintCalls: 0, fingerprintChars: 0 } : null;
     this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0 };
     this.memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
     this.observeStyleMemory('before-parse');
@@ -2002,6 +2002,7 @@ export class RenderEngine {
     if (!this.document?.documentElement) return '';
     const rules = this.containerQueryRules();
     if (!rules.length) return '';
+    this.observeStyleMemory('before-signature');
     const groupedStates = new Map<ContainerCondition, Map<Element | null, boolean>>();
     const recordCondition = (condition: ContainerCondition, target: Element) => {
       if (condition.kind === 'and') {
@@ -2030,7 +2031,9 @@ export class RenderEngine {
       if (!id) { id = this.nextContainerConditionId++; this.containerConditionIds.set(condition, id); }
       for (const [container, active] of containers) states.push(`${id}:${container?.uid ?? 0}:${active ? 1 : 0}`);
     }
-    return states.join(',');
+    const result = states.join(',');
+    this.observeStyleMemory('after-signature');
+    return result;
   }
 
   /** A query without style/scroll leaves cannot resolve a container whose
