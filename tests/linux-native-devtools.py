@@ -12,7 +12,7 @@ class Handler(BaseHTTPRequestHandler):
         title='Second page' if self.path=='/second' else 'Inspect fixture'
         wide=''.join('<i>wide '+str(i)+'</i>' for i in range(72))
         deep='<section>'*12+'<small>Deep text sample and &lt;escaped&gt; characters; '+('long node text '*40)+'</small>'+'</section>'*12
-        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="&lt;actual &amp; escaped&gt;" data-token="do-not-expose"><span>Nested text</span><!--inspect comment--></div><aside style="display:none">{wide}</aside><section style="display:none">{deep}</section><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><input type="password" value="notcopied" style="position:absolute;left:30px;top:310px;width:160px;height:30px"><script>throw new Error("must not execute")</script></body></html>').encode()
+        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}} #ed,#ed2 {{position:absolute;left:280px;top:240px;width:150px;height:40px;margin:0;background-color:rgb(22,44,66)}} #ed2 {{background-color:rgb(33,66,99)}} #ed2[data-state=one] {{background-color:rgb(40,80,120)}} #ed2[data-state=two] {{background-color:rgb(60,100,140)}} #ed2[data-tone=warm] {{background-color:rgb(70,120,70)}} p#ed2[data-state=two] {{background-color:rgb(110,65,35)}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="&lt;actual &amp; escaped&gt;" data-token="do-not-expose"><span>Nested text</span><!--inspect comment--></div><div id="ed" class="local" data-mode="one"><span>local text</span></div><aside style="display:none">{wide}</aside><section style="display:none">{deep}</section><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><input type="password" value="notcopied" style="position:absolute;left:30px;top:310px;width:160px;height:30px"><script>throw new Error("must not execute")</script></body></html>').encode()
         self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(content)
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
 origin=f'http://127.0.0.1:{server.server_port}';log=out/'browser.log'
@@ -117,7 +117,7 @@ def clipboard():return subprocess.check_output(['xclip','-selection','clipboard'
 def rect(name,offset=0):
     until=time.monotonic()+5
     while time.monotonic()<until:
-        source=tree_layout(offset) if name.startswith(('node-','toggle-','page-','crumb-','tree-')) else read()[offset:]
+        source=tree_layout(offset) if name.startswith(('node-','toggle-','page-','crumb-','tree-','dom-')) else read()[offset:]
         matches=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',source,re.M)
         for raw in reversed(matches):
             x,y,w,h=map(int,raw)
@@ -133,6 +133,36 @@ def menu_click(win,name,offset):
 def copied(win,name,textname):
     off=len(read());named(win,name);time.sleep(.25);x,y=rect(textname,off)
     click(win,x,y);key('ctrl+a','ctrl+c');time.sleep(.15);result=clipboard();key('Left');return result
+def inspect_editor(main,document,previous=None):
+    if previous is not None:
+        xd('windowactivate','--sync',previous);key('alt+F4');time.sleep(.25)
+    xd('windowactivate','--sync',main)
+    off=len(read());xd('mousemove','--window',main,405,265,'click',3);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);menu_click(main,'inspect',off)
+    highlight='DEVTOOLS_HIGHLIGHT tab=1 bounds=280.00,240.00,150.00,40.00'
+    wait(r'^'+re.escape(highlight)+'$',off);pos=read().index(highlight,off)
+    m=wait(r'^DEVTOOLS_VIEW tab=1 document='+str(document)+r' node=(\d+) ',pos)
+    win=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',win);time.sleep(.25)
+    return win,int(m[1])
+def dom_double(win,node,field,attr=None):
+    control='dom-'+field+'-'+str(node)+(('-'+attr) if attr else '')
+    off=len(read());x,y=rect(control);xd('mousemove','--window',win,x,y);time.sleep(.15);xd('click','--repeat',2,'--delay',100,1)
+    code={'tag':1,'name':2,'value':3}[field]
+    wait(r'^DEVTOOLS_DOM_EDITOR_OPEN id='+str(node)+r' field='+str(code)+'$',off)
+    return off
+def dom_add(win,node):
+    off=len(read());named(win,'dom-add');wait(r'^DEVTOOLS_DOM_EDITOR_OPEN id='+str(node)+r' field=2$',off);return off
+def dom_entry(win,field,value,offset):
+    named(win,'dom-editor-'+field,offset);key('ctrl+a');xd('type','--clearmodifiers',value)
+def dom_apply(win,operation,expected,editor_offset,control='dom-editor-apply'):
+    off=len(read());named(win,control,editor_offset);wait(r'^DEVTOOLS_DOM_APPLIED operation='+re.escape(operation)+r' tab=1$',off)
+    assert 'DEVTOOLS_EDIT_FRAME' in read()[off:]
+    pix=Image.open(out/'devtools-edit.png').convert('RGB').getpixel((405,265));assert pix==expected,(operation,expected,pix)
+    return off
+def dom_denied(win,node,name):
+    editor=dom_add(win,node);dom_entry(win,'name',name,editor);dom_entry(win,'value','test',editor)
+    before=len(read());named(win,'dom-editor-apply',editor);wait(r'^DEVTOOLS_DOM_REJECTED$',before)
+    assert 'DEVTOOLS_EDIT_FRAME' not in read()[before:] and 'DEVTOOLS_DOM_APPLIED' not in read()[before:]
+    named(win,'dom-editor-cancel',editor);wait(r'^DEVTOOLS_DOM_EDITOR_CANCEL$',before);time.sleep(.2)
 try:
     wait(r'^TAB_FRAME id=1 .*action=navigate')
     wid=xd('search','--name','^Aurora — Inspect fixture$').splitlines()[-1];xd('windowactivate','--sync',wid)
@@ -266,7 +296,38 @@ try:
     named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
     off=len(read());key('ctrl+shift+i');wait(r'^DEVTOOLS_VIEW tab=1 document=2 ',off);dt2=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt2,'reopened')
-    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'continuousTree':True,'actualBreadcrumb':True,'actualTreeThemes':True,'widePaged':True,'deepTree':True,'longTextExpandedAndCopied':True,'networkSelected':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
+    # Real mutation fixture in the freshly navigated document: double-click
+    # syntax tokens, edit attribute name/value, add/remove and safe replacement.
+    dt2,node=inspect_editor(wid,2,dt2)
+    before=dom_double(dt2,node,'value','id');dom_entry(dt2,'value','ed2',before)
+    dom_apply(dt2,'attribute',(33,66,99),before);shot(dt2,'dom-id-edited')
+    before=dom_double(dt2,node,'name','data-mode');dom_entry(dt2,'name','data-state',before)
+    dom_apply(dt2,'attribute',(40,80,120),before);shot(dt2,'dom-name-edited')
+    before=dom_double(dt2,node,'value','data-state');dom_entry(dt2,'value','two',before)
+    shot(dt2,'dom-inline-editor');dom_apply(dt2,'attribute',(60,100,140),before)
+    before=dom_add(dt2,node);dom_entry(dt2,'name','data-tone',before);dom_entry(dt2,'value','warm',before)
+    dom_apply(dt2,'attribute',(70,120,70),before);shot(dt2,'dom-attribute-added')
+    before=dom_double(dt2,node,'name','data-tone');dom_apply(dt2,'removeAttribute',(60,100,140),before,'dom-editor-remove')
+    for attempted in ('onclick','src','data-token'):dom_denied(dt2,node,attempted)
+    before=dom_double(dt2,node,'tag');dom_entry(dt2,'name','p',before)
+    dom_apply(dt2,'rename',(110,65,35),before);shot(dt2,'dom-tag-renamed')
+    dt2,pnode=inspect_editor(wid,2,dt2);assert pnode!=node
+    before=dom_double(dt2,pnode,'tag');dom_entry(dt2,'name','div',before)
+    dom_apply(dt2,'rename',(60,100,140),before)
+    dt2,new_node=inspect_editor(wid,2,dt2);assert new_node!=node and new_node!=pnode
+    before=dom_double(dt2,new_node,'name','data-state');dom_entry(dt2,'name','data-mode',before)
+    dom_apply(dt2,'attribute',(33,66,99),before)
+    before=dom_double(dt2,new_node,'value','data-mode');dom_entry(dt2,'value','one',before)
+    dom_apply(dt2,'attribute',(33,66,99),before)
+    before=dom_double(dt2,new_node,'value','id');dom_entry(dt2,'value','ed',before)
+    dom_apply(dt2,'attribute',(22,44,66),before);shot(dt2,'dom-restored')
+    before=len(read());dom_apply(dt2,'delete',(10,20,30),0,'dom-delete');shot(dt2,'dom-deleted')
+    # The local mutation is not persisted or posted. Reload brings original DOM.
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
+    off=len(read());key('ctrl+r');wait(r'^TAB_FRAME id=1 .*action=reload',off)
+    dt2,reloaded=inspect_editor(wid,3);assert reloaded!=new_node or 'document=3' in read()[off:]
+    shot(dt2,'dom-reload-original')
+    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'localAttributeEdit':True,'localTagReplaceAndRestore':True,'protectedAttributeRefusals':True,'localNodeDeleteReload':True,'continuousTree':True,'actualBreadcrumb':True,'actualTreeThemes':True,'widePaged':True,'deepTree':True,'longTextExpandedAndCopied':True,'networkSelected':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
     print('LINUX_DEVTOOLS_NATIVE_OK')
 finally:
     proc.terminate()

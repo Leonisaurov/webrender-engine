@@ -704,7 +704,7 @@ static gpointer worker(gpointer data){
                 r->devtools=linux_action(p,"devtools",c->text,NULL);
                 if(r->devtools&&strstr(r->devtools,"\"edited\":true")){
                     char*display=native_frame(p,&r->error);if(display){r->surface=raster(p,display,&r->commands);g_free(display);}
-                    if(!r->surface){g_free(r->devtools);r->devtools=g_strdup("{\"editError\":\"CSS applied, but repaint unavailable\"}");}
+                    if(!r->surface){gboolean dom_edit=r->devtools&&strstr(r->devtools,"\"domEdited\":true");g_free(r->devtools);r->devtools=g_strdup(dom_edit?"{\"editError\":\"Local DOM changed, but repaint unavailable; reload to restore\",\"domEditError\":true}":"{\"editError\":\"CSS applied, but repaint unavailable\"}");}
                 }
                 if(!r->devtools||!strstr(r->devtools,"\"highlightOnly\":true")){
                     JSMemoryUsage mem;JS_ComputeMemoryUsage(p->host.rt,&mem);

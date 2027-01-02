@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { Document, type Element } from '../src/engine/dom/nodes';
+import type { RenderEngine } from '../src/engine/engine';
+import { LinuxInspector } from '../linux/native/devtools';
+
+const document=new Document(),html=document.createElement('html'),body=document.createElement('body');
+document.appendChild(html);document.documentElement=html;html.appendChild(body);document.body=body;
+const target=document.createElement('div'),child=document.createElement('span'),active=document.createElement('div');
+target.setAttribute('id','local');target.setAttribute('data-mode','one');target.appendChild(child);body.appendChild(target);
+active.appendChild(document.createElement('script'));body.appendChild(active);
+let style=0,paint=0;
+const owner={document,uaSheet:{rules:[]},styleSheets:[],consoleEntries:[],focusedElement:null as Element|null,
+  requestFocus(node:Element|null){this.focusedElement=node;},invalidate(){style++;},flushLayout(){},requestPaint(){paint++;}};
+const inspector=new LinuxInspector(()=>owner as unknown as RenderEngine);
+const generation=inspector.currentGeneration();
+inspector.snapshot(generation,target.uid,0,false);
+const edit=(operation:string,originalName:string,originalValue:string,name:string,value:string)=>inspector.editDom(generation,target.uid,operation,'div',originalName,originalValue,name,value);
+assert.equal((edit('attribute','data-mode','one','data-mode','two') as any).domEdited,true);
+assert.equal(target.getAttribute('data-mode'),'two');
+assert.equal((edit('attribute','data-mode','two','data-state','two') as any).domEdited,true);
+assert.equal(target.getAttribute('data-mode'),null);assert.equal(target.getAttribute('data-state'),'two');
+assert.equal((edit('attribute','','','title','safe <&>') as any).domEdited,true);
+assert.equal(target.getAttribute('title'),'safe <&>');
+assert.equal((edit('removeAttribute','title','safe <&>','','') as any).domEdited,true);
+assert.equal(target.getAttribute('title'),null);
+for(const name of ['onclick','onerror','href','src','srcdoc','formaction','value','style','nonce','data-token','data-session','data-password']){
+  assert.equal((edit('attribute','','',name,'test') as any).domEditError,true,name);
+  assert.equal(target.hasAttribute(name),false,name);
+}
+assert.equal((edit('attribute','id','stale','id','changed') as any).domEditError,true);
+assert.equal(target.getAttribute('id'),'local');
+assert.equal((edit('attribute','id','local','data-state','conflict') as any).domEditError,true);
+assert.equal((edit('rename','','','iframe','') as any).domEditError,true);
+owner.focusedElement=child;
+const renamed=edit('rename','','','p','') as any;
+assert.equal(renamed.domEdited,true);assert.equal(renamed.targetId,body.uid);assert.equal(renamed.bounds,null);
+const replacement=body.childNodes[0] as Element;
+assert.notEqual(replacement.uid,target.uid);assert.equal(replacement.tagName,'p');assert.equal(replacement.getAttribute('id'),'local');
+assert.equal(replacement.childNodes[0],child);assert.equal(child.parentNode,replacement);assert.equal(owner.focusedElement,null);assert.equal(target.isConnected,false);
+assert.equal((edit('delete','','','','') as any).domEditError,true);
+inspector.snapshot(generation,replacement.uid,0,false);owner.focusedElement=child;
+assert.equal((inspector.editDom(generation,replacement.uid,'delete','p','','','','') as any).domEdited,true);
+assert.equal(replacement.isConnected,false);assert.equal(owner.focusedElement,null);
+inspector.snapshot(generation,active.uid,0,false);assert.equal((inspector.editDom(generation,active.uid,'delete','div','','','','') as any).domEditError,true);
+assert.equal(active.isConnected,true);
+inspector.snapshot(generation,body.uid,0,false);assert.equal((inspector.editDom(generation,body.uid,'delete','body','','','','') as any).domEditError,true);
+inspector.reset();assert.equal((inspector.editDom(generation,active.uid,'attribute','div','','','title','x') as any).domEditError,true);
+assert.equal(active.hasAttribute('title'),false);
+assert.equal(style,6);assert.equal(paint,6);
+console.log('NATIVE_DOM_EDIT_CONTRACT_OK actual_DOM_nodes=1 local_mutations=6 protected_and_stale_refusals=1');

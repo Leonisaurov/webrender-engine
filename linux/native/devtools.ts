@@ -12,10 +12,19 @@ const MAX_DEPTH = 128;
 const MAX_STYLE_DECLARATIONS = 512;
 const MAX_STYLE_CHARS = 32768;
 
-type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string; textOnly?: boolean; attributes?: Array<{name:string;value:string}>; attributesTruncated?: boolean };
+type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string; textOnly?: boolean; attributes?: Array<{name:string;value:string;editable:boolean}>; attributesTruncated?: boolean };
 type TreeRow = (InspectorNode & {kind:'node';depth:number;expanded:boolean}) | {kind:'page';depth:number;parentId:number;offset:number;label:string};
 const MAX_TREE_ROWS=384;
 const MAX_EXPANDED=128;
+const MAX_DOM_EDIT_NODES=1024;
+const MAX_DOM_EDIT_DEPTH=64;
+const PASSIVE_TAGS=new Set('div span p section article aside header footer main nav h1 h2 h3 h4 h5 h6 ul ol li dl dt dd strong em b i small mark code pre blockquote figure figcaption'.split(' '));
+const SECRET_ATTR=/(?:token|password|passcode|secret|credential|authorization|cookie|session|authcode|one-time|otp|(?:^|[-_])pin(?:$|[-_])|cvv|cvc|cardnumber|creditcard)/i;
+const RESERVED_ATTR=/^(?:on|src|href|action|formaction|ping|poster|srcdoc|xlink|xmlns|integrity|nonce|value|contenteditable|autofocus|form|download|target)/i;
+const SAFE_ATTR=/^(?:id|class|name|title|lang|dir|role|hidden|(?:aria|data)-[a-z0-9][a-z0-9_-]{0,90})$/;
+const safeAttributeName=(name:string)=>SAFE_ATTR.test(name)&&!SECRET_ATTR.test(name)&&!RESERVED_ATTR.test(name);
+const safeAttributeValue=(name:string,value:string)=>value.length<=128&&cut(value,128)===value&&(name!=='dir'||['','ltr','rtl','auto'].includes(value));
+const passive=(node:DomNode)=>node.nodeType===1&&(node as Element).namespaceURI==='http://www.w3.org/1999/xhtml'&&PASSIVE_TAGS.has((node as Element).tagName);
 const cut = (value: unknown, max = 256): string => typeof value === 'string' ? value.slice(0, max).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ') : '';
 
 /** Trusted document projection and bounded CSS editing; never exposed as page globals. */
@@ -69,14 +78,14 @@ export class LinuxInspector {
     const textOnly = el.childNodes.length > 0 && el.childNodes.length <= 64 && el.childNodes.every(child => child.nodeType === 3);
     const tag = cut(el.tagName, 64);
     let attrs = '';
-    const attributes: Array<{name:string;value:string}>=[];
+    const attributes: Array<{name:string;value:string;editable:boolean}>=[];
     let attributesTruncated=false;
     let count = 0;
     for(const [name,value] of el._attrs) {
       if(count++>=12||attrs.length>=512){attrs+=' …';attributesTruncated=true;break;}
-      const redacted=/^(?:value|nonce|integrity|authorization|cookie)$/i.test(name)||/token|password|secret|credential/i.test(name);
+      const redacted=/^(?:value|nonce|integrity|authorization|cookie)$/i.test(name)||SECRET_ATTR.test(name);
       const safeName=cut(name,64),safeValue=redacted?'[redacted]':cut(value,128);
-      attributes.push({name:safeName,value:safeValue});
+      attributes.push({name:safeName,value:safeValue,editable:passive(el)&&!redacted&&safeName===name&&safeValue===value&&safeAttributeName(name)&&safeAttributeValue(name,value)});
       attrs+=' '+safeName+'='+JSON.stringify(safeValue);
     }
     return { id: el.uid, tag, label: '<'+tag+attrs+'>',
@@ -242,6 +251,95 @@ export class LinuxInspector {
     return {...this.snapshot(expected,id,0,false),edited:true};
   }
 
+  // A deliberately narrow local-inspector authority. No innerHTML, eval,
+  // executable/resource element creation, form mutation or network/secret
+  // attributes. Moving existing passive children is preflighted as a whole.
+  private safeSubtree(node:DomNode):boolean {
+    const stack=[{node,depth:0}];let count=0;
+    while(stack.length){
+      const item=stack.pop()!;
+      if(++count>MAX_DOM_EDIT_NODES||item.depth>MAX_DOM_EDIT_DEPTH)return false;
+      const child=item.node;
+      if(child.nodeType===1){
+        if(!passive(child))return false;
+        const el=child as Element;if(el._attrs.size>32)return false;
+        for(const [name,value] of el._attrs){
+          if(SECRET_ATTR.test(name)||RESERVED_ATTR.test(name))return false;
+          if(name==='style'&&(/(?:url\s*\(|@import|image-set\s*\(|\\)/i.test(value)||value.length>1024))return false;
+        }
+      }else if(child.nodeType!==3&&child.nodeType!==8)return false;
+      if(count+stack.length+child.childNodes.length>MAX_DOM_EDIT_NODES)return false;
+      for(let n=child.childNodes.length-1;n>=0;n--)stack.push({node:child.childNodes[n],depth:item.depth+1});
+    }
+    return true;
+  }
+  private canDelete(root:Element,node:DomNode):boolean {
+    return node!==root&&!!node.parentNode&&node.isConnected&&
+      (passive(node)||(node.nodeType===3||node.nodeType===8)&&passive(node.parentNode))&&this.safeSubtree(node);
+  }
+  private retainedAttrs(el:Element):boolean {
+    // Rename never silently drops or rewrites existing attributes. If a
+    // target has anything outside the ordinary safe set, refuse replacement.
+    return el._attrs.size<=12&&Array.from(el._attrs).every(([name,value])=>safeAttributeName(name)&&safeAttributeValue(name,value));
+  }
+  editDom(expected:number,id:number,operation:unknown,originalTag:unknown,originalName:unknown,originalValue:unknown,name:unknown,value:unknown){
+    const reject=(editError:string)=>({editError,domEditError:true});
+    const root=this.root(expected),engine=this.engine(),node=root&&this.find(root,id);
+    if(!root||!engine||!node||node.uid!==this.selectedId||!node.isConnected)return reject('Selected node or document changed; refresh');
+    const tag=node.nodeType===1?(node as Element).tagName:node.nodeType===3?'#text':node.nodeType===8?'#comment':'#node';
+    if(originalTag!==tag)return reject('Node type changed; refresh');
+    const parent=node.parentNode;
+    if(!parent)return reject('Protected document node');
+    let selection=node.uid,clearBounds=false;
+    if(operation==='attribute'||operation==='removeAttribute'){
+      if(!passive(node)||typeof originalName!=='string'||typeof originalValue!=='string'||typeof name!=='string'||typeof value!=='string')return reject('Protected attribute or element');
+      const el=node as Element;
+      const prior=originalName!==''?el.getAttribute(originalName):null;
+      if(originalName!==''&&(!safeAttributeName(originalName)||!safeAttributeValue(originalName,originalValue)||prior!==originalValue))return reject('Attribute changed or protected; refresh');
+      if(operation==='removeAttribute'){
+        if(originalName==='')return reject('No attribute to remove');
+        el.removeAttribute(originalName);
+      }else{
+        const key=name.trim().toLowerCase();
+        if(!safeAttributeName(key)||!safeAttributeValue(key,value))return reject('Only ordinary local id/class/name/title/lang/dir/role/hidden/data/aria attributes are editable');
+        if(key!==originalName&&el.hasAttribute(key))return reject('Attribute already exists');
+        if(originalName===''&&el._attrs.size>=12)return reject('Attribute display budget reached');
+        el.setAttribute(key,value);
+        if(originalName!==''&&key!==originalName)el.removeAttribute(originalName);
+      }
+    }else if(operation==='rename'||operation==='delete'){
+      if(!this.canDelete(root,node))return reject('Protected, active or oversized subtree');
+      if(operation==='rename'){
+        if(!passive(node)||typeof name!=='string')return reject('Only ordinary HTML tags can be renamed');
+        const targetName=name.trim().toLowerCase(),el=node as Element;
+        if(!PASSIVE_TAGS.has(targetName)||!this.retainedAttrs(el)||!el.ownerDocument)return reject('Unsupported tag or protected existing attribute');
+        if(targetName===el.tagName)return reject('Tag is unchanged');
+        const replacement=el.ownerDocument.createElement(targetName);
+        for(const [key,attribute] of el._attrs)replacement.setAttribute(key,attribute);
+        const oldOffset=this.expanded.get(el.uid),index=parent.childNodes.indexOf(el);
+        // The safe preflight above bounds adoption depth and disallows active
+        // descendants. Move the original children, not a parsed HTML copy.
+        let focus:DomNode|null=engine.focusedElement;
+        while(focus){if(focus===el){engine.requestFocus(null);break;}focus=focus.parentNode;}
+        while(el.firstChild)replacement.appendChild(el.firstChild);
+        parent.replaceChild(replacement,el);this.expanded.delete(el.uid);
+        if(oldOffset!==undefined&&replacement.childNodes.length)this.rememberExpanded(replacement.uid,Math.min(oldOffset,Math.floor((replacement.childNodes.length-1)/PAGE_SIZE)*PAGE_SIZE));
+        this.rememberExpanded(parent.uid,Math.floor(Math.max(0,index)/PAGE_SIZE)*PAGE_SIZE);
+      }else{
+        const index=parent.childNodes.indexOf(node);
+        let focus:DomNode|null=engine.focusedElement;
+        while(focus){if(focus===node){engine.requestFocus(null);break;}focus=focus.parentNode;}
+        const ids=[node];while(ids.length){const n=ids.pop()!;this.expanded.delete(n.uid);for(const child of n.childNodes)ids.push(child);}
+        parent.removeChild(node);
+        if(parent.childNodes.length)this.rememberExpanded(parent.uid,Math.floor(Math.max(0,Math.min(index,parent.childNodes.length-1))/PAGE_SIZE)*PAGE_SIZE);
+      }
+      selection=parent.uid;clearBounds=true;
+    }else return reject('Unknown local DOM edit');
+    engine.invalidate('style');engine.flushLayout();engine.requestPaint();
+    const snapshot=this.snapshot(expected,selection,0,false);
+    return snapshot?{...snapshot,edited:true,domEdited:true,domOperation:operation,...(clearBounds?{bounds:null}:{})}:reject('DOM changed; refresh inspector');
+  }
+
   snapshot(expected: number, id: number, offset: number, clear: boolean) {
     const engine = this.engine(), root = this.root(expected);
     if (!engine || !root) return null;
@@ -260,6 +358,8 @@ export class LinuxInspector {
     const view=this.visibleRows(root,path);
     const selected = this.describe(target, 0);
     const el = target.nodeType === 1 ? target as Element : null;
+    const canDelete=this.canDelete(root,target);
+    const domPolicy={canAdd:!!el&&passive(el)&&el._attrs.size<12,canRename:!!el&&passive(el)&&canDelete&&this.retainedAttrs(el),canDelete};
     const styles: string[] = [];
     const rules:Array<{id:number;selector:string;source:string;editable:boolean;declarations:Array<{name:string;value:string;important:boolean;index:number;lower:boolean;editable:boolean;disabled?:boolean}>}>=[];
     const canEdit=/^(?:color|background-color|opacity|display|visibility|font-size|font-weight|line-height|letter-spacing|word-spacing|text-align|text-decoration-color|(?:min-|max-)?(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?|border(?:-(?:top|right|bottom|left))?-(?:color|width|style)|border-radius|flex(?:-grow|-shrink|-basis|-direction|-wrap)?|justify-content|align-items|align-self|gap|row-gap|column-gap|overflow(?:-x|-y)?)$/;
@@ -316,7 +416,7 @@ export class LinuxInspector {
       const name=element?cut(element.getAttribute('id'),60):'';
       return {id:ancestor.uid,label:element?cut(element.tagName,64)+(name?'#'+name:''):ancestor.nodeType===8?'#comment':'#text'};
     });
-    return { ...tree, selected, rules, breadcrumbs:crumbs, treeRows:view.rows, treeLimited:view.limited, computed:computed.join('\n'), parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
+    return { ...tree, selected, domPolicy, rules, breadcrumbs:crumbs, treeRows:view.rows, treeLimited:view.limited, computed:computed.join('\n'), parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
       console: this.console().map(e => '['+e.level+' / '+e.source+'] '+e.message).join('\n') };
   }
   currentGeneration() { return this.generation; }
