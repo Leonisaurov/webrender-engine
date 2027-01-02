@@ -2,6 +2,9 @@
 #include <stdint.h>
 #include "http_host.h"
 #include "updater.h"
+#ifdef AURORA_BROWSER_MEDIA_HOST
+#include "media-lab/media-host.h"
+#endif
 #ifdef AURORA_EMBEDDED_BUNDLE
 #include "embedded_bundle.h"
 #include "embedded_bundle_validate.h"
@@ -28,6 +31,9 @@ typedef struct {
     App*app; gint epoch; guint64 document_id; gboolean navigated,noop,loading; Kind action; cairo_surface_t *surface; char *url,*title,*error,*input,*display,*diagnostics; const char *error_stage; int history_index,history_count,w,h; unsigned commands,requests,images; gint64 elapsed_ms; gboolean clipboard_reply,clipboard_allowed; char *clipboard,*clipboard_token; guint64 focus_serial; gboolean holds_app,icon_reply,history_private; cairo_surface_t*icon_surface; char*devtools; char*cursor; char*dt_network,*dt_performance;
 } Result;
 struct App {
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    MediaHost *media_host;
+#endif
     GtkWidget *window,*area,*address,*status,*back,*forward,*reload_stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
     GMutex resize_lock; Command *queued_resize;
@@ -40,6 +46,9 @@ struct App {
     gint epoch,color_dark,scheme_queued; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon,smoke_settings,smoke_resize,smoke_resize_sent; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
 };
 struct Shell {
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    gboolean media_fixture;
+#endif
     GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*tab_add,*tab_hide,*tab_hide_icon,*side_options[2];
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater; GThreadPool*icon_pool; GdkTexture*brand_icon; GPtrArray*local_history;
     GtkWidget*theme_options[3],*theme_status; GSettings*desktop_settings; GDBusConnection*portal_bus; guint portal_subscription; int theme_mode,portal_scheme,effective_dark;
@@ -785,6 +794,9 @@ static gpointer worker(gpointer data){
 static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,double dy){
     gboolean nav=type==NAV||type==BACK||type==FORWARD||type==RELOAD||type==HARD_RELOAD;
     if(a->closing)return;
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    if(nav&&a->shell->media_fixture){media_host_destroy(&a->media_host);chrome_status(a,"error","Local media qualification: navigation disabled",NULL);g_print("MEDIA_HOST_NAV_REFUSED\n");fflush(stdout);return;}
+#endif
     if(nav)resize_cancel(a);else if(type!=RESIZE)resize_flush(a);
     if(type!=RESIZE&&g_async_queue_length(a->queue)>32){chrome_status(a,"error","Input queue busy",NULL);return;}
     if(type!=CUT_COMMIT){a->focus_serial++;if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}}
@@ -912,7 +924,11 @@ static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModi
     if(val==GDK_KEY_F11){shell_set_immersive(s,!s->immersive);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_q||val==GDK_KEY_Q)){s->closing=TRUE;g_main_loop_quit(s->loop);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_l||val==GDK_KEY_L)){shell_address_focus(s,a,TRUE);return TRUE;}
-    if((mods&GDK_CONTROL_MASK)&&(mods&GDK_SHIFT_MASK)&&(val==GDK_KEY_u||val==GDK_KEY_U)){suggestions_hide(a);shell_show_chrome(s,TRUE);update_start(&s->updater,TRUE);return TRUE;}
+    if((mods&GDK_CONTROL_MASK)&&(mods&GDK_SHIFT_MASK)&&(val==GDK_KEY_u||val==GDK_KEY_U)){
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    if(s->media_fixture)return TRUE;
+#endif
+    suggestions_hide(a);shell_show_chrome(s,TRUE);update_start(&s->updater,TRUE);return TRUE;}
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_k||val==GDK_KEY_K)){shell_address_focus(s,a,FALSE);search_mode(NULL,a);return TRUE;}
     if(val==GDK_KEY_F6){shell_address_focus(s,a,TRUE);return TRUE;}
     if(((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_r||val==GDK_KEY_R)&&(mods&GDK_SHIFT_MASK))||((mods&GDK_CONTROL_MASK)&&val==GDK_KEY_F5)){hard_reload(a);return TRUE;}
@@ -1222,6 +1238,9 @@ static void shell_move_updater(Shell*s,App*a){
 }
 static void shell_activate(Shell*s,App*a){
     if(!a||a->closing||s->active==a)return;
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    if(s->active)media_host_pause(s->active->media_host);
+#endif
     if(s->active){s->active->cursor_inside=FALSE;cursor_reset(s->active);devtools_close(s->active);suggestions_hide(s->active);enqueue(s->active,BLUR,NULL,0,0,0,0);gtk_widget_remove_css_class(s->active->tab_row,"selected");gtk_revealer_set_reveal_child(GTK_REVEALER(s->active->bar),FALSE);}
     s->active=a;cursor_reset(a);gtk_stack_set_visible_child(GTK_STACK(s->stack),a->root);gtk_widget_add_css_class(a->tab_row,"selected");shell_move_updater(s,a);
     shell_show_chrome(s,s->chrome_revealed||a->blank);shell_title(a);
@@ -1232,7 +1251,11 @@ static void shell_tab_clicked(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;
 static void shell_tab_closed(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;shell_close_tab(a->shell,a);}
 static void shell_add_clicked(GtkButton*b,gpointer opaque){(void)b;shell_new_tab(opaque,NULL);}
 static void app_stop(App*a){
-    if(a->closing)return;resize_cancel(a);devtools_close(a);a->closing=TRUE;if(a->context_menu){gtk_widget_unparent(a->context_menu);a->context_menu=NULL;}if(a->error_popover){gtk_widget_unparent(a->error_popover);a->error_popover=NULL;}suggestions_hide(a);if(a->suggestion_popup){gtk_widget_unparent(a->suggestion_popup);a->suggestion_popup=NULL;a->suggestion_list=NULL;}
+    if(a->closing)return;
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    media_host_destroy(&a->media_host);
+#endif
+    resize_cancel(a);devtools_close(a);a->closing=TRUE;if(a->context_menu){gtk_widget_unparent(a->context_menu);a->context_menu=NULL;}if(a->error_popover){gtk_widget_unparent(a->error_popover);a->error_popover=NULL;}suggestions_hide(a);if(a->suggestion_popup){gtk_widget_unparent(a->suggestion_popup);a->suggestion_popup=NULL;a->suggestion_list=NULL;}
     if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}
     g_atomic_int_inc(&a->epoch);Command*quit=g_new0(Command,1);quit->type=QUIT;g_async_queue_push_front(a->queue,quit);
     g_thread_join(a->worker);a->worker=NULL;
@@ -1426,12 +1449,18 @@ int main(int argc,char**argv){
     if(argc<2){fprintf(stderr,"usage: %s bundle.js [http(s)://url] [evidence-dir | --evidence-dir PATH] [--smoke] [--no-update-check]\n",argv[0]);return 2;}
     const char*initial=AURORA_HOME,*evidence=NULL,*update_feed=AURORA_LINUX_UPDATE_ORIGIN AURORA_LINUX_UPDATE_PATH,*update_origin=AURORA_LINUX_UPDATE_ORIGIN,*test_ca=NULL;
     gboolean smoke=FALSE,explicit_url=FALSE,no_update=FALSE;
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    gboolean media_fixture=FALSE;
+#endif
 #ifdef AURORA_UPDATE_TESTING
     char*owned_origin=NULL;gboolean test_feed=FALSE,test_chrome=FALSE,test_icon=FALSE,test_settings=FALSE,test_resize=FALSE;
 #endif
     for(int i=2;i<argc;i++){
         if(!strcmp(argv[i],"--smoke"))smoke=TRUE;
         else if(!strcmp(argv[i],"--no-update-check"))no_update=TRUE;
+#ifdef AURORA_BROWSER_MEDIA_HOST
+        else if(!strcmp(argv[i],"--media-fixture"))media_fixture=TRUE;
+#endif
 #ifdef AURORA_UPDATE_TESTING
         else if(!strcmp(argv[i],"--smoke-resize")){smoke=TRUE;test_resize=TRUE;}
         else if(!strcmp(argv[i],"--smoke-chrome")){smoke=TRUE;test_chrome=TRUE;}
@@ -1450,6 +1479,12 @@ int main(int argc,char**argv){
 #endif
     char*bundle=NULL;gsize len;if(!read_bounded(argv[1],&bundle,&len,AURORA_MAX_INPUT))return 2;
     Shell s={.bundle=bundle,.evidence=evidence};
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    if(media_fixture){
+        if(explicit_url||smoke||g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")!=0){fprintf(stderr,"Explicit authenticated local media fixture required; no URL or smoke mode\n");g_free(bundle);return 2;}
+        s.media_fixture=TRUE;initial=NULL;no_update=TRUE;
+    }
+#endif
     if(s.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);
     if(s.evidence&&g_mkdir_with_parents(s.evidence,0700)){g_free(bundle);return 2;}
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}g_set_prgname(DESKTOP_ID);g_set_application_name("Aurora");gtk_init();setlocale(LC_NUMERIC,"C");s.loop=g_main_loop_new(NULL,FALSE);
@@ -1468,6 +1503,9 @@ int main(int argc,char**argv){
     GtkEventController*global=gtk_event_controller_key_new();gtk_event_controller_set_propagation_phase(global,GTK_PHASE_CAPTURE);g_signal_connect(global,"key-pressed",G_CALLBACK(global_keys),&s);gtk_widget_add_controller(s.window,global);
     GtkEventController*popup_quit=gtk_event_controller_key_new();gtk_event_controller_set_propagation_phase(popup_quit,GTK_PHASE_CAPTURE);g_signal_connect(popup_quit,"key-pressed",G_CALLBACK(popup_browser_key),&s);gtk_widget_add_controller(s.updater.popover,popup_quit);
     g_signal_connect(s.window,"close-request",G_CALLBACK(close_app),&s);g_signal_connect(s.window,"notify::is-active",G_CALLBACK(window_focus_changed),&s);
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    if(s.media_fixture){gtk_widget_set_sensitive(s.updater.button,FALSE);a->media_host=media_host_open(GTK_OVERLAY(a->root));}
+#endif
     gtk_window_present(GTK_WINDOW(s.window));
     guint smoke_id=0,deadline_id=0;if(a->smoke){smoke_id=g_timeout_add(100,smoke_done,a);deadline_id=g_timeout_add_seconds(25,smoke_deadline,a);}
     g_main_loop_run(s.loop);
