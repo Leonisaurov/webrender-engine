@@ -420,10 +420,18 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             final Button bubbleInSide=view(comparison,"Floating Aurora DevTools",Button.class);
             final boolean wasBubbleVisible=bubbleInSide!=null&&bubbleInSide.isShown();
             if(wasBubbleVisible)toggleBubbleMenu(comparison,"Ocultar burbuja DevTools","BubbleDiffBefore");
+            waitForUi("Bubble disabled and comparison owns input before pixel capture",()->
+                    (bubbleInSide==null||!bubbleInSide.isShown())&&comparisonActivity.getWindow().getDecorView().hasWindowFocus());
             waitLinkedScrollReady(comparisonActivity,canvas,web,"difference");
             tapView(capture);
             final android.widget.ImageView diffView=view(comparison,"Actual red white pixel difference",android.widget.ImageView.class);
-            waitForUi("Actual viewport capture available",()->diffView!=null&&diffView.isShown()&&diffView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+            try {
+                waitForUi("Actual viewport capture available",()->diffView!=null&&diffView.isShown()&&diffView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+            } catch (AssertionError failure) {
+                TextView note=view(comparisonActivity,"Comparison mode information",TextView.class);
+                phase("pixel-difference-diagnostic:"+String.valueOf(note==null?"no note":note.getText())+"; "+readScrollDiagnostic(comparisonActivity,canvas,web)+"; capture="+describeBounds(capture));
+                throw failure;
+            }
             onMainBounded(()->{
                 android.graphics.Bitmap map=((android.graphics.drawable.BitmapDrawable)diffView.getDrawable()).getBitmap();
                 require(map!=null&&map.getWidth()>0&&map.getHeight()>0,"Native rectangle difference dimensions");
@@ -1555,11 +1563,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void submitNativeAddress(Activity owner,String url){
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
+        require(address!=null,"Native address input missing");
         tapView(address);
-        onMainBounded(()->address.setText(url));
+        waitForUi("Native address owns focus",()->address.hasFocus()&&address.hasWindowFocus());
+        onMainBounded(()->{address.setText(url);address.setSelection(address.getText().length());});
+        waitForUi("Exact focused address before IME",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+        final View panel=view(owner,"Browser navigation panel",View.class);
+        require(panel!=null&&panel.isShown(),"Browser address controls visible before physical submission");
         boolean physicalIme=tapNativeImeDone();
-        if(!physicalIme)sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
-        phase("native-address-submit:"+(physicalIme?"physical-ime-go":"physical-enter-key"));
+        if(physicalIme){
+            long deadline=SystemClock.uptimeMillis()+2000;
+            while(panel.isShown()&&SystemClock.uptimeMillis()<deadline)SystemClock.sleep(50);
+            if(panel.isShown()){
+                waitForUi("Unadmitted IME still leaves exact address focused",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+                phase("native-address-ime-unadmitted:physical hardware Enter fallback");
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            }else phase("native-address-submit:physical-ime-go");
+        }else{
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            phase("native-address-submit:physical-enter-key");
+        }
+        waitForUi("Physical address navigation admitted (chrome closes)",()->!panel.isShown());
     }
     private void requireNativeHttpError(Activity owner,int status){
         waitForUi("Native visible HTTP "+status,()->{
@@ -1721,11 +1745,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void navigateNative(Activity owner,String url,String expected)throws Exception{
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
+        require(address!=null,"Native address input missing");
         tapView(address);
-        onMainBounded(()->address.setText(url));
+        waitForUi("Native address owns focus",()->address.hasFocus()&&address.hasWindowFocus());
+        onMainBounded(()->{address.setText(url);address.setSelection(address.getText().length());});
+        waitForUi("Exact focused address before IME",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+        final View panel=view(owner,"Browser navigation panel",View.class);
+        require(panel!=null&&panel.isShown(),"Browser address controls visible before physical submission");
         boolean physicalIme=tapNativeImeDone();
-        if(!physicalIme)sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
-        phase("native-address-submit:"+(physicalIme?"physical-ime-go":"physical-enter-key"));
+        if(physicalIme){
+            long deadline=SystemClock.uptimeMillis()+2000;
+            while(panel.isShown()&&SystemClock.uptimeMillis()<deadline)SystemClock.sleep(50);
+            if(panel.isShown()){
+                waitForUi("Unadmitted IME still leaves exact address focused",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+                phase("native-address-ime-unadmitted:physical hardware Enter fallback");
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            }else phase("native-address-submit:physical-ime-go");
+        }else{
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            phase("native-address-submit:physical-enter-key");
+        }
+        waitForUi("Physical address navigation admitted (chrome closes)",()->!panel.isShown());
         waitForSurface(view(owner,"Native Android Canvas surface",View.class),expected,15);
     }
     private void openTabs(Activity owner){
@@ -2531,6 +2571,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         return "";
     }
     private void applyNativeStyleDialog(Activity lab,android.app.UiAutomation automation,String property,String value) throws Exception {
+        waitForUi("Actual direct rule edit affordance absent: "+property,()-> {
+            TextView candidate=view(lab,"Edit declaration "+property,TextView.class);
+            return candidate!=null&&candidate.isShown();
+        });
         TextView edit=view(lab,"Edit declaration "+property,TextView.class);
         require(edit!=null,"Actual direct rule edit affordance absent: "+property);
         onMainBounded(()->{require(edit.performClick(),"Native declaration tap did not respond");});
