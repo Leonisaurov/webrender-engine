@@ -152,6 +152,7 @@ try:
  for i,c in [(0,colors['png']),(1,colors['ico']),(2,colors['svg']),(3,colors['png'])]:
   if max(abs(report['inline'][i]['center'][j]-c[j]) for j in range(3))>8 or report['inline'][i]['corner']!=(224,220,202):fail.append('inline-supported-'+str(i))
  if report['inline'][8]['center']!=(224,220,202):fail.append('inline-transparent')
+ subprocess.run(['node','tests/linux-favicon-inline-reference.mjs',origin,str(out)],check=True,timeout=60)
  report['hits']=hits;report['foreignHits']=foreignHits;report['failures']=fail
  (out/'report.json').write_text(json.dumps(report,indent=2));print('FAVICON_DIAGNOSTIC',json.dumps(report));assert not fail,fail
 finally:
