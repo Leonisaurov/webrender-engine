@@ -1,0 +1,55 @@
+name: Web shared core parity integration
+on:
+  push:
+    branches: [diagnostic/web-shared-core-parity]
+permissions:
+  contents: read
+jobs:
+  local-qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck && bun run build
+      - name: Local ordinary forms, paint, scroll, pseudo differential and broad regressions
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence artifacts/scroll-broad artifacts/homepage-geometry
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          export BASE_URL=http://127.0.0.1:3000
+          node scripts/serve.mjs --port 3000 --dir dist > evidence/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent "$BASE_URL/" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent "$BASE_URL/" >/dev/null
+          rc=0
+          if node tests/ordinary-preference-hit-testing.mjs 2>&1 | tee evidence/preferences.log; then echo 'ordinary preference differential PASS'; else rc=1; fi
+          if timeout --foreground 180s node tests/web-nested-scroll-culling.mjs artifacts/scroll-broad/differential; then echo 'web scroll differential PASS'; else rc=1; fi
+          if node tests/mobile-homepage-layout-diagnostic.mjs artifacts/homepage-geometry; then echo 'homepage geometry differential PASS'; else rc=1; fi
+          for suite in test:form-submission test:interactions test:features test:network-backend test:android-engine-input test test:css-solid-box-pixels test:scroll-behavior test:scroll-snap test:css-scroll-anchoring test:css-overflow-clip-margin test:css-sticky-formatting-containers test:css-3d-transforms test:css-counters test:css-flex-wrap-gaps test:css-grid-gap-decorations; do
+            if bun run "$suite" 2>&1 | tee "evidence/${suite//:/-}.log"; then
+              echo "$suite PASS"
+            else
+              echo "$suite FAIL"
+              rc=1
+            fi
+          done
+          exit "$rc"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: web-shared-core-parity
+          path: |
+            evidence/
+            artifacts/scroll-broad/
+            artifacts/homepage-geometry/
+          if-no-files-found: warn

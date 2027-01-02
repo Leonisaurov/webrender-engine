@@ -96,7 +96,16 @@ try {
 
     await engine.loadDocument('<form id="post-form" method="post" action="/must-not-open"><input name="q" value="x"><button id="post" type="submit">Send</button></form>',
       'https://forms.test/current');
+    const nativePosts = [];
+    engine.input.nativeFormPost = request => nativePosts.push(request);
     engine.input.synthesizeClick(engine.document.getElementById('post'));
+    engine.input.requestSubmit(engine.document.getElementById('post-form'), engine.document.getElementById('post'));
+    engine.input.submit(engine.document.getElementById('post-form'));
+    await engine.loadDocument('<form method="post" action="/must-not-open"><input id="synthetic-note" name="note" value="test"></form>', 'https://forms.test/current');
+    engine.input.nativeFormPost = request => nativePosts.push(request);
+    engine.requestFocus(engine.document.getElementById('synthetic-note'));
+    engine.input.canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',cancelable:true}));
+    const blockedNativePosts = nativePosts.length;
     const postNavigation = navigations.length;
 
     await engine.loadDocument('<form id="override-form" method="post"><input name="q" value="x"><button id="override" type="submit" formmethod="get" formaction="/override?old=1#frag" name="send" value="yes">Send</button></form>',
@@ -152,14 +161,86 @@ try {
     engine.input.synthesizeClick(engine.document.getElementById('too-many'));
     const tooManyNavigationCount = navigations.length;
 
+    await engine.loadDocument(`<form id="swatch-prefs" action="/prefs">
+      <input id="warm" type="checkbox" name="finish" value="warm">
+      <label for="warm"><img id="warm-preview" alt="Warm finish"></label>
+      <label><input id="cool" type="checkbox" name="finish" value="cool"><span><img id="cool-preview" alt="Cool finish"></span><a href="#details"><span id="details-link">Details</span></a></label>
+      <fieldset disabled><label><input id="disabled-pref" type="checkbox"><img id="disabled-preview"></label></fieldset>
+      <label for=""><input id="unassociated" type="checkbox"><span id="invalid-label">Invalid</span></label>
+      <label><input id="canceled-peer" type="checkbox"><img id="canceled-preview"></label>
+      <label><input id="control-cancel" type="checkbox"><img id="control-cancel-preview"></label>
+      <span id="details">Details</span></form>`, 'https://forms.test/current');
+    const byId = id => engine.document.getElementById(id);
+    const click = id => engine.input.synthesizeClick(byId(id));
+    let checkClicks = 0;
+    byId('warm').addEventListener('click', () => checkClicks++);
+    click('warm-preview');
+    const explicitChecked = byId('warm').checked;
+    click('warm-preview');
+    const explicitUnchecked = !byId('warm').checked;
+    click('cool-preview');
+    const implicitChecked = byId('cool').checked;
+    click('details-link');
+    const nestedInteractiveIgnored = byId('cool').checked;
+    click('cool');
+    const directlyUnchecked = !byId('cool').checked;
+    click('disabled-preview');
+    click('invalid-label');
+    byId('canceled-preview').addEventListener('click', e => e.preventDefault());
+    click('canceled-preview');
+    byId('control-cancel').addEventListener('click', e => e.preventDefault());
+    click('control-cancel-preview');
+    const swatchChecks = {explicitChecked, explicitUnchecked, implicitChecked, nestedInteractiveIgnored,
+      directlyUnchecked, checkClicks, disabled: !byId('disabled-pref').checked,
+      unassociated: !byId('unassociated').checked, canceled: !byId('canceled-peer').checked,
+      controlCanceled: !byId('control-cancel').checked};
+    await engine.loadDocument(`<form id="order-a" action="/order-a">
+        <input name="customer" value="A"><button id="wrong-owner" form="missing">Submit</button>
+        <button id="empty-owner" form="">Submit</button>
+        <button id="other-owner" form="order-b" name="operation" value="apply">Apply</button>
+        <input type="radio" id="choice-a" name="finish" value="matte">
+        <input form="order-b" type="radio" id="choice-b" name="finish" value="gloss" checked>
+        <button id="reset-b" form="order-b" type="reset">Reset</button>
+      </form>
+      <form id="order-b" action="/order-b"><input name="customer" value="B"></form>
+      <input id="external-field" form="order-b" name="note" value="original">`, 'https://forms.test/current');
+    const own=id=>engine.document.getElementById(id), press=id=>engine.input.synthesizeClick(own(id));
+    let previous=navigations.length;
+    press('wrong-owner');press('empty-owner');
+    const orphanNavigations=navigations.length-previous;
+    press('other-owner');
+    const otherOwnerNavigation=navigations.at(-1);
+    const events=[];
+    own('choice-a').addEventListener('input',()=>events.push('input'));
+    own('choice-a').addEventListener('change',()=>events.push('change'));
+    press('choice-a');press('choice-a');
+    const radioOwner={a:own('choice-a').checked,b:own('choice-b').checked,events};
+    own('external-field').value='edited';
+    press('reset-b');
+    const externalResetViaButton=own('external-field').value;
+    await engine.loadDocument('<form action="/single"><input id="only" name="q" value="one"></form>','https://forms.test/current');
+    engine.input.nativeFormPost=()=>{};
+    engine.requestFocus(own('only'));
+    previous=navigations.length;
+    engine.input.canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',cancelable:true}));
+    const singleImplicit=navigations.length>previous?navigations.at(-1):null;
+    await engine.loadDocument('<form action="/must-not-open"><input id="q" name="q" value="one"><button disabled type="submit">Disabled default</button><button type="submit">Later</button></form>','https://forms.test/current');
+    engine.requestFocus(own('q'));
+    previous=navigations.length;
+    engine.input.canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',cancelable:true}));
+    const disabledImplicit=navigations.length-previous;
+    await engine.loadDocument('<form action="/uppercase"><input name="q" value="one"><button id="uppercase" type="SUBMIT">Send</button></form>','https://forms.test/current');
+    previous=navigations.length;press('uppercase');
+    const uppercaseNavigation=navigations.length>previous?navigations.at(-1):null;
+    const formOwnership={orphanNavigations,otherOwnerNavigation,radioOwner,externalResetViaButton,singleImplicit,disabledImplicit,uppercaseNavigation};
     engine.destroy();
     return {
       getNavigation, submitEvent, canceledSubmitSeen, canceledNavigation,
-      invalidEventCount, invalidSubmitEventCount, invalidNavigation, postNavigation, overrideNavigation,
+      invalidEventCount, invalidSubmitEventCount, invalidNavigation, postNavigation, blockedNativePosts, overrideNavigation,
       requestSubmitEvents, requestSubmitNavigation, invalidSubmitterName, requestSubmitWithoutButton,
       directSubmitEventCount, directInvalidEventCount, directSubmitNavigation,
       externalFormOwners, externalReset, associatedNavigation,
-      navigationCount, tooManyNavigationCount,
+      navigationCount, tooManyNavigationCount, swatchChecks, formOwnership,
     };
   });
 
@@ -172,6 +253,7 @@ try {
   assert.equal(result.invalidSubmitEventCount, 0, 'invalid forms do not dispatch submit before validation');
   assert.equal(result.invalidNavigation, 1, 'invalid controls block form navigation');
   assert.equal(result.postNavigation, 1, 'POST is rejected without pretending to send GET');
+  assert.equal(result.blockedNativePosts, 0, 'Synthetic click/requestSubmit/submit cannot initiate native POST even with host installed');
   assert.equal(result.overrideNavigation, 'https://forms.test/override?old=1&q=x&send=yes#frag',
     'submitter formaction/formmethod override the form defaults while preserving query and fragment');
   assert.deepEqual(result.requestSubmitEvents, [
@@ -192,7 +274,15 @@ try {
     'GET submission includes externally associated controls and submitters in document order');
   assert.equal(result.tooManyNavigationCount, result.navigationCount,
     'GET forms above the 1,024-entry cap do not navigate');
-  console.log('Form submission: GET serialization, validation, cancellation and POST rejection passed');
+  assert.deepEqual(result.swatchChecks, { explicitChecked:true, explicitUnchecked:true, implicitChecked:true, nestedInteractiveIgnored:true, directlyUnchecked:true, checkClicks:2, disabled:true, unassociated:true, canceled:true, controlCanceled:true });
+  console.log('ORDINARY_FORM_OWNERSHIP '+JSON.stringify(result.formOwnership));
+  assert.deepEqual(result.formOwnership,{
+    orphanNavigations:0,otherOwnerNavigation:'https://forms.test/order-b?operation=apply&finish=gloss&customer=B&note=original',
+    radioOwner:{a:true,b:true,events:['input','change']},externalResetViaButton:'original',
+    singleImplicit:'https://forms.test/single?q=one',disabledImplicit:0,
+    uppercaseNavigation:'https://forms.test/uppercase?q=one'
+  });
+  console.log('Form submission: GET serialization, validation, cancellation, POST rejection, ordinary labels and ownership passed');
 } finally {
   await browser.close();
 }
