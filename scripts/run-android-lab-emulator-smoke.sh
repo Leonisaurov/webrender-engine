@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  page-theme|devtools-chrome|context-menu|dom-inspector|favicon-root|nested-scroll-culling|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  page-theme|devtools-chrome|context-menu|dom-inspector|page-source|favicon-root|nested-scroll-culling|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -74,6 +74,11 @@ cleanup() {
     for label in before keyboard reload after; do
       target="${artifact_prefix}-probe-$label.png"
       timeout 10s adb pull "/data/local/tmp/aurora-paint-probe-$label.png" "$target" >/dev/null 2>&1 || rm -f "$target"
+    done
+  fi
+  if [[ "$suite" == page-source ]]; then
+    for name in source-original source-find; do
+      timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png" >/dev/null 2>&1 || true
     done
   fi
   if [[ "$suite" == dom-inspector ]]; then
@@ -217,6 +222,11 @@ elif [[ "$suite" == context-menu ]]; then
     target="${artifact_prefix}-${name}.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == page-source ]]; then
+  grep -Fq AURORA_ANDROID_PAGE_SOURCE_OK "${artifact_prefix}-instrumentation.log"
+  for name in source-original source-find; do
+    [[ -s "${artifact_prefix}-${name}.png" ]] || timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
   done
 elif [[ "$suite" == dom-inspector ]]; then
   grep -Fq AURORA_ANDROID_NATIVE_DOM_EDIT_OK "${artifact_prefix}-instrumentation.log"

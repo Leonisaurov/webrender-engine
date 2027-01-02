@@ -690,6 +690,9 @@ const networkBackend: NetworkBackend = {
     const engineImageHost = typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function';
     const destination = engineImageHost && request.destination === 'image' ? 'engine-image' : request.destination;
     const response = nativeResourceRequest(url,destination,request.method ?? 'GET') as NetworkResponse;
+    if (request.destination === 'document' && page === activeEngine && networkResponseOk(response)) {
+      rememberPageSource(networkResponseText(response));
+    }
     if (engineImageHost && request.destination === 'svg' && networkResponseOk(response)) {
       const type = String(response.headers?.['content-type'] ?? '').split(';',1)[0].trim().toLowerCase();
       if (type !== 'image/svg+xml') throw new TypeError('Invalid native SVG image MIME type');
@@ -814,6 +817,14 @@ class AndroidRasterImage {
 host.Image = AndroidRasterImage;
 host.window.Image = AndroidRasterImage;
 
+// Browser chrome only: retained decoded main-document text, never guest RPC.
+const PAGE_SOURCE_VIEW_LIMIT = 300_000;
+let activePageSource: string | null = null;
+let activePageSourceLength = 0;
+function rememberPageSource(source: string): void {
+  activePageSourceLength = source.length;
+  activePageSource = source.length <= PAGE_SOURCE_VIEW_LIMIT ? source : null;
+}
 let activeEngine: RenderEngine | null = null;
 let nativeDocumentGeneration = 0;
 const inspector = new AndroidInspector(() => activeEngine);
@@ -837,6 +848,8 @@ function invalidateAndroidTextMeasurements(reflow: boolean): void {
 
 function clearActivePage() {
   nativeDocumentGeneration++;
+  activePageSource = null;
+  activePageSourceLength = 0;
   inspector.reset();
   disposingActivePage = true;
   try {
@@ -1018,7 +1031,10 @@ host.AuroraAndroid = Object.freeze({
     try {
       loadPhase = 'document request and parse';
       if (html === null) await engine.loadUrl(url);
-      else await engine.loadDocument(html, url);
+      else {
+        rememberPageSource(html);
+        await engine.loadDocument(html, url);
+      }
       if (engine.loadError) {
         loadPhase = 'document network request or initial rendering';
         throw new Error(engine.loadError);
@@ -1067,6 +1083,11 @@ host.AuroraAndroid = Object.freeze({
         : '';
       throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
     }
+  },
+  // Fixed owner-only action; not installed in guest language bindings.
+  pageSource() {
+    if (!activeEngine?.document) return null;
+    return { text: activePageSource, length: activePageSourceLength, limit: PAGE_SOURCE_VIEW_LIMIT };
   },
   // Native comparison synchronization exchanges only root CSS-pixel coordinates.
   // It intentionally does not expose a guest RPC or synthesize wheel/touch events.

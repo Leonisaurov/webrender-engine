@@ -559,6 +559,36 @@ final class AuroraNativePageLoader implements AutoCloseable {
         }
     }
 
+    /** Explicit browser-chrome request: no network, guest RPC, or arbitrary expression. */
+    void queryPageSource(InspectorCallback callback) {
+        final long generation=pageGeneration.get();
+        if (!isCurrentPage(generation) || !pageLoaded) {callback.onError("No hay un documento cargado.");return;}
+        try {
+            runtimeThread.execute(()->{
+                if(!isCurrentPage(generation)||!pageLoaded||runtime==null)return;
+                try {
+                    String raw=runtime.evaluate("JSON.stringify(AuroraAndroid.pageSource())","android-page-source.js",8_000);
+                    // JSON can escape up to six chars per UTF-16 source code unit.
+                    if(raw==null||raw.length()>1_810_000)throw new IllegalStateException("Source viewer result unavailable");
+                    JSONObject result=new JSONObject(raw);
+                    String source=result.isNull("text")?null:result.getString("text");
+                    int length=result.getInt("length"), limit=result.getInt("limit");
+                    if(source==null) {
+                        if(length<=limit)throw new IllegalStateException("Source unavailable");
+                        mainHandler.post(()->{if(isCurrentPage(generation)&&pageLoaded)
+                            callback.onError("El documento tiene "+length+" caracteres; el visor admite "+limit+". No se ha truncado ni vuelto a solicitar.");});
+                    } else {
+                        if(length!=source.length()||length>300_000)throw new IllegalStateException("Invalid source viewer result");
+                        mainHandler.post(()->{if(isCurrentPage(generation)&&pageLoaded)callback.onResult(source);});
+                    }
+                } catch(Exception|LinkageError error) {
+                    mainHandler.post(()->{if(isCurrentPage(generation)&&pageLoaded)
+                        callback.onError("No se pudo mostrar el código fuente de este documento.");});
+                }
+            });
+        } catch(RejectedExecutionException rejected) {callback.onError("Aurora está ocupado; inténtalo de nuevo.");}
+    }
+
     void scrollAt(float x, float y, float deltaX, float deltaY, boolean dispatchWheel,
                   String pointerMovesJson, Callback callback) {
         if (closed.get()) return;

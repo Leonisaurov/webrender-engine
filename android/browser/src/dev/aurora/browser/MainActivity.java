@@ -48,6 +48,29 @@ public final class MainActivity extends Activity {
     private ListPopupWindow screenMenu;
     private android.app.AlertDialog contextMenu;
     private long contextSerial;
+    private android.app.AlertDialog sourceDialog;
+    private long sourceSerial;
+    private void dismissSource(){
+        sourceSerial++;
+        if(sourceDialog!=null){sourceDialog.dismiss();sourceDialog=null;}
+    }
+    private void showPageSource(){
+        dismissSource();
+        final BrowserTab tab=activeTab;
+        if(tab==null||tab.closed)return;
+        final long serial=sourceSerial;
+        tab.pageLoader.queryPageSource(new AuroraNativePageLoader.InspectorCallback(){
+            @Override public void onResult(String source){
+                if(serial!=sourceSerial||tab!=activeTab||tab.closed||!resumed||isFinishing()||isDestroyed())return;
+                sourceDialog=AuroraPageSource.show(MainActivity.this,source);
+            }
+            @Override public void onError(String message){
+                if(serial!=sourceSerial||tab!=activeTab||tab.closed||!resumed||isFinishing()||isDestroyed())return;
+                sourceDialog=new android.app.AlertDialog.Builder(MainActivity.this).setTitle("Código fuente de la página")
+                    .setMessage(message).setPositiveButton("Cerrar",null).show();
+            }
+        });
+    }
     private void dismissContext(){
         contextSerial++;
         if(contextMenu!=null){contextMenu.dismiss();contextMenu=null;}
@@ -202,6 +225,7 @@ public final class MainActivity extends Activity {
     }
     private void activateTab(BrowserTab tab){
         if(activeTab==tab||tab.closed)return;
+        dismissSource();
         dismissContext();
         hideKeyboard();
         if(activeTab!=null){
@@ -222,6 +246,7 @@ public final class MainActivity extends Activity {
     }
     private void closeTab(BrowserTab tab){
         int index=tabs.indexOf(tab);if(index<0)return;
+        dismissSource();
         dismissContext();
         if(activeTab==tab){hideKeyboard();tab.pageLoader.setFrameSchedulingEnabled(false);tabHost.removeView(tab.root);activeTab=null;surfaceView=null;pageLoader=null;devTools=null;viewportFrame=null;}
         tabs.remove(tab);tab.dispose();
@@ -276,7 +301,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones", AuroraPageTheme.MENU}));
+                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones", AuroraPageTheme.MENU, "Ver código fuente"}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -296,6 +321,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Buscar actualizaciones",(dialog,which)->updates.check(true))
                     .setNegativeButton("Cerrar",null).show();
             }else if(position==5){setChromeVisible(false);AuroraPageTheme.show(this,this::applyActivePageTheme);}
+            else if(position==6){setChromeVisible(false);showPageSource();}
         });
         menu.show();
         if (menu.getListView() != null) {
@@ -378,7 +404,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        resumed=false;hideTabPanel();dismissContext();
+        resumed=false;hideTabPanel();dismissContext();dismissSource();
         if(updates!=null)updates.onPause();
         if (devTools != null) devTools.setHostActive(false);
         if (screenMenu != null) screenMenu.dismiss();
@@ -392,6 +418,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        dismissSource();
         dismissContext();
         if(updates!=null)updates.close();
         if (screenMenu != null) screenMenu.dismiss();
@@ -634,7 +661,7 @@ public final class MainActivity extends Activity {
         void dispose(){if(closed)return;closed=true;clearMetadata();devTools.dispose();pageLoader.close();}
     private void loadBundledAuroraFixture() {
         if (closed) return;
-        if(activeTab==this)dismissContext();
+        if(activeTab==this){dismissContext();dismissSource();}
         clearMetadata();
         address="";if(activeTab==this)addressField.setText("");
         if(historyIndex<0){history.add("");historyPost.add(false);historyIndex=0;}
@@ -709,7 +736,7 @@ public final class MainActivity extends Activity {
     private void loadAddress(String normalized) {loadAddress(normalized, null, null);}
 
     private void loadAddress(String normalized, String postBody, String initiator) {
-        if(activeTab==this)dismissContext();
+        if(activeTab==this){dismissContext();dismissSource();}
         if (closed) {
             setStatus("Aurora navigation is not ready yet.");
             return;

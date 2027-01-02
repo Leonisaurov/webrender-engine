@@ -146,6 +146,77 @@ public final class AuroraLabInstrumentation extends Instrumentation {
           if(clip!=null&&clip.getItemCount()>0)value[0]=String.valueOf(clip.getItemAt(0).getText());
         });return value[0];
     }
+    private void runPageSourceSuite(){
+        Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
+            String root="http://127.0.0.1:"+server.getLocalPort();
+            java.util.concurrent.atomic.AtomicInteger loads=new java.util.concurrent.atomic.AtomicInteger(),next=new java.util.concurrent.atomic.AtomicInteger();
+            StringBuilder padded=new StringBuilder();
+            for(int i=0;i<90;i++)padded.append("<!-- ordinary source comment "+i+" -->\n");
+            final String page="<!doctype html>\n<html><head><meta charset='utf-8'><style>body{margin:0}p{position:absolute;left:12px;top:230px;width:220px;height:35px;margin:0;background:#123456}p[data-state='changed']{background:#ff0000}</style>\n<script type='text/plain'>literal <tag> & text</script>\n</head><body><h1>Source fixture</h1><p id='context-target' title='long attribute "+new String(new char[320]).replace('\\0','x')+"'>Context plain</p>\n"+padded+"<!-- FINAL_SOURCE_MARKER -->\n</body></html>";
+            final String second="<!doctype html>\n<h1>Second source document</h1>\n";
+            Thread host=localFixtureHost(server,stopped,path->{
+                if("/page".equals(path)){loads.incrementAndGet();return new LocalReply("text/html",page);}
+                if("/next".equals(path)){next.incrementAndGet();return new LocalReply("text/html",second);}
+                return null;
+            });
+            try {
+                owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final Activity activity=owner;
+                View surface=view(owner,"Native Android Canvas surface",View.class);
+                waitForSurface(surface,"Local HTML fixture",15);
+                navigateNative(owner,root+"/page","Source fixture");
+                float[] point=contextPoint(activity,surface,55,244);
+                longPressContext(point[0],point[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
+                waitForUi("Source fixture actual selected paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+                Button edit=view(activity,"Edit selected DOM node",Button.class);
+                String before=computedStyle(activity,"background-color");
+                openDomMenu(activity,edit);domRow("Añadir atributo");domField("DOM edit name","data-state");domField("DOM edit value","changed");domRow("Aplicar");
+                waitForUi("Source fixture actual DOM changed",()->!before.equals(computedStyle(activity,"background-color")));
+                tapView(view(activity,"Close Aurora DevTools",Button.class));
+                waitForUi("Page owns window after editor",()->activity.getWindow().getDecorView().hasWindowFocus());
+                tapOverflow(activity,"Ver código fuente",PACKAGE+".PageSource");
+                android.view.accessibility.AccessibilityNodeInfo source=awaitDialogNode(getUiAutomation(),"HTML recibido",false);
+                require(page.contentEquals(source.getText()),"Exact original decoded HTML must be unchanged after DOM edit");
+                require(loads.get()==1&&next.get()==0,"Viewing original source must not re-fetch a document");
+                contextScreenshot("source-original");
+                android.view.accessibility.AccessibilityNodeInfo find=awaitDialogNode(getUiAutomation(),"Buscar en el código fuente",false);
+                Bundle query=new Bundle();query.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"FINAL_SOURCE_MARKER");
+                require(find.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,query),"Enter source find text");
+                contextRow("Siguiente");SystemClock.sleep(500);
+                source=awaitDialogNode(getUiAutomation(),"HTML recibido",false);
+                Bundle selection=new Bundle();int marker=page.indexOf("FINAL_SOURCE_MARKER");
+                selection.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT,marker);
+                selection.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT,marker+"FINAL_SOURCE_MARKER".length());
+                require(source.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION,selection),"Select actual source marker");
+                source=awaitDialogNode(getUiAutomation(),"HTML recibido",false);
+                require(source.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_COPY),"Explicit selected source copy");
+                waitForUi("Actual selected source copied",()->"FINAL_SOURCE_MARKER".equals(contextClipboard(activity)));
+                contextScreenshot("source-find");
+                long overlayDeadline=SystemClock.uptimeMillis()+20000;
+                while(actualClipboardWindowVisible(getUiAutomation())&&SystemClock.uptimeMillis()<overlayDeadline)SystemClock.sleep(200);
+                require(!actualClipboardWindowVisible(getUiAutomation()),"Clipboard confirmation must clear before source close");
+                contextRow("Cerrar");
+                navigateNative(activity,root+"/next","Second source document");
+                tapOverflow(activity,"Ver código fuente",PACKAGE+".PageSource");
+                source=awaitDialogNode(getUiAutomation(),"HTML recibido",false);
+                require(second.contentEquals(source.getText())&&loads.get()==1&&next.get()==1,"New navigation replaces original text without extra fetch");
+                contextRow("Cerrar");
+                waitForUi("Source dialog closed",()->activity.getWindow().getDecorView().hasWindowFocus());
+                openTabs(activity);tapMeasuredTabAction(activity,"New browser tab");
+                waitForUi("New tab native surface",()->view(activity,"Native Android Canvas surface",View.class)!=surface);
+                waitForSurface(view(activity,"Native Android Canvas surface",View.class),"Local HTML fixture",15);
+                tapOverflow(activity,"Ver código fuente",PACKAGE+".PageSource");
+                source=awaitDialogNode(getUiAutomation(),"HTML recibido",false);
+                require(!String.valueOf(source.getText()).contains("Second source document"),"New tab cannot expose old tab source");
+                contextRow("Cerrar");
+                phase("AURORA_ANDROID_PAGE_SOURCE_OK exact decoded markup, DOM mutation, explicit copy/find, new document/tab and zero source refetch");
+                result.putString("result","AURORA_ANDROID_PAGE_SOURCE_OK");code=Activity.RESULT_OK;
+            }finally{stopped.set(true);server.close();host.join(1000);}
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
+    }
     private void runContextMenuSuite(boolean domOnly){
         Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
         java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
@@ -461,6 +532,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("page-source".equals(suite)){runPageSourceSuite();return;}
         if("paint-recovery-ui".equals(suite)){runPaintRecoveryUiSuite();return;}
         if("ordinary-form-ownership".equals(suite)){runOrdinaryFormOwnershipSuite();return;}
         if("ordinary-preference-hit".equals(suite)){runOrdinaryPreferenceHitSuite();return;}
