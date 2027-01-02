@@ -5473,9 +5473,32 @@ const check = (name, ok, info = '') => {
       __mql.onchange = event => __mqlOnchangeEvents.push(event.matches);
     `);
     const initial = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([__mql.matches, __mql.media])`));
+    const transitionTrace = [];
+    const guestArrayLength = name => {
+      const ctx = engine.scriptRuntime.ctx;
+      const array = ctx.getProp(ctx.global, name);
+      const length = ctx.getProp(array, 'length');
+      try { return ctx.getNumber(length); }
+      finally { length.dispose(); array.dispose(); }
+    };
+    const snapshot = label => {
+      const record = [...engine.scriptRuntime.mediaQueryLists].find(value => value.query === '(min-width: 700px)');
+      transitionTrace.push({
+        label,
+        viewportWidth: engine.viewport.width,
+        evaluatedMatches: engine.evaluateMediaQuery('(min-width: 700px)'),
+        recordedLastMatches: record?.lastMatches ?? null,
+        registeredRecords: engine.scriptRuntime.mediaQueryLists.size,
+        eventCounts: ['__mqlEvents', '__mqlLegacyEvents', '__mqlOnchangeEvents', '__mqlObjectEvents'].map(guestArrayLength),
+      });
+    };
+    snapshot('registered');
     engine.setViewport(800, height);
+    snapshot('width-800');
     engine.setViewport(850, height);
+    snapshot('width-850');
     engine.setViewport(600, height);
+    snapshot('width-600');
     const transitions = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({
       modern: __mqlEvents,
       legacy: __mqlLegacyEvents,
@@ -5500,7 +5523,7 @@ const check = (name, ok, info = '') => {
       delete globalThis.__mqlOnceCount; delete globalThis.__mqlHandler;
       delete globalThis.__mqlLegacyHandler;`);
     engine.setViewport(width, height);
-    return { initial, transitions, afterRemoval };
+    return { initial, transitions, afterRemoval, transitionTrace };
   });
   check('matchMedia mantiene matches vivo y dispara change, onchange y aliases al cambiar el viewport',
     result.initial[0] === false && result.initial[1] === '(min-width: 700px)' &&
