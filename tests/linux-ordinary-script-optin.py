@@ -43,7 +43,7 @@ def page(title,external,changed=False):
   html+='<script src="/classic.js"></script><script type="text/lua" src="/shared.lua"></script>'
  else:
   html+='<script>'+js.decode()+'</script><script type="text/lua">'+lua.decode()+'</script>'
- html+='<script>'+tail+'</script><script src="'+foreign_origin+'/forbidden.js"></script><script src="/redirect.js"></script><script src="/wrong-mime.js"></script><script type="module" src="/module.js"></script></body></html>'
+ html+='<script>'+tail+'</script><script src="'+foreign_origin+'/forbidden.js"></script><script src="/redirect.js"></script><script src="/wrong-mime.js"></script><script src="/changing.js"></script><script type="module" src="/module.js"></script></body></html>'
  return html.encode()
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
@@ -56,6 +56,7 @@ class Handler(BaseHTTPRequestHandler):
   elif self.path=='/changed':body=page('Changed sample',False,requests.count('/changed')>1);mime='text/html'
   elif self.path=='/classic.js':body=js;mime='application/javascript'
   elif self.path=='/shared.lua':body=lua;mime='text/lua'
+  elif self.path=='/changing.js':body=b'/* original */' if requests.count('/changing.js')%2 else b'document.getElementById("stale").classList.add("ok")';mime='application/javascript'
   elif self.path=='/wrong-mime.js':body=b'document.getElementById("stale").classList.add("ok")';mime='text/plain'
   elif self.path=='/shared.css':body=b'.tile.ok{background:#228844}';mime='text/css'
   else:self.send_error(404);return
@@ -125,6 +126,8 @@ try:
  frame(1,origin+'/one','reload',off,good=initial,bad=untouched)
  wait(r'^ORDINARY_SCRIPT_ADMISSION granted=1 document_match=1 origin_bound=1$',off)
  assert '/classic.js' in requests and '/shared.lua' in requests and requests.count('/module.js')==0 and foreign_requests==[],(requests,foreign_requests)
+ assert requests.count('/changing.js')==2
+ report['changedExternalScriptRefused']=True
  report['sameOriginExternalAndStaticResources']=True
  off=len(read());physical(220,326);frame(1,origin+'/one','tap',off,good=['jsClick','luaClick','jsMicro','luaMicro'])
  m=wait(r'^TAB_FRAME id=1 frame=(\d+) action=timer url='+re.escape(origin+'/one')+r'(?= )',off)
