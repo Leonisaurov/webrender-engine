@@ -1,7 +1,7 @@
-name: Matched authored immutable boolean query tree experiment
+name: Matched compact boolean syntax memory and time experiment
 on:
   push:
-    branches: [diagnostic/github-container-boolean-tree-pairs]
+    branches: [diagnostic/github-container-boolean-compact-pairs]
 permissions:
   contents: read
 jobs:
