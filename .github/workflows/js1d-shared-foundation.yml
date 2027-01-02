@@ -88,20 +88,27 @@ jobs:
           printf '%s\n' "$legacy_bundle_sha" > "$RUNNER_TEMP/js1d-legacy-bundle-sha"
       - name: Build the same-source shared WASM route
         run: |
+          set -x
           AURORA_JS1D_QUALIFICATION_BUILD=1 AURORA_JS1D_QUALIFICATION_ROUTE=shared npm run build
           shared_wasm_sha=$(sha256sum dist/engine-wasm/quickjs.wasm | cut -d' ' -f1)
           test "$shared_wasm_sha" = "$(cat "$RUNNER_TEMP/js1d-wasm-sha")"
           shared_bundle_sha=$(sha256sum dist/assets/app.js | cut -d' ' -f1)
+          printf '%s\n' "$shared_bundle_sha" > "$RUNNER_TEMP/js1d-shared-bundle-sha"
+      - name: Execute and validate the counterbalanced production WASM pair
+        run: |
+          set -x
+          shared_wasm_sha=$(cat "$RUNNER_TEMP/js1d-wasm-sha")
           node scripts/serve.mjs --port 3001 --dir "$RUNNER_TEMP/js1d-legacy" > "$RUNNER_TEMP/js1d-legacy-server.log" 2>&1 &
           node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/js1d-shared-server.log" 2>&1 &
           for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
           for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
           JS1D_SOURCE_SHA="$GITHUB_SHA" JS1D_WASM_SHA256="$shared_wasm_sha" \
-            JS1D_LEGACY_APP_BUNDLE_SHA256="$(cat "$RUNNER_TEMP/js1d-legacy-bundle-sha")" JS1D_SHARED_APP_BUNDLE_SHA256="$shared_bundle_sha" \
+            JS1D_LEGACY_APP_BUNDLE_SHA256="$(cat "$RUNNER_TEMP/js1d-legacy-bundle-sha")" JS1D_SHARED_APP_BUNDLE_SHA256="$(cat "$RUNNER_TEMP/js1d-shared-bundle-sha")" \
             JS1D_LEGACY_BASE_URL=http://127.0.0.1:3001 JS1D_SHARED_BASE_URL=http://127.0.0.1:3000 \
             JS1D_CHROMIUM_IDENTITY="Chrome for Testing 158.0.8127.88 revision 1727472" \
             JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-paired-resource-benchmark.json \
-            CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" node tests/js1d-production-web-paired.mjs
+            CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" node tests/js1d-production-web-paired.mjs \
+            2>&1 | tee artifacts/js-fidelity/js1d/web-paired-collector.log
           node scripts/validate-js1d-benchmark.mjs artifacts/js-fidelity/js1d/web-paired-resource-benchmark.json
       - run: npm run test:features
         env:

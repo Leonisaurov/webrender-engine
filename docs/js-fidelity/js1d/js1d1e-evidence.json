@@ -586,7 +586,7 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "The first candidate Actions run stopped before the WASM build because the existing source inventory line references had not been rebased for runtime instrumentation. The source census and 1,211 runtime source locations are now corrected and the local validator passes; an exact-source GitHub Actions rerun must build and execute the paired browser workload and produce its artifact.",
+  "smallestRemainingBlocker": "The paired browser run has not produced a validated artifact. The latest shared-route job exposed a workflow environment handoff defect: shell-local build hashes did not survive into the separate run step. The workflow now persists and reloads those identities and separates build from browser execution; the next exact-candidate Actions run must execute and validate all four blocks.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -682,9 +682,12 @@
     "execution": {
       "firstRun": "53222697899",
       "firstJob": "164816925776",
-      "firstResult": "failed before browser build due stale inventory source references",
-      "rerun": "pending workflow_dispatch after documentation-only inventory/census correction",
-      "rerunJob": "pending",
+      "firstResult": "failed before build due stale inventory source references",
+      "secondRun": "53223520941",
+      "secondJob": "164819593064",
+      "secondResult": "shared-route step failed; found and corrected cross-step environment scope; step logging and artifact identity handoff were hardened",
+      "nextRun": "pending push after workflow correction",
+      "nextJob": "pending",
       "artifact": "pending"
     },
     "remaining": [
@@ -715,5 +718,26 @@
     "cause": "Existing inventory source line and owner ranges were stale after the runtime qualification instrumentation inserted source lines; no API mismatch was found. The census and line references were mechanically regenerated/rebased, preserving 2,072 inventory members and scope.",
     "pairedArtifact": "none; browser build step did not execute",
     "portableAbiJob": "164816926042 passed unchanged experimental prototype; not used as WASM qualification evidence"
-  }
+  },
+  "historicalWasmQualificationAttempts": [
+    {
+      "run": "53223520941",
+      "job": "164819593064",
+      "candidate": "9ccc77cfdcd7fac6aadb5dfac00aa911a1339aaf",
+      "status": "failed-before-verifiable-paired-artifact",
+      "completedSteps": [
+        "inventory validator",
+        "typecheck",
+        "DOMTokenList contract test",
+        "benchmark-validator regressions",
+        "Android paired collector",
+        "Android guest-runtime checks",
+        "legacy route build"
+      ],
+      "failedStep": "Build the same-source shared WASM route (combined route build and measurement step)",
+      "sourceReviewFinding": "The workflow used shell-local build hashes in a later GitHub Actions step; shell variables do not persist between steps. The runner could therefore receive an empty shared route artifact identity. The step was split, identities are persisted in RUNNER_TEMP, and collector output will be uploaded with the artifact.",
+      "logs": "The Actions log export endpoint returned HTTP 403 in this session; run/job/step status is independently available from the GitHub Actions API.",
+      "pairedArtifact": "No independently downloadable/validated paired artifact is claimed."
+    }
+  ]
 }
