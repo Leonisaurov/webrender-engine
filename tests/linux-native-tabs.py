@@ -71,6 +71,11 @@ try:
     m=wait(r'^TAB_HIDE_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR_VISIBLE 0$',off)
     off=len(read());xd('mousemove','--window',wid,400,230);wait(r'^CHROME_REVEALED 0$',off);time.sleep(.23);shot('compact-page-restored')
     assert len(re.findall(r'^TAB_FRAME .* action=resize ',read(),re.M))==resize_count,'normal edge chrome resized content'
+    # Settings is a modal native popover: first click on the underlying actual link dismisses only, second click navigates.
+    off=len(read());xd('mousemove','--window',wid,320,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
+    bb=list(map(int,wait(r'^SETTINGS_POPUP_BOUNDS (-?\d+) (-?\d+) (\d+) (\d+) viewport=(\d+)x(\d+)$',off).groups()));assert 270<bb[0],bb
+    before=list(hits);off=len(read());click(270,129);wait(r'^SETTINGS_POPOVER_CLOSED$',off);time.sleep(.25);assert hits==before and not re.search(r'^TAB_FRAME .*action=tap ',read()[off:],re.M),'outside dismissal activated web content'
+    xd('mousemove','--window',wid,400,230);wait(r'^CHROME_REVEALED 0$',off);time.sleep(.23)
     off=len(read());click(285,129);assert frame(1,'tap',off)['url']==origin+'/beta'
     off=len(read());key('alt+Left');assert frame(1,'back',off)['history']==[1,2]
     off=len(read());click(390,64);state=frame(1,'tap',off)['input'];assert state['focusedId']=='a',state
@@ -97,7 +102,7 @@ try:
     m=wait(r'^TAB_OPEN_BOUNDS id=2 (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());assert w>30 and h>10;xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+'/slow'),off);assert title()=='Aurora — Slow tab'
     # Gear opens a distinct appearance panel, not a sidebar control.
     off=len(read());xd('mousemove','--window',wid,320,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
-    m=wait(r'^TAB_SIDE_BOUNDS right (\d+) (\d+) (\d+) (\d+)$',off);time.sleep(.2);subprocess.run(['import','-window','root',str(out/'zen-appearance-settings.png')],check=True,timeout=10)
+    wait(r'^TAB_SIDEBAR_VISIBLE 0$',off);m=wait(r'^TAB_SIDE_BOUNDS right (\d+) (\d+) (\d+) (\d+)$',off);time.sleep(.2);subprocess.run(['import','-window','root',str(out/'zen-appearance-settings.png')],check=True,timeout=10)
     bounds=list(map(int,wait(r'^SETTINGS_POPUP_BOUNDS (-?\d+) (-?\d+) (\d+) (\d+) viewport=(\d+)x(\d+)$',off).groups()));px,py,pw,ph,vw,vh=bounds;assert px>=-2 and py>=-2 and px+pw<=vw+2 and py+ph<=vh+2,bounds
     # GDK reports whether alpha can be composited correctly; inspect actual
     # X11 root pixels at the popup corner rather than inventing an image.
@@ -109,7 +114,8 @@ try:
     else:assert any(max(abs(a-b) for a,b in zip(corner,palette))<=14 for palette in [(23,35,55),(64,83,107)]),('opaque corner must be chrome, not black',corner,bounds)
     x,y,w,h=map(int,m.groups());off=len(read());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR side=right$',off)
     assert (out/'config/aurora-linux/sidebar-position').read_text()=='right'
-    off=len(read());key('Escape');wait(r'^CHROME_REVEALED 0$',off);time.sleep(.3);shot('vertical-tabs-right')
+    # Opening tabs while settings is active must close settings first; keyboard remains reachable.
+    off=len(read());key('ctrl+b');wait(r'^SETTINGS_POPOVER_CLOSED$',off);wait(r'^TAB_SIDEBAR_VISIBLE 1$',off);time.sleep(.3);xd('mousemove','--window',wid,320,230);time.sleep(.5);shot('vertical-tabs-right')
     off=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 0$',off);time.sleep(.23)
     assert len(re.findall(r'^TAB_FRAME .* action=resize ',read(),re.M))==resize_count,'sidebar reveal/switch resized content'
     # Native window manager acknowledges full screen; edge reveal restores actual address.
@@ -132,8 +138,8 @@ try:
     off=len(read());xd('mousemove','--window',wid,210,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
     bounds=list(map(int,wait(r'^SETTINGS_POPUP_BOUNDS (-?\d+) (-?\d+) (\d+) (\d+) viewport=(\d+)x(\d+)$',off).groups()));px,py,pw,ph,vw,vh=bounds;assert px>=-2 and py>=-2 and px+pw<=vw+2 and py+ph<=vh+2,bounds
     subprocess.run(['import','-window','root',str(out/'zen-small-settings.png')],check=True,timeout=10)
-    m=wait(r'^SETTINGS_CLOSE_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^SETTINGS_POPOVER_CLOSED$',off)
-    report={'actualCompositor':composited,'settingsCorner':corner,'settingsCornerMode':mode,'compactSettingsBounds':bounds,'physicalSettingsClose':True,'physicalNewTab':True,'settingsSidebarPersisted':True,'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
+    before=list(hits);off=len(read());xd('mousemove','--window',wid,35,155,'click',1);wait(r'^SETTINGS_POPOVER_CLOSED$',off);time.sleep(.2);assert hits==before and not re.search(r'^TAB_FRAME .*action=tap ',read()[off:],re.M),'compact popup dismissal forwarded page click'
+    report={'actualCompositor':composited,'settingsCorner':corner,'settingsCornerMode':mode,'compactSettingsBounds':bounds,'outsideDismissConsumed':True,'mutualExclusion':True,'physicalNewTab':True,'settingsSidebarPersisted':True,'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
     (out/'tabs-results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_TABS_IMMERSIVE_PASS',json.dumps(report),flush=True)
 finally:
     if proc.poll() is None:proc.terminate()
