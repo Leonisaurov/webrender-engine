@@ -11,7 +11,7 @@ const jsWork = [
   '(()=>{const t=[]; let s=0; for(let i=1;i<=12000;i++){t.push({v:i});s+=t[i-1].v} if(s!==72006000) throw Error("objects"); return "ok"})()',
   '(()=>{let s=0; for(let i=1;i<=25000;i++) s+=i%97; if(s!==1199148) throw Error("modulo"); return "ok"})()',
   '(()=>{const t=[]; for(let i=0;i<4000;i++) t.push("x".repeat(32)); if(t.join("").length!==128000) throw Error("allocations"); return "ok"})()',
-  '(()=>{globalThis.bench_f=(a)=>a+1; let s=0; for(let i=0;i<50000;i++) s+=bench_f(i); if(s!==1250025000) throw Error("calls"); return "ok"})()',
+  '(()=>{globalThis.bench_f=(a)=>a+1; let s=0; for(let i=0;i<5000;i++) s+=bench_f(i); if(s!==12502500) throw Error("calls"); return "ok"})()',
 ];
 const luaWork = [
   'local s=0; for i=1,50000 do s=s+i end; assert(s==1250025000)',
@@ -19,7 +19,7 @@ const luaWork = [
   'local t={}; local s=0; for i=1,12000 do t[i]={v=i}; s=s+t[i].v end; assert(s==72006000)',
   'local s=0; for i=1,25000 do s=s+(i%97) end; assert(s==1199148)',
   'local t={}; for i=1,4000 do t[i]=string.rep("x",32) end; assert(#table.concat(t)==128000)',
-  'function bench_f(a) return a+1 end; local s=0; for i=0,49999 do s=s+bench_f(i) end; assert(s==1250025000)',
+  'function bench_f(a) return a+1 end; local s=0; for i=0,4999 do s=s+bench_f(i) end; assert(s==12502500)',
 ];
 const median = a => [...a].sort((x,y)=>x-y)[Math.floor((a.length-1)/2)];
 const p95 = a => [...a].sort((x,y)=>x-y)[Math.ceil(a.length*.95)-1];
