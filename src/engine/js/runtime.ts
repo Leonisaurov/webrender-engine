@@ -450,6 +450,16 @@ export class ScriptRuntime {
     } catch (error) {
       const detail = String((error as any)?.message ?? error);
       disposalFailures.push(`QuickJSRuntime.dispose: ${detail}`);
+      if (this.isQualificationBuild() && runtimeBeforeDispose) {
+        try {
+          const contextMapEntries = (runtimeBeforeDispose as any).contextMap instanceof Map
+            ? (runtimeBeforeDispose as any).contextMap.size : 'unavailable';
+          const memoryDump = runtimeBeforeDispose.dumpMemoryUsage();
+          disposalFailures.push(`post-context-dispose diagnostics: contextMapEntries=${contextMapEntries}; ${memoryDump.slice(0, 1600)}`);
+        } catch (diagnosticError) {
+          disposalFailures.push(`post-context-dispose diagnostic failed: ${String((diagnosticError as any)?.message ?? diagnosticError).slice(0, 250)}`);
+        }
+      }
       this.reportCleanupFailure('QuickJSRuntime.dispose', error);
     }
     this.vm = null;
