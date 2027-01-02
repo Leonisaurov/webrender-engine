@@ -129,6 +129,49 @@ export class AndroidInspector {
     return { title: title || cut(doc._title,100).trim(), icons, headFound: !!head, headSource, linkCount };
   }
 
+  /** Trusted shell-only context; do not project values of sensitive controls. */
+  context(x: number, y: number) {
+    const engine=this.engine();
+    if (!engine || !this.root() || !Number.isFinite(x) || !Number.isFinite(y) ||
+        x<0 || y<0 || x>=engine.viewport.width || y>=engine.viewport.height) return null;
+    engine.flushLayout();
+    const hit=engine.input?.hit({clientX:x,clientY:y,docX:x+engine.rootScroll.x,docY:y+engine.rootScroll.y});
+    const node=hit?.element;
+    if(!node)return null;
+    let el:Element|null=node,href='';
+    for(let i=0;el&&i<64;i++,el=el.parentElement){
+      if(el.tagName.toLowerCase()==='a'){
+        const raw=el.getAttribute('href');
+        if(raw&&raw.length<=4096){try{const resolved=resolveAndroidResourceUrl(raw,engine.baseUrl||engine.currentUrl);if(resolved.length<=4096&&androidHttpOrigin(resolved))href=resolved;}catch{}}
+        break;
+      }
+    }
+    const target=engine.focusedElement;
+    const same=!!target&&target===node&&!target.disabled;
+    const editable=same&&(target!.tagName==='textarea'||target!.tagName==='input'&&['text','search','url','tel','email','number'].includes(target!.type));
+    const sensitive=!!target&&(target.type==='password'||/(?:password|passcode|secret|token|credential|otp|(?:^|[-_])pin(?:$|[-_])|cvv|cvc|cardnumber|creditcard|authcode)/i.test([target.id,target.getAttribute('name'),target.getAttribute('autocomplete')].join(' '))||/^(?:one-time-code|current-password|new-password|cc-)/i.test(target.getAttribute('autocomplete')??''));
+    let length=0, start=0,end=0, selectedText='';
+    if(editable&&!sensitive){
+      const value=String(target!.value??'');
+      const a=(target as any)._selectionStart,z=(target as any)._selectionEnd;
+      if(value.length<=65536){
+        length=value.length;
+        if(Number.isSafeInteger(a)&&Number.isSafeInteger(z)&&a>=0&&z>=0&&a<=length&&z<=length){
+          start=Math.min(a,z);end=Math.max(a,z);
+          if(end-start<=4096)selectedText=value.slice(start,end);
+        }
+      }
+    }
+    return {generation:this.generation,node:node.uid,href,editable:editable&&!sensitive&&length>0,length,start,end,selectedText};
+  }
+
+  contextSelectAll(x:number,y:number,generation:number,node:number,length:number) {
+    const engine=this.engine(), context=this.context(x,y);
+    if(!engine||!context||context.generation!==generation||context.node!==node||!context.editable||context.length!==length)
+      throw new Error('Stale context selection');
+    engine.input?.setSelection(0,length);
+  }
+
   at(x: number, y: number) {
     const engine = this.engine();
     const root = this.root();

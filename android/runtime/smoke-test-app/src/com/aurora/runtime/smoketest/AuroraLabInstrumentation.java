@@ -36,6 +36,193 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         phase("create:"+suite);
         start();
     }
+    private boolean actualClipboardWindowVisible(android.app.UiAutomation automation)throws Exception{
+        boolean clipboard=false,hasSurface=false,viewVisible=false;
+        android.os.ParcelFileDescriptor pipe=automation.executeShellCommand("dumpsys window windows");
+        try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)))){
+            for(String line;(line=reader.readLine())!=null;){
+                if(line.trim().startsWith("Window #")){
+                    if(clipboard&&hasSurface&&viewVisible)return true;
+                    clipboard=line.contains("ClipboardOverlay");hasSurface=false;viewVisible=false;
+                }else if(clipboard){
+                    if(line.contains("isOnScreen=true")||line.contains("isVisible=true"))return true;
+                    if(line.contains("mHasSurface=true"))hasSurface=true;
+                    if(line.contains("mViewVisibility=0x0"))viewVisible=true;
+                }
+            }
+        }
+        return clipboard&&hasSurface&&viewVisible;
+    }
+    private void dismissContextClipboardOverlay(Activity owner)throws Exception{
+        android.app.UiAutomation automation=getUiAutomation();
+        android.accessibilityservice.AccessibilityServiceInfo service=automation.getServiceInfo();
+        int flags=service.flags;
+        service.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS|android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        automation.setServiceInfo(service);
+        boolean seen=false,dismissed=false;
+        try{
+            SystemClock.sleep(500); // wait for the real SystemUI notification window to surface
+            long deadline=SystemClock.uptimeMillis()+16000;
+            // Clipboard confirmation belongs to SystemUI, not Aurora. Never
+            // route a targeted app input into this separate UID's window.
+            while(SystemClock.uptimeMillis()<deadline){
+                android.view.accessibility.AccessibilityWindowInfo overlay=null;
+                android.view.accessibility.AccessibilityNodeInfo root=null;
+                for(android.view.accessibility.AccessibilityWindowInfo window:automation.getWindows()){
+                    android.view.accessibility.AccessibilityNodeInfo candidate=window.getRoot();
+                    String title=String.valueOf(window.getTitle());
+                    if(title.contains("ClipboardOverlay")||
+                        candidate!=null&&"com.android.systemui".contentEquals(candidate.getPackageName())
+                        &&(candidate.findAccessibilityNodeInfosByViewId("com.android.systemui:id/clipboard_preview").size()>0||
+                           candidate.findAccessibilityNodeInfosByViewId("com.android.systemui:id/dismiss_button").size()>0)){
+                        overlay=window;root=candidate;break;
+                    }
+                }
+                if(overlay==null){
+                    if(actualClipboardWindowVisible(automation)){seen=true;SystemClock.sleep(200);continue;}
+                    if(seen)phase("context-system-clipboard-overlay-gone:"+ (dismissed?"physical-dismiss":"expiry"));
+                    break;
+                }
+                seen=true;
+                if(root!=null&&!dismissed){
+                    java.util.List<android.view.accessibility.AccessibilityNodeInfo> nodes=root.findAccessibilityNodeInfosByViewId("com.android.systemui:id/dismiss_button");
+                    for(android.view.accessibility.AccessibilityNodeInfo node:nodes){
+                        if(!node.isVisibleToUser()||!node.isClickable())continue;
+                        Rect b=new Rect(),windowBounds=new Rect();node.getBoundsInScreen(b);overlay.getBoundsInScreen(windowBounds);
+                        if(b.isEmpty()||!windowBounds.contains(b))continue;
+                        long time=SystemClock.uptimeMillis();
+                        MotionEvent down=MotionEvent.obtain(time,time,MotionEvent.ACTION_DOWN,b.centerX(),b.centerY(),0);
+                        MotionEvent up=MotionEvent.obtain(time,time+50,MotionEvent.ACTION_UP,b.centerX(),b.centerY(),0);
+                        try{down.setSource(InputDevice.SOURCE_TOUCHSCREEN);up.setSource(InputDevice.SOURCE_TOUCHSCREEN);require(automation.injectInputEvent(down,true),"Physical SystemUI dismiss down");SystemClock.sleep(50);require(automation.injectInputEvent(up,true),"Physical SystemUI dismiss up");dismissed=true;}finally{down.recycle();up.recycle();}
+                        break;
+                    }
+                }
+                SystemClock.sleep(150);
+            }
+            require(SystemClock.uptimeMillis()<deadline,"Clipboard overlay did not disappear");
+            waitForUi("Aurora focused after SystemUI clipboard overlay",()->owner.getWindow().getDecorView().hasWindowFocus()&&!owner.isFinishing()&&!owner.isDestroyed());
+        }finally{service.flags=flags;automation.setServiceInfo(service);}
+    }
+    private float[] contextPoint(Activity owner,View surface,float x,float y){
+        waitForUi("Context native surface and window focused",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown()&&surface.getWidth()>100&&surface.getHeight()>200);
+        onMainBounded(()->((android.view.inputmethod.InputMethodManager)owner.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+        waitForUi("Native IME fully dismissed",()->{android.view.WindowInsets i=surface.getRootWindowInsets();return i!=null&&!i.isVisible(android.view.WindowInsets.Type.ime())&&owner.getWindow().getDecorView().hasWindowFocus();});
+        SystemClock.sleep(300);
+        final Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));
+        float d=owner.getResources().getDisplayMetrics().density;
+        require(x*d<b.width()&&y*d<b.height(),"Context fixture point inside viewport: "+b);
+        return new float[]{b.left+x*d,b.top+y*d};
+    }
+    private void longPressContext(float x,float y){
+        require(Float.isFinite(x)&&Float.isFinite(y),"Finite measured context target");
+        long down=SystemClock.uptimeMillis();
+        MotionEvent e=MotionEvent.obtain(down,down,MotionEvent.ACTION_DOWN,x,y,0);
+        try{e.setSource(InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(e);}finally{e.recycle();}
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout()+150);
+        e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x,y,0);
+        try{e.setSource(InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(e);}finally{e.recycle();}
+    }
+    private void contextRow(String label){
+        android.view.accessibility.AccessibilityNodeInfo n=awaitDialogNode(getUiAutomation(),label,true);
+        Rect bounds=new Rect();n.getBoundsInScreen(bounds);require(bounds.width()>0&&bounds.height()>0,"Measured context row");
+        touchScreen(bounds.centerX(),bounds.centerY());n.recycle();
+    }
+    private boolean contextHas(String label){
+        return findDialogNode(getUiAutomation().getRootInActiveWindow(),label,true)!=null;
+    }
+    private void contextScreenshot(String name)throws Exception{
+        android.graphics.Bitmap image=getUiAutomation().takeScreenshot();require(image!=null,"Actual context screenshot");
+        java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream();
+        require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,png),"Encode context screenshot");
+        android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw("dd of=/data/local/tmp/aurora-dark-"+name+".png");
+        try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){out.write(png.toByteArray());}
+        try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){while(in.read()!=-1){}}
+    }
+    private String contextClipboard(Activity owner){
+        final String[] value={""};
+        onMainBounded(()->{
+          android.content.ClipboardManager clipboard=(android.content.ClipboardManager)owner.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+          android.content.ClipData clip=clipboard.getPrimaryClip();
+          if(clip!=null&&clip.getItemCount()>0)value[0]=String.valueOf(clip.getItemAt(0).getText());
+        });return value[0];
+    }
+    private void runContextMenuSuite(){
+        Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
+            String root="http://127.0.0.1:"+server.getLocalPort();
+            java.util.concurrent.atomic.AtomicInteger next=new java.util.concurrent.atomic.AtomicInteger();
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
+            Thread host=localFixtureHost(server,stopped,path->{
+                if("/page".equals(path))return new LocalReply("text/html",page);
+                if("/next".equals(path)){next.incrementAndGet();return new LocalReply("text/html","<h1>Context destination</h1>");}
+                return null;
+            });
+            try{
+                owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+                waitForSurface(surface,"Local HTML fixture",15);
+                navigateNative(owner,root+"/page","Context fixture");
+                Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+                float[] link=contextPoint(activity,surface,55,64);
+                longPressContext(link[0],link[1]);awaitDialogNode(getUiAutomation(),"Copiar enlace",true);
+                require(contextHas("Abrir enlace en nueva pestaña"),"Real link actions");contextScreenshot("context-link");
+                contextRow("Cancelar");waitForUi("Context dismissed without click through",()->activity.getWindow().getDecorView().hasWindowFocus());
+                require(next.get()==0,"Dismiss must not navigate");
+                longPressContext(link[0],link[1]);contextRow("Copiar enlace");
+                waitForUi("Actual clipboard link",()->(root+"/next").equals(contextClipboard(activity)));
+                require(next.get()==0,"Copy must not navigate");
+                phase("context-link-copy-dismiss-ok");
+                dismissContextClipboardOverlay(activity);
+                longPressContext(link[0],link[1]);contextRow("Abrir enlace en nueva pestaña");
+                waitForUi("New native tab",()->view(activity,"Native Android Canvas surface",View.class)!=surface);
+                View second=view(activity,"Native Android Canvas surface",View.class);waitForSurface(second,"Context destination",15);
+                require(next.get()==1,"Only explicit new-tab action navigates");
+                phase("context-new-tab-ok");
+                openTabs(activity);tapMeasuredTabAction(activity,"Select browser tab 1");
+                waitForUi("Original native tab reattached",()->view(activity,"Native Android Canvas surface",View.class)==surface);
+                float[] input=contextPoint(activity,surface,55,115);
+                touchScreen(input[0],input[1]);waitForUi("Focused real text field",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+                input=contextPoint(activity,surface,55,115);
+                longPressContext(input[0],input[1]);contextRow("Seleccionar todo el campo");
+                waitForUi("Actual field selection",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"selectionStart\":0")&&String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"selectionEnd\":11"));
+                longPressContext(input[0],input[1]);awaitDialogNode(getUiAutomation(),"Copiar selección",true);
+                require(contextHas("Buscar texto seleccionado"),"Search should require explicit selected text");
+                contextScreenshot("context-selection");
+                contextRow("Copiar selección");waitForUi("Actual clipboard selection",()->"sample text".equals(contextClipboard(activity)));
+                phase("context-field-selection-copy-ok");
+                dismissContextClipboardOverlay(activity);
+                float[] password=contextPoint(activity,surface,70,170);
+                float px=password[0],py=password[1];
+                touchScreen(px,py);
+                waitForUi("Password genuinely focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"inputType\":\"password\""));
+                onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+                password=contextPoint(activity,surface,70,170);px=password[0];py=password[1];
+                longPressContext(px,py);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
+                require(!contextHas("Copiar selección")&&!contextHas("Buscar texto seleccionado")&&!contextHas("Seleccionar todo el campo"),"Sensitive control never exposes selection actions");
+                contextScreenshot("context-password");contextRow("Cancelar");
+                require("sample text".equals(contextClipboard(activity)),"No password clipboard mutation");
+                float[] blur=contextPoint(activity,surface,55,35);touchScreen(blur[0],blur[1]);
+                waitForUi("Actual password field blurred",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":false"));
+                phase("context-sensitive-password-no-copy-ok");
+                dismissContextClipboardOverlay(activity);
+                float[] unsafe=contextPoint(activity,surface,55,294);
+                longPressContext(unsafe[0],unsafe[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
+                require(!contextHas("Copiar enlace")&&!contextHas("Abrir enlace en nueva pestaña"),"Non HTTP link refused");
+                contextRow("Cancelar");phase("context-non-http-rejected");
+                float[] plain=contextPoint(activity,surface,55,244);
+                longPressContext(plain[0],plain[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
+                require(!contextHas("Copiar selección")&&!contextHas("Seleccionar todo el campo"),"No fictitious browser-wide selection");
+                contextRow("Inspeccionar elemento");
+                waitDevTools(activity);waitForUi("Actual selected element",()->{TextView t=view(activity,"Inspector selection",TextView.class);return t!=null&&t.getText().toString().contains("p");});
+                phase("AURORA_NATIVE_CONTEXT_MENU_OK link copy/open, dismiss, focused select/copy, explicit search row, inspect");
+                result.putString("result","AURORA_NATIVE_CONTEXT_MENU_OK");code=Activity.RESULT_OK;
+            }finally{stopped.set(true);server.close();host.join(1000);}
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
+    }
     private void runNavigationHintUiOnly(){
         Bundle result=new Bundle();Activity comparison=null;int code=Activity.RESULT_CANCELED;
         try{
@@ -74,6 +261,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
         if("focused-search".equals(suite)||"focused-search-baseline".equals(suite)){runFocusedSearchSuite("focused-search-baseline".equals(suite));return;}

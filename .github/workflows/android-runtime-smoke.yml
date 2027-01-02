@@ -374,6 +374,20 @@ jobs:
 
       # A separate clean AVD prevents legacy touch/WebGL memory stress or its
       # accessibility session from contaminating the new UI qualification.
+      - name: Cold boot actual native context menu
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-context-menu
+          emulator-port: 5568
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 360s bash scripts/run-android-lab-emulator-smoke.sh context-menu
+
       - name: Cold boot native comparison and Lua playground
         id: regular_hardware
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'

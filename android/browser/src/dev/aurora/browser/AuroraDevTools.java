@@ -499,6 +499,11 @@ final class AuroraDevTools {
 
     private boolean current(long token) { return visible && !disposed && hostActive && token==epoch; }
 
+    void inspectContext(long generation,long id) {
+        if(disposed)return;
+        show(); selectTab(0); setPicking(false);
+        loader.inspectSelect(generation,id,selectionCallback());
+    }
     private void inspectAt(float x,float y) {
         if (!visible || disposed || !hostActive) return;
         status.setText("Inspeccionando elemento…");

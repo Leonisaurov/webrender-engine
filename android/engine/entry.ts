@@ -1093,6 +1093,11 @@ host.AuroraAndroid = Object.freeze({
     return repaintActivePage('comparison scroll');
   },
   inspectAt(x: number, y: number) { return inspector.at(x, y); },
+  inspectContext(x:number,y:number) { return inspector.context(x,y); },
+  contextSelectAll(x:number,y:number,generation:number,node:number,length:number) {
+    inspector.contextSelectAll(x,y,generation,node,length);
+    return repaintActivePage('context select all');
+  },
   inspectSelect(generation: number, id: number) { return inspector.select(generation, id); },
   inspectTree(generation?: number, parentId = 0, offset = 0) { return inspector.tree(generation, parentId, offset); },
   inspectMetadata() { return inspector.metadata(); },
