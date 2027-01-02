@@ -1,0 +1,100 @@
+name: Native release-only Pages qualification (isolated proof)
+on:
+  push:
+    branches: [diagnostic/native-release-fastpath]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  release-only-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact existing source and fail-closed classification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 2c658270ad5ed3e51561df511847333255cfc109
+          git cat-file -e 3bae9f7d3e84493ec9e08d326b3f5a24ca4b7a6d^{commit}
+          test "$(git rev-parse 2c658270ad5ed3e51561df511847333255cfc109^{tree})" = 1b42399b43f68d7ac36812f440805a0b7c9c0b7c
+          node tests/native-release-overlay.mjs
+          git diff --name-status 3bae9f7d3e84493ec9e08d326b3f5a24ca4b7a6d 2c658270ad5ed3e51561df511847333255cfc109
+      - name: Verify official deployed Web artifact and exact qualified native release receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-proof"
+          d="$RUNNER_TEMP/release-proof"
+          api=https://api.github.com/repos/Leonisaurov/webrender-engine/actions
+          read_api() { curl --fail --silent --show-error --proto '=https' -H "Authorization: Bearer $GH_TOKEN" "$api/$1"; }
+          read_api runs/53260176708 > "$d/web-run.json"
+          read_api runs/53260176708/jobs > "$d/web-jobs.json"
+          read_api artifacts/18450458655 > "$d/web-artifact.json"
+          read_api runs/53264042565 > "$d/native-run.json"
+          read_api jobs/164949323493 > "$d/native-job.json"
+          read_api artifacts/18450749762 > "$d/native-artifact.json"
+          python3 - "$d" <<'PY'
+          import json,sys,pathlib
+          d=pathlib.Path(sys.argv[1]); read=lambda name:json.loads((d/name).read_text())
+          wr=read('web-run.json'); wa=read('web-artifact.json'); nr=read('native-run.json'); na=read('native-artifact.json'); nj=read('native-job.json')
+          assert wr['id']==53260176708 and wr['head_sha']=='3bae9f7d3e84493ec9e08d326b3f5a24ca4b7a6d' and wr['head_branch']=='preview/github-pages' and wr['event']=='push' and wr['conclusion']=='success'
+          assert wr['repository']['id']==1478474112 and wr['head_repository']['id']==1478474112 and wr['path'].split('@')[0]=='.github/workflows/aurora-pages-preview.yml'
+          assert any(j['name']=='deploy' and j['conclusion']=='success' for j in read('web-jobs.json')['jobs'])
+          assert wa['id']==18450458655 and wa['name']=='github-pages' and not wa['expired'] and wa['digest']=='sha256:55329736e7c5973e0b3a50073be18f87840e089a998aa1110f5ec66d3227a8f1' and wa['workflow_run']['id']==wr['id'] and wa['workflow_run']['head_sha']==wr['head_sha']
+          assert nr['id']==53264042565 and nr['head_sha']=='930814f5449e07829f1fe8d3cd42133ed1dafdbd' and nr['conclusion']=='success' and nr['repository']['id']==1478474112 and nr['head_repository']['id']==1478474112
+          assert nr['name']=='Linux experimental HTTPS runtime release qualification'
+          assert nj['id']==164949323493 and nj['run_id']==nr['id'] and nj['conclusion']=='success'
+          assert na['id']==18450749762 and na['name']=='aurora-linux-v21-qualified-release-staging' and not na['expired'] and na['digest']=='sha256:485b5481441ac09ec7ab6772fe5f84ebb3e49ec2f424776577028cefee9012ac' and na['workflow_run']['id']==nr['id'] and na['workflow_run']['head_sha']==nr['head_sha']
+          receipt={'platform':'linux','versionCode':21,'sourceRevision':nr['head_sha'],'packageSha256':'9c4f0c5eca73e691e62a7650fe2568f29aaee60ba8df0e5955828c86d8780c75','nativeRunId':nr['id'],'nativeArtifactId':na['id'],'nativeArtifactSha256':na['digest'].split(':')[1]}
+          (d/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print('EXACT_PREVIOUS_DEPLOY_AND_NATIVE_QUALIFICATION_OK',wr['id'],nr['id'])
+          PY
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" "$api/artifacts/18450458655/zip" -o "$d/web.zip"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" "$api/artifacts/18450749762/zip" -o "$d/native.zip"
+          python3 qualification/release/safe-release-artifact.py pages "$d/web.zip" dist 55329736e7c5973e0b3a50073be18f87840e089a998aa1110f5ec66d3227a8f1
+          python3 qualification/release/safe-release-artifact.py package "$d/native.zip" "$d/qualified.tar.gz" 485b5481441ac09ec7ab6772fe5f84ebb3e49ec2f424776577028cefee9012ac --name aurora-linux-x86_64-21.tar.gz
+      - name: Copy only exact qualified native delta and preserve compiled Web bytes
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/release-proof"
+          node scripts/native-release-overlay.mjs 3bae9f7d3e84493ec9e08d326b3f5a24ca4b7a6d 2c658270ad5ed3e51561df511847333255cfc109 3bae9f7d3e84493ec9e08d326b3f5a24ca4b7a6d dist "$d/qualified.tar.gz" "$d/receipt.json" | tee "$d/overlay.log"
+          node tests/pages-linux-release.mjs | tee "$d/linux-release-test.log"
+      - name: Essential actual served Pages subpath, both native feeds and assets
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/release-proof"
+          mkdir -p "$d/server"
+          ln -s "$GITHUB_WORKSPACE/dist" "$d/server/webrender-engine"
+          python3 -m http.server 18388 --bind 127.0.0.1 --directory "$d/server" > "$d/http.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do curl --fail --silent http://127.0.0.1:18388/webrender-engine/ >/dev/null && break; sleep .2; done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';import {createHash} from 'node:crypto';import {readFileSync} from 'node:fs';
+          const base='http://127.0.0.1:18388/webrender-engine/';
+          const get=async path=>{const r=await fetch(base+path,{redirect:'error'});assert.equal(r.status,200);const bytes=Buffer.from(await r.arrayBuffer());assert.equal(Number(r.headers.get('content-length')),bytes.length);return bytes;};
+          const index=await get('');assert.ok(index.toString('utf8').includes('data-build="3bae9f7d3e84"'));
+          assert.ok((await get('assets/app.js')).equals(readFileSync('dist/assets/app.js')));
+          for(const p of ['linux/update.json','android/update.json','android/update-v2.json']){
+            const bytes=await get(p);assert.ok(bytes.equals(readFileSync('dist/'+p)));const m=JSON.parse(bytes),path=new URL(m.url||m.apk).pathname.split('/').slice(-2).join('/');
+            const pkg=await get(path);assert.equal(pkg.length,m.size);assert.equal(createHash('sha256').update(pkg).digest('hex'),m.sha256);
+            console.log('ACTUAL_SERVED_NATIVE_RELEASE_OK',p,m.versionCode,m.sha256);
+          }
+          console.log('ACTUAL_REUSED_WEB_SOURCE_OK','3bae9f7d3e84493ec9e08d326b3f5a24ca4b7a6d');
+          JS
+      - name: Preserve evidence only (never deploy)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-release-only-proof
+          path: |
+            ${{ runner.temp }}/release-proof/*.json
+            ${{ runner.temp }}/release-proof/*.log
+          if-no-files-found: warn
