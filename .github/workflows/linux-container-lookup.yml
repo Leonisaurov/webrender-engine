@@ -1,7 +1,7 @@
 name: Qualify container query immutable parsing and native pairs
 on:
   push:
-    branches: [diagnostic/github-container-lookup-qualification]
+    branches: [diagnostic/github-container-lookup-qualified]
 permissions:
   contents: read
 jobs:

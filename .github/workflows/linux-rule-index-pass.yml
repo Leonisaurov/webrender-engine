@@ -1,7 +1,7 @@
 name: Qualify synchronous stylesheet index snapshot
 on:
   push:
-    branches: [diagnostic/github-matcher-fast-path-qualified]
+    branches: [diagnostic/github-container-lookup-qualified]
 permissions:
   contents: read
 jobs:

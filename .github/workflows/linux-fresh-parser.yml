@@ -1,7 +1,7 @@
 name: Qualify fresh full-document parser construction
 on:
   push:
-    branches: [diagnostic/github-matcher-fast-path-qualified]
+    branches: [diagnostic/github-container-lookup-qualified]
 permissions:
   contents: read
 jobs:
