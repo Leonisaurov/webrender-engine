@@ -2728,8 +2728,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
     private void contextDomPixelAndReselect(Activity activity,View surface,int expected,String screenshot)throws Exception{
         View panel=waitElementTree(activity);
-        tapView(view(activity,"Close Aurora DevTools",Button.class));
-        waitForUi("DOM pixel probe with inspector closed",()->!panel.isShown());
+        waitForUi("DOM edit dialog has returned the browser window",()->activity.getWindow().getDecorView().hasWindowFocus());
+        onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(panel.getWindowToken(),0));
+        waitForUi("DOM edit IME fully dismissed",()->{android.view.WindowInsets i=panel.getRootWindowInsets();return i!=null&&!i.isVisible(android.view.WindowInsets.Type.ime())&&activity.getWindow().getDecorView().hasWindowFocus();});
+        Button close=view(activity,"Close Aurora DevTools",Button.class);
+        waitForUi("Physical inspector close target laid out",()->close!=null&&close.isShown()&&close.isEnabled()&&close.getHeight()>0);
+        tapView(close);
+        try{waitForUi("DOM pixel probe with inspector closed",()->!panel.isShown());}
+        catch(AssertionError failure){phase("DOM_INSPECTOR_SCREEN devtools-dom-close-failure");SystemClock.sleep(1200);contextScreenshot("devtools-dom-close-failure");throw failure;}
         float[] point=contextPoint(activity,surface,180,244);
         float[] blue=contextPoint(activity,surface,250,244),red=contextPoint(activity,surface,280,244);
         long deadline=SystemClock.uptimeMillis()+10000;int rgb=-1,blueScreen=-1,redScreen=-1;
@@ -2762,7 +2768,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }
         phase("DOM_NATIVE_PIXEL "+screenshot+" raw="+Integer.toHexString(actualRaw[0])+"/"+Integer.toHexString(actualRaw[1])+"/"+Integer.toHexString(actualRaw[2])
             +" screen="+Integer.toHexString(rgb)+"/"+Integer.toHexString(blueScreen)+"/"+Integer.toHexString(redScreen));
-        contextScreenshot(screenshot);
+        phase("DOM_INSPECTOR_SCREEN "+screenshot);SystemClock.sleep(1200);contextScreenshot(screenshot);
         require(matched,"Actual DOM raw and physical reference pixels expected "+Integer.toHexString(expected)+" received raw "+Integer.toHexString(actualRaw[0])+" screen "+Integer.toHexString(rgb));
         float[] p=contextPoint(activity,surface,55,244);
         longPressContext(p[0],p[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
@@ -2782,7 +2788,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-before");
         tapView(edit);domRow("Añadir atributo");domField("DOM edit name","data-state");domField("DOM edit value","changed");domRow("Aplicar");
         waitForUi("Real attribute selector updated style",()->!before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-state=\"changed\""));
-        contextScreenshot("devtools-dom-edited");
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-edited");SystemClock.sleep(1200);contextScreenshot("devtools-dom-edited");
         contextDomPixelAndReselect(activity,surface,0xff0000,"devtools-dom-pixel-edited");
         tapView(edit);domRow("data-state = changed");domField("DOM edit name","data-note");domRow("Aplicar");
         waitForUi("Attribute rename restored selector state",()->before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-note=\"changed\""));
