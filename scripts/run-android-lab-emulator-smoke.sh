@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  page-theme|devtools-chrome|context-menu|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  page-theme|devtools-chrome|context-menu|favicon-root|nested-scroll-culling|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -250,6 +250,16 @@ elif [[ "$suite" == paint-recovery-ui ]]; then
     target="${artifact_prefix}-$name.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-paint-recovery-$name.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == favicon-root ]]; then
+  grep -Fq AURORA_ANDROID_ROOT_FAVICON_OK "${artifact_prefix}-instrumentation.log"
+  for name in favicon-root-only favicon-root-missing; do
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
+  done
+elif [[ "$suite" == nested-scroll-culling ]]; then
+  grep -Fq AURORA_ANDROID_NATIVE_NESTED_SCROLL_CULLING_OK "${artifact_prefix}-instrumentation.log"
+  for name in nested-scroll-title-visible nested-scroll-title-clipped; do
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
   done
 elif [[ "$suite" == ordinary-preference-hit ]]; then
   grep -Fq NATIVE_ORDINARY_PREFERENCE_HIT_OK "${artifact_prefix}-instrumentation.log"

@@ -233,6 +233,34 @@ jobs:
           disable-animations: true
           script: timeout --foreground 600s bash scripts/run-android-lab-emulator-smoke.sh paint-recovery-ui
 
+      - name: Actual local same-origin root favicon and fallback
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-cumulative-favicon-root
+          emulator-port: 5558
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 600s bash scripts/run-android-lab-emulator-smoke.sh favicon-root
+
+      - name: Actual local nested scroll title and paint culling
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-cumulative-nested-scroll
+          emulator-port: 5558
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 600s bash scripts/run-android-lab-emulator-smoke.sh nested-scroll-culling
+
       - name: Upload APKs and emulator results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

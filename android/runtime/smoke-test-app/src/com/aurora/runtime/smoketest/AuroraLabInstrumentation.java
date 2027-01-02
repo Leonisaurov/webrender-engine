@@ -286,18 +286,28 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 final Activity labOwner=lab;
                 View labSurface=view(lab,"Aurora native renderer",View.class);
                 Spinner examples=view(lab,"Lua examples",Spinner.class);choose(examples,"Mi código");
+                // The spinner selection is asynchronous and selectExample() hydrates the editors.
+                // Wait for the actual custom preview before editing, including a persisted prior
+                // host-mode run, so a late selection callback cannot replace the new source.
+                waitForUi("Actual custom example selected",()->examples.getSelectedItem()!=null&&examples.getSelectedItem().toString().startsWith("Mi código"));
+                long readyDeadline=SystemClock.uptimeMillis()+25000L;
+                String readyText="";
+                do{readyText=surfaceText(labSurface);if(readyText.contains("Hola, Aurora")||readyText.contains("LUA_THEME_STATE"))break;SystemClock.sleep(75);}while(SystemClock.uptimeMillis()<readyDeadline);
+                require(readyText.contains("Hola, Aurora")||readyText.contains("LUA_THEME_STATE"),"Actual custom preview before editing");
+                phase("PAGE_THEME_CUSTOM_READY "+readyText.substring(0,Math.min(100,readyText.length())));
+                final String luaThemeMarker=systemDark?"LUA_THEME_STATE_DARK":"LUA_THEME_STATE_LIGHT";
                 Button show=view(lab,"Show editor",Button.class);if(show!=null&&show.isShown())tapView(show);
                 EditText html=view(lab,"HTML editor",EditText.class),css=view(lab,"CSS editor",EditText.class),lua=view(lab,"Lua editor",EditText.class);
                 Button execute=view(lab,"Run Lua example",Button.class);
                 require(html!=null&&css!=null&&lua!=null&&execute!=null,"Actual custom Lua editors");
-                onMainBounded(()->{html.setText("<div id=\"probe\"></div><h1 id=\"state\">Waiting</h1>");css.setText("#probe{position:fixed;left:0;top:0;width:12px;height:12px;background:#123456;z-index:9999}@media(prefers-color-scheme:dark){#probe{background:#abcdef}}body{margin:20px}");lua.setText("document:getElementById(\"state\").textContent=\"LUA_THEME_STATE\"");execute.performClick();});
-                waitForSurface(labSurface,"LUA_THEME_STATE",25);
+                onMainBounded(()->{html.setText("<div id=\"probe\"></div><h1 id=\"state\">Waiting</h1>");css.setText("#probe{position:fixed;left:0;top:0;width:12px;height:12px;background:#123456;z-index:9999}@media(prefers-color-scheme:dark){#probe{background:#abcdef}}body{margin:20px}");lua.setText("document:getElementById(\"state\").textContent=\""+luaThemeMarker+"\"");require(execute.isEnabled(),"Actual Lua execute enabled");execute.performClick();});
+                waitForSurface(labSurface,luaThemeMarker,25);
                 Button expand=view(lab,"Expand preview",Button.class);if(expand!=null&&expand.isShown())tapView(expand);
                 assertActualSchemePixel(labSurface,systemDark?0x123456:0xabcdef);
                 pickPageTheme(lab,false,"Sistema");assertActualSchemePixel(labSurface,systemDark?0xabcdef:0x123456);
-                waitForSurface(labSurface,"LUA_THEME_STATE",10);
+                waitForSurface(labSurface,luaThemeMarker,10);
                 pickPageTheme(lab,false,systemDark?"Claro":"Oscuro");assertActualSchemePixel(labSurface,systemDark?0x123456:0xabcdef);
-                waitForSurface(labSurface,"LUA_THEME_STATE",10);
+                waitForSurface(labSurface,luaThemeMarker,10);
                 checkDarkAppearance(labOwner,null,"theme-lab-override");
                 phase("AURORA_NATIVE_PAGE_THEME_LUA_LAB_OK");
                 result.putString("result","AURORA_NATIVE_PAGE_THEME_OK");code=Activity.RESULT_OK;
@@ -441,6 +451,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         if("paint-recovery-ui".equals(suite)){runPaintRecoveryUiSuite();return;}
         if("ordinary-form-ownership".equals(suite)){runOrdinaryFormOwnershipSuite();return;}
         if("ordinary-preference-hit".equals(suite)){runOrdinaryPreferenceHitSuite();return;}
+        if("favicon-root".equals(suite)){runRootFaviconSuite();return;}
+        if("nested-scroll-culling".equals(suite)){runNestedScrollCullingSuite();return;}
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("page-theme".equals(suite)){runPageThemeSuite();return;}
         if("devtools-chrome".equals(suite)){runDevToolsChromeSuite();return;}
@@ -1718,6 +1730,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 }else if("/ordinary-receipt".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Order saved</h1>";}
                 else if("/ordinary-single".equals(path)){html="<!doctype html><html><head><style>body{margin:8px}input{display:block;width:180px;height:38px;font:16px sans-serif}</style></head><body><h1>Single note</h1><form method='post' action='/ordinary-single-result'><input name='note' value='seed' type='text'></form></body></html>";}
                 else if("/ordinary-single-result".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Single note saved</h1>";}
+                else if("/nested-scroll-title".equals(path)){
+                    html="<!doctype html><style>html,body{margin:0;background:white;color:#222;font:16px sans-serif}h1{font-size:18px;margin:0;height:30px}.port{position:absolute;left:10px;top:35px;width:230px;height:240px;overflow:auto;border:3px solid #404040;background:white}.space{height:650px}.mark{width:30px;height:12px;background:#00aa99}.port h2{font-size:20px;line-height:24px;color:#b00000;margin:0}.tail{height:350px}</style><h1>Nested scroll fixture</h1><div class='port'><div class='space'></div><div class='mark'></div><section><h2>Nested original title</h2><p>Original sample text.</p></section><div class='tail'></div></div>";
+                }
                 else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit' "+("/finish-options?scroll=1".equals(path)?"":"style='position:absolute;left:0;top:110px;width:140px;height:38px;display:block;border:0;padding:0;background:#492e8f;color:white;font:16px sans-serif'")+">Save finishes</button></form></body></html>";
                 }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
@@ -1860,6 +1875,62 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void expectFinishPixel(View surface,float x,float y,int expected,String label) {
         waitForUi(label,()->finishPixel(surface,x,y)==expected);
         phase("finish-pixel:"+label+":"+Integer.toHexString(finishPixel(surface,x,y)));
+    }
+    private int[] nestedScrollPixelState(Activity owner,View surface) {
+        android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Actual native nested screenshot");
+        int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+        float d=owner.getResources().getDisplayMetrics().density;
+        int count=0,marker=0,markerMin=10000,markerMax=-1;
+        for(int y=38;y<270;y++)for(int x=15;x<235;x++){
+            int sx=loc[0]+Math.round(x*d),sy=loc[1]+Math.round(y*d);
+            require(sx>=0&&sx<shot.getWidth()&&sy>=0&&sy<shot.getHeight(),"Nested viewport visible");
+            int rgb=shot.getPixel(sx,sy)&0xffffff,r=rgb>>16,g=rgb>>8&255,b=rgb&255;
+            if(r>100&&r>g+45&&r>b+45)count++;
+            if(rgb==0x00aa99){marker++;markerMin=Math.min(markerMin,y);markerMax=Math.max(markerMax,y);}
+        }
+        shot.recycle();return new int[]{count,marker,markerMin,markerMax};
+    }
+    private void nestedScrollGesture(Activity owner,View surface,int direction){
+        int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+        float d=owner.getResources().getDisplayMetrics().density;
+        float x=loc[0]+120*d,y0=loc[1]+190*d,y1=y0-direction*60*d;
+        dragScreen(x,y0,x,y1);
+        SystemClock.sleep(400);
+    }
+    private void runNestedScrollCullingSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser");
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/nested-scroll-title"),"Nested scroll fixture");
+            require(fixture.count("/nested-scroll-title")==1,"Exact local fixture route");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            SystemClock.sleep(300);
+            require(surface.getWidth()/owner.getResources().getDisplayMetrics().density>=240&&surface.getHeight()/owner.getResources().getDisplayMetrics().density>=270,"Actual fixture clip fits surface");
+            int[] initial=nestedScrollPixelState(owner,surface);
+            require(initial[0]==0&&initial[1]==0,"Initially hidden title and marker");
+            boolean seen=false,exited=false;
+            for(int k=0;k<24;k++){
+                nestedScrollGesture(owner,surface,1);
+                int[] state=nestedScrollPixelState(owner,surface);
+                phase("NESTED_SCROLL_TITLE_STEP "+k+" "+java.util.Arrays.toString(state));
+                if(state[1]>100&&state[2]>=43&&state[3]<=234){
+                    require(state[0]>100,"Visible nested heading has actual red text pixels");
+                    require(surfaceText(surface).contains("Nested original title"),"Actual recorded heading commands");
+                    if(!seen)contextScreenshot("nested-scroll-title-visible");
+                    seen=true;
+                }
+                if(seen&&state[0]==0&&state[1]==0){
+                    exited=true;contextScreenshot("nested-scroll-title-clipped");break;
+                }
+            }
+            require(seen&&exited,"Physical nested scroll reveals and clips title again");
+            phase("AURORA_ANDROID_NATIVE_NESTED_SCROLL_CULLING_OK actual nested marker, text commands, pixels, clip");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("nested-scroll-culling-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void runPaintRecoveryUiSuite(){
         Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
@@ -2328,7 +2399,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         final byte[] red,blue;
         volatile boolean closed;
         final java.util.concurrent.atomic.AtomicInteger missing=new java.util.concurrent.atomic.AtomicInteger(),redCount=new java.util.concurrent.atomic.AtomicInteger(),blueCount=new java.util.concurrent.atomic.AtomicInteger();
-        ZenLoopback()throws Exception{
+        final java.util.concurrent.atomic.AtomicInteger rootCount=new java.util.concurrent.atomic.AtomicInteger();
+        final String rootMode,redirectTarget;
+        ZenLoopback()throws Exception{this("missing","");}
+        ZenLoopback(String rootMode,String redirectTarget)throws Exception{
+            this.rootMode=rootMode;this.redirectTarget=redirectTarget;
             server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
             red=png(0xffff3333);blue=png(0xff3355ff);
             thread=new Thread(()->{while(!closed){try(java.net.Socket socket=server.accept()){
@@ -2337,8 +2412,17 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 String request=reader.readLine();if(request==null)continue;
                 String line;int count=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++count<64){}
                 String path=request.split(" ")[1];
-                byte[] body;String type;int status=200;
-                if("/red.png".equals(path)){redCount.incrementAndGet();body=red;type="image/png";}
+                byte[] body;String type;int status=200;String extra="";
+                if("/favicon.ico".equals(path)){
+                    rootCount.incrementAndGet();
+                    if("direct".equals(rootMode)){body=blue;type="image/png";}
+                    else if("same".equals(rootMode)||"cross".equals(rootMode)){
+                        status=302;body=new byte[0];type="text/plain";
+                        extra="Location: "+("same".equals(rootMode)?"/blue.png":redirectTarget)+"\r\n";
+                    }else{status=404;body=new byte[0];type="text/plain";}
+                }else if("/root-only".equals(path)){
+                    body="<!doctype html><title>Zen Root</title><h1>Zen Root</h1>".getBytes(java.nio.charset.StandardCharsets.UTF_8);type="text/html";
+                }else if("/red.png".equals(path)){redCount.incrementAndGet();body=red;type="image/png";}
                 else if("/blue.png".equals(path)){blueCount.incrementAndGet();body=blue;type="image/png";}
                 else if("/one".equals(path)||"/two".equals(path)||"/fallback".equals(path)||"/implicit".equals(path)){
                     String label="/one".equals(path)?"Zen One":"/two".equals(path)?"Zen Two":"/implicit".equals(path)?"Zen Implicit":"Zen Fallback";
@@ -2347,7 +2431,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     body=html.getBytes(java.nio.charset.StandardCharsets.UTF_8);type="text/html; charset=utf-8";
                 }else{if("/missing.png".equals(path))missing.incrementAndGet();status=404;body=new byte[0];type="text/plain";}
                 java.io.OutputStream out=socket.getOutputStream();
-                out.write(("HTTP/1.1 "+status+(status==200?" OK":" Not Found")+"\r\nContent-Type: "+type+"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(("HTTP/1.1 "+status+(status==200?" OK":status==302?" Found":" Not Found")+"\r\n"+extra+"Content-Type: "+type+"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 out.write(body);out.flush();
             }catch(Exception error){if(!closed)android.util.Log.w("AuroraLabSmoke","Zen fixture request",error);}}},"aurora-zen-loopback");
             thread.setDaemon(true);thread.start();
@@ -2360,6 +2444,42 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             bitmap.recycle();return bytes.toByteArray();
         }
         @Override public void close()throws Exception{closed=true;server.close();thread.join(2500);}
+    }
+    private void runRootFaviconSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(ZenLoopback direct=new ZenLoopback("direct","");ZenLoopback same=new ZenLoopback("same","");ZenLoopback foreign=new ZenLoopback("direct","");ZenLoopback cross=new ZenLoopback("cross",foreign.url("/favicon.ico"));ZenLoopback missing=new ZenLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Local HTML fixture",20);
+            navigateNative(owner,direct.url("/one"),"Zen One");openTabs(owner);
+            waitForUi("Explicit favicon remains preferred",()->faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen One",0xffff3333));
+            require(direct.rootCount.get()==0,"No root request after declared icon success");
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,direct.url("/root-only"),"Zen Root");openTabs(owner);
+            waitForUi("Actual root-only icon in tab",()->direct.rootCount.get()==1&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Root",0xff3355ff));
+            contextScreenshot("favicon-root-only");
+            tapView(view(owner,"New browser tab",Button.class));
+            navigateNative(owner,direct.url("/one"),"Zen One");openTabs(owner);
+            waitForUi("Two independent real tab icons",()->faviconMatches(view(activity,"Select browser tab 2",Button.class),"Zen One",0xffff3333)&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Root",0xff3355ff));
+            tapView(view(owner,"Close browser tab 2",Button.class));
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,same.url("/fallback"),"Zen Fallback");openTabs(owner);
+            waitForUi("Missing declaration followed by same-origin root redirect",()->same.missing.get()>0&&same.rootCount.get()==1&&same.blueCount.get()==1&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Fallback",0xff3355ff));
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,cross.url("/root-only"),"Zen Root");openTabs(owner);
+            waitForUi("Conventional icon requested",()->cross.rootCount.get()==1);
+            SystemClock.sleep(450);
+            require(foreign.rootCount.get()==0&&view(owner,"Select browser tab 1",Button.class).getCompoundDrawablesRelative()[0]==null,"No foreign implicit redirect or stale icon");
+            tapView(view(owner,"Close browser tabs",Button.class));
+            navigateNative(owner,missing.url("/root-only"),"Zen Root");openTabs(owner);
+            waitForUi("404 conventional icon observed",()->missing.rootCount.get()==1);
+            SystemClock.sleep(450);
+            require(view(owner,"Select browser tab 1",Button.class).getCompoundDrawablesRelative()[0]==null,"404 remains generic fallback");
+            contextScreenshot("favicon-root-missing");
+            phase("AURORA_ANDROID_ROOT_FAVICON_OK actual root-only tab bitmap, same-origin redirect, 404, cross-origin refusal, declared precedence");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("root-favicon-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void openBrowserControls(Activity owner){
         waitForUi("Browser owns window",()->owner.getWindow().getDecorView().hasWindowFocus());
@@ -2471,8 +2591,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             navigateNative(owner,fixture.url("/fallback"),"Zen Fallback");
             openTabs(owner);
             waitForUi("Missing icon uses generic fallback and new title",()->{Button v=view(owner,"Select browser tab 1",Button.class);return fixture.missing.get()>0&&v!=null&&v.getText().toString().contains("Zen Fallback")&&v.getCompoundDrawablesRelative()[0]==null;});
-            tapView(view(owner,"Close browser tab 3",Button.class));
-            tapView(view(owner,"Close browser tabs",Button.class));
+            tapMeasuredTabAction(owner,"Close browser tab 3");
+            tapMeasuredTabAction(owner,"Close browser tabs");
             openBrowserControls(owner);tapView(view(owner,"Back in page history",Button.class));
             waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Zen One",10);
             // Back and forward are real navigations through native loader.

@@ -597,13 +597,20 @@ public final class MainActivity extends Activity {
                             String uri=icons.optString(i,"");
                             if(isSafeHttpAddress(uri)&&!uri.isEmpty()&&uri.length()<=2048&&(!address.regionMatches(true,0,"https:",0,6)||uri.regionMatches(true,0,"https:",0,6)))candidates.add(uri);
                         }
-                        // No speculative requests for pages without a declared icon.
-                        if(candidates.isEmpty())return;
+                        // Conventional same-origin favicon fallback is a bounded
+                        // browser-chrome request, independent of the page guest.
+                        final String rootIcon=isSafeHttpAddress(address)
+                                ? Uri.parse(address).buildUpon().encodedPath("/favicon.ico").clearQuery().fragment(null).build().toString()
+                                : "";
+                        if(candidates.isEmpty()&&rootIcon.isEmpty())return;
                         iconFuture=iconExecutor.submit(()->{
                             Bitmap result=null;String selected="";
                             for(String uri:candidates){
                                 if(Thread.currentThread().isInterrupted())break;
                                 try{result=NativeQuickJsRuntime.loadBrowserIcon(uri);if(result!=null){selected=uri;break;}}catch(Exception ignored){}
+                            }
+                            if(result==null&&!rootIcon.isEmpty()&&!candidates.contains(rootIcon)&&!Thread.currentThread().isInterrupted()){
+                                try{result=NativeQuickJsRuntime.loadBrowserRootIcon(rootIcon);if(result!=null)selected=rootIcon;}catch(Exception ignored){}
                             }
                             final Bitmap decoded=result;final String source=selected;
                             runOnUiThread(()->{

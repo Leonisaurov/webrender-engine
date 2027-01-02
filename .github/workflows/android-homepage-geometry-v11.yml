@@ -1,0 +1,48 @@
+name: V11 positioned generated pseudo qualification and diagnostic matrix
+on:
+  push:
+    branches: [diagnostic/android-homepage-geometry-v11, preview/android-v12-cumulative-ui-forms]
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object src/engine/layout/layout.ts)" = 1ff8de34a5475f0759a078614b2f3a22e74b09aa
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build
+          mkdir -p artifacts/homepage-geometry
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/homepage-geometry/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for attempt in $(seq 1 50); do if curl -fs http://127.0.0.1:3000/ >/dev/null; then break; fi; sleep 1; done
+          curl -fs http://127.0.0.1:3000/ >/dev/null
+          export BASE_URL=http://127.0.0.1:3000
+          rc=0
+          node tests/mobile-homepage-layout-diagnostic.mjs artifacts/homepage-geometry || rc=1
+          for suite in test test:css-counters test:css-flex-wrap-gaps test:css-grid-gap-decorations test:css-overflow-clip-margin test:css-sticky-formatting-containers; do
+            if bun run "$suite" 2>&1 | tee "artifacts/homepage-geometry/${suite//:/-}.log"; then
+              printf '%s PASS\n' "$suite" | tee -a artifacts/homepage-geometry/regressions.txt
+            else
+              printf '%s FAIL\n' "$suite" | tee -a artifacts/homepage-geometry/regressions.txt
+              rc=1
+            fi
+          done
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: original-homepage-geometry-fixtures
+          path: artifacts/homepage-geometry

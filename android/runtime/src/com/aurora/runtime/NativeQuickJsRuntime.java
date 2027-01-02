@@ -1071,6 +1071,12 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
                                           Map<String, String> requestHeaders, byte[] requestBodyBytes,
                                           String requestOrigin, boolean manualRedirect, int totalTimeoutMs) throws Exception {
+        return requestResourceWithBodyBytes(rawUrl,destination,method,requestHeaders,requestBodyBytes,requestOrigin,manualRedirect,totalTimeoutMs,false);
+    }
+
+    private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
+                                          Map<String,String> requestHeaders, byte[] requestBodyBytes,
+                                          String requestOrigin, boolean manualRedirect, int totalTimeoutMs, boolean sameOriginIcon) throws Exception {
         if (destination != null && destination.startsWith("image-data|")) {
             return decodeBlobImage(rawUrl, destination, method, requestBodyBytes);
         }
@@ -1133,8 +1139,11 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     + (category == null ? "" : ": " + category));
         }
         final boolean engineImage = "engine-image".equals(requestDestination);
+        // Keep implicit same-origin chrome icon cache entries separate from
+        // ordinary page images that may have followed cross-origin redirects.
+        final String imageCacheKey=(sameOriginIcon?"browser-root-icon:":"")+initialUri.toASCIIString();
         if ("image".equals(requestDestination) || engineImage) {
-            String cached = cachedImageDescriptor(initialUri.toASCIIString());
+            String cached = cachedImageDescriptor(imageCacheKey);
             if (cached != null) {
                 JSONObject response = new JSONObject();
                 response.put("status", HttpURLConnection.HTTP_OK);
@@ -1234,6 +1243,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     }
                     if ("https".equalsIgnoreCase(nextUri.getScheme())) secureChain = true;
                     boolean originChanged = !originOf(currentUri).equals(originOf(nextUri));
+                    if (sameOriginIcon && originChanged) {
+                        connection.disconnect();
+                        throw new IOException("Cross-origin implicit favicon redirect refused");
+                    }
                     if ("module".equals(requestDestination) && originChanged) {
                         connection.disconnect();
                         throw new IOException("Cross-origin Android module redirects are blocked");
@@ -1305,7 +1318,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                             }
                         } else {
                             try {
-                                value = storeRasterImage(initialUri.toASCIIString(), body, contentType);
+                                value = storeRasterImage(imageCacheKey, body, contentType);
                                 kind = "application/x-aurora-image-reference";
                             } catch (IOException invalidImage) {
                                 // Match a failed image load, not a failed document.
@@ -1316,7 +1329,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     response.put("body", value);
                 } else {
                     String responseBody = "image".equals(requestDestination) && status >= 200 && status < 300
-                            ? storeRasterImage(initialUri.toASCIIString(), body, contentType)
+                            ? storeRasterImage(imageCacheKey, body, contentType)
                             : "image".equals(requestDestination) ? "" : decodeBody(body, contentType);
                     response.put("body", responseBody);
                 }
@@ -1611,7 +1624,17 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     /** Browser chrome only: reuse the credential-free bounded native image transport
      * and actual raster cache. The caller runs this on a bounded background executor. */
     public static Bitmap loadBrowserIcon(String address) throws Exception {
-        String response=requestResourceWithBodyBytes(address,"image","GET",null,null,null,false,3500);
+        return loadBrowserIcon(address,false);
+    }
+
+    /** Conventional browser root icon: same transport and bounds, with no
+     * cross-origin redirect allowance or shared page-image cache provenance. */
+    public static Bitmap loadBrowserRootIcon(String address) throws Exception {
+        return loadBrowserIcon(address,true);
+    }
+
+    private static Bitmap loadBrowserIcon(String address,boolean sameOriginIcon) throws Exception {
+        String response=requestResourceWithBodyBytes(address,"image","GET",null,null,null,false,3500,sameOriginIcon);
         JSONObject json=new JSONObject(response);
         int status=json.optInt("status");
         if(status<200||status>=300)return null;

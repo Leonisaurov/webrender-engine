@@ -3,6 +3,8 @@ set -euo pipefail
 out="${1:?evidence directory}"
 baseline="${2:?baseline APK}"
 candidate="${3:?candidate APK}"
+expected_candidate_version="${4:-10}"
+[[ "$expected_candidate_version" =~ ^[0-9]+$ ]]
 mkdir -p "$out"
 pkg=dev.aurora.browser
 update_dialog_counter=0
@@ -181,6 +183,6 @@ assert_absent candidate-disabled-other-tab
 cold_restart
 assert_absent candidate-disabled-cold-launch
 pref_disabled candidate-disabled-persisted
-adb shell dumpsys package "$pkg" | grep -E "versionCode=10([[:space:]]|$)" >/dev/null
+adb shell dumpsys package "$pkg" | grep -E "versionCode=$expected_candidate_version([[:space:]]|$)" >/dev/null
 echo "FIXED_BUBBLE_DISABLE_PERSISTENCE_OK"
 adb uninstall "$pkg"
