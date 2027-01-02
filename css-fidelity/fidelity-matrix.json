@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "d8a42519ec84396c59ba3fa56a559667549866b35555e74155f3ab8a3e795cba",
-  "evidenceCaseCount": 65,
-  "assertionCount": 186,
+  "evidenceCaseCount": 66,
+  "assertionCount": 188,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -12135,8 +12135,22 @@
     {
       "inventoryId": "canonical-longhand:box-sizing",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc-width-clearance-and-internal-float-isolation",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float avoidance preserves the original percentage-width basis, width/min-width/max-width and box-sizing behavior, clearance and block progression, and keeps internal float exclusions isolated to the new formatting context.",
+          "observed": "The same assertion-enabled run passed internal float isolation and wrapping, explicit fit and too-wide widths, min/max and border-box controls, percentage widths, outer float margins, clearance, following-block progression, and repeated layout after viewport changes. Local paired geometry measured 50% width as 370px desktop and 185px mobile in both Aurora and Chromium; document height and scroll width matched the paired Chromium fixture at 1964px / 1280px desktop and 2274px / 390px mobile.",
+          "limitations": [
+            "Natural text shaping and global pixel differences are outside this bounded geometry assertion.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -12540,8 +12554,22 @@
     {
       "inventoryId": "canonical-longhand:clear",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc-width-clearance-and-internal-float-isolation",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float avoidance preserves the original percentage-width basis, width/min-width/max-width and box-sizing behavior, clearance and block progression, and keeps internal float exclusions isolated to the new formatting context.",
+          "observed": "The same assertion-enabled run passed internal float isolation and wrapping, explicit fit and too-wide widths, min/max and border-box controls, percentage widths, outer float margins, clearance, following-block progression, and repeated layout after viewport changes. Local paired geometry measured 50% width as 370px desktop and 185px mobile in both Aurora and Chromium; document height and scroll width matched the paired Chromium fixture at 1964px / 1280px desktop and 2274px / 390px mobile.",
+          "limitations": [
+            "Natural text shaping and global pixel differences are outside this bounded geometry assertion.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -15578,8 +15606,23 @@
     {
       "inventoryId": "canonical-longhand:display",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc.external-float-margin-box-avoidance",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A normal-flow block that establishes a BFC does not overlap the margin box of an external float in its parent formatting context. The implementation may narrow the BFC root beside the float or position it below the float; the test asserts non-overlap rather than requiring Chromium-specific geometry.",
+          "observed": "The pinned pre-fix workflow confirmed the expected overlap for the auto-width flow-root. Candidate workflow 53268131629 passed the assertion-enabled paired fixture at 1280×900 and 390×844, including right, left, and two-sided external floats, overflow-established contexts, and ordinary-block controls. In a separate local paired measurement using the same production candidate and fixture, right-flow root width changed from the pre-fix 720px desktop / 350px mobile to 570px / 200px, matching Chromium; the candidate left-flow roots were 570px / 200px and the two-sided roots 520px / 150px, also matching Chromium.",
+          "limitations": [
+            "Scoped to tested horizontal writing-mode BFC roots and occupied external-float bands.",
+            "Does not require one specific conforming choice between narrowing beside a float and moving below it.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -16763,8 +16806,36 @@
     {
       "inventoryId": "canonical-longhand:float",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc.external-float-margin-box-avoidance",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A normal-flow block that establishes a BFC does not overlap the margin box of an external float in its parent formatting context. The implementation may narrow the BFC root beside the float or position it below the float; the test asserts non-overlap rather than requiring Chromium-specific geometry.",
+          "observed": "The pinned pre-fix workflow confirmed the expected overlap for the auto-width flow-root. Candidate workflow 53268131629 passed the assertion-enabled paired fixture at 1280×900 and 390×844, including right, left, and two-sided external floats, overflow-established contexts, and ordinary-block controls. In a separate local paired measurement using the same production candidate and fixture, right-flow root width changed from the pre-fix 720px desktop / 350px mobile to 570px / 200px, matching Chromium; the candidate left-flow roots were 570px / 200px and the two-sided roots 520px / 150px, also matching Chromium.",
+          "limitations": [
+            "Scoped to tested horizontal writing-mode BFC roots and occupied external-float bands.",
+            "Does not require one specific conforming choice between narrowing beside a float and moving below it.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        },
+        {
+          "assertionId": "bfc-width-clearance-and-internal-float-isolation",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float avoidance preserves the original percentage-width basis, width/min-width/max-width and box-sizing behavior, clearance and block progression, and keeps internal float exclusions isolated to the new formatting context.",
+          "observed": "The same assertion-enabled run passed internal float isolation and wrapping, explicit fit and too-wide widths, min/max and border-box controls, percentage widths, outer float margins, clearance, following-block progression, and repeated layout after viewport changes. Local paired geometry measured 50% width as 370px desktop and 185px mobile in both Aurora and Chromium; document height and scroll width matched the paired Chromium fixture at 1964px / 1280px desktop and 2274px / 390px mobile.",
+          "limitations": [
+            "Natural text shaping and global pixel differences are outside this bounded geometry assertion.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -26505,8 +26576,22 @@
     {
       "inventoryId": "canonical-longhand:max-width",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc-width-clearance-and-internal-float-isolation",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float avoidance preserves the original percentage-width basis, width/min-width/max-width and box-sizing behavior, clearance and block progression, and keeps internal float exclusions isolated to the new formatting context.",
+          "observed": "The same assertion-enabled run passed internal float isolation and wrapping, explicit fit and too-wide widths, min/max and border-box controls, percentage widths, outer float margins, clearance, following-block progression, and repeated layout after viewport changes. Local paired geometry measured 50% width as 370px desktop and 185px mobile in both Aurora and Chromium; document height and scroll width matched the paired Chromium fixture at 1964px / 1280px desktop and 2274px / 390px mobile.",
+          "limitations": [
+            "Natural text shaping and global pixel differences are outside this bounded geometry assertion.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -27029,8 +27114,22 @@
     {
       "inventoryId": "canonical-longhand:min-width",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc-width-clearance-and-internal-float-isolation",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float avoidance preserves the original percentage-width basis, width/min-width/max-width and box-sizing behavior, clearance and block progression, and keeps internal float exclusions isolated to the new formatting context.",
+          "observed": "The same assertion-enabled run passed internal float isolation and wrapping, explicit fit and too-wide widths, min/max and border-box controls, percentage widths, outer float margins, clearance, following-block progression, and repeated layout after viewport changes. Local paired geometry measured 50% width as 370px desktop and 185px mobile in both Aurora and Chromium; document height and scroll width matched the paired Chromium fixture at 1964px / 1280px desktop and 2274px / 390px mobile.",
+          "limitations": [
+            "Natural text shaping and global pixel differences are outside this bounded geometry assertion.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28239,8 +28338,23 @@
     {
       "inventoryId": "canonical-longhand:overflow-x",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc.external-float-margin-box-avoidance",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A normal-flow block that establishes a BFC does not overlap the margin box of an external float in its parent formatting context. The implementation may narrow the BFC root beside the float or position it below the float; the test asserts non-overlap rather than requiring Chromium-specific geometry.",
+          "observed": "The pinned pre-fix workflow confirmed the expected overlap for the auto-width flow-root. Candidate workflow 53268131629 passed the assertion-enabled paired fixture at 1280×900 and 390×844, including right, left, and two-sided external floats, overflow-established contexts, and ordinary-block controls. In a separate local paired measurement using the same production candidate and fixture, right-flow root width changed from the pre-fix 720px desktop / 350px mobile to 570px / 200px, matching Chromium; the candidate left-flow roots were 570px / 200px and the two-sided roots 520px / 150px, also matching Chromium.",
+          "limitations": [
+            "Scoped to tested horizontal writing-mode BFC roots and occupied external-float bands.",
+            "Does not require one specific conforming choice between narrowing beside a float and moving below it.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28373,8 +28487,23 @@
     {
       "inventoryId": "canonical-longhand:overflow-y",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc.external-float-margin-box-avoidance",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A normal-flow block that establishes a BFC does not overlap the margin box of an external float in its parent formatting context. The implementation may narrow the BFC root beside the float or position it below the float; the test asserts non-overlap rather than requiring Chromium-specific geometry.",
+          "observed": "The pinned pre-fix workflow confirmed the expected overlap for the auto-width flow-root. Candidate workflow 53268131629 passed the assertion-enabled paired fixture at 1280×900 and 390×844, including right, left, and two-sided external floats, overflow-established contexts, and ordinary-block controls. In a separate local paired measurement using the same production candidate and fixture, right-flow root width changed from the pre-fix 720px desktop / 350px mobile to 570px / 200px, matching Chromium; the candidate left-flow roots were 570px / 200px and the two-sided roots 520px / 150px, also matching Chromium.",
+          "limitations": [
+            "Scoped to tested horizontal writing-mode BFC roots and occupied external-float bands.",
+            "Does not require one specific conforming choice between narrowing beside a float and moving below it.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39045,8 +39174,36 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "bfc.external-float-margin-box-avoidance",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A normal-flow block that establishes a BFC does not overlap the margin box of an external float in its parent formatting context. The implementation may narrow the BFC root beside the float or position it below the float; the test asserts non-overlap rather than requiring Chromium-specific geometry.",
+          "observed": "The pinned pre-fix workflow confirmed the expected overlap for the auto-width flow-root. Candidate workflow 53268131629 passed the assertion-enabled paired fixture at 1280×900 and 390×844, including right, left, and two-sided external floats, overflow-established contexts, and ordinary-block controls. In a separate local paired measurement using the same production candidate and fixture, right-flow root width changed from the pre-fix 720px desktop / 350px mobile to 570px / 200px, matching Chromium; the candidate left-flow roots were 570px / 200px and the two-sided roots 520px / 150px, also matching Chromium.",
+          "limitations": [
+            "Scoped to tested horizontal writing-mode BFC roots and occupied external-float bands.",
+            "Does not require one specific conforming choice between narrowing beside a float and moving below it.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        },
+        {
+          "assertionId": "bfc-width-clearance-and-internal-float-isolation",
+          "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float avoidance preserves the original percentage-width basis, width/min-width/max-width and box-sizing behavior, clearance and block progression, and keeps internal float exclusions isolated to the new formatting context.",
+          "observed": "The same assertion-enabled run passed internal float isolation and wrapping, explicit fit and too-wide widths, min/max and border-box controls, percentage widths, outer float margins, clearance, following-block progression, and repeated layout after viewport changes. Local paired geometry measured 50% width as 370px desktop and 185px mobile in both Aurora and Chromium; document height and scroll width matched the paired Chromium fixture at 1964px / 1280px desktop and 2274px / 390px mobile.",
+          "limitations": [
+            "Natural text shaping and global pixel differences are outside this bounded geometry assertion.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {

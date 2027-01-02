@@ -168,7 +168,7 @@
           "observed": "Fixture reported multiple PASS comparisons, including reported zero differing pixels in selected comparisons.",
           "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
           "limitations": [
-            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
           ]
         }
       ],
@@ -208,7 +208,7 @@
           "status": "PARTIAL",
           "assertionExecuted": true,
           "assertionPassed": true,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
           "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
           "method": "Paired rectangle geometry comparison against Chromium.",
           "limitations": [
@@ -388,7 +388,7 @@
           "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
           "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
           "limitations": [
-            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
           ]
         }
       ],
@@ -428,7 +428,7 @@
           "status": "PARTIAL",
           "assertionExecuted": true,
           "assertionPassed": true,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "method": "Paired rectangle geometry comparison against Chromium.",
           "limitations": [
@@ -2088,7 +2088,7 @@
               }
             }
           },
-          "method": "Thirty-seven independent typed field assertions exercised registered initial values and declarations through the Aurora production guest and a separate Chromium page. The adapted WPT initial-value checks verify 1in→96px, calc(10% + 20%)→30%, and calc(1in + 10% + 4px)→calc(10% + 100px).",
+          "method": "Thirty-seven independent typed field assertions exercised registered initial values and declarations through the Aurora production guest and a separate Chromium page. The adapted WPT initial-value checks verify 1in\u219296px, calc(10% + 20%)\u219230%, and calc(1in + 10% + 4px)\u2192calc(10% + 100px).",
           "limitations": [
             "Selected length, percentage, and length-percentage cases only; other typed syntax families and unsupported math-function serialization remain unqualified."
           ]
@@ -4445,7 +4445,7 @@
           },
           "method": "Selected inline CSSOM priority, getPropertyValue, property accessor, removeProperty and stylesheet declaration reads in both engines.",
           "limitations": [
-            "Only the fixture’s selected CSSOM operations and cascade combinations were asserted."
+            "Only the fixture\u2019s selected CSSOM operations and cascade combinations were asserted."
           ]
         }
       ]
@@ -4588,7 +4588,7 @@
           },
           "method": "Executed Aurora RenderEngine paint and native Chromium comparisons at matched 160x130 viewport and DPR 1; asserted finite ordered stops, no exceptions, and exact guest/reference hashes against equivalent explicit-0px controls.",
           "limitations": [
-            "Four pre-existing fractional-edge raster differences remain and match the explicit-zero controls. Cain’s separate preview result is supporting evidence, not this candidate’s qualification."
+            "Four pre-existing fractional-edge raster differences remain and match the explicit-zero controls. Cain\u2019s separate preview result is supporting evidence, not this candidate\u2019s qualification."
           ]
         }
       ]
@@ -4945,7 +4945,7 @@
           "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
           "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
           "limitations": [
-            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
           ]
         }
       ],
@@ -4985,7 +4985,7 @@
           "status": "PARTIAL",
           "assertionExecuted": true,
           "assertionPassed": true,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "method": "Paired rectangle geometry comparison against Chromium.",
           "limitations": [
@@ -8218,7 +8218,7 @@
           },
           "method": "Selected inline CSSOM priority, getPropertyValue, property accessor, removeProperty and stylesheet declaration reads in both engines.",
           "limitations": [
-            "Only the fixture’s selected CSSOM operations and cascade combinations were asserted."
+            "Only the fixture\u2019s selected CSSOM operations and cascade combinations were asserted."
           ]
         }
       ]
@@ -8361,7 +8361,7 @@
           },
           "method": "Executed Aurora RenderEngine paint and native Chromium comparisons at matched 160x130 viewport and DPR 1; asserted finite ordered stops, no exceptions, and exact guest/reference hashes against equivalent explicit-0px controls.",
           "limitations": [
-            "Four pre-existing fractional-edge raster differences remain and match the explicit-zero controls. Cain’s separate preview result is supporting evidence, not this candidate’s qualification."
+            "Four pre-existing fractional-edge raster differences remain and match the explicit-zero controls. Cain\u2019s separate preview result is supporting evidence, not this candidate\u2019s qualification."
           ]
         }
       ]
@@ -8991,7 +8991,7 @@
           "assertionExecuted": true,
           "assertionPassed": true,
           "expected": "Loaded direct table image and text children are preserved in internal anonymous table row/cell layout boxes and retain their intrinsic dimensions and author-visible content.",
-          "observed": "The assertion-enabled paired production-path fixture passed on the combined candidate; all five formerly missing image layout boxes were present at 250×163 CSS px, and image/text content painted after scrolling.",
+          "observed": "The assertion-enabled paired production-path fixture passed on the combined candidate; all five formerly missing image layout boxes were present at 250\u00d7163 CSS px, and image/text content painted after scrolling.",
           "method": "Adapted normative anonymous table object regression through the production QuickJS document interface; paired against independent Chromium.",
           "limitations": [
             "Covers the focused fixture corpus, not general CSS 2 table conformance.",
@@ -9011,7 +9011,7 @@
           "assertionExecuted": true,
           "assertionPassed": true,
           "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
-          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
+          "observed": "The candidate assertions passed. Auto float measured 252\u00d7209.5 CSS px; explicit float measured 252\u00d7191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
           "method": "Paired production-path geometry and pixel assertions at fixed viewport/resource conditions.",
           "limitations": [
             "The fixture does not establish full automatic table layout conformance.",
@@ -9129,7 +9129,7 @@
           "assertionPassed": true,
           "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
           "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
-          "method": "Adapted paired production-path fixture through Aurora QuickJS and independent Chromium with matched local image, Arial, 1280×900 viewport, and DPR 1.",
+          "method": "Adapted paired production-path fixture through Aurora QuickJS and independent Chromium with matched local image, Arial, 1280\u00d7900 viewport, and DPR 1.",
           "limitations": [
             "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
             "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
@@ -9139,6 +9139,72 @@
       ],
       "sourceFingerprints": {
         "layout-consumers": "a4facea6ba95566578b591c884fa953ecc33001edfeebe96babcfd9363180cd8"
+      }
+    },
+    {
+      "caseId": "parallel-layout-integration:bfc-external-float-avoidance",
+      "fixture": "tests/css-bfc-external-float-avoidance.mjs",
+      "fixtureRevision": "0328162ab65e6b638738f271db96910f092b6651",
+      "fixtureSha256": "60c16f7d190acbd298dba26af16812eaf3431beda5764880b0e18aad2452150f",
+      "historical": false,
+      "execution": {
+        "runId": "53268131629",
+        "artifactId": "18453707966",
+        "checkoutSha": "86e52ca85fd17761d87e711610ff8872a551d99f",
+        "browser": "Independent Chromium; exact version is recorded in the workflow artifact",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "layout-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "bfc.external-float-margin-box-avoidance",
+          "inventoryIds": [
+            "canonical-longhand:display",
+            "canonical-longhand:overflow-x",
+            "canonical-longhand:overflow-y",
+            "canonical-longhand:float",
+            "canonical-longhand:width"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "A normal-flow block that establishes a BFC does not overlap the margin box of an external float in its parent formatting context. The implementation may narrow the BFC root beside the float or position it below the float; the test asserts non-overlap rather than requiring Chromium-specific geometry.",
+          "observed": "The pinned pre-fix workflow confirmed the expected overlap for the auto-width flow-root. Candidate workflow 53268131629 passed the assertion-enabled paired fixture at 1280\u00d7900 and 390\u00d7844, including right, left, and two-sided external floats, overflow-established contexts, and ordinary-block controls. In a separate local paired measurement using the same production candidate and fixture, right-flow root width changed from the pre-fix 720px desktop / 350px mobile to 570px / 200px, matching Chromium; the candidate left-flow roots were 570px / 200px and the two-sided roots 520px / 150px, also matching Chromium.",
+          "method": "Assertion-enabled production QuickJS fixture paired with independent Chromium, same inline CSS, text-free geometry controls, 1280\u00d7900 and 390\u00d7844 viewports, and matched device scale factor. Local numeric measurements are identified separately from the CI assertion result.",
+          "limitations": [
+            "Scoped to tested horizontal writing-mode BFC roots and occupied external-float bands.",
+            "Does not require one specific conforming choice between narrowing beside a float and moving below it.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        },
+        {
+          "id": "bfc-width-clearance-and-internal-float-isolation",
+          "inventoryIds": [
+            "canonical-longhand:width",
+            "canonical-longhand:min-width",
+            "canonical-longhand:max-width",
+            "canonical-longhand:box-sizing",
+            "canonical-longhand:clear",
+            "canonical-longhand:float"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Float avoidance preserves the original percentage-width basis, width/min-width/max-width and box-sizing behavior, clearance and block progression, and keeps internal float exclusions isolated to the new formatting context.",
+          "observed": "The same assertion-enabled run passed internal float isolation and wrapping, explicit fit and too-wide widths, min/max and border-box controls, percentage widths, outer float margins, clearance, following-block progression, and repeated layout after viewport changes. Local paired geometry measured 50% width as 370px desktop and 185px mobile in both Aurora and Chromium; document height and scroll width matched the paired Chromium fixture at 1964px / 1280px desktop and 2274px / 390px mobile.",
+          "method": "Production QuickJS and independent Chromium paired fixture; assertions target width semantics, non-overlap, isolation, and stable layout rather than text raster equality.",
+          "limitations": [
+            "Natural text shaping and global pixel differences are outside this bounded geometry assertion.",
+            "Direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "layout-consumers": "fdd45817663f8f8cca0e1ec95d50952125470d283b35237824bacf0fa4f90400"
       }
     }
   ]
