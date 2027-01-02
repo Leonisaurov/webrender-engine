@@ -423,7 +423,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
 #endif
 #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
     NormalMediaPermission*grant=cmd->media_grant?cmd->media_grant:a->shell->media_permission;
-    gboolean media_document_candidate=!r->redirected&&r->status==200&&!post_body&&!strcmp(url,r->url)&&!consent&&!p->pilot.enabled&&!g_atomic_int_get(&a->remote_script_enabled)&&g_str_has_prefix(url,"http://127.0.0.1:");
+    gboolean media_document_candidate=a->evidence&&!g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")&&g_file_test("media-bundle.js",G_FILE_TEST_IS_REGULAR)&&!r->redirected&&r->status==200&&!post_body&&!strcmp(url,r->url)&&!consent&&!p->pilot.enabled&&!g_atomic_int_get(&a->remote_script_enabled)&&g_str_has_prefix(url,"http://127.0.0.1:");
     media_raw_digest=media_document_candidate?g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len):NULL;
     const char*media_mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");
     gboolean media_bundle_ok=FALSE;
@@ -1836,7 +1836,7 @@ static void settings_probe(gpointer opaque){
 static void shell_setup_preferences(Shell*s){
     GtkWidget*box=s->updater.preferences;
 #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
-    s->media_control=gtk_button_new_with_label("Activar multimedia local (experimental)");gtk_widget_add_css_class(s->media_control,"settings-row");gtk_widget_set_tooltip_text(s->media_control,"Solo esta página local y su recurso declarado. Desactivado por defecto; se revoca al navegar o recargar. No admite sitios remotos ni scripts simultáneos.");gtk_widget_set_sensitive(s->media_control,FALSE);g_signal_connect(s->media_control,"clicked",G_CALLBACK(media_control_clicked),s);gtk_box_append(GTK_BOX(box),s->media_control);
+    if(s->evidence&&!g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")&&g_file_test("media-bundle.js",G_FILE_TEST_IS_REGULAR)){s->media_control=gtk_button_new_with_label("Activar multimedia local (experimental)");gtk_widget_add_css_class(s->media_control,"settings-row");gtk_widget_set_tooltip_text(s->media_control,"Solo esta página local y su recurso declarado. Desactivado por defecto; se revoca al navegar o recargar. No admite sitios remotos ni scripts simultáneos.");gtk_widget_set_sensitive(s->media_control,FALSE);g_signal_connect(s->media_control,"clicked",G_CALLBACK(media_control_clicked),s);gtk_box_append(GTK_BOX(box),s->media_control);}
 #endif
     if(script_control_available()&&!script_test_auto(s->evidence)){
         s->script_control=gtk_button_new_with_label("Ejecutar scripts locales una vez");
