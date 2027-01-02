@@ -2159,6 +2159,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
     private void evalBrowserState(Activity owner,String commandText,String expected)throws Exception{
         tapOverflow(owner,"DevTools",PACKAGE+".DevTools");
+        // Reopening intentionally remembers the prior Console tab. Wait for
+        // the real panel/control and select Elements before checking its tree.
+        Button elements=view(owner,"DevTools Elements",Button.class);
+        waitForUi("Actual reopened DevTools and Elements control",()->elements!=null&&elements.isShown()&&elements.getWidth()>0&&owner.getWindow().getDecorView().hasWindowFocus());
+        tapView(elements);
         View panel=waitDevTools(owner);
         Button consoleButton=view(owner,"DevTools Console",Button.class);
         waitForUi("Native browser console laid out",()->consoleButton!=null&&consoleButton.isShown()&&consoleButton.getWidth()>0);

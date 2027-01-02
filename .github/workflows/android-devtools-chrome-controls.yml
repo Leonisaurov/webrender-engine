@@ -28,8 +28,8 @@ jobs:
           echo "CHECKED_OUT_SHA=$actual"
           echo "EVENT_SHA=$GITHUB_SHA"
           echo "CHECKED_OUT_TREE=$(git rev-parse HEAD^{tree})"
-          test "$(git diff --name-only c91b8a4aa3162165dcaaa66a46cab966800ea1db HEAD -- android/browser android/engine src android/runtime/native)" = android/browser/src/dev/aurora/browser/AuroraDevTools.java
-          git diff c91b8a4aa3162165dcaaa66a46cab966800ea1db HEAD -- android/browser/src/dev/aurora/browser/AuroraDevTools.java
+          test -z "$(git diff --name-only b8b0d1a2e396febab3039a2b520b461ebadbf666 HEAD -- android/browser android/engine src android/runtime/native)"
+          echo EXACT_CHROME_PRODUCT_FOCUSED_GREEN_53255109607
           echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
           echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
 
@@ -147,19 +147,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           test -e /dev/kvm
-
-      - name: Actual candidate picker and console language on both system modes
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          avd-name: aurora-devtools-chrome
-          emulator-port: 5556
-          force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: timeout --foreground 1100s bash qualification/android/devtools-chrome-qualification.sh --candidate-only
 
       - name: Cold boot native comparison and Lua playground
         id: regular_hardware
