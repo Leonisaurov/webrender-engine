@@ -60,7 +60,8 @@ function measureLayoutShorthands(selected) {
   for (const id of selected) {
     if (id === '__cascade') continue;
     const [property, value] = cases[id];
-    const constituents = groups[property];
+    const constituents = property === 'overflow-x' || property === 'overflow-y'
+      ? [property] : groups[property];
     const element = document.createElement('div');
     element.style.cssText = seed;
     document.body.appendChild(element);
