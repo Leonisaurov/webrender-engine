@@ -75,6 +75,11 @@ try {
     const liveBeforeDestroy = { guestRecords: runtime.timerHandles.size, engineTimers: failed.engine.timers.size };
     failed.engine.destroy();
     const failedRuntimeDisposed = runtime.ctx === null && runtime.vm === null && runtime.timerHandles.size === 0;
+    const failedRuntimeDisposal = {
+      contextAlive: runtime.ctx?.alive ?? null,
+      runtimeAlive: runtime.vm?.alive ?? null,
+      cleanupErrors: errors.filter(error => error.source === 'runtime-dispose'),
+    };
     const hostSchedulerEmpty = failed.scheduler.timers.size === 0 && failed.scheduler.intervals.size === 0;
 
     const peer = await makeEngine();
@@ -100,7 +105,7 @@ try {
         stackResult, stackErrorReported: !!stackDiagnostic, stackSource: stackDiagnostic?.source ?? null,
         afterStack, heapResult, heapErrorReported: !!heapDiagnostic, heapSource: heapDiagnostic?.source ?? null,
         afterHeap, attributedException: attributedException?.message ?? null, attributedSource: attributedException?.source ?? null,
-        liveBeforeDestroy, failedRuntimeDisposed, hostSchedulerEmpty, independentGuest, languageScopeObservation,
+        liveBeforeDestroy, failedRuntimeDisposed, failedRuntimeDisposal, hostSchedulerEmpty, independentGuest, languageScopeObservation,
       },
       disposal: { disposalFailureReported, disposalStateCleared },
     };
