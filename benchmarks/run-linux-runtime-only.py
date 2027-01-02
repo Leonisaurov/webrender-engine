@@ -19,7 +19,7 @@ for pair in range(10):
     for label, binary in order:
         raw = subprocess.check_output([str(binary)], text=True)
         sample = json.loads(raw)
-        if sample["language"] != label or sample["verified_workloads"] != 5:
+        if sample["language"] != label or sample["verified_workloads"] != 6:
             raise RuntimeError(f"benchmark result validation failed: {raw}")
         records.append({"pair": pair + 1, **sample})
 
@@ -38,7 +38,7 @@ result = {
     "correctness": "Every workload result is checked against a fixed integer or byte-count expectation before samples are accepted.",
     "results": {label: {
         "process_cold_median_ms": summary(label, "cold_create_bootstrap_ms_median"),
-        "process_warm_five_workloads_ms": summary(label, "warm_five_workloads_ms_median"),
+        "process_warm_six_workloads_ms": summary(label, "warm_six_workloads_ms_median"),
         "process_explicit_collection_ms": summary(label, "explicit_collection_ms_median"),
         "process_peak_runtime_bytes": summary(label, "peak_runtime_bytes"),
     } for label in bins},
