@@ -3145,7 +3145,12 @@ export class LayoutEngine {
     // inline-flex / inline-grid: ejecutar el algoritmo real con shrink-to-fit
     if (display === 'inline-flex' || cs.display === 'inline-flex' || display === 'inline-grid' || cs.display === 'inline-grid') {
       let innerCb = cb;
-      if (!(cs.display === 'inline-flex' && /^(?:vertical|sideways)-/.test(cs.get('writing-mode')))) {
+      // An inline-grid's intrinsic probe must use the actual grid track
+      // algorithm with indefinite available width. Asking for its own
+      // intrinsic width again hits the recursive-measurement text fallback,
+      // losing fixed tracks even when they contain no text.
+      const intrinsicGridProbe = cs.display === 'inline-grid' && cb.width >= INTRINSIC_SENTINEL - 1;
+      if (!intrinsicGridProbe && !(cs.display === 'inline-flex' && /^(?:vertical|sideways)-/.test(cs.get('writing-mode')))) {
         const margins = this.readMargins(cs, cb.width);
         const outer = this.measureIntrinsicWidth(el);
         const availableWidth = Math.max(0, cb.width - margins.left - margins.right);
