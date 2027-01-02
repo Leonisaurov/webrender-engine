@@ -172,10 +172,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
             runtime.evaluate(readAsset(getTargetContext(),"aurora-engine.js"),"engine-paint-transaction.js",20_000);
             StringBuilder nested=new StringBuilder();
-            for(int i=0;i<145;i++)nested.append("<div>");
+            for(int i=0;i<66;i++)nested.append("<div>");
             nested.append("deep limit must refuse");
-            for(int i=0;i<145;i++)nested.append("</div>");
-            String html="<!doctype html><style>body{margin:0;background:#eee}.card{width:180px;height:100px;overflow:hidden;transform:translate(4px,3px);clip-path:inset(1px);background:#cc2040}.inner{width:60px;height:30px;opacity:.8;background:linear-gradient(red,blue)}</style><body><div class=card><div class=inner></div>SAFE_FRAME</div><div id=deep style='display:none'>"+nested+"</div></body>";
+            for(int i=0;i<66;i++)nested.append("</div>");
+            String html="<!doctype html><style>body{margin:0;background:#eee}.card{width:180px;height:100px;overflow:hidden;transform:translate(4px,3px);clip-path:inset(1px);background:#cc2040}.inner{width:60px;height:30px;opacity:.8;background:linear-gradient(red,blue)}#deep div{overflow:hidden;width:120px;height:40px}</style><body><div class=card><div class=inner></div>SAFE_FRAME</div><div id=deep style='display:none'>"+nested+"</div></body>";
             String initial=runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(html)+",320,600,'http://127.0.0.1:4174/paint-transaction.html')","paint-load.js",40_000);
             requirePaintBalanced(initial);
             String before=runtime.memoryUsage();
