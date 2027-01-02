@@ -32,6 +32,7 @@ const cases = {
     importantRevertLayer: { css: '@layer base,top;@layer base{#target{color:red!important;color:revert-layer!important}}@layer top{#target{color:blue!important}}', html: '<div id="target"></div>', read: ['color'] },
     unlayeredRevertLayer: { css: '@layer base{#target{color:red}}#target{color:blue;color:revert-layer}', html: '<div id="target"></div>', read: ['color'] },
     inlineRevertLayer: { css: '#target{color:red}', html: '<div id="target" style="color:green;color:revert-layer"></div>', read: ['color'] },
+    inlineImportantRevertLayer: { css: '#target{color:red!important}', html: '<div id="target" style="color:green!important;color:revert-layer!important"></div>', read: ['color'] },
     allInitialExclusions: { css: '#target{direction:rtl;unicode-bidi:isolate;--keep:yes;color:red;margin-top:9px;all:initial}', html: '<div id="target"></div>', read: ['direction','unicode-bidi','color','margin-top','--keep'] },
     allUnsetExclusions: { css: '#target{all:unset}', html: '<div id="target" style="direction:rtl;--keep:yes;color:red;margin-top:9px"></div>', read: ['direction','color','margin-top','--keep'] },
     customPropertyRollback: { css: '@layer base,top;@layer base{#target{--token:base}}@layer top{#target{--token:top;--token:revert-layer}}', html: '<div id="target"></div>', read: ['--token'] },
@@ -59,7 +60,7 @@ function readCascade(spec) {
 }
 
 const ids = [
-  'normalLayerOrder','importantLayerOrder','unlayeredNormal','unlayeredImportant','inlineVsImportant',
+  'normalLayerOrder','importantLayerOrder','unlayeredNormal','unlayeredImportant','inlineImportantRevertLayer',
   'reopenLayerOrder','anonymousIsolation','nestedSiblingsNormal','nestedSiblingsImportant','parentChildNormal','parentChildImportant',
   'sameLayerSpecificity','sameLayerSourceOrder','initialColor','initialMargin','inheritColor','inheritMargin','unsetColor','unsetMargin',
   'revertToUa','revertToHint','inlineRevert','normalRevertLayer','importantRevertLayer','unlayeredRevertLayer','inlineRevertLayer',
