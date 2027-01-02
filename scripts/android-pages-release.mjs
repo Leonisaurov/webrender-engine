@@ -71,7 +71,7 @@ export const HISTORICAL_ANDROID_V9=Object.freeze({
   "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
   "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-9.apk"
 });
-export const CURRENT_ANDROID_FEED=Object.freeze({
+export const HISTORICAL_ANDROID_V10=Object.freeze({
   "schema": 2,
   "package": "dev.aurora.browser",
   "versionCode": 10,
@@ -80,6 +80,16 @@ export const CURRENT_ANDROID_FEED=Object.freeze({
   "sha256": "68ea6f292172c73aa6131856c4a2bdc6481266f72bbb69d93e8bae8f3a85845b",
   "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
   "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-10.apk"
+});
+export const CURRENT_ANDROID_FEED=Object.freeze({
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 11,
+  "versionName": "0.1.10",
+  "size": 4815100,
+  "sha256": "86c5ee3a59d665488c9d557f6f2f44e2ee24912e4ba679e09d9978ad1bc1c661",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-11.apk"
 });
 export const ANDROID_TEST_SIGNER_SHA256='58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df';
 export function validateAndroidFeed(feed, schema, installedVersion=0) {
@@ -105,9 +115,9 @@ export function validateAndroidFeed(feed, schema, installedVersion=0) {
   } else throw new Error('Unsupported Android feed schema');
 }
 export function validateCurrentAndroidFeed(feed) {
-  validateAndroidFeed(feed,2,HISTORICAL_ANDROID_V9.versionCode);
+  validateAndroidFeed(feed,2,HISTORICAL_ANDROID_V10.versionCode);
   if (Object.entries(CURRENT_ANDROID_FEED).some(([key,value])=>feed[key]!==value)) {
-    throw new Error('Current test signing cohort must advertise the exact qualified version 10 release');
+    throw new Error('Current test signing cohort must advertise the exact qualified version 11 release');
   }
 }
 async function verifyReleaseBytes(destination,feed) {
@@ -127,7 +137,8 @@ export async function copyAndroidReleaseAssets(source, destination) {
   validateAndroidFeed(HISTORICAL_ANDROID_V7,2,HISTORICAL_ANDROID_V6.versionCode);
   validateAndroidFeed(HISTORICAL_ANDROID_V8,2,HISTORICAL_ANDROID_V7.versionCode);
   validateAndroidFeed(HISTORICAL_ANDROID_V9,2,HISTORICAL_ANDROID_V8.versionCode);
+  validateAndroidFeed(HISTORICAL_ANDROID_V10,2,HISTORICAL_ANDROID_V9.versionCode);
   validateCurrentAndroidFeed(current);
   // A newer feed cannot silently replace any previously published binary.
-  for(const feed of [legacy,HISTORICAL_ANDROID_V4,HISTORICAL_ANDROID_V5,HISTORICAL_ANDROID_V6,HISTORICAL_ANDROID_V7,HISTORICAL_ANDROID_V8,HISTORICAL_ANDROID_V9,current]) await verifyReleaseBytes(destination,feed);
+  for(const feed of [legacy,HISTORICAL_ANDROID_V4,HISTORICAL_ANDROID_V5,HISTORICAL_ANDROID_V6,HISTORICAL_ANDROID_V7,HISTORICAL_ANDROID_V8,HISTORICAL_ANDROID_V9,HISTORICAL_ANDROID_V10,current]) await verifyReleaseBytes(destination,feed);
 }
