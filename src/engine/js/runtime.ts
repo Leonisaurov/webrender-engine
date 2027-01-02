@@ -104,6 +104,8 @@ type QualificationDisposal = {
   succeeded: boolean;
   runtimeAliveAfterDispose: boolean | null;
   contextAliveAfterDispose: boolean | null;
+  pendingFetchRecordsBeforeDispose?: number;
+  pendingFetchDeferredHandlesReleased?: number;
   ownerMapEntriesAfterExplicitRelease?: number;
   ownerMapScope?: string;
   hostReferencesBeforeContextDispose?: number | 'unavailable';
@@ -155,7 +157,7 @@ export class ScriptRuntime {
   private mediaQueryEventFactory: QuickJSHandle | null = null;
   private mutationRecordFactory: QuickJSHandle | null = null;
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
-  private fetchAbortControllers = new Set<AbortController>();
+  private fetchAbortControllers = new Map<AbortController, { context: QuickJSContext; generation: number; deferred: ReturnType<QuickJSContext['newPromise']>; cancelled: boolean }>();
   private domProxyFactories: QuickJSHandle | null = null;
   private disposeStreamBindings: (() => void) | null = null;
   private disposeAudioBindings: (() => void) | null = null;
@@ -405,8 +407,10 @@ export class ScriptRuntime {
   private finalizeDispose() {
     if (this.disposeAttempted || this.guestExecutionDepth > 0 || this.pumpingGuestJobs) return;
     this.disposeAttempted = true;
-    for (const controller of this.fetchAbortControllers) controller.abort();
-    this.fetchAbortControllers.clear();
+    for (const [controller, pending] of this.fetchAbortControllers) {
+      pending.cancelled = true;
+      controller.abort();
+    }
     this.disposeStreamBindings?.(); this.disposeStreamBindings = null;
     this.disposeAudioBindings?.(); this.disposeAudioBindings = null;
     this.trackBindings?.dispose(); this.trackBindings = null;
@@ -442,6 +446,23 @@ export class ScriptRuntime {
     const runtimeBeforeDispose = this.vm;
     const contextBeforeDispose = this.ctx;
     const disposalFailures: string[] = [];
+    const pendingFetchRecordsBeforeDispose = this.fetchAbortControllers.size;
+    let pendingFetchDeferredHandlesReleased = 0;
+    for (const [controller, pending] of this.fetchAbortControllers) {
+      pending.cancelled = true;
+      controller.abort();
+      try {
+        const wasAlive = pending.deferred.alive;
+        if (wasAlive) pending.deferred.dispose();
+        if (wasAlive && !pending.deferred.alive) pendingFetchDeferredHandlesReleased++;
+        else if (wasAlive) throw new Error('deferred handle remained alive after dispose()');
+      } catch (error) {
+        const detail = String((error as any)?.message ?? error);
+        disposalFailures.push(`pending Fetch deferred handle release: ${detail}`);
+        this.reportCleanupFailure('pending Fetch deferred handle release', error);
+      }
+    }
+    this.fetchAbortControllers.clear();
     // wrapNode() keeps one owned handle per engine node so repeated acquisition
     // returns a duplicate while preserving guest identity. Release those cache
     // roots while the context is still valid; clearing the Map alone leaks the
@@ -490,8 +511,11 @@ export class ScriptRuntime {
         && (!contextBeforeDispose || contextBeforeDispose.alive === false) && disposalFailures.length === 0,
       runtimeAliveAfterDispose: runtimeBeforeDispose ? runtimeBeforeDispose.alive : null,
       contextAliveAfterDispose: contextBeforeDispose ? contextBeforeDispose.alive : null,
+      pendingFetchRecordsBeforeDispose,
+      pendingFetchDeferredHandlesReleased,
       ownerMapEntriesAfterExplicitRelease: this.nodeWrappers.size + this.nodeByUid.size + this.timerHandles.size
         + this.listenerHandles.size + this.mutationObserverHandles.size + this.mediaQueryLists.size
+        + this.fetchAbortControllers.size
         + [...this.windowListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0),
       ownerMapScope: 'host ownership registries after explicit release paths; not a post-destruction QuickJS heap measurement',
       hostReferencesBeforeContextDispose,
@@ -2993,6 +3017,7 @@ export class ScriptRuntime {
     setProp(global, '__auroraFetchRaw', ctx.newFunction('__auroraFetchRaw', (urlHandle, initHandle) => {
       const deferred = ctx.newPromise();
       const ownerDocument = this.engine.document;
+      const ownerGeneration = this.engine.documentGeneration;
       const rawUrl = ctx.getString(urlHandle);
       let init: any = {};
       try { init = JSON.parse(ctx.getString(initHandle)); } catch { /* init vacío */ }
@@ -3016,7 +3041,8 @@ export class ScriptRuntime {
         return deferred.handle;
       }
       const controller = new AbortController();
-      this.fetchAbortControllers.add(controller);
+      const pending = { context: ctx, generation: ownerGeneration, deferred, cancelled: false };
+      this.fetchAbortControllers.set(controller, pending);
       const requestInit: RequestInit = {
         method: String(init.method || 'GET').toUpperCase(),
         headers: Array.isArray(init.headers) ? init.headers : undefined,
@@ -3062,7 +3088,7 @@ export class ScriptRuntime {
         }) };
       };
       fetchThroughHost().then(({ bytes, meta }) => {
-        if (this.ctx !== ctx || !ctx.alive) return;
+        if (pending.cancelled || this.disposed || this.ctx !== ctx || !ctx.alive || this.engine.documentGeneration !== pending.generation) return;
         if (ownerDocument !== this.engine.document) throw new DOMException('Document navigated', 'AbortError');
         const result = ctx.newObject();
         this.setPropD(result, 'meta', ctx.newString(meta));
@@ -3070,13 +3096,17 @@ export class ScriptRuntime {
         deferred.resolve(result);
         result.dispose();
       }).catch((error: any) => {
-        if (this.ctx !== ctx || !ctx.alive) return;
+        if (pending.cancelled || this.disposed || this.ctx !== ctx || !ctx.alive || this.engine.documentGeneration !== pending.generation) return;
         const handle = ctx.newError(error?.message || 'Error de red en fetch()');
         this.setPropD(handle, 'name', ctx.newString(error?.name || 'Error'));
         deferred.reject(handle); handle.dispose();
       }).finally(() => {
-        this.fetchAbortControllers.delete(controller);
-        if (this.ctx === ctx && ctx.alive) this.pumpJobs();
+        if (this.fetchAbortControllers.get(controller) === pending) {
+          this.fetchAbortControllers.delete(controller);
+          try { if (pending.deferred.alive) pending.deferred.dispose(); }
+          catch (error) { this.reportCleanupFailure('settled Fetch deferred handle release', error); }
+        }
+        if (!pending.cancelled && !this.disposed && this.ctx === ctx && ctx.alive && this.engine.documentGeneration === pending.generation) this.pumpJobs();
       });
       return deferred.handle;
     }));
