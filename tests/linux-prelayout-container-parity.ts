@@ -20,7 +20,7 @@ function make(E:any){
  for(let i=0;i<10;i++){let node:any={uid:i+1,ownerDocument:doc,parentElement:parent,_computedStyle:style(i===0?'size':i===3?'inline-size':i===6?'scroll-state':'normal',i===0?'outer':i===3?'near':i===6?'scroll':'other',i%2?'vertical-rl':'horizontal-tb'),children:[]};if(parent)parent.children.push(node);else doc.documentElement=node;nodes.push(node);parent=node}
  const target={uid:11,parentElement:parent,ownerDocument:doc,children:[]};parent.children.push(target);e.document=doc;
  let lookups=0;const original=e.findContainerForQuery.bind(e);e.findContainerForQuery=(...args:any[])=>{lookups++;return original(...args)};
- e.containerQueryRules=()=>[{}];e.styleEngine={containerQueriesFor:(el:any)=>el===target?conditions:[]};
+ e.containerQueryRules=()=>[{}];e.styleEngine={containerQueriesFor:(el:any)=>el===target?conditions:[],withRuleIndexPass:(fn:()=>unknown)=>fn()};
  return {e,doc,nodes,target,lookups:()=>lookups,markBoxes:()=>{for(const n of nodes)n._primaryBox={contentW:240,contentH:180,scroll:{contentW:440,contentH:360,x:5,y:3}}}};
 }
 const before=make(Before),after=make(After);
