@@ -10,7 +10,7 @@ def make(n,rules):
  for i in range(n):
   items.append('<div class="inner '+('vertical' if i%2 else '')+'">'+('<section>'*7)+'<div class="item" data-k="'+str(i%19)+'"></div>'+('</section>'*7)+'</div>')
  return ('<!doctype html><title>Container lookup profile</title><style>'+''.join(css)+'</style><main class="outer">'+''.join(items)+'</main>').encode()
-fixtures={'small':make(20,20),'medium':make(48,50),'large':make(96,100)}
+fixtures={'small':make(20,20),'medium':make(48,50),'large':make(60,75),'pressure':make(96,100)}
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   d=fixtures.get(self.path.strip('/'))
@@ -22,7 +22,7 @@ from PIL import Image,ImageChops
 import statistics
 results={}
 try:
- for key in fixtures:
+ for key in ('small','medium','large'):
   times={'source':[],'optimized':[]};counts={'source':[],'optimized':[]}
   for trial in range(2):
    images={}
@@ -43,5 +43,24 @@ try:
     images['source'].save(dest/(key+'-source.png'));images['optimized'].save(dest/(key+'-optimized.png'))
   result={'times':times,'commands':counts,'medianMs':{k:statistics.median(v) for k,v in times.items()},'rgbExactPairs':2}
   results[key]=result;print('NATIVE_CONTAINER_PAIRED',key,json.dumps(result,sort_keys=True),flush=True)
+ pressure={}
+ for name,bundle in [('source',old),('optimized',new)]:
+  with tempfile.TemporaryDirectory(prefix='aurora-container-pressure-') as tmp:
+   url=f'http://127.0.0.1:{server.server_port}/pressure'
+   p=subprocess.run([binary,bundle,url,'--no-update-check','--smoke','--evidence-dir',tmp],capture_output=True,text=True,timeout=40)
+   log=p.stdout+p.stderr
+   (dest/('pressure-'+name+'.log')).write_text(log)
+   frame=re.search(r'FRAME \d+ action=navigate .*?commands=(\d+).*? ms=(\d+)',log)
+   error=re.search(r'^ERROR action=navigate (.*)$',log,re.M)
+   assert (p.returncode==0 and frame) or (p.returncode!=0 and error),log[-1400:]
+   pressure[name]={'frame':bool(frame),'commands':int(frame.group(1)) if frame else None,'ms':int(frame.group(2)) if frame else None,'error':error.group(1) if error else None,'exit':p.returncode}
+   if frame:Image.open(pathlib.Path(tmp)/'frame-001.png').convert('RGB').save(dest/('pressure-'+name+'.png'))
+ if all(v['frame'] for v in pressure.values()):
+  assert pressure['source']['commands']==pressure['optimized']['commands']
+  assert ImageChops.difference(Image.open(dest/'pressure-source.png'),Image.open(dest/'pressure-optimized.png')).getbbox() is None
+  pressure['rgbExactPairs']=1
+ else:pressure['rgbExactPairs']=0
+ print('NATIVE_CONTAINER_PRESSURE',json.dumps(pressure,sort_keys=True),flush=True)
+ results['pressure']=pressure
  (dest/'paired.json').write_text(json.dumps(results,indent=2))
 finally:server.shutdown()
