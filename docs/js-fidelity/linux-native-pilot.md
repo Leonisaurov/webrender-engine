@@ -53,3 +53,39 @@ and actual screenshots. These are not a matched legacy/shared resource
 benchmark or proof of unrestricted Linux guest scripting. No JS-1D closure,
 new external API conformance, general site support or public release is
 claimed. CI is pending until actual gates pass.
+
+## Follow-on: Linux contract adapter (not general page JavaScript)
+
+The exact qualified starting point is the pilot at
+`b78550628bcfb84f081fbb40581ab1fadb2a6207` (native CI 53226680410).
+At review time PR #9 head was `380b7ff9ad08ba984e556ce41e1839a072714c7b`;
+the delta since donor `d49916a77fc5d5df8939180f0e39a7c55dc14632` contains
+WASM-side instrumentation, workflow and evidence changes, not a replacement
+native token-list dispatcher. No peer merge or native donor change is needed.
+
+Linux now captures a reusable per-engine-context adapter function instead of
+binding a policy function at each call. The explicit allowed operation names
+are checked against the existing `AURORA_WEB_IDL` declaration (including
+inherited members); names missing from the contract fail closed. Internal
+document metadata required by the existing guest protocol remains separately
+enumerated. The IDL is not an authorization list: the adapter must explicitly
+admit each member with the same narrow transport argument limits, and the
+shared native dispatcher still owns semantics and node identities.
+
+The new bounded read-only slice is scoped element query/selector matching,
+parent/child/sibling traversal, root and has-child queries, existing
+child-node/element collections, and class/id attribute existence. The
+document's inherited childNodes is supported separately; Document.children
+is deliberately not admitted because the current core Document does not
+implement that getter. No arbitrary attributes, DOM construction or mutation
+beyond the previously qualified DOMTokenList subset are granted.
+
+Qualification extends the same original loopback page fixtures with a
+hidden two-leaf DOM, pixel-backed read-only contract checks, actual separate
+physical input in both active tabs followed by timer and microtask positive
+controls, fresh replacement context and the already existing owner/teardown,
+OOM/deadline, no-network/storage/module, and default-off negatives. The
+C guard, fixed loopback allowlist, trusted bytecode gate, native QuickJS
+revision, memory/stack/evaluation/RPC limits, and host/guest runtime
+separation are unchanged. Results remain pending until exact candidate
+native CI passes. This is not JS-1D closure or Internet page JS availability.
