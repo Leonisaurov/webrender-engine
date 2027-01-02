@@ -1,0 +1,85 @@
+name: Qualify conservative rightmost data attribute index
+on:
+  push:
+    branches: [qualification/github-generic-data-attribute-index]
+permissions:
+  contents: read
+jobs:
+  native-semantics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 10
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git diff --name-only 3c31be31c7173cd0e3b4f6dd7493225652ce2fac HEAD -- src linux/native android)" = src/engine/css/cascade.ts
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
+          bun install --frozen-lockfile
+          mkdir -p artifacts/generic-data-index
+          git show 3c31be31c7173cd0e3b4f6dd7493225652ce2fac:src/engine/css/cascade.ts > src/engine/css/cascade-legacy.ts
+          bun tests/linux-generic-data-attribute-index.ts | tee artifacts/generic-data-index/semantics.log
+          bun tests/rule-index-pass.ts | tee artifacts/generic-data-index/rule-index.log
+          rm src/engine/css/cascade-legacy.ts
+          npm run typecheck
+          QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          cp src/engine/css/cascade.ts "$RUNNER_TEMP/pseudo-candidate.ts"
+          git show 3c31be31c7173cd0e3b4f6dd7493225652ce2fac:src/engine/css/cascade.ts > src/engine/css/cascade.ts
+          node scripts/build-linux-engine.mjs artifacts/generic-data-index/baseline-engine.js
+          cp "$RUNNER_TEMP/pseudo-candidate.ts" src/engine/css/cascade.ts
+          git diff --exit-code
+          AURORA_NATIVE_BUNDLE_MODE=source GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-container-lookup-paired.py artifacts/aurora-linux/aurora-browser artifacts/generic-data-index/baseline-engine.js artifacts/aurora-linux/aurora-engine.js artifacts/generic-data-index
+          rm artifacts/generic-data-index/baseline-engine.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: generic-data-native-pairs
+          path: artifacts/generic-data-index
+          if-no-files-found: warn
+  web-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          npm run typecheck
+          npm run build
+          mkdir -p test-results
+          node scripts/serve.mjs --port 3000 --dir dist > test-results/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          ready=0;for i in $(seq 1 60); do if curl --fail --silent --max-time 1 http://127.0.0.1:3000/ >/dev/null; then ready=1;break;fi;sleep 1;done;test "$ready" = 1
+          BASE_URL=http://127.0.0.1:3000 npm test | tee test-results/unit.log
+          for suite in css-generic-attribute-index css-container-prelayout container-scroll-state geometry-matrix css-flex-vertical-writing css-grid-vertical-writing css-scope-complex css-position-validation; do
+            BASE_URL=http://127.0.0.1:3000 timeout 120s node "tests/$suite.mjs" | tee "test-results/$suite.log"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: generic-data-web-regressions
+          path: test-results
+          if-no-files-found: warn
