@@ -1432,6 +1432,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     String failedTrial = "trial=" + trial + " listenerReady=false generation="
                             + generationBefore + " surface=" + surfaceTextSummary(surface);
                     multiTouchAttempts.add(failedTrial);
+                    result.putString("multiTouchTrial" + trial, failedTrial);
                     Log.i(TAG, "MULTITOUCH_TRIAL " + failedTrial);
                     multiTouchPassed = false;
                     phase("multi-touch-trial-" + trial + "-not-ready");
@@ -1447,10 +1448,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         + " generationAfter=" + compactSchedulerDiagnostics(browserActivity)
                         + " host=" + String.join(";", hostTrace)
                         + " guest=" + guestTrace;
-                multiTouchAttempts.add(trialRecord.length() > 3500
-                        ? trialRecord.substring(0, 3500) : trialRecord);
-                Log.i(TAG, "MULTITOUCH_TRIAL " + (trialRecord.length() > 3500
-                        ? trialRecord.substring(0, 3500) : trialRecord));
+                String boundedTrialRecord = trialRecord.length() > 3500
+                        ? trialRecord.substring(0, 3500) : trialRecord;
+                multiTouchAttempts.add(boundedTrialRecord);
+                result.putString("multiTouchTrial" + trial, boundedTrialRecord);
+                Log.i(TAG, "MULTITOUCH_TRIAL " + boundedTrialRecord);
                 if (!trialPassed) multiTouchPassed = false;
                 phase("multi-touch-trial-" + trial + (trialPassed ? "-complete" : "-failed"));
             }
