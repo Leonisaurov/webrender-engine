@@ -210,7 +210,7 @@ static JSValue style_memory_observation(JSContext*c,JSValueConst self,int argc,J
     (void)self;Host*h=JS_GetContextOpaque(c);const char*mode=style_memory_mode();
     if(!mode||!h||h->ctx!=c||h->rt!=JS_GetRuntime(c)||argc!=2)return JS_UNDEFINED;
     const char*phase=JS_ToCString(c,argv[0]);const char*stats=JS_ToCString(c,argv[1]);
-    const char*allowed[]={"before-parse","after-parse","after-sheets","before-style","style-batch","after-style","after-layout","after-paint"};
+    const char*allowed[]={"before-parse","after-parse","after-sheets","before-style","style-batch","after-style","after-layout","after-paint","before-signature","after-signature"};
     gboolean valid=FALSE;
     for(gsize i=0;phase&&i<G_N_ELEMENTS(allowed);i++)if(!strcmp(phase,allowed[i])){valid=TRUE;break;}
     if(!stats||strlen(stats)>1024||strspn(stats,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_{}[],:\"- .")!=strlen(stats))valid=FALSE;
