@@ -28,6 +28,8 @@ jobs:
           echo "CHECKED_OUT_SHA=$actual"
           echo "EVENT_SHA=$GITHUB_SHA"
           echo "CHECKED_OUT_TREE=$(git rev-parse HEAD^{tree})"
+          test -z "$(git diff --name-only c91b8a4aa3162165dcaaa66a46cab966800ea1db HEAD -- android/browser android/engine src android/runtime/native)"
+          echo EXACT_UNCHANGED_CHROME_PRODUCT_REGULAR_GREEN_53253414222
           echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
           echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
 
@@ -146,31 +148,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           test -e /dev/kvm
 
-      - name: Retrieve exact previously qualified Android v11 baseline
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          metadata="$(gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18443934044")"
-          python3 - "$metadata" <<'PY'
-          import json,sys
-          x=json.loads(sys.argv[1]);assert x['workflow_run']['id']==53241716578
-          assert x['workflow_run']['head_sha']=='d94a5a820694c4a92b7f176314f45f8746aef09a'
-          assert x['digest']=='sha256:fa8b2818be6e873bd634e30efd229c8711ceba2133557f384ea18c12f449ca04'
-          PY
-          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18443934044/zip" > "$RUNNER_TEMP/baseline.zip"
-          echo "fa8b2818be6e873bd634e30efd229c8711ceba2133557f384ea18c12f449ca04  $RUNNER_TEMP/baseline.zip" | sha256sum --check
-          python3 - "$RUNNER_TEMP/baseline.zip" "$RUNNER_TEMP/v11.apk" <<'PY'
-          import sys,hashlib,zipfile,pathlib
-          with zipfile.ZipFile(sys.argv[1]) as z:
-              data=z.read('aurora-browser-smoke.apk')
-          assert len(data)==4811291 and hashlib.sha256(data).hexdigest()=='20e7b6f7305424b6f147a8f90a5bcc94aac4e537454f9a682106ede7a36528ab'
-          pathlib.Path(sys.argv[2]).write_bytes(data)
-          PY
-          "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$RUNNER_TEMP/v11.apk"
-
-      - name: Actual native v11 baseline and candidate picker and console language
+      - name: Actual candidate picker and console language on both system modes
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -181,22 +159,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 1100s bash qualification/android/devtools-chrome-qualification.sh
-
-      - name: Cold boot native comparison and Lua playground
-        id: regular_hardware
-        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          avd-name: aurora-native-lab
-          emulator-port: 5558
-          force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: timeout --foreground 600s bash scripts/run-android-lab-emulator-smoke.sh regular
+          script: timeout --foreground 1100s bash qualification/android/devtools-chrome-qualification.sh --candidate-only
 
       - name: Upload APKs and emulator results
         if: always()

@@ -223,10 +223,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
     }
-    private void verifyChromeText(Activity owner,TextView text,String expected,int color,String phaseName){
+    private void verifyChromeText(Activity owner,java.util.function.Supplier<TextView> target,String expected,int color,String phaseName){
         final Rect bounds=new Rect();
-        waitForUi("Measured visible "+phaseName,()->text!=null&&text.isShown()&&text.getWidth()>0&&text.getHeight()>0&&text.getLayout()!=null&&expected.contentEquals(text.getLayout().getText())&&owner.getWindow().getDecorView().hasWindowFocus());
+        try{waitForUi("Measured visible "+phaseName,()->{TextView text=target.get();return text!=null&&text.isAttachedToWindow()&&text.isShown()&&text.getWidth()>0&&text.getHeight()>0&&text.getLayout()!=null&&expected.contentEquals(text.getText())&&owner.getWindow().getDecorView().hasWindowFocus();});}
+        catch(AssertionError failure){onMainBounded(()->{TextView t=target.get();phase("DEVTOOLS_CHROME_TEXT_DIAGNOSTIC "+phaseName+" "+(t==null?"null":("text="+t.getText()+" attached="+t.isAttachedToWindow()+" shown="+t.isShown()+" width="+t.getWidth()+" height="+t.getHeight()+" layout="+(t.getLayout()==null?"null":t.getLayout().getText())+" focus="+owner.getWindow().getDecorView().hasWindowFocus())));});throw failure;}
         onMainBounded(()->{
+            TextView text=target.get();
+            require(text!=null&&text.isAttachedToWindow()&&text.isShown(),"Actual current text view "+phaseName);
             require(expected.contentEquals(text.getText()),"Actual label "+phaseName);
             require(text.getCurrentTextColor()==color,"Explicit palette "+phaseName);
             android.text.Layout layout=text.getLayout();
@@ -256,21 +259,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void verifyDevToolsChrome(Activity owner,String name)throws Exception{
         View panel=waitDevTools(owner);
         Button pick=view(owner,"Inspect element visually",Button.class);
-        verifyChromeText(owner,pick,"Elegir",0xffe4e4e7,name+"-picker-inactive");
+        verifyChromeText(owner,()->pick,"Elegir",0xffe4e4e7,name+"-picker-inactive");
         tapView(pick);
         waitForUi("Actual picker enabled",pick::isSelected);
-        verifyChromeText(owner,pick,"✓ Activo",0xff03110e,name+"-picker-active");
+        verifyChromeText(owner,()->pick,"✓ Activo",0xff03110e,name+"-picker-active");
         onMainBounded(()->require(android.os.Build.VERSION.SDK_INT<30||"Selector activado".contentEquals(pick.getStateDescription()),"Accessible active picker state"));
         checkDarkAppearance(owner,panel,name+"-pick-active");
         tapView(pick);waitForUi("Actual picker disabled",()->!pick.isSelected());
-        verifyChromeText(owner,pick,"Elegir",0xffe4e4e7,name+"-picker-disabled");
+        verifyChromeText(owner,()->pick,"Elegir",0xffe4e4e7,name+"-picker-disabled");
         Button expand=view(owner,"Expand DevTools details",Button.class);
         if(expand!=null&&expand.isShown())tapView(expand);
         tapView(view(owner,"DevTools Console",Button.class));
         Spinner spinner=view(owner,"Console language",Spinner.class);
         waitForUi("Actual console spinner visible",()->spinner!=null&&spinner.isShown()&&spinner.getSelectedView() instanceof TextView);
         physicalConsoleLanguage(owner,spinner,"JS",0);
-        verifyChromeText(owner,(TextView)spinner.getSelectedView(),"JS",0xffe4e4e7,name+"-js-selected");
+        verifyChromeText(owner,()->(TextView)spinner.getSelectedView(),"JS",0xffe4e4e7,name+"-js-selected");
         checkDarkAppearance(owner,panel,name+"-js");
         EditText command=view(owner,"Console command",EditText.class);
         Button run=view(owner,"Execute console command",Button.class);
@@ -280,7 +283,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         onMainBounded(()->command.setText(js));tapView(run);
         waitForUi("Actual JS execution",()->uiTextContains(entries,"JS ← "+jsAnswer));
         physicalConsoleLanguage(owner,spinner,"Lua",1);
-        verifyChromeText(owner,(TextView)spinner.getSelectedView(),"Lua",0xffe4e4e7,name+"-lua-selected");
+        verifyChromeText(owner,()->(TextView)spinner.getSelectedView(),"Lua",0xffe4e4e7,name+"-lua-selected");
         checkDarkAppearance(owner,panel,name+"-lua");
         String lua=name.contains("floating")?"print(12*8+1)":"print(6*8+1)";
         String luaAnswer=name.contains("floating")?"97":"49";
