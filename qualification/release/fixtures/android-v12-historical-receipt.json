@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "platform": "android",
+  "profile": "historical-v12-reviewed-migration",
+  "versionCode": 12,
+  "versionName": "0.1.11",
+  "sourceRevision": "80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9",
+  "sourceTree": "c27b249767c13e869f20b6b765b8d026bdc04aee",
+  "rawApkSize": 4825819,
+  "unsignedApkSha256": "ab39741e8c3878fb9bb6ba6401281041be0ef5f9e5d53aa4224345b0d665f808",
+  "packageSize": 4827388,
+  "packageSha256": "10b3a57a7557227c08c22d1b15416b6f9c8c6277c36e4c8fbf4d5d659ebccc17",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "previousPackageSha256": "86c5ee3a59d665488c9d557f6f2f44e2ee24912e4ba679e09d9978ad1bc1c661",
+  "native": {
+    "workflowId": 477566375,
+    "head": "80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9",
+    "runId": 53268109626,
+    "jobId": 164962154346,
+    "artifactId": 18453988537,
+    "artifactName": "aurora-v12-dom-editor-reconciliation-evidence",
+    "artifactSha256": "0310b1c2ab14647d10a6eb31507729abc24247649965205515d7f7d384fe8da9",
+    "outcome": "failure"
+  },
+  "migration": {
+    "workflowId": 477591027,
+    "head": "065c350936d6cda598a0e7cbae7ffcc0b022dacc",
+    "runId": 53271577716,
+    "jobId": 164973201048,
+    "artifactId": 18454054278,
+    "artifactName": "aurora-signed-v12-update-evidence",
+    "artifactSha256": "4797c7a847844fc14ba79579b4c3b1552ec3210c45f6b263708446bfe6020463",
+    "outcome": "success"
+  }
+}
