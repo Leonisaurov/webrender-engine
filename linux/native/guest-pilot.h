@@ -52,6 +52,37 @@ static char* linux_ordinary_local_origin(const char*url){
     (void)url;return NULL;
 #endif
 }
+/* A separate canonical origin policy for the eventual ordinary HTTPS mode.
+ * It does not grant execution: admission still requires a confirmed document,
+ * valid TLS, matching bytes, a bounded source inventory and a native approval.
+ * HTTP remains limited to the separately validated literal loopback pilot. */
+static char* linux_ordinary_https_origin(const char*url){
+#if defined(AURORA_ENABLE_JS1D_PILOT) && defined(AURORA_ENABLE_LUA_PILOT)
+    if(!network_url(url)||strchr(url,'\\'))return NULL;
+    GUri*u=g_uri_parse(url,G_URI_FLAGS_ENCODED,NULL);if(!u)return NULL;
+    const char*host=g_uri_get_host(u),*scheme=g_uri_get_scheme(u);
+    int port=g_uri_get_port(u);char*result=NULL;
+    if(!host||!scheme||g_ascii_strcasecmp(scheme,"https")||port==0||port>65535||strchr(host,'%')||strchr(host,':')||g_hostname_is_ip_address(host))goto done;
+    /* Require an ASCII DNS authority, removing ambiguities between the native
+     * URI parser and the guest URL implementation. Internationalized names
+     * can use the canonical A-label supplied by the browser's URL parser. */
+    if(strlen(host)>253||!strchr(host,'.')||host[strlen(host)-1]=='.')goto done;
+    char**labels=g_strsplit(host,".",-1);
+    gboolean valid=TRUE;
+    for(guint i=0;labels[i];i++){
+        const char*l=labels[i];gsize n=strlen(l);
+        if(!n||n>63||!g_ascii_isalnum(l[0])||!g_ascii_isalnum(l[n-1])){valid=FALSE;break;}
+        for(gsize j=0;j<n;j++)if(!g_ascii_isalnum(l[j])&&l[j]!='-'){valid=FALSE;break;}
+        if(!valid)break;
+    }
+    g_strfreev(labels);
+    if(valid){char*lower=g_ascii_strdown(host,-1);result=port<0||port==443?g_strdup_printf("https://%s",lower):g_strdup_printf("https://%s:%d",lower,port);g_free(lower);}
+done:
+    g_uri_unref(u);return result;
+#else
+    (void)url;return NULL;
+#endif
+}
 static gboolean linux_polyglot_url(const char *url) {
 #if defined(AURORA_ENABLE_JS1D_PILOT) && defined(AURORA_ENABLE_LUA_PILOT)
     return url&&(!strcmp(url,POLYGLOT_FIXTURE)||!strcmp(url,EXTERNAL_POLYGLOT_FIXTURE));
