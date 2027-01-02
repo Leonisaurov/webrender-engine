@@ -118,7 +118,7 @@ try:
         def nav(path):
             key('ctrl+l');key('ctrl+a');xd('type','--delay','1','--clearmodifiers',origin+path);key('Return')
         offset=len(log.read_text());started=time.monotonic_ns();click(220,326)
-        pixels(1,good=['click','micro'],bad=['cancel','stale','jsEscape'],url=prefix+'first.html',action='tap',offset=offset)
+        pixels(1,good=['click','micro'],bad=['timer','cancel','stale','jsEscape'],url=prefix+'first.html',action='tap',offset=offset)
         report['measurements']['physicalTapObservationMs']=(time.monotonic_ns()-started)/1e6
         pixels(1,good=['click','micro','timer'],bad=['cancel','stale'],url=prefix+'first.html',action='timer',offset=offset)
         time.sleep(.8)

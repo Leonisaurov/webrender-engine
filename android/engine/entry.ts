@@ -1088,7 +1088,7 @@ host.AuroraAndroid = Object.freeze({
     activeEngine.setViewport(width, height);
     return repaintActivePage('resize');
   },
-  tapAt(x: number, y: number): string {
+  tapAt(x: number, y: number): string | Promise<string> {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
     activeRecorder.resetCommands();
     pendingNavigation = null;
@@ -1098,10 +1098,16 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder.dispatchHostEvent('mouseup', {
       clientX: x, clientY: y, button: 0, buttons: 0, cancelable: true,
     });
-    const navigation = pendingNavigation;
-    pendingNavigation = null;
-    if (navigation) return `${JSON.stringify(navigation)}\n`;
-    return `null\n${repaintActivePage('tap')}`;
+    const finish = () => {
+      const navigation = pendingNavigation;
+      pendingNavigation = null;
+      if (navigation) return `${JSON.stringify(navigation)}\n`;
+      return `null\n${repaintActivePage('tap')}`;
+    };
+    // For the explicitly admitted fixture, let the existing shared microtask
+    // queue drain before serializing the actual click's rendering update.
+    // The native host awaits this promise with its existing bounded job pump.
+    return activeEngine?.luaPilotLocalOnly ? Promise.resolve().then(finish) : finish();
   },
   consumeNavigation(): string {
     const address = pendingNavigation;

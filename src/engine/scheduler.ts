@@ -55,6 +55,9 @@ export interface PlatformMicrotaskQueueOptions {
   maxCallbacksPerDrain?: number;
   maxDrainMs?: number;
   now?: () => number;
+  /** Native hosts must use the same document-owned task scheduler when yielding. */
+  scheduleTask?: (callback: () => void) => unknown;
+  cancelTask?: (handle: unknown) => void;
 }
 
 /**
@@ -72,7 +75,9 @@ export class PlatformMicrotaskQueue {
   private scheduleTicket = 0;
   private draining = false;
   private disposed = false;
-  private yieldTimer: ReturnType<typeof setTimeout> | null = null;
+  private yieldTimer: unknown | null = null;
+  private readonly scheduleTask: (callback: () => void) => unknown;
+  private readonly cancelTask: (handle: unknown) => void;
   private readonly maxCallbacksPerDrain: number;
   private readonly maxDrainMs: number;
   private readonly now: () => number;
@@ -81,6 +86,8 @@ export class PlatformMicrotaskQueue {
     this.maxCallbacksPerDrain = Math.max(1, Math.trunc(options.maxCallbacksPerDrain ?? 1024));
     this.maxDrainMs = Math.max(0, options.maxDrainMs ?? 8);
     this.now = options.now ?? (() => globalThis.performance?.now?.() ?? Date.now());
+    this.scheduleTask = options.scheduleTask ?? (fn => setTimeout(fn, 0));
+    this.cancelTask = options.cancelTask ?? (handle => clearTimeout(handle as ReturnType<typeof setTimeout>));
   }
 
   get pendingCount(): number {
@@ -134,12 +141,12 @@ export class PlatformMicrotaskQueue {
     this.scheduled = true;
     const ticket = ++this.scheduleTicket;
     if (yieldToTask) {
-      this.yieldTimer = setTimeout(() => {
+      this.yieldTimer = this.scheduleTask(() => {
         if (ticket !== this.scheduleTicket) return;
         this.yieldTimer = null;
         this.scheduled = false;
         this.drain();
-      }, 0);
+      });
     } else {
       void Promise.resolve().then(() => {
         if (ticket !== this.scheduleTicket) return;
@@ -201,7 +208,7 @@ export class PlatformMicrotaskQueue {
     this.scheduleTicket++;
     this.scheduled = false;
     if (this.yieldTimer !== null) {
-      clearTimeout(this.yieldTimer);
+      this.cancelTask(this.yieldTimer);
       this.yieldTimer = null;
     }
   }

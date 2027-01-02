@@ -190,7 +190,9 @@ static JSValue cancel_frame(JSContext*c,JSValueConst self,int argc,JSValueConst*
 static JSValue schedule_timer(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id,delay;
     if(argc<2||JS_ToInt32(c,&id,argv[0])||JS_ToInt32(c,&delay,argv[1])||p->timers->len>=256)return JS_ThrowRangeError(c,"Timer budget");
-    Timer timer={id,g_get_monotonic_time()+1000LL*CLAMP(delay,1,1000)};g_array_append_val(p->timers,timer);return JS_UNDEFINED;
+    /* The existing caret-only host keeps its delay cap. The admitted Lua VM
+     * already applies the shared 60-second bound on one-shot timeouts. */
+    Timer timer={id,g_get_monotonic_time()+1000LL*CLAMP(delay,1,p->lua_pilot_id?60000:1000)};g_array_append_val(p->timers,timer);return JS_UNDEFINED;
 }
 static JSValue cancel_timer(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id;
@@ -610,21 +612,26 @@ static char* native_frame(Page*p,char**error){
     JSValue v=await_value(p,invoke(p,"runScheduledFrame",2,args),error);
     if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);if(s&&!strcmp(s,"null"))g_clear_pointer(&s,g_free);return s;
 }
-static gint64 next_timer_due(Page*p){
-    for(guint i=0;i<p->timers->len;i++){Timer t=g_array_index(p->timers,Timer,i);if(t.id==p->caret_timer)return t.due;}return G_MAXINT64;
+static gint eligible_timer_index(Page*p){
+    gint selected=-1;gint64 earliest=G_MAXINT64;
+    for(guint i=0;i<p->timers->len;i++){Timer t=g_array_index(p->timers,Timer,i);if((p->lua_pilot_id||t.id==p->caret_timer)&&t.due<earliest){selected=(gint)i;earliest=t.due;}}
+    return selected;
 }
+static gint64 next_timer_due(Page*p){gint i=eligible_timer_index(p);return i>=0?g_array_index(p->timers,Timer,i).due:G_MAXINT64;}
 static char* native_timers(Page*p,gint epoch,char**error){
     Host*h=&p->host;JSContext*c=h->ctx;h->epoch=epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
     char*display=NULL;
-    /* Only the authenticated engine-owned caret timer is eligible for idle
-     * pumping, never other page/animation timers. */
-    for(guint i=0;i<p->timers->len;i++){
+    /* Ordinary pages remain caret-only. Only the authenticated local Lua
+     * fixture can schedule a document-owned task, and only one due task is
+     * dispatched per worker iteration. Existing epoch/job/deadline caps hold. */
+    gint i=eligible_timer_index(p);
+    if(i>=0){
         Timer timer=g_array_index(p->timers,Timer,i);
-        if(timer.id!=p->caret_timer)continue;
-        if(timer.due>g_get_monotonic_time()||cancelled(h))break;
-        g_array_remove_index(p->timers,i);JSValue arg=JS_NewInt32(c,timer.id),v=await_value(p,invoke(p,"runScheduledTimer",1,&arg),error);
-        if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);
-        if(s&&strcmp(s,"null"))display=s;else g_free(s);break;
+        if(timer.due<=g_get_monotonic_time()&&!cancelled(h)){
+            g_array_remove_index(p->timers,i);JSValue arg=JS_NewInt32(c,timer.id),v=await_value(p,invoke(p,"runScheduledTimer",1,&arg),error);
+            if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);
+            if(s&&strcmp(s,"null"))display=s;else g_free(s);
+        }
     }
     for(unsigned jobs=0;JS_IsJobPending(h->rt);jobs++){
         if(jobs>=2048||cancelled(h)){g_free(display);*error=g_strdup("Native scheduled task budget exceeded");return NULL;}
@@ -656,7 +663,7 @@ static gpointer worker(gpointer data){
     App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(history_free);int at=-1;guint64 document_id=0;
     while(TRUE){
         Command*c=NULL;
-        if(p&&p->caret_timer>0&&next_timer_due(p)!=G_MAXINT64&&p->host.epoch==g_atomic_int_get(&a->epoch)){
+        if(p&&(p->lua_pilot_id||p->caret_timer>0)&&next_timer_due(p)!=G_MAXINT64&&p->host.epoch==g_atomic_int_get(&a->epoch)){
             gint64 wait=MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
             if(!c){c=g_new0(Command,1);c->type=TIMER;c->epoch=p->host.epoch;c->document_id=document_id;}
         }else c=g_async_queue_pop(a->queue);
@@ -749,7 +756,7 @@ static gpointer worker(gpointer data){
         if(p){r->url=g_strdup(p->url);r->title=g_strdup(p->title);r->history_private=p->response_post;r->requests=p->host.requested;r->images=g_hash_table_size(p->host.images);r->w=p->width;r->h=p->height;
             if(!r->error){p->caret_timer=linux_caret_timer(p);if(a->evidence){if(linux_flag(p,"is-password"))r->input=linux_action(p,"state",NULL,NULL);else{JSValue input=invoke(p,"textInputState",0,NULL);if(!JS_IsException(input)){r->input=js_string(p->host.ctx,input);JS_FreeValue(p->host.ctx,input);}}}}}
         if(a->evidence&&r->surface&&display){r->display=g_strdup(display);
-            if(target&&p){JSContext*ctx=p->host.ctx;JSValue diag=JS_NewObject(ctx);
+            if((target||(p&&p->lua_pilot_id))&&p){JSContext*ctx=p->host.ctx;JSValue diag=JS_NewObject(ctx);
                 const char*names[]={"getModuleDiagnostics","getStylesheetDiagnostics","getEngineFontDiagnostics","getPageErrors","getEngineWarnings"};
                 for(gsize i=0;i<G_N_ELEMENTS(names);i++){JSValue v=invoke(p,names[i],0,NULL);if(JS_IsException(v)){JSValue e=JS_GetException(ctx);JS_FreeValue(ctx,e);}else JS_SetPropertyStr(ctx,diag,names[i],v);}
                 JSValue v=JS_JSONStringify(ctx,diag,JS_UNDEFINED,JS_UNDEFINED);if(!JS_IsException(v))r->diagnostics=js_string(ctx,v);JS_FreeValue(ctx,v);JS_FreeValue(ctx,diag);
