@@ -3987,7 +3987,7 @@ export class LayoutEngine {
     'font-variant', 'font-variant-caps', 'font-variant-numeric', 'text-rendering',
     'text-wrap-mode', 'text-wrap-style', 'line-height', 'letter-spacing', 'word-spacing', 'text-align',
     'text-transform', 'text-decoration-line', 'text-decoration-color', 'text-shadow',
-    'text-decoration-skip-ink', 'text-indent', 'white-space', 'white-space-collapse', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
+    'text-decoration-skip-ink', 'text-underline-offset', 'text-indent', 'white-space', 'white-space-collapse', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
     'text-align-last', 'text-justify', 'direction', 'visibility', 'pointer-events', 'cursor', 'quotes', 'list-style-type',
     'list-style-position', 'list-style-image', 'orphans', 'widows',
     'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'flood-color', 'flood-opacity',

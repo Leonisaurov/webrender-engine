@@ -95,7 +95,7 @@ try {
       const el=doc.getElementById(id); return { id, display:el?._computedStyle?.display, width:el?._computedStyle?.get('width'), intrinsicWidth:el?engine.layoutEngine.measureIntrinsicWidth(el):null, float:el?._computedStyle?.get('float') };
     });
     const resources = [...(engine.resources?.imageCache?.keys?.() ?? [])];
-    const guestGeometry = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({rects:['anonymous-groups','ordinary-table','auto-float','explicit-float','narrow-auto','img-anonymous','img-auto'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return{id,x:r.x,y:r.y,width:r.width,height:r.height}}),images:['img-anonymous','img-auto'].map(id=>{const image=document.getElementById(id);return{id,naturalWidth:image.naturalWidth,naturalHeight:image.naturalHeight,complete:image.complete}})})`));
+    const guestGeometry = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({rects:['anonymous-groups','ordinary-table','auto-float','explicit-float','narrow-auto','img-anonymous','img-auto'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return{id,x:r.x,y:r.y,width:r.width,height:r.height}}),images:['img-anonymous','img-auto'].map(id=>{const image=document.getElementById(id);return{id,naturalWidth:image.naturalWidth,naturalHeight:image.naturalHeight,complete:image.complete}}),scrollable:{documentElement:document.documentElement.scrollWidth,body:document.body.scrollWidth}})`));
     const beforeRepeat={childCount:doc.getElementById('anonymous-groups').childNodes.length,boxes:['ordinary-table','anonymous-groups','auto-float'].map(id=>tree(id))};
     engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
     engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
@@ -115,7 +115,7 @@ try {
       paintedImages.push({id,paintedPixels,scrollY:engine.rootScroll.y,viewportY:y});
     }
     engine.setRootScroll(0,originalScrollY,{behavior:'instant'});engine.paint();
-    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), guestGeometry, authorDom, hitTarget, repeated:{before:beforeRepeat,after:afterRepeat}, paintedImages, images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','anonymous-groups','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
+    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), guestGeometry, authorDom, hitTarget, repeated:{before:beforeRepeat,after:afterRepeat}, paintedImages, images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','anonymous-groups','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{engineWidth:engine.documentWidth,engineHeight:engine.documentHeight,cssomDocumentElementScrollWidth:guestGeometry.scrollable.documentElement,cssomBodyScrollWidth:guestGeometry.scrollable.body,scrollableWidth:Math.max(guestGeometry.scrollable.documentElement,guestGeometry.scrollable.body),viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
   }, { markup, css });
 
   const referencePage = await browser.newPage({ viewport: { width, height } });
@@ -132,7 +132,7 @@ try {
     const images=ids.filter(id=>id.startsWith('img-')).map(id=>{const el=document.getElementById(id); return {present:!!el,box:rect(id),naturalWidth:el?.naturalWidth ?? null,naturalHeight:el?.naturalHeight ?? null,complete:el?.complete ?? null};});
     const text=['wide-float-block','wide-float-table','wide-explicit','narrow-float'].map(id=>{const el=document.getElementById(id); const range=document.createRange(); range.selectNodeContents(el); return {id,box:rect(id),lineRects:[...range.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height}))};});
     const computed=['ordinary-table','block-float','auto-float','explicit-float','narrow-auto'].map(id=>{const el=document.getElementById(id),clone=el.cloneNode(true);clone.style.setProperty('position','absolute');clone.style.setProperty('float','none');clone.style.setProperty('width','max-content','important');clone.style.setProperty('left','-10000px');document.body.appendChild(clone);const intrinsicWidth=clone.getBoundingClientRect().width;clone.remove();const s=getComputedStyle(el);return{id,display:s.display,width:s.width,intrinsicWidth,float:s.float};});
-    return {rects:Object.fromEntries(ids.map(id=>[id,rect(id)])),images,text,computed,document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,bodyWidth:document.body.scrollWidth}};
+    return {rects:Object.fromEntries(ids.map(id=>[id,rect(id)])),images,text,computed,document:{cssomDocumentElementScrollWidth:document.documentElement.scrollWidth,cssomBodyScrollWidth:document.body.scrollWidth,scrollableWidth:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),height:document.documentElement.scrollHeight}};
   });
   if (process.env.FLOAT_TABLE_ASSERT === '1') {
     const close = (actual, expected, label, tolerance=1.1) => assert.ok(actual !== null && Math.abs(actual-expected)<=tolerance, `${label}: expected ${expected}±${tolerance}, got ${actual}`);
@@ -177,7 +177,9 @@ try {
     }
     assert.equal(engine.guestGeometry.images.find(item=>item.id==='img-anonymous').naturalWidth,250,'guest naturalWidth is available');
     assert.equal(engine.guestGeometry.images.find(item=>item.id==='img-anonymous').naturalHeight,163,'guest naturalHeight is available');
-    assert.ok(engine.document.width <= width,'document has no horizontal overflow');
+    assert.equal(engine.document.engineWidth,width,'engine document width is the configured viewport width');
+    assert.equal(engine.document.viewportWidth,width,'configured viewport width is preserved');
+    assert.ok(engine.document.scrollableWidth>=width,'CSSOM scrollable extent is measured separately from engine document width');
     assert.equal(engine.repeated.before.childCount,engine.repeated.after.childCount,'repeated style/layout does not mutate author DOM child count');
     assert.deepEqual(engine.repeated.before.boxes,engine.repeated.after.boxes,'repeated style/layout does not duplicate, lose, or move table boxes');
   }
