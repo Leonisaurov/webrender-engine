@@ -1,7 +1,7 @@
 name: Linux native mixed-language isolated fixture qualification
 on:
   push:
-    branches: [diagnostic/linux-mixed-language-pilot, diagnostic/linux-polyglot-shared-dom, diagnostic/linux-external-script-pilot]
+    branches: [diagnostic/linux-mixed-language-pilot, diagnostic/linux-polyglot-shared-dom, diagnostic/linux-external-script-pilot, diagnostic/linux-script-consent]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,6 +9,8 @@ jobs:
   native:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      AURORA_LINUX_PILOT_TEST_AUTO: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -45,7 +47,7 @@ jobs:
       - name: Compile authenticated native GTK Lua pilot
         run: |
           set -euxo pipefail
-          AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_UPDATE_TEST=1 AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" bash scripts/build-linux-native.sh
+          AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=1 AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_UPDATE_TEST=1 AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" bash scripts/build-linux-native.sh
           out=artifacts/aurora-linux
           mkdir -p "$out/lua-pilot-evidence"
           "$out/aurora-browser" --version | tee "$out/lua-pilot-evidence/version.txt"
@@ -68,6 +70,16 @@ jobs:
           set -euxo pipefail
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-mixed-language-pilot.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/lua-pilot-evidence/mixed"
+      - name: Release-style native physical page-scoped consent (automatic grant compiled out)
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          cmake -S linux/native -B "$out/build" -DAURORA_SCRIPT_AUTOMATED_QUALIFICATION=OFF
+          cmake --build "$out/build" --target aurora-browser --parallel 2
+          "$out/build/aurora-browser" --version | grep "source=$GITHUB_SHA$"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-script-consent.py "$out/build/aurora-browser" "$out/aurora-engine.js" "$out/lua-pilot-evidence/consent"
+          test -s "$out/lua-pilot-evidence/consent/report.json"
+          sha256sum "$out/build/aurora-browser" > "$out/lua-pilot-evidence/consent-binary-sha256.txt"
       - name: Actual compile-default negative with runtime opt-in
         run: |
           set -euxo pipefail
