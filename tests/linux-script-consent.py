@@ -17,10 +17,14 @@ names=['jsStart','luaSawJS','jsSawLua','luaIsolated','jsIsolated','jsClick','lua
 points={n:(76+(i%5)*110,66+(i//5)*80) for i,n in enumerate(names)}
 initial=['jsStart','luaSawJS','jsSawLua','luaIsolated','jsIsolated','jsBoundary','luaBoundary']
 untouched=['jsClick','luaClick','jsMicro','luaMicro','jsTimer','luaTimer','armed','stale']
-requests=[];other_requests=[]
+requests=[];other_requests=[];icon_requests=[];other_icons=[]
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_GET(self):
+        # L22 deliberately fetches an ordinary root favicon fallback. This
+        # inert local 404 is not a script/document admission request.
+        if self.path=='/favicon.ico':
+            icon_requests.append(self.path);self.send_error(404);return
         requests.append(self.path)
         if self.path not in pages:self.send_error(404);return
         body=pages[self.path];mime='text/javascript' if self.path==js else 'text/lua' if self.path==lua else 'text/html'
@@ -28,6 +32,8 @@ class Handler(BaseHTTPRequestHandler):
 class OtherHandler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_GET(self):
+        if self.path=='/favicon.ico':
+            other_icons.append(self.path);self.send_error(404);return
         other_requests.append(self.path)
         if self.path!='/ordinary':self.send_error(404);return
         body=b'<!doctype html><html><head><title>Ordinary fixture</title></head><body>Ordinary page</body></html>'
@@ -112,6 +118,7 @@ try:
     report['tabConsentNotInheritedAndExplicitRevocation']=True
     off=choose(1,0,'grant-again');frame(1,origin+ext,'reload',off,good=initial)
     off=len(read());physical(405,326);frame(1,origin+ext,'tap',off,good=['armed'],bad=['stale'])
+    assert other_requests==[] and other_icons==[],(other_requests,other_icons)
     off=len(read());nav('http://127.0.0.1:4191/ordinary')
     frame(1,'http://127.0.0.1:4191/ordinary','navigate',off)
     wait(r'^JS1D_LINUX_DESTROY id=\d+ ',off);wait(r'^LUA_PILOT_OWNER_RELEASE id=\d+ close_ok=1',off)
@@ -135,6 +142,8 @@ try:
     assert sorted(re.findall(r'^JS1D_LINUX_CREATE id=(\d+)',actual,re.M))==sorted(re.findall(r'^JS1D_LINUX_DESTROY id=(\d+)',actual,re.M))
     assert sorted(re.findall(r'^LUA_PILOT_POLICY enabled=1 id=(\d+) active=1',actual,re.M))==sorted(re.findall(r'^LUA_PILOT_OWNER_RELEASE id=(\d+) close_ok=1',actual,re.M))
     assert all(x in pages or x=='/missing' for x in requests) and other_requests==['/ordinary'],(requests,other_requests)
+    assert len(other_icons)<=1,(other_requests,other_icons)
+    report['inertLocalFaviconFallbacks']={'fixture':len(icon_requests),'ordinary':len(other_icons)}
     report['allOwnersReleasedAndNoUnauthorizedResources']=True
     (out/'report.json').write_text(json.dumps(report,indent=2));print('PASS native script consent '+json.dumps(report),flush=True)
 finally:
