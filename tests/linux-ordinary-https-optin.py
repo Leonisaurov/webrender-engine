@@ -17,7 +17,7 @@ class Foreign(BaseHTTPRequestHandler):
 foreign=ThreadingHTTPServer(('127.0.0.1',0),Foreign);threading.Thread(target=foreign.serve_forever,daemon=True).start()
 foreign_origin=f'http://127.0.0.1:{foreign.server_port}'
 js=b"""function mark(id){document.getElementById(id).classList.add('ok')}
-window.PRIVATE_SAMPLE='js';mark('jsStart');
+let freshOwner=typeof window.PRIVATE_SAMPLE==='undefined';window.PRIVATE_SAMPLE='js';mark('jsStart');
 let denied=0;try{localStorage.setItem('x','x')}catch(e){denied++}
 try{document.createElement('div')}catch(e){denied++}
 if(denied===2&&typeof AuroraAndroid==='undefined'&&typeof __auroraNativeLuaModule==='undefined')mark('jsBoundary');
@@ -32,8 +32,8 @@ if io==nil and os==nil and window==nil and AuroraAndroid==nil and not pcall(func
 document:getElementById("trigger"):addEventListener("click",function(e) mark("luaClick");queueMicrotask(function() mark("luaMicro") end);setTimeout(function() mark("luaTimer") end,650) end)
 document:getElementById("arm"):addEventListener("click",function() setTimeout(function() mark("stale") end,2500) end)
 """
-tail="""if(document.getElementById('luaSawJS').classList.contains('ok'))mark('jsSawLua');if(window.PRIVATE_SAMPLE==='js')mark('jsIsolated');"""
-def page(title,external,changed=False):
+tail="""if(document.getElementById('luaSawJS').classList.contains('ok'))mark('jsSawLua');if(window.PRIVATE_SAMPLE==='js'&&freshOwner)mark('jsIsolated');"""
+def page(title,external,changed=False,other_origin=''):
  style='html,body{margin:0;background:#102030;color:white}.tile{position:absolute;width:72px;height:40px;background:#aa2222}#trigger,#arm{position:absolute;top:300px;width:150px;height:55px;background:#445566;color:white;font-size:20px}#trigger{left:160px}#arm{left:350px}'
  style+=''.join('#'+n+'{left:'+str(x-30)+'px;top:'+str(y-15)+'px}' for n,(x,y) in points.items())
  html='<!doctype html><html><head><title>'+title+'</title><style>'+style+'</style><link rel="stylesheet" href="/shared.css"></head><body>'
@@ -43,7 +43,7 @@ def page(title,external,changed=False):
   html+='<script src="/classic.js"></script><script type="text/lua" src="/shared.lua"></script>'
  else:
   html+='<script>'+js.decode()+'</script><script type="text/lua">'+lua.decode()+'</script>'
- html+='<script>'+tail+'</script><script src="'+foreign_origin+'/forbidden.js"></script><script src="/redirect.js"></script><script src="/wrong-mime.js"></script><script src="/changing.js"></script><script type="module" src="/module.js"></script></body></html>'
+ html+='<script>'+tail+'</script><script src="'+foreign_origin+'/forbidden.js"></script><script src="'+other_origin+'/forbidden-https.js"></script><script src="/redirect.js"></script><script src="/wrong-mime.js"></script><script src="/changing.js"></script><script type="module" src="/module.js"></script></body></html>'
  return html.encode()
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
@@ -53,9 +53,10 @@ class Handler(BaseHTTPRequestHandler):
    self.send_response(302);self.send_header('Location','/two');self.end_headers();return
   if self.path=='/redirect.js':
    self.send_response(302);self.send_header('Location',foreign_origin+'/forbidden.js');self.end_headers();return
-  if self.path=='/one':body=page('Ordinary external sample',True);mime='text/html'
-  elif self.path=='/two':body=page('Ordinary inline sample',False);mime='text/html'
-  elif self.path=='/changed':body=page('Changed sample',False,requests.count('/changed')>1);mime='text/html'
+  other_origin='https://'+('aurora-second.test' if self.headers.get('Host','').startswith('aurora-owned.test:') else 'aurora-owned.test')+':'+str(self.server.server_port)
+  if self.path=='/one':body=page('Ordinary external sample',True,other_origin=other_origin);mime='text/html'
+  elif self.path=='/two':body=page('Ordinary inline sample',False,other_origin=other_origin);mime='text/html'
+  elif self.path=='/changed':body=page('Changed sample',False,requests.count('/changed')>1,other_origin);mime='text/html'
   elif self.path=='/classic.js':body=js;mime='application/javascript'
   elif self.path=='/shared.lua':body=lua;mime='text/lua'
   elif self.path=='/changing.js':body=b'/* original */' if requests.count('/changing.js')%2 else b'document.getElementById("stale").classList.add("ok")';mime='application/javascript'
@@ -63,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
   elif self.path=='/shared.css':body=b'.tile.ok{background:#228844}';mime='text/css'
   else:self.send_error(404);return
   self.send_response(200);self.send_header('Content-Type',mime+'; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
-server=ThreadingHTTPServer(('127.0.0.1',0),Handler);tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.load_cert_chain(sys.argv[4],sys.argv[5]);server.socket=tls.wrap_socket(server.socket,server_side=True);threading.Thread(target=server.serve_forever,daemon=True).start();origin=f'https://aurora-owned.test:{server.server_port}'
+server=ThreadingHTTPServer(('127.0.0.1',0),Handler);tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.load_cert_chain(sys.argv[4],sys.argv[5]);server.socket=tls.wrap_socket(server.socket,server_side=True);threading.Thread(target=server.serve_forever,daemon=True).start();origin=f'https://aurora-owned.test:{server.server_port}';second_origin=f'https://aurora-second.test:{server.server_port}'
 untrusted=ThreadingHTTPServer(('127.0.0.1',0),Foreign);bad_tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);bad_tls.load_cert_chain(sys.argv[6],sys.argv[7]);untrusted.socket=bad_tls.wrap_socket(untrusted.socket,server_side=True);threading.Thread(target=untrusted.serve_forever,daemon=True).start();untrusted_origin=f'https://aurora-untrusted.test:{untrusted.server_port}'
 assert server.server_port not in (4189,4191)
 wm=subprocess.Popen(['openbox','--sm-disable'],stdout=(out/'wm.log').open('w'),stderr=subprocess.STDOUT);time.sleep(.5)
@@ -144,7 +145,8 @@ try:
  m=wait(r'^TAB_FRAME id=1 frame=(\d+) action=timer url='+re.escape(origin+'/one')+r'(?= )',off)
  frame(1,origin+'/one','timer',off+m.end(),good=['jsTimer','luaTimer'])
  off=len(read());key('ctrl+t');wait(r'^TAB_CREATED id=2 count=2$',off)
- off=len(read());nav(origin+'/two');frame(2,origin+'/two','navigate',off,good=initial,bad=untouched)
+ off=len(read());nav(second_origin+'/two');frame(2,second_origin+'/two','navigate',off,good=initial,bad=untouched)
+ assert '/forbidden-https.js' not in requests
  # Redirected document remains static despite persistent preference.
  off=len(read());nav(origin+'/redirect-doc');frame(2,origin+'/two','navigate',off,bad=names)
  assert len(re.findall(r'^ORDINARY_SCRIPT_ADMISSION granted=1 ',read()[off:],re.M))==0
@@ -165,7 +167,7 @@ try:
  actual=read()
  assert sorted(re.findall(r'^JS1D_LINUX_CREATE id=(\d+)',actual,re.M))==sorted(re.findall(r'^JS1D_LINUX_DESTROY id=(\d+)',actual,re.M))
  assert sorted(re.findall(r'^LUA_PILOT_POLICY enabled=1 id=(\d+) active=1',actual,re.M))==sorted(re.findall(r'^LUA_PILOT_OWNER_RELEASE id=(\d+) close_ok=1',actual,re.M))
- assert foreign_requests==[] and '/module.js' not in requests
+ assert foreign_requests==[] and '/module.js' not in requests and '/forbidden-https.js' not in requests
  report['requests']=requests;report['foreignRequests']=foreign_requests;report['allOwnersReleased']=True
  (out/'report.json').write_text(json.dumps(report,indent=2));print('PASS ordinary HTTPS session opt-in '+json.dumps(report),flush=True)
 finally:
