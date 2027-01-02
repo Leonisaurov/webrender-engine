@@ -27,7 +27,7 @@ static gboolean lua_pilot_fixture(const char*requested,const char*effective,cons
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; LinuxGuestPilot pilot; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; gint lua_pilot_id; } Page;
+typedef struct { Host host; LinuxGuestPilot pilot; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; gint lua_pilot_id; gboolean external_lua_admitted; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
@@ -143,18 +143,33 @@ static void dt_network_receipt(Page*p,const char*kind,const char*method,NetRespo
 }
 static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
-    if(p->lua_pilot_id||p->pilot.enabled)return JS_ThrowTypeError(c,"No subresource or guest networking in local language pilot");
     if(argc<3)return JS_ThrowTypeError(c,"Resource arguments");
     const char*url=JS_ToCString(c,argv[0]),*dest=JS_ToCString(c,argv[1]),*method=JS_ToCString(c,argv[2]);
     JSValue result=JS_UNDEFINED;NetResponse*r=NULL;char*err=NULL,*descriptor=NULL,*decoded=NULL;gsize decoded_len=0;gboolean image=FALSE,terminal=FALSE;
-    if(!url||!dest||!method||strcmp(method,"GET")|| (strcmp(dest,"stylesheet")&&strcmp(dest,"image")&&strcmp(dest,"svg"))){err=g_strdup("Resource kind not supported");goto done;}
+    gboolean scripted=p->lua_pilot_id||p->pilot.enabled;
+    const char*script_hash=NULL,*script_mime=NULL,*script_language=NULL;
+    if(scripted&&p->pilot.enabled&&p->lua_pilot_id&&p->url&&!strcmp(p->url,EXTERNAL_POLYGLOT_FIXTURE)
+       &&url&&dest&&method&&!strcmp(dest,"script")&&!strcmp(method,"GET")){
+        if(!strcmp(url,EXTERNAL_JS)){script_hash="28610b16ff785b5c743d5c31ef68bd2ef20e2b80f50781e1ae614459e9ef79dd";script_mime="text/javascript";script_language="js";}
+        else if(!strcmp(url,EXTERNAL_LUA)){script_hash="196d08d1def50c89a1886590400d25b3784130792584155310366b837eab0a82";script_mime="text/lua";script_language="lua";}
+    }
+    if(scripted&&!script_hash){err=g_strdup("No unauthorized subresource or guest networking in local language pilot");goto done;}
+    if(!url||!dest||!method||strcmp(method,"GET")|| (!script_hash&&strcmp(dest,"stylesheet")&&strcmp(dest,"image")&&strcmp(dest,"svg"))){err=g_strdup("Resource kind not supported");goto done;}
     image=!strcmp(dest,"image");
     /* Only terminal decode/admission failures are memoized for this Page;
      * transient network responses and browser CORS fallback remain intact. */
     if(image&&g_hash_table_contains(p->terminal_images,url)){err=g_strdup("Image previously rejected in this document");goto done;}
-    gint64 net_start=g_get_monotonic_time();r=fetch_url(&p->host,url,FALSE,p->url,NULL,&err);dt_network_receipt(p,dest,"GET",r,net_start);if(!r)goto done;
+    gint64 net_start=g_get_monotonic_time();r=script_hash?fetch_url_bounded_policy(&p->host,url,FALSE,p->url,NULL,16*1024,TRUE,TRUE,&err):fetch_url(&p->host,url,FALSE,p->url,NULL,&err);dt_network_receipt(p,dest,"GET",r,net_start);if(!r)goto done;
     if(r->body->len>NET_LIMIT_PAGE-p->total_bytes){err=g_strdup("Page byte budget exceeded");goto done;}p->total_bytes+=r->body->len;
-    if(image){descriptor=mime_type_is(r->mime,"image/svg+xml")?svg_descriptor(p,r,&terminal,&p->host):raster_descriptor(&p->host,r,&terminal);if(!descriptor){if(terminal&&g_hash_table_size(p->terminal_images)<NET_MAX_REQUESTS)g_hash_table_add(p->terminal_images,g_strdup(url));err=g_strdup("Unsupported or oversized image");goto done;}}
+    if(script_hash){
+        char*digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len);
+        gboolean verified=r->status==200&&!r->redirected&&!strcmp(url,r->url)&&mime_type_is(r->mime,script_mime)&&
+            !g_strcmp0(digest,script_hash)&&g_utf8_validate((const char*)r->body->data,r->body->len,NULL);
+        g_free(digest);
+        if(!verified){err=g_strdup("Authenticated external script body or MIME refused");goto done;}
+        if(!strcmp(script_language,"lua"))p->external_lua_admitted=TRUE;
+        if(p->pilot.evidence){g_print("EXTERNAL_SCRIPT_ADMITTED language=%s bytes=%u\n",script_language,r->body->len);fflush(stdout);}
+    }else if(image){descriptor=mime_type_is(r->mime,"image/svg+xml")?svg_descriptor(p,r,&terminal,&p->host):raster_descriptor(&p->host,r,&terminal);if(!descriptor){if(terminal&&g_hash_table_size(p->terminal_images)<NET_MAX_REQUESTS)g_hash_table_add(p->terminal_images,g_strdup(url));err=g_strdup("Unsupported or oversized image");goto done;}}
     else if(!strcmp(dest,"stylesheet")){decoded=decode_text(r->body->data,r->body->len,r->mime,FALSE,&decoded_len,&err);if(!decoded)goto done;}
     else if(!mime_type_is(r->mime,"image/svg+xml")||!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){err=g_strdup("SVG resource requires UTF-8 image/svg+xml");goto done;}
     result=JS_NewObject(c);JS_SetPropertyStr(c,result,"status",JS_NewInt32(c,(int)r->status));JS_SetPropertyStr(c,result,"statusText",JS_NewString(c,"OK"));
@@ -252,7 +267,7 @@ static gboolean js_pilot_fixture(const char*url,const char*html,gsize len){
     if(!strcmp(url,"http://127.0.0.1:4189/aurora-js1d-linux/replacement.html"))expected="db1303740aec827521c05d0233e790430dcbac12fb873203b479186739e3f944";
     if(!strcmp(url,"http://127.0.0.1:4189/aurora-js1d-linux/limit.html"))expected="7149f4add98721075b1f3d58c76db0b964f8d4800c2c53755eb8c130c6043857";
     if(!strcmp(url,"http://127.0.0.1:4189/aurora-js1d-linux/rejected-module.html"))expected="71baead5e4b06ba998bbc604d457cde79791ff7be3b657807dc5760b4d2050ac";
-    if(linux_polyglot_requested(url))expected="d1429289602d5f7d0c51f48c4fa3f6b903e6e1987f769e080d61377b31ba2bd5";
+    if(linux_polyglot_requested(url))expected=!strcmp(url,EXTERNAL_POLYGLOT_FIXTURE)?"ea55b9f035e5fe81241ed1b26e0d099731076686ba6608ef6ce867321168e2d5":"d1429289602d5f7d0c51f48c4fa3f6b903e6e1987f769e080d61377b31ba2bd5";
     if(!expected||len>16*1024)return FALSE;
     char*digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar*)html,len);gboolean ok=!g_strcmp0(expected,digest);g_free(digest);return ok;
 }
@@ -351,7 +366,8 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     JSValue e=JS_GetPropertyStr(c,d,"scriptEvaluations"),m=JS_GetPropertyStr(c,d,"moduleEvaluations");int32_t ev=-1,me=-1;JS_ToInt32(c,&ev,e);JS_ToInt32(c,&me,m);JS_FreeValue(c,e);JS_FreeValue(c,m);
     JSValue la=JS_GetPropertyStr(c,d,"luaActive"),lc=JS_GetPropertyStr(c,d,"luaExecutions"),lf=JS_GetPropertyStr(c,d,"luaFailures");int32_t lua_count=-1,lua_failures=-1;int lua_active=JS_ToBool(c,la);JS_ToInt32(c,&lua_count,lc);JS_ToInt32(c,&lua_failures,lf);JS_FreeValue(c,la);JS_FreeValue(c,lc);JS_FreeValue(c,lf);JS_FreeValue(c,d);
     if(a->evidence){g_print("LUA_PILOT_POLICY enabled=%d id=%d active=%d executions=%d failures=%d js=%d modules=%d\n",p->lua_pilot_id!=0,p->lua_pilot_id,lua_active,lua_count,lua_failures,ev,me);fflush(stdout);}
-    if((p->lua_pilot_id&&(!lua_active||lua_count<1))||(!p->lua_pilot_id&&(lua_active||lua_count||lua_failures))){*error=g_strdup("Native Lua pilot VM admission mismatch");g_clear_pointer(display,g_free);goto fail;}
+    const gboolean external_lua_not_executed=p->lua_pilot_id&&!strcmp(p->url,EXTERNAL_POLYGLOT_FIXTURE)&&!p->external_lua_admitted&&!lua_active&&lua_count==0&&lua_failures==0;
+    if((p->lua_pilot_id&&(!lua_active||lua_count<1)&&!external_lua_not_executed)||(!p->lua_pilot_id&&(lua_active||lua_count||lua_failures))){*error=g_strdup("Native Lua pilot VM admission mismatch");g_clear_pointer(display,g_free);goto fail;}
     JSValue metaGlobal=JS_GetGlobalObject(c),titleFn=JS_GetPropertyStr(c,metaGlobal,"__auroraLinuxPageTitle"),titleValue=JS_Call(c,titleFn,JS_UNDEFINED,0,NULL);
     if(!JS_IsException(titleValue))p->title=js_string(c,titleValue);else {JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);}
     JS_FreeValue(c,titleValue);JS_FreeValue(c,titleFn);
