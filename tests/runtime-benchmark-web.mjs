@@ -21,7 +21,7 @@ const luaWork = [
   'local t={}; for i=1,4000 do t[i]=string.rep("x",32) end; assert(#table.concat(t)==128000)',
   'function bench_f(a) return a+1 end; local s=0; for i=0,4999 do s=s+bench_f(i) end; assert(s==12502500)',
 ];
-const median = a => [...a].sort((x,y)=>x-y)[Math.floor((a.length-1)/2)];
+const median = a => { const s=[...a].sort((x,y)=>x-y), m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2; };
 const p95 = a => [...a].sort((x,y)=>x-y)[Math.ceil(a.length*.95)-1];
 const browser = await pw.chromium.launch();
 const raw = { schema:'aurora-runtime-only-v1', platform:'actual Aurora browser production path; QuickJS-WASM and Lua C/WASM guest runtimes', host:'Chromium is only the page host; benchmark code is evaluated by Aurora guest runtimes', viewport:{width:1280,height:720}, coldPairs:10, warmRounds:20, warmups:3, workloads:['numeric loop','string concatenation','table/object allocation','modulo loop','string allocations','repeated function calls'], cold:[], warm:[], memory:[] };
