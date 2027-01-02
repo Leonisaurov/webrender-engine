@@ -537,12 +537,14 @@ public final class AuroraSurfaceView extends View {
         }
     }
 
+    private NativeMediaLabFrameRegistry nativeMediaLabRegistry;
+    void setNativeMediaLabRegistry(NativeMediaLabFrameRegistry registry){nativeMediaLabRegistry=registry;invalidate();}
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int save = canvas.save();
         canvas.scale(density, density);
-        drawCommands(canvas, displayList, paint);
+        NativeMediaLabFrameRegistry.drawScope(this,nativeMediaLabRegistry,()->drawCommands(canvas,displayList,paint));
         RectF highlight = inspectorBounds;
         if (highlight != null && !highlight.isEmpty()) {
             inspectorPaint.setStyle(Paint.Style.FILL);
@@ -666,7 +668,7 @@ public final class AuroraSurfaceView extends View {
     private static void drawOffscreenImage(Canvas canvas, DisplayList.Command command, Paint paint) {
         if (command.sourceWidth <= 0 || command.sourceHeight <= 0) return;
         if (command.imageId != null) {
-            Bitmap bitmap = NativeQuickJsRuntime.imageBitmap(command.imageId);
+            Bitmap bitmap = NativeMediaLabFrameRegistry.reserved(command.imageId) ? NativeMediaLabFrameRegistry.lookup(command) : NativeQuickJsRuntime.imageBitmap(command.imageId);
             if (bitmap == null || bitmap.isRecycled()) return;
             float sourceLeft = Math.max(0, command.sourceX);
             float sourceTop = Math.max(0, command.sourceY);

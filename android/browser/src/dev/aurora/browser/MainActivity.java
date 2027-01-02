@@ -276,7 +276,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones", AuroraPageTheme.MENU}));
+                NativeMediaLabOwner.available(this)?new String[]{"Comparison","Lua Playground","DevTools",viewportFrame.bubbleOption(),"Versiones",AuroraPageTheme.MENU,"Media Lab (experimental)","Media Lab HLS (experimental)","Media Lab DASH (experimental)"}:new String[]{"Comparison","Lua Playground","DevTools",viewportFrame.bubbleOption(),"Versiones",AuroraPageTheme.MENU}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -296,6 +296,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Buscar actualizaciones",(dialog,which)->updates.check(true))
                     .setNegativeButton("Cerrar",null).show();
             }else if(position==5){setChromeVisible(false);AuroraPageTheme.show(this,this::applyActivePageTheme);}
+            else if(position>=6&&position<=8&&activeTab!=null&&NativeMediaLabOwner.available(this)){setChromeVisible(false);activeTab.openMediaLab(position==7?"hls":position==8?"dash":"indexed");}
         });
         menu.show();
         if (menu.getListView() != null) {
@@ -431,6 +432,7 @@ public final class MainActivity extends Activity {
 
 
         pageLoader = new AuroraNativePageLoader(MainActivity.this);
+        pageLoader.attachMediaLabSurface(surfaceView);
         devTools = new AuroraDevTools(MainActivity.this, surfaceView, pageLoader);
         devTools.attachBubble(viewportFrame);
         root.addView(devTools.view, new LinearLayout.LayoutParams(-1,0,0.9f));
@@ -632,6 +634,17 @@ public final class MainActivity extends Activity {
             if(activeTab==this)refreshHistoryControls();}
         void reloadPage(){if(historyIndex<0||address.isEmpty())loadBundledAuroraFixture();else if(historyPost.get(historyIndex)){setStatus("POST response cannot be reloaded automatically. Return to the form to submit again.");}else {historyTraversal=true;loadAddress(address);}}
         void dispose(){if(closed)return;closed=true;clearMetadata();devTools.dispose();pageLoader.close();}
+    private void openMediaLab(String format){
+        if(closed)return;
+        if(activeTab==this)dismissContext();
+        clearMetadata();address=NativeMediaLabOwner.PAGE;if(activeTab==this)addressField.setText(address);
+        setStatus("Opening experimental bundled Media Lab");
+        pageLoader.loadMediaLab(surfaceView.getCssViewportWidth(),surfaceView.getCssViewportHeight(),format,new AuroraNativePageLoader.Callback(){
+            @Override public void onDisplayList(DisplayList list){runOnUiThread(()->{if(closed||isFinishing()||isDestroyed())return;surfaceView.setDisplayList(list);setStatus("Aurora experimental Media Lab");setCaption(format.startsWith("http-")?"Controlled loopback AVC/AAC · native decoder · experimental":"Bundled local AVC/AAC · native decoder · experimental");});}
+            @Override public void onError(String message){runOnUiThread(()->{if(!closed)showStatusError("Media Lab:",message);});}
+            @Override public void onTextInputState(String json){updateTextInputState(json);}
+        });
+    }
     private void loadBundledAuroraFixture() {
         if (closed) return;
         if(activeTab==this)dismissContext();

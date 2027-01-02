@@ -1,0 +1,149 @@
+name: Android 12 opt-in bundled Media Lab qualification
+on:
+  push:
+    branches: [feat/android12-bundled-media-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Aurora
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify exact integration checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+
+      - name: Checkout pinned APKC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          path: apkc-source
+          persist-credentials: false
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up Go for APKC
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: apkc-source/go.sum
+
+      - name: Set up Bun for Aurora engine build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install pinned Aurora JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify APKC and its tests
+        working-directory: apkc-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
+
+      - name: Select pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+
+      - name: Generate original fixtures and shared demux module
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi
+          bash tests/generate-android-portable-media-fixture.sh
+          bash tests/generate-android-rolling-media-fixture.sh
+          bun tests/generate-android-http-media-index.mjs
+          test "$(git hash-object src/engine/media/portable-adaptive-manifest.ts)" = 2e80a7e7ec3d5c4d81d408655617619fad7011c6
+          # No diagnostic entry, Java or surface overlays. The actual tracked platform source builds unchanged.
+          for file in NativePortableMediaAdapter.java NativePortableMediaSession.java; do
+            sed 's/com\.aurora\.runtime\.smoketest/dev.aurora.browser/g' "android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/$file" | cmp - "android/browser/src/dev/aurora/browser/$file"
+          done
+      - name: Build default-disabled and opt-in Media Lab APKs with ephemeral signing only
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_ANDROID_KEYSTORE_B64: ''
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ''
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: '0'
+        run: |
+          AURORA_NATIVE_MEDIA_LAB=0 bash scripts/build-android-runtime-smoke.sh
+          default="$RUNNER_TEMP/default-media-lab"
+          mkdir -p "$default"
+          cp android/runtime/build/runtime-smoke/aurora-{browser-smoke,runtime-smoke-test}.apk "$default/"
+          unzip -Z1 "$default/aurora-browser-smoke.apk" > "$default/entries.txt"
+          if grep -Fq 'assets/fixtures/media-lab/' "$default/entries.txt"; then exit 1; fi
+          AURORA_NATIVE_MEDIA_LAB=1 AURORA_NATIVE_MEDIA_HTTP_LAB=0 bash scripts/build-android-runtime-smoke.sh
+          for name in page.html index.json program.mp4 demux.js page-hls.html page-dash.html master.m3u8 media.m3u8 manifest.mpd; do
+            unzip -Z1 android/runtime/build/runtime-smoke/aurora-browser-smoke.apk | grep -Fx "assets/fixtures/media-lab/$name"
+          done
+          unzip -p android/runtime/build/runtime-smoke/aurora-browser-smoke.apk assets/fixtures/media-lab/program.mp4 | cmp - android/runtime/smoke-test-app/assets/native-media/rolling.mp4
+          if unzip -Z1 android/runtime/build/runtime-smoke/aurora-browser-smoke.apk | grep -Eq "assets/fixtures/media-lab/(http-enabled|page-http-)"; then exit 1; fi
+          grep -Fxq mode=ephemeral android/runtime/build/runtime-smoke/signing-identity.txt
+          unzip -Z1 android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk | grep -Fx assets/native-media/demux.js
+      - name: Enable ephemeral runner KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Real Android AVC/AAC decode, AudioTrack, Canvas and retained seek
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swangle -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            mkdir -p artifacts/android-portable-media
+            adb install "$RUNNER_TEMP/default-media-lab/aurora-browser-smoke.apk"
+            adb install "$RUNNER_TEMP/default-media-lab/aurora-runtime-smoke-test.apk"
+            adb shell am instrument -w -r -e disabled true com.aurora.runtime.smoketest/.BundledMediaLabInstrumentation | tee artifacts/android-portable-media/default-disabled-instrumentation.txt
+            grep -Fq 'INSTRUMENTATION_CODE: -1' artifacts/android-portable-media/default-disabled-instrumentation.txt
+            grep -Fq 'defaultMediaLabDisabled=true' artifacts/android-portable-media/default-disabled-instrumentation.txt
+            adb uninstall com.aurora.runtime.smoketest
+            adb uninstall dev.aurora.browser
+            adb install android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+            adb install android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk
+            timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh indexed && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh hls && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh dash
+      - name: Publish test evidence only (no APKs or keys)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-portable-media-proof
+          path: artifacts/android-portable-media/
+          if-no-files-found: warn

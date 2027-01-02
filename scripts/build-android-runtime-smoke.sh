@@ -149,6 +149,11 @@ cp "${browser_root}/AndroidManifest.xml" "${stage_root}/browser/"
 cp -R "${browser_root}/res/." "${stage_root}/browser/res/"
 cp -R "${browser_root}/src/." "${stage_root}/browser/src/"
 cp -R "${browser_root}/assets/fixtures" "${stage_root}/browser/assets/"
+# Optional bundled experimental Media Lab, default off; no source overlays.
+if [[ "${AURORA_NATIVE_MEDIA_LAB:-0}" == 1 ]]; then
+  require_command bun; require_command ffmpeg
+  (cd "$repo_root" && bun scripts/build-android-media-lab-assets.mjs "${stage_root}/browser/assets/fixtures/media-lab")
+fi
 cp "$engine_bundle" "${stage_root}/browser/assets/aurora-engine.js"
 node "${script_dir}/build-android-playground-catalog.mjs" "${stage_root}/browser/assets/aurora-lab-catalog.json"
 cp -R "${runtime_root}/smoke-test-app/." "${stage_root}/smoke-test-app/"
