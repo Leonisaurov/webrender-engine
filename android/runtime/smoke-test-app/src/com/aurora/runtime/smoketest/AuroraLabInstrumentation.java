@@ -1315,7 +1315,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
                 else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
                 else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
-                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit'>Save finishes</button></form></body></html>";
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit' "+("/finish-options?scroll=1".equals(path)?"":"style='position:absolute;left:0;top:110px;width:140px;height:38px;display:block;border:0;padding:0;background:#492e8f;color:white;font:16px sans-serif'")+">Save finishes</button></form></body></html>";
                 }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
                 else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
                 else if("/clip-boundary".equals(path)){
@@ -1505,7 +1505,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 }
                 setListener.invoke(loader,new Object[]{null});
             }
-            tapRenderedText(surface,"Save finishes");
+            phase("finish-visible-rendered-text:"+surfaceText(surface));
+            if(scrollRequired)tapRenderedText(surface,"Save finishes");
+            else {
+                expectFinishPixel(surface,5,114,0xff492e8f,"actual visible submit control");
+                tapFinishPoint(surface,65,126);
+            }
             waitForSurface(surface,"Both finishes saved",15);
             require(fixture.count("/finish-result?finish=warm&finish=cool")==1,"Only successful selected controls serialized");
             phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
