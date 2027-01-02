@@ -15,7 +15,7 @@ try{
    const html=await (await fetch(url+kind)).text();
    const doc='data:text/html;charset=utf-8,'+encodeURIComponent(html);
    await aurora.goto(webBase+'/?doc='+encodeURIComponent(doc)+'&vw=640&vh=400');
-   await aurora.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:60000});
+   await aurora.waitForFunction(kind=>{const e=window.__ENGINE__;return e?.ready===true&&!!e.document?.querySelector(kind==='root'?'.card':'.nested')?._primaryBox;},kind,{timeout:60000});
   }
   const count=kind==='root'?10:9;let prev={};
   for(let n=0;n<=count;n++){
@@ -26,8 +26,11 @@ try{
    if(aurora){
     const frame=await aurora.evaluate(({kind,y})=>{
      const e=window.__ENGINE__;
-     const script=kind==='root'?'window.scrollTo(0,'+y+'); window.scrollY':'document.querySelector(".nested").scrollTop='+y+'; document.querySelector(".nested").scrollTop';
-     const actual=e.scriptRuntime.evalScript(script);
+     // A static data document deliberately has no guest JS runtime.
+     // Use the same host wheel path as the native browser, not guest eval.
+     const pos=()=>kind==='root'?e.rootScroll.y:e.document.querySelector('.nested')._primaryBox.scroll.y;
+     if(y!==pos())e.scrollAt(400,180,0,y-pos());
+     const actual=pos();
      e.paint();
      return {actual,data:e.canvas.toDataURL().split(',')[1]};
     },{kind,y:n*80});
