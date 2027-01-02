@@ -78,6 +78,7 @@ try {
     const failedRuntimeDisposal = {
       contextAlive: runtime.ctx?.alive ?? null,
       runtimeAlive: runtime.vm?.alive ?? null,
+      qualificationDisposal: runtime.qualificationDisposal ?? null,
       cleanupErrors: errors.filter(error => error.source === 'runtime-dispose'),
     };
     const hostSchedulerEmpty = failed.scheduler.timers.size === 0 && failed.scheduler.intervals.size === 0;
