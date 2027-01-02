@@ -1,0 +1,31 @@
+<!doctype html><html><head><title>Lua Native Fixture</title><style>html,body{margin:0;background:#102030;color:white}.tile{position:absolute;width:72px;height:40px;background:#aa2222}.tile.ok{background:#228844}#trigger,#arm{position:absolute;top:300px;width:150px;height:55px;background:#445566;color:white;font-size:20px}#trigger{left:160px}#arm{left:350px}#ready{left:46px;top:51px}#boundary{left:156px;top:51px}#click{left:266px;top:51px}#micro{left:376px;top:51px}#timer{left:486px;top:51px}#cancel{left:46px;top:131px}#armed{left:156px;top:131px}#stale{left:266px;top:131px}#isolation{left:376px;top:131px}#memory{left:486px;top:131px}#budget{left:46px;top:211px}#recovered{left:156px;top:211px}#escape{left:266px;top:211px}#luaDisabled{left:376px;top:211px}#jsEscape{left:486px;top:211px}</style></head><body><div class="tile" id="ready"></div><div class="tile" id="boundary"></div><div class="tile" id="click"></div><div class="tile" id="micro"></div><div class="tile" id="timer"></div><div class="tile" id="cancel"></div><div class="tile" id="armed"></div><div class="tile" id="stale"></div><div class="tile" id="isolation"></div><div class="tile" id="memory"></div><div class="tile" id="budget"></div><div class="tile" id="recovered"></div><div class="tile" id="escape"></div><div class="tile" id="luaDisabled"></div><div class="tile" id="jsEscape"></div><div id="trigger">Click</div><div id="arm">Arm stale</div><script type="text/lua">
+function mark(id) document:getElementById(id).classList:add("ok") end
+if PRIVATE_STATE == nil then mark("isolation") end
+PRIVATE_STATE = 1
+local ready = document:getElementById("ready")
+local list = ready.classList
+list:add("old")
+list:replace("old","new")
+list:remove("new")
+list:toggle("ok",true)
+if list ~= ready.classList or not list:contains("ok") or list.length ~= 2 then list:remove("ok") end
+local denied = 0
+if io == nil and os == nil and package == nil and debug == nil and loadfile == nil and dofile == nil and window == nil and localStorage == nil and sessionStorage == nil and navigator == nil and __auroraNativeLuaModule == nil and AuroraAndroid == nil then denied = denied + 1 end
+if not pcall(function() fetch("/leak") end) then denied = denied + 1 end
+if not pcall(function() require("/leak-module") end) then denied = denied + 1 end
+if not pcall(function() document:getElementById("ready").innerHTML = "<img src='/leak'>" end) then denied = denied + 1 end
+if denied == 4 then mark("boundary") end
+local target = document:getElementById("trigger")
+target:addEventListener("click", function(e)
+  if e.type == "click" and e.target == target and PRIVATE_STATE == 1 then mark("click") end
+  PRIVATE_STATE = PRIVATE_STATE + 1
+  queueMicrotask(function() mark("micro") end)
+  local cancelled = setTimeout(function() mark("cancel") end,650)
+  clearTimeout(cancelled)
+  setTimeout(function() mark("timer") end,350)
+end)
+document:getElementById("arm"):addEventListener("click",function()
+  mark("armed")
+  setTimeout(function() mark("stale") end,2500)
+end)
+</script><script>document.getElementById("jsEscape").classList.add("ok")</script></body></html>
