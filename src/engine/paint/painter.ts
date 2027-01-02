@@ -192,7 +192,7 @@ export class PaintEngine {
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
-  stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0 };
+  stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0, backdropFallbacks: 0, backdropFallbackReason: '' };
   /** Last-frame diagnostic: the cropped scratch never exceeds the legacy viewport allocation. */
   readonly isolatedBlurStats = { croppedGroups: 0, sourcePixels: 0, fullPixels: 0 };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
@@ -496,6 +496,8 @@ export class PaintEngine {
     this.paintedRunsWithStyle = [];
     this.stats.boxes = 0;
     this.stats.runs = 0;
+    this.stats.backdropFallbacks = 0;
+    this.stats.backdropFallbackReason = '';
 
     const paintCtx: PaintCtx = {
       ctx,
@@ -2029,6 +2031,7 @@ export class PaintEngine {
     const width = right - left, height = bottom - top;
     if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || width * height > 16_000_000) return;
 
+    let stateUnrestored = false;
     try {
       // Los radios amplios ya eliminan el detalle fino; muestrear a un octavo
       // reduce el trabajo de la capa sin cambiar el radio CSS al recomponer.
@@ -2072,16 +2075,29 @@ export class PaintEngine {
       }
 
       ctx.save();
-      ctx.beginPath();
-      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
-      ctx.clip();
-      // La captura está en píxeles físicos; dibujar con identidad conserva sus
-      // coordenadas aunque el contexto principal tenga scroll, DPR o transforms.
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(blurred, 0, 0, layerWidth, layerHeight, left, top, width, height);
-      ctx.restore();
-    } catch {
+      stateUnrestored = true;
+      try {
+        ctx.beginPath();
+        roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
+        ctx.clip();
+        // La captura está en píxeles físicos; dibujar con identidad conserva sus
+        // coordenadas aunque el contexto principal tenga scroll, DPR o transforms.
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(blurred, 0, 0, layerWidth, layerHeight, left, top, width, height);
+      } finally {
+        ctx.restore();
+        stateUnrestored = false;
+      }
+    } catch (error) {
+      // El fallback no puede ocultar un restore fallido: dejar que el error
+      // de estado se propague, en vez de presentar un frame desequilibrado.
+      if (stateUnrestored) throw error;
       // Canvas no legible: dejar que el color translúcido de la caja pinte.
+      this.stats.backdropFallbacks++;
+      if (!this.stats.backdropFallbackReason) {
+        const reason = error instanceof Error ? error.message : 'Backdrop filter could not be rendered';
+        this.stats.backdropFallbackReason = reason.slice(0, 160);
+      }
     }
   }
 
@@ -3788,12 +3804,20 @@ export class PaintEngine {
     ctx.clip();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+    const el=box.element,selectionStart=Number((el as any)._selectionStart),selectionEnd=Number((el as any)._selectionEnd);
+    const fullSelected=el._state.focus&&String(el.value??'').length>0&&selectionStart===0&&selectionEnd===String(el.value??'').length;
+    const selectionBackground=colorToCss(parseColor('Highlight',undefined,cs.usedColorScheme,'background-color')??{r:0,g:95,b:204,a:1});
+    const selectionText=colorToCss(parseColor('HighlightText',undefined,cs.usedColorScheme,'color')??{r:255,g:255,b:255,a:1});
     let y = box.contentY;
     for (const line of lines) {
       if (y >= clipY + box.contentH) break;
       if (y + line.height > clipY) {
         for (const item of line.items) {
-          if (item.word?.text) ctx.fillText(item.word.text, box.contentX + item.x, y + line.baseline);
+          if (item.word?.text) {
+            if(fullSelected){ctx.save();ctx.fillStyle=selectionBackground;ctx.fillRect(box.contentX+item.x,y,measureText(item.word.text,font,false,this.textBackend),line.height);ctx.fillStyle=selectionText;}
+            ctx.fillText(item.word.text, box.contentX + item.x, y + line.baseline);
+            if(fullSelected)ctx.restore();
+          }
         }
       }
       y += line.height;
