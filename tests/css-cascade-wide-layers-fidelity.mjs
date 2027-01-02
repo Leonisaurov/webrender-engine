@@ -42,7 +42,7 @@ const cases = {
     mediaViewport: { css: '@media (min-width:800px){#target{color:red}}@media (max-width:700px){#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
     mediaUnknownType: { css: '@media unknown-screen{#target{color:red}}@media not unknown-screen{#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
     mediaUnknownFeature: { css: '@media (unknown-feature:value){#target{color:red}}@media not (unknown-feature:value){#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
-    mediaInvalidNot: { css: '@media not (min-width:){#target{color:red}}', html: '<div id="target"></div>', read: ['color'] },
+    mediaInvalidNot: { css: '@media not (min-width:){#target{color:red}}@media (min-width:600px) and (max-width:700px) or (orientation:portrait){#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
     mediaBoolean: { css: '@media (min-width:600px) and (max-width:700px){#target{color:red}}@media (min-width:800px) or (orientation:portrait){#target{background-color:blue}}', html: '<div id="target"></div>', read: ['color','background-color'] },
     conditionalLayerRegistration: { css: '@media (min-width:800px){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
     supportsLayerRegistration: { css: '@supports (display:not-a-real-value){@layer a{#target{color:red}}}@layer b{#target{color:blue}}@layer a{#target{color:green}}', html: '<div id="target"></div>', read: ['color'] },
@@ -122,7 +122,9 @@ try {
   await chromiumPage.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 480, deviceScaleFactor: 1, mobile: false });
   const auroraAfterChange = await measureAurora(auroraPage, 'mediaViewport');
   const chromiumAfterChange = await measureChromium(chromiumPage, 'mediaViewport');
+  const auroraLayerAfterChange = await measureAurora(auroraPage, 'conditionalLayerRegistration');
+  const chromiumLayerAfterChange = await measureChromium(chromiumPage, 'conditionalLayerRegistration');
   if (Object.keys(aurora).length !== ids.length || Object.keys(chromium).length !== ids.length) throw new Error('Incomplete CSS cascade/layer paired measurement');
-  console.log('CSS_CASCADE_1S_MEASUREMENT=' + JSON.stringify({ aurora, chromium, auroraAfterChange, chromiumAfterChange }));
-  console.log(`MEASURED CSS cascade and conditional layers: ${ids.length} paired cases in ${groups.length} two-case batches plus a paired viewport-change control`);
+  console.log('CSS_CASCADE_1S_MEASUREMENT=' + JSON.stringify({ aurora, chromium, auroraAfterChange, chromiumAfterChange, auroraLayerAfterChange, chromiumLayerAfterChange }));
+  console.log(`MEASURED CSS cascade and conditional layers: ${ids.length} paired cases in ${groups.length} two-case batches plus two paired viewport-change controls`);
 } finally { await browser.close(); }
