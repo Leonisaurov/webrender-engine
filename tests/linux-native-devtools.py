@@ -10,7 +10,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=='/missing.css':self.send_error(404);return
         title='Second page' if self.path=='/second' else 'Inspect fixture'
-        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{position:absolute;left:280px;top:120px;width:200px;height:60px;background-color:rgb(12,34,56);color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="actual"><span>Nested text</span><!--inspect comment--></div><script>throw new Error("must not execute")</script></body></html>').encode()
+        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="actual"><span>Nested text</span><!--inspect comment--></div><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><input type="password" value="notcopied" style="position:absolute;left:30px;top:310px;width:160px;height:30px"><script>throw new Error("must not execute")</script></body></html>').encode()
         self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(content)
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
 origin=f'http://127.0.0.1:{server.server_port}';log=out/'browser.log'
@@ -30,6 +30,27 @@ def xd(*args):return subprocess.check_output(['xdotool',*map(str,args)],text=Tru
 def key(*k):xd('key',*k)
 def click(win,x,y):xd('mousemove','--window',win,x,y,'click',1)
 def shot(win,name):subprocess.run(['import','-window',win,str(out/(name+'.png'))],check=True,timeout=10)
+def contrast_report(path):
+    from collections import Counter
+    im=Image.open(path).convert('RGB')
+    im=im.crop((0,min(145,im.height//3),im.width,im.height))
+    counts=Counter(im.getdata())
+    def lum(rgb):
+        c=[v/255 for v in rgb]
+        l=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in c]
+        return .2126*l[0]+.7152*l[1]+.0722*l[2]
+    backgrounds=[rgb for rgb,count in counts.most_common() if lum(rgb)<.15 and count>=100][:3]
+    assert backgrounds,'No observed dark native panel backgrounds'
+    results={}
+    for name,target in {'property':(225,211,255),'value':(255,230,160),'selector':(166,242,216)}.items():
+        matches=[(rgb,count) for rgb,count in counts.items() if max(abs(x-y) for x,y in zip(rgb,target))<=8]
+        assert sum(count for _,count in matches)>=3,(name,target,'Palette not drawn')
+        measured=max(matches,key=lambda p:p[1])[0]
+        ratio=min((lum(measured)+.05)/(lum(bg)+.05) for bg in backgrounds)
+        assert ratio>=4.5,(name,measured,backgrounds,ratio)
+        results[name]={'pixel':measured,'against':backgrounds,'minContrast':round(ratio,3)}
+    (out/'syntax-contrast.json').write_text(json.dumps(results,indent=2)+'\n')
+    print('SYNTAX_CONTRAST',json.dumps(results))
 def clipboard():return subprocess.check_output(['xclip','-selection','clipboard','-o'],timeout=5).decode()
 def rect(name,offset=0):
     until=time.monotonic()+5
@@ -41,6 +62,10 @@ def rect(name,offset=0):
         time.sleep(.05)
     raise AssertionError('Missing physical control geometry '+name+'\n'+read()[-2000:])
 def named(win,name,offset=0):click(win,*rect(name,offset))
+def menu_click(win,name,offset):
+    m=wait(r'^CONTEXT_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',offset)
+    x,y,w,h=map(int,m.groups());assert w>0 and h>0
+    click(win,x+w//2,y+h//2)
 def copied(win,name,textname):
     off=len(read());named(win,name);time.sleep(.25);x,y=rect(textname,off)
     click(win,x,y);key('ctrl+a','ctrl+c');time.sleep(.15);result=clipboard();key('Left');return result
@@ -52,7 +77,7 @@ try:
     dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.4);shot(dt,'elements')
     root=m[1];off=len(read());named(dt,'first-node');mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',off)
     assert mm[1]!=root;shot(dt,'selected-child')
-    styles=copied(dt,'Styles','styles-text');shot(dt,'styles')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text');shot(dt,'styles')
     assert 'Matched rules' in styles,styles[:200]
     computed=copied(dt,'computed-switch','computed-text');assert 'color:' in computed,computed[:200]
     shot(dt,'computed')
@@ -61,21 +86,43 @@ try:
     assert 'deshabilitado' in console or 'no se pudo cargar' in console,console[:200]
     assert 'must not execute' not in console
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
+    off=len(read());click(wid,80,215);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
+    off=len(read());xd('mousemove','--window',wid,80,215,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=1 link=0$',off);shot('root','context-selected')
+    menu_click(wid,'copy',off);wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^WEB_CONTEXT_COPY bytes=16$',off);assert clipboard()=='actual selection'
+    off=len(read());xd('mousemove','--window',wid,70,275,'click',3);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=1$',off);shot('root','context-link')
+    menu_click(wid,'link-copy',off);wait(r'^WEB_CONTEXT_ACTION link-copy$',off);assert clipboard()==origin+'/second'
+    off=len(read());click(wid,80,325);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
+    off=len(read());xd('mousemove','--window',wid,80,325,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=0 link=0$',off);wait(r'^CONTEXT_CONTROL select ',off)
+    assert 'CONTEXT_CONTROL copy ' not in read()[off:] and 'CONTEXT_CONTROL search-selection ' not in read()[off:]
+    key('Escape');wait(r'^WEB_CONTEXT_CLOSED',off);assert clipboard()==origin+'/second'
     # Physical right click; the context action receives real native focus.
-    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);time.sleep(.2);shot('root','context-menu');key('Return')
+    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);time.sleep(.2);shot('root','context-menu');menu_click(wid,'inspect',off)
     wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
     dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.25);shot(dt,'context-inspected');shot('root','context-page-and-panel')
-    styles=copied(dt,'Styles','styles-text')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text')
     assert '#target' in styles and '[Author]' in styles and '[lower rank]' in styles,styles[-2500:]
     shot(dt,'matched-target-rules')
-    named(dt,'property');key('ctrl+a');xd('type','background-color')
+    off=len(read());named(dt,'rules-switch');time.sleep(.35);shot(dt,'editable-rules');contrast_report(out/'editable-rules.png')
+    x,y=rect('author-background-display',off);hover_off=len(read());xd('mousemove','--window',dt,x,y);wait(r'^DEVTOOLS_RULE_HOVER$',hover_off);assert 'DEVTOOLS_RULE_EDITOR_OPEN' not in read()[hover_off:];shot(dt,'rule-hover')
+    edit_off=len(read());click(dt,x,y);wait(r'^DEVTOOLS_RULE_EDITOR_OPEN$',edit_off);time.sleep(.3)
+    named(dt,'author-background-value',edit_off);key('ctrl+a');xd('type','rgb(99, 88, 77)')
+    cancel_off=len(read());named(dt,'author-background-cancel');wait(r'^DEVTOOLS_RULE_EDITOR_CANCEL$',cancel_off);assert 'DEVTOOLS_EDIT_APPLIED' not in read()[edit_off:]
+    time.sleep(.2);edit_off=len(read());key('Return');wait(r'^DEVTOOLS_RULE_EDITOR_OPEN$',edit_off);time.sleep(.3);named(dt,'author-background-value',edit_off);key('ctrl+a','ctrl+c');time.sleep(.15);assert clipboard().replace(' ','')=='rgb(12,34,56)';xd('type','rgb(80, 60, 40)')
+    off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(80,60,40)
+    time.sleep(.3);named(dt,'author-background-display',off);time.sleep(.3);named(dt,'author-background-value');key('ctrl+a');xd('type','rgb(12, 34, 56)');off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
+    shot(dt,'author-rule-restored')
+    time.sleep(.3);off=len(read());named(dt,'author-background-disable');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(10,20,30)
+    time.sleep(.3);restore_off=len(read());named(dt,'author-background-apply',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',restore_off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
+    off=len(read());named(dt,'inline-editor');time.sleep(.25);named(dt,'property',off);key('ctrl+a');xd('type','background-color')
     named(dt,'value');key('ctrl+a');xd('type','rgb(30, 90, 150)')
     off=len(read());named(dt,'apply');wait(r'^DEVTOOLS_EDIT_FRAME$',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off)
     assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(30,90,150)
     shot(dt,'inline-edit')
-    network=copied(dt,'Network','network-text');assert 'GET  document  200' in network and 'stylesheet' in network,network
+    named(dt,'Network');time.sleep(.3);shot(dt,'network-overview');assert re.search(r'^DEVTOOLS_NETWORK_ROWS [2-9]\d*$',read(),re.M)
+    network=copied(dt,'network-text-switch','network-text');assert 'GET  document  200' in network and 'stylesheet' in network,network
     shot(dt,'network')
-    performance=copied(dt,'Performance','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
+    named(dt,'Performance');time.sleep(.3);shot(dt,'performance-overview');assert 'DEVTOOLS_PERFORMANCE_METRICS 5' in read()
+    performance=copied(dt,'performance-text-switch','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
     shot(dt,'performance')
     off=len(read());named(dt,'dock');wait(r'^DEVTOOLS_DOCKED 1$',off);time.sleep(.3);shot(wid,'docked');shot('root','docked-screen')
     named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')

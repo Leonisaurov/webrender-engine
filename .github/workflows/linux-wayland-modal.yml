@@ -1,7 +1,7 @@
 name: Linux Wayland modal input proof (nested Weston)
 on:
   push:
-    branches: [preview/linux-v17-zen-only-qualification]
+    branches: [preview/linux-v18-index-resize-devtools-qualification]
   workflow_dispatch:
 permissions:
   contents: read

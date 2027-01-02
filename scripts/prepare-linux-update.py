@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Interfaz Zen más limpia: pestañas verticales, controles flotantes y ajustes compactos; actualizaciones y cursores accesibles. DevTools permite explorar DOM, reglas, estilos calculados, red y rendimiento. Conserva bytecode local y JavaScript remoto desactivado.')
+    p.add_argument('--notes',default='Motor optimizado: construcción inicial del documento e índice de reglas CSS por pasada. Redimensionado con vista provisional y agrupación de ráfagas, sin aceptar acciones sobre geometría obsoleta. DevTools: menús contextuales, edición directa de reglas CSS, métricas de red y rendimiento, contraste mejorado. Conserva Zen, bytecode local y JavaScript remoto desactivado.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')
@@ -57,7 +57,7 @@ def main():
     identity=f'AURORA-LINUX-ID-V1|{CODE}|{NAME}|x86_64|{source}|END'.encode()+b'\x00'
     if identity not in browser:raise SystemExit('Missing embedded release identity')
     bundle_identity=None
-    if CODE in (14, 16, 17):
+    if CODE in (14, 16, 17, 18):
         matches=re.findall(rb'AURORA-LINUX-BUNDLE-V1\|quickjs-ng-6ec23107805f2bec02cd06d70eceee037c6095b9\|bytecode\+strip-source\|([0-9a-f]{64})\|([0-9a-f]{64})\|END\x00',browser)
         if len(matches)!=1 or matches[0][0].decode()!=sha(verified['aurora-engine.js']):raise SystemExit('Release embedded bundle does not identify the exact packaged source')
         bundle_identity=f'QuickJS pinned source SHA-256: {matches[0][0].decode()}\nEmbedded bytecode SHA-256: {matches[0][1].decode()}\nFlags: JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE (debug retained).\n'

@@ -1,7 +1,7 @@
 name: Linux native guest color scheme
 on:
   push:
-    branches: [diagnostic/linux-native-color-scheme, preview/linux-native-graphics-qualification, diagnostic/linux-zen-polish, preview/linux-v17-zen-only-qualification]
+    branches: [diagnostic/linux-native-color-scheme, preview/linux-native-graphics-qualification, diagnostic/linux-zen-polish, preview/linux-v18-index-resize-devtools-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool weston openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox gsettings-desktop-schemas dconf-gsettings-backend dconf-service dbus-x11 xcompmgr
           bun install --frozen-lockfile
           npm run typecheck
-          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v17-zen-only-qualification') && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification') && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - name: Qualify live native theme UI, system preference, inactive tabs and Wayland restart
         run: |
           set -euxo pipefail
@@ -45,7 +45,7 @@ jobs:
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tabs.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tabs-tests"
           test -s "$out/tabs-tests/tabs-results.json"
       - name: Actual composited X11 rounded settings corners and sidebar controls
-        if: (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v17-zen-only-qualification')
+        if: (github.ref_name == 'diagnostic/linux-zen-polish' || github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification')
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux

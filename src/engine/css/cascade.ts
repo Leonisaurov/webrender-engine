@@ -1586,7 +1586,7 @@ export class StyleEngine {
     if (this.registeredProperties.has(rule.name)) return false;
     this.scriptRegisteredProperties.set(rule.name, rule);
     this.registrationVersion++;
-    this.ruleIndexCache = null;
+    this.invalidateRuleIndex();
     return true;
   }
 
@@ -1935,6 +1935,36 @@ export class StyleEngine {
     key: string;
     byKey: Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>;
   } | null = null;
+  // The index is stable only inside one synchronous engine style pass.
+  // Outside that trusted boundary, keep the full existing fingerprint.
+  private ruleIndexPass: { byKey: NonNullable<StyleEngine['ruleIndexCache']>['byKey'] | null } | null = null;
+
+  withRuleIndexPass<T>(run: () => T): T {
+    const outer = this.ruleIndexPass;
+    this.ruleIndexPass = { byKey: null };
+    try { return run(); } finally {
+      this.ruleIndexPass = outer;
+      // A nested pass may have changed sheet state; don't retain an outer snapshot.
+      if (outer) outer.byKey = null;
+    }
+  }
+
+  withoutRuleIndexPass<T>(run: () => T): T {
+    const outer = this.ruleIndexPass;
+    this.ruleIndexPass = null;
+    try { return run(); } finally {
+      this.ruleIndexPass = outer;
+      // The callback may have edited CSSOM or registered properties. Discard
+      // both the short-lived snapshot and the potentially stale rule objects.
+      this.invalidateRuleIndex();
+    }
+  }
+
+  invalidateRuleIndex(): void {
+    this.ruleIndexCache = null;
+    if (this.ruleIndexPass) this.ruleIndexPass.byKey = null;
+  }
+
   private hasStartingStyleRules = false;
   private sheetIds = new WeakMap<StyleSheet, number>();
   private nextSheetId = 1;
@@ -1946,6 +1976,7 @@ export class StyleEngine {
   }
 
   private ruleIndex() {
+    if (this.ruleIndexPass?.byKey) return this.ruleIndexPass.byKey;
     const sheets = this.ctx.sheets.filter(sheet => !sheet.disabled &&
       (!sheet.mediaText?.trim() || this.ctx.mediaActive(parseMediaCondition(sheet.mediaText))));
     const fingerprint = (s: StyleSheet) => {
@@ -1961,7 +1992,10 @@ export class StyleEngine {
     const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|` +
       fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
     const cached = this.ruleIndexCache;
-    if (cached && cached.key === key) return cached.byKey;
+    if (cached && cached.key === key) {
+      if (this.ruleIndexPass) this.ruleIndexPass.byKey = cached.byKey;
+      return cached.byKey;
+    }
     const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
     this.registeredProperties.clear();
     for (const sheet of sheets) {
@@ -2038,6 +2072,7 @@ export class StyleEngine {
     addSheet(this.uaSheet, 'ua');
     for (const sheet of sheets) addSheet(sheet, 'author');
     this.ruleIndexCache = { key, byKey };
+    if (this.ruleIndexPass) this.ruleIndexPass.byKey = byKey;
     return byKey;
   }
 

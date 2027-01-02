@@ -107,8 +107,29 @@ const hostAction=(action:string,payload=''):string=>{
       if(!engine)return 'null';
       try{
         const q=JSON.parse(payload);
+        if(q.op==='context'){
+          const x=Number(q.x),y=Number(q.y);
+          if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=engine.viewport.width||y>=engine.viewport.height)return 'null';
+          const hit=engine.input?.hit({clientX:x,clientY:y,docX:x+engine.rootScroll.x,docY:y+engine.rootScroll.y});
+          let el=hit?.element??null,href='';
+          for(let i=0;el&&i<64;i++,el=el.parentElement){
+            if(el.tagName==='a'){href=el.getAttribute('href')??'';break;}
+          }
+          const target=engine.focusedElement;
+          const same=!!target&&hit?.element===target&&!target.disabled;
+          const editable=same&&(target!.tagName==='textarea'||target!.tagName==='input'&&['text','search','url','tel','email','number','password'].includes(target!.type));
+          let selected=false,selectedText="";
+          const sensitive=!!target&&(target.type==='password'||/(?:password|passcode|secret|token|credential|otp|(?:^|[-_])pin(?:$|[-_])|cvv|cvc|cardnumber|creditcard|authcode)/i.test([target.id,target.getAttribute('name'),target.getAttribute('autocomplete')].join(' '))||/^(?:one-time-code|current-password|new-password|cc-)/i.test(target.getAttribute('autocomplete')??''));
+          if(editable&&!sensitive){
+            const a=(target as any)._selectionStart,z=(target as any)._selectionEnd;
+            selected=Number.isFinite(a)&&Number.isFinite(z)&&a!==z&&Math.abs(a-z)<=4096;
+            if(selected)selectedText=String(target!.value??"").slice(Math.min(a,z),Math.max(a,z));
+          }
+          return JSON.stringify({context:true,generation:inspector.currentGeneration(),href:href.length<=4096?href:'',base:pageIconBase??'',editable,selected,selectedText});
+        }
         if(q.op==='at')return JSON.stringify(inspector.at(q.x,q.y));
         if(q.op==='highlight')return JSON.stringify(inspector.highlight(q.generation,q.id));
+        if(q.op==='editRule')return JSON.stringify(inspector.editRule(q.generation,q.id,q.ruleId,q.index,q.originalName,q.originalValue,q.originalImportant,q.name,q.value,q.important,q.operation));
         if(q.op==='edit')return JSON.stringify(inspector.edit(q.generation,q.id,q.name,q.value,q.important));
       }catch{return JSON.stringify({editError:'Inspector operation rejected'});}
       return 'null';
