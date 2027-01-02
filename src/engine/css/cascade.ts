@@ -1087,6 +1087,10 @@ function shareComputedCustomProperties(style: ComputedStyle): Map<string, string
 export class ComputedStyle {
   private _longhands!: DefaultingLonghands;
   get longhands(): Map<string, string> { return this._longhands; }
+  memoryProfileCounts(): { explicit: number; custom: number; winners: number; declared: number } {
+    return { explicit: Reflect.get(Map.prototype, 'size', this._longhands), custom: customPropertySnapshot(this).values.size,
+      winners: (this as any)._winner?.size ?? 0, declared: this._declaredProperties.size };
+  }
   set longhands(values: Map<string, string>) {
     this._longhands = values instanceof DefaultingLonghands
       ? values : new DefaultingLonghands(values, INITIAL_VALUES);
@@ -1563,6 +1567,14 @@ export class StyleEngine {
   private registeredProperties = new Map<string, PropertyRule>();
   private scriptRegisteredProperties = new Map<string, PropertyRule>();
   private registrationVersion = 0;
+  /** Diagnostic counter sink; only the controlled native lab enables it. */
+  memoryProfile: { candidateArrays: number; candidateEntries: number; indexBuilds: number } | null = null;
+  memoryProfileIndex(): { buckets: number; entries: number; keyChars: number; registered: number } {
+    const cache = this.ruleIndexCache;
+    let entries = 0;
+    for (const bucket of cache?.byKey.values() ?? []) entries += bucket.length;
+    return { buckets: cache?.byKey.size ?? 0, entries, keyChars: cache?.key.length ?? 0, registered: this.registeredProperties.size };
+  }
 
   constructor(ctx: StyleContext) {
     this.ctx = ctx;
@@ -2039,6 +2051,7 @@ export class StyleEngine {
       if (this.ruleIndexPass) this.ruleIndexPass.byKey = cached.byKey;
       return cached.byKey;
     }
+    if (this.memoryProfile) this.memoryProfile.indexBuilds++;
     const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
     this.registeredProperties.clear();
     for (const sheet of sheets) {
@@ -2136,6 +2149,7 @@ export class StyleEngine {
     }
     const tag = el.tagName?.toLowerCase();
     if (tag) { const b = byKey.get(tag); if (b) out.push(...b); }
+    if (this.memoryProfile) { this.memoryProfile.candidateArrays++; this.memoryProfile.candidateEntries += out.length; }
     return out;
   }
 
