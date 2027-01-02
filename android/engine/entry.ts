@@ -7,6 +7,7 @@ import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-ru
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
+import { installAndroidLuaHostPrimitives } from './lua-platform';
 
 declare const globalThis: any;
 
@@ -56,6 +57,11 @@ if (typeof nativeTextDecoderDecode === 'function') delete host.__auroraNativeTex
 if (typeof nativeTextDecoderRelease === 'function') delete host.__auroraNativeTextDecoderRelease;
 let invalidateActiveTextBackend: () => void = () => {};
 let moduleScriptRequests = 0;
+const nativeLuaModuleFactory = host.__auroraNativeLuaModule;
+if (typeof nativeLuaModuleFactory === 'function') {
+  delete host.__auroraNativeLuaModule;
+  installAndroidLuaHostPrimitives(host);
+}
 const nativeGuestEval = host.__auroraNativeGuestEval;
 const nativeGuestDispose = host.__auroraNativeGuestDispose;
 if (typeof nativeGuestEval === 'function') delete host.__auroraNativeGuestEval;
@@ -889,12 +895,14 @@ host.AuroraAndroid = Object.freeze({
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,
+      luaModuleFactory: typeof nativeLuaModuleFactory === 'function' ? nativeLuaModuleFactory.bind(host) : undefined,
+      luaPilotLocalOnly: typeof nativeLuaModuleFactory === 'function',
       pageScripting: {
         javascript: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
-        lua: false,
+        lua: typeof nativeLuaModuleFactory === 'function',
       },
       showScrollbars: false,
-      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function' ? 'enabled' : 'none', displayMode: 'standalone' },
+      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeLuaModuleFactory === 'function' || (typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function') ? 'enabled' : 'none', displayMode: 'standalone' },
     });
     lastNativeTapTarget = null;
     activeRecorder = recorder;
@@ -1001,7 +1009,7 @@ host.AuroraAndroid = Object.freeze({
       loadedFaces: faces.filter(face => face.status === 'loaded').length };
   },
   getImageDecodeDiagnostics() { return activeGuestRuntime?.imageDecodeDiagnostics() ?? []; },
-  getModuleDiagnostics(): { scriptTags: number; moduleTags: number; externalModuleTags: number; moduleRequests: number; scriptEvaluations: number; moduleEvaluations: number } {
+  getModuleDiagnostics(): { scriptTags: number; moduleTags: number; externalModuleTags: number; moduleRequests: number; scriptEvaluations: number; moduleEvaluations: number; luaActive: boolean; luaExecutions: number; luaFailures: number } {
     const scripts = activeEngine?.document?.getElementsByTagName('script') ?? [];
     const modules = scripts.filter(script => (script.getAttribute('type') ?? '').trim().toLowerCase() === 'module');
     return {
@@ -1011,6 +1019,9 @@ host.AuroraAndroid = Object.freeze({
       moduleRequests: moduleScriptRequests,
       scriptEvaluations: activeEngine?.scriptEvaluations ?? 0,
       moduleEvaluations: activeEngine?.moduleScriptEvaluations ?? 0,
+      luaActive: !!activeEngine?.luaRuntime,
+      luaExecutions: activeEngine?.luaPilotExecutions ?? 0,
+      luaFailures: activeEngine?.luaPilotFailures ?? 0,
     };
   },
   getStylesheetDiagnostics(): {
