@@ -233,6 +233,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(expected.contentEquals(text.getText()),"Actual label "+phaseName);
             require(text.getCurrentTextColor()==color,"Explicit palette "+phaseName);
             android.text.Layout layout=text.getLayout();
+            phase("DEVTOOLS_CHROME_LAYOUT "+phaseName+" width="+text.getWidth()+" compoundPadding="+(text.getCompoundPaddingLeft()+text.getCompoundPaddingRight())+" paintWidth="+text.getPaint().measureText(expected)+" lines="+layout.getLineCount()+" ellipsis="+layout.getEllipsisCount(0));
             require(layout.getLineCount()==1&&layout.getEllipsisCount(0)==0,"No wrapped or truncated label "+phaseName);
             require(text.getPaint().measureText(expected)<=text.getWidth()-text.getCompoundPaddingLeft()-text.getCompoundPaddingRight()+1,"Text fits actual measured width "+phaseName);
             setScreenBounds(text,bounds);require(!bounds.isEmpty(),"Actual visible bounds "+phaseName);

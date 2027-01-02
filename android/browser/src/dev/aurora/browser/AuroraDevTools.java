@@ -199,7 +199,8 @@ final class AuroraDevTools {
         language.setContentDescription("Console language");
         configureConsoleSpinner(language,new String[]{"JS","Lua"});
         language.setSelection(activity instanceof LabActivity?1:0);
-        consoleToolbar.addView(language,size(dp(70),dp(42)));
+        // Keep enough measured content width for Lua plus native arrow/padding.
+        consoleToolbar.addView(language,size(dp(82),dp(42)));
         Button previous=button("↑","Previous console command");
         previous.setOnClickListener(v->navigateHistory(-1));
         consoleToolbar.addView(previous,size(dp(34),dp(42)));
