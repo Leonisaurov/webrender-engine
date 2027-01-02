@@ -20,6 +20,9 @@ typedef struct {
     JSContext *context;
     JSValue dispatch;
     const char *document_url;
+    char *document_origin;
+    GHashTable *external_scripts; /* approved source URL -> exact bytes SHA256 */
+    gboolean ordinary_local;
     gint64 deadline;
     guint serial, evaluations, inline_evaluations, module_refusals, rpc_calls;
     guint64 request_bytes, response_bytes, eval_us;
@@ -33,6 +36,22 @@ static gint pilot_serial_counter;
 #define EXTERNAL_POLYGLOT_FIXTURE PILOT_ORIGIN "/aurora-js1d-linux/external.html"
 #define EXTERNAL_JS PILOT_ORIGIN "/aurora-js1d-linux/ext-js.js"
 #define EXTERNAL_LUA PILOT_ORIGIN "/aurora-js1d-linux/ext-lua.lua"
+/* First ordinary-content qualification is intentionally limited to literal
+ * loopback HTTP(S), separate from the reserved pinned test origins. This is
+ * not a persistent setting or permission for arbitrary remote execution. */
+static char* linux_ordinary_local_origin(const char*url){
+#if defined(AURORA_ENABLE_JS1D_PILOT) && defined(AURORA_ENABLE_LUA_PILOT)
+    if(!network_url(url))return NULL;
+    GUri*u=g_uri_parse(url,G_URI_FLAGS_ENCODED,NULL);if(!u)return NULL;
+    const char*host=g_uri_get_host(u),*scheme=g_uri_get_scheme(u);int port=g_uri_get_port(u);
+    char*result=NULL;
+    if(host&&!strcmp(host,"127.0.0.1")&&scheme&&port>=1024&&port<=65535&&port!=4189&&port!=4191&&(!g_ascii_strcasecmp(scheme,"http")||!g_ascii_strcasecmp(scheme,"https")))
+        result=g_strdup_printf("%s://127.0.0.1:%d",!g_ascii_strcasecmp(scheme,"https")?"https":"http",port);
+    g_uri_unref(u);return result;
+#else
+    (void)url;return NULL;
+#endif
+}
 static gboolean linux_polyglot_url(const char *url) {
 #if defined(AURORA_ENABLE_JS1D_PILOT) && defined(AURORA_ENABLE_LUA_PILOT)
     return url&&(!strcmp(url,POLYGLOT_FIXTURE)||!strcmp(url,EXTERNAL_POLYGLOT_FIXTURE));
@@ -152,13 +171,21 @@ static JSValue pilot_eval(LinuxGuestPilot*p,JSContext*c,int argc,JSValueConst*ar
     JSValue reply=JS_UNDEFINED;
     const char*error=NULL;
     if(!src||!filename||!origin){pilot_clear_exception(c);error="Guest argument conversion failed";goto cleanup;}
-    if(!f||f>2048||memchr(filename,0,f)||o!=strlen(PILOT_ORIGIN)||memcmp(origin,PILOT_ORIGIN,o)){
+    const char*expected_origin=p->ordinary_local?p->document_origin:PILOT_ORIGIN;
+    if(!expected_origin||!f||f>2048||memchr(filename,0,f)||o!=strlen(expected_origin)||memcmp(origin,expected_origin,o)){
         error="Invalid Linux pilot origin or filename";goto cleanup;
     }
     gboolean bootstrap=!strcmp(filename,"<aurora-android-bootstrap>");
     gboolean callback=!strcmp(filename,"<aurora-event>")||!strcmp(filename,"<timer>");
-    if((!p->bootstrap_done&&!bootstrap)||(p->bootstrap_done&&bootstrap)||(!bootstrap&&!callback&&strcmp(filename,p->document_url)&&
-        (strcmp(p->document_url,EXTERNAL_POLYGLOT_FIXTURE)||strcmp(filename,EXTERNAL_JS)))){
+    gboolean external_ok=!p->ordinary_local&&!strcmp(p->document_url,EXTERNAL_POLYGLOT_FIXTURE)&&!strcmp(filename,EXTERNAL_JS);
+    if(p->ordinary_local&&!bootstrap&&!callback&&p->external_scripts){
+        const char*expected=g_hash_table_lookup(p->external_scripts,filename);
+        if(expected&&n<=16u*1024u){
+            char*digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar*)src,n);
+            external_ok=!g_strcmp0(expected,digest);g_free(digest);
+        }
+    }
+    if((!p->bootstrap_done&&!bootstrap)||(p->bootstrap_done&&bootstrap)||(!bootstrap&&!callback&&strcmp(filename,p->document_url)&&!external_ok)){
         error="Linux pilot accepts only its trusted bootstrap, inline fixture and bounded callbacks";goto cleanup;
     }
     if(n>(bootstrap?PILOT_BOOT_LIMIT:PILOT_SRC_LIMIT)){
