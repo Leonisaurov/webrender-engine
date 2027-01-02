@@ -35,6 +35,45 @@ Object.defineProperty(globalThis,'__auroraLinuxDecodeSvg',{value:decodeSvg,confi
 // This is a privileged Linux-only host hook; no guest API or second parse.
 import { RenderEngine } from '../../src/engine/engine';
 import type { NativeFormPostRequest } from '../../src/engine/events/input';
+// Owned local timer-layout diagnostic: count real production calls, not
+// substitute algorithms. Disabled unless the native diagnostic host provides
+// this fixed numeric callback. No unbounded logging or guest bridge export.
+import { LayoutEngine } from '../../src/engine/layout/layout';
+import { ComputedStyle } from '../../src/engine/css/cascade';
+const linuxTimerTrace=(globalThis as any).__auroraNativeTimerTrace as ((...v:number[])=>void)|undefined;
+if(typeof linuxTimerTrace==='function'){
+    let active=false,started=0,layoutCalls=0,duplicates=0,contains=0,stacking=0,stylePasses=0,layoutPasses=0;
+    let identities=new WeakMap<ComputedStyle,number>(),nextIdentity=0,probes=new Set<string>();
+    const emit=(phase:number)=>linuxTimerTrace(phase,layoutCalls,duplicates,contains,stacking,stylePasses,layoutPasses,Math.max(0,Date.now()-started));
+    Object.defineProperty(globalThis,'__auroraLinuxTimerProfileBegin',{value:()=>{active=true;started=Date.now();layoutCalls=duplicates=contains=stacking=stylePasses=layoutPasses=nextIdentity=0;identities=new WeakMap();probes=new Set();emit(0);}});
+    Object.defineProperty(globalThis,'__auroraLinuxTimerProfileEnd',{value:()=>{if(active){emit(2);active=false;}}});
+    const savedLayout=LayoutEngine.prototype.layoutElement;
+    LayoutEngine.prototype.layoutElement=function(this:LayoutEngine,...args:Parameters<LayoutEngine['layoutElement']>){
+        if(active){
+            layoutCalls++;
+            const [el,style,cb,x,y,opt]=args;
+            // Keys contain all fields used by the repeated simple flex probes:
+            // identical element, style object, containing size, origin and
+            // options. Exclude richer formatting/subgrid/float contexts.
+            if(cb.box===null&&!cb.isInitial&&cb.x===0&&cb.y===0&&x===0&&y===0&&!cb.floats&&!cb.subgridColumns&&!cb.subgridRows&&Object.keys(cb).every(k=>['width','height','x','y','box','isInitial'].includes(k))){
+                let id=identities.get(style);if(id===undefined){id=++nextIdentity;identities.set(style,id);}
+                const key=el.uid+':'+id+':'+cb.width+':'+cb.height+':'+Number(!!opt?.marginTopApplied)+Number(!!opt?.collapsedTopMarginHandled)+Number(!!opt?.isFormattingContextRoot)+Number(!!opt?.xIncludesMargin);
+                if(probes.has(key))duplicates++;else if(probes.size<20000)probes.add(key);
+            }
+            if((layoutCalls&255)===0)emit(1);
+        }
+        return savedLayout.apply(this,args);
+    };
+    const savedContainment=ComputedStyle.prototype.hasContainment;
+    ComputedStyle.prototype.hasContainment=function(this:ComputedStyle,...args:Parameters<ComputedStyle['hasContainment']>){if(active)contains++;return savedContainment.apply(this,args);};
+    const stackingDescriptor=Object.getOwnPropertyDescriptor(ComputedStyle.prototype,'createsStackingContext');
+    if(stackingDescriptor?.get)Object.defineProperty(ComputedStyle.prototype,'createsStackingContext',{...stackingDescriptor,get:function(this:ComputedStyle){if(active)stacking++;return stackingDescriptor.get!.call(this);}});
+    const savedStyles=RenderEngine.prototype.computeAllStyles;
+    RenderEngine.prototype.computeAllStyles=function(this:RenderEngine,...args:Parameters<RenderEngine['computeAllStyles']>){if(active){stylePasses++;emit(1);}return savedStyles.apply(this,args);};
+    const savedDocumentLayout=RenderEngine.prototype.layoutDocument;
+    RenderEngine.prototype.layoutDocument=function(this:RenderEngine,...args:Parameters<RenderEngine['layoutDocument']>){if(active){layoutPasses++;probes.clear();emit(1);}return savedDocumentLayout.apply(this,args);};
+}
+
 let pendingNativePost: NativeFormPostRequest | null = null;
 let pageTitle = '';
 let pageIconHrefs:string[]=[];
