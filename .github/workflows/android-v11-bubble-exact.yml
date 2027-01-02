@@ -1,0 +1,169 @@
+name: Android v11 exact original APK bubble lifecycle qualification
+on:
+  push:
+    branches: [test/android-v11-bubble-exact]
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  bubble-exact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout immutable original product source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d94a5a820694c4a92b7f176314f45f8746aef09a
+          persist-credentials: false
+      - name: Verify exact original product tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d94a5a820694c4a92b7f176314f45f8746aef09a"
+          test "$(git rev-parse HEAD^{tree})" = "fb6129eaea12c9cf1f081018f884afbfe0eff8d5"
+          echo "PRODUCT_SHA=$(git rev-parse HEAD)"
+          echo "PRODUCT_TREE=$(git rev-parse HEAD^{tree})"
+          echo "EVENT_SHA=$GITHUB_SHA"
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 system-images;android-35;google_apis;x86_64"
+
+      - name: Verify and extract exact APK from original native run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for spec in 18443934044:fa8b2818be6e873bd634e30efd229c8711ceba2133557f384ea18c12f449ca04 18443875411:41108b43b1563e2aed780edabcd05974e8bd74e0f2a1aee7f203460b9fecb640; do
+            id="${spec%%:*}"; hash="${spec#*:}"
+            metadata="$(gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$id")"
+            python3 - "$metadata" "$id" "$hash" <<'PY'
+          import json,sys
+          x=json.loads(sys.argv[1]); assert x['id']==int(sys.argv[2])
+          assert x['workflow_run']['id']==53241716578
+          assert x['workflow_run']['head_sha']=='d94a5a820694c4a92b7f176314f45f8746aef09a'
+          assert x['digest']=='sha256:'+sys.argv[3] and not x['expired']
+          PY
+            gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$id.zip"
+            echo "$hash  $RUNNER_TEMP/$id.zip" | sha256sum --check
+          done
+          mkdir -p android/runtime/build/runtime-smoke
+          python3 - "$RUNNER_TEMP/18443934044.zip" "$RUNNER_TEMP/18443875411.zip" <<'PY'
+          import hashlib,sys,zipfile,pathlib,xml.etree.ElementTree as ET
+          out=pathlib.Path('android/runtime/build/runtime-smoke')
+          def get(archive,name):
+              matches=[n for n in archive.namelist() if n.rsplit('/',1)[-1]==name]
+              assert len(matches)==1,matches
+              return archive.read(matches[0])
+          with zipfile.ZipFile(sys.argv[1]) as full,zipfile.ZipFile(sys.argv[2]) as early:
+              name='aurora-browser-smoke.apk'
+              data=get(full,name)
+              assert data==get(early,name)
+              actual=hashlib.sha256(data).hexdigest()
+              assert actual=='20e7b6f7305424b6f147a8f90a5bcc94aac4e537454f9a682106ede7a36528ab' and len(data)==4811291
+              (out/name).write_bytes(data)
+              print('EXACT_V11_ORIGINAL_APK_BYTES',name,len(data),actual)
+              # Keep the actual first failed-run evidence: all disabled-state
+              # assertions were already observed before stale version check.
+              for label in ['candidate-disabled-absent','candidate-disabled-other-tab-absent','candidate-disabled-cold-launch-absent','candidate-disabled-persisted-preference-disabled']:
+                  for ext in ['xml','png']:
+                      data=get(full,label+'.'+ext)
+                      (out/('original-'+label+'.'+ext)).write_bytes(data)
+                      if ext=='xml':
+                          nodes=list(ET.fromstring(data).iter('node'))
+                          if label.endswith('-absent'):
+                              assert any(n.attrib.get('content-desc')=='Native Android Canvas surface' for n in nodes)
+                              assert not any(n.attrib.get('content-desc')=='Floating Aurora DevTools' for n in nodes)
+                          else:
+                              assert any(n.attrib.get('text')=='Mostrar burbuja DevTools' for n in nodes)
+              print('ORIGINAL_V11_DISABLED_STATE_UI_EVIDENCE_OK')
+          PY
+          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='11' versionName='0.1.10'"
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$browser_apk"
+          curl --fail --silent --show-error --proto '=https' https://leonisaurov.github.io/webrender-engine/android/aurora-5.apk -o "$RUNNER_TEMP/aurora-public-v5.apk"
+          echo "6958fd96b03bb45c3a59d2d49511367f4ad1f77234c1e07508eacb3bd60a25b8  $RUNNER_TEMP/aurora-public-v5.apk" | sha256sum --check
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$RUNNER_TEMP/aurora-public-v5.apk" | grep -F "package: name='dev.aurora.browser' versionCode='5' versionName='0.1.4'"
+
+      - name: Correct only stale test version assertion in external replay script
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET,difflib,os
+          raw=pathlib.Path('qualification/android/bubble-cold-restore.sh').read_text()
+          actual=ET.parse('android/browser/AndroidManifest.xml').getroot().get('{http://schemas.android.com/apk/res/android}versionCode')
+          assert actual=='11'
+          old='versionCode=10([[:space:]]|$)'
+          assert raw.count(old)==1
+          fixed=raw.replace(old,'versionCode='+actual+'([[:space:]]|$)')
+          assert fixed.replace('versionCode=11([[:space:]]|$)',old)==raw
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'bubble-cold-restore-v11.sh'
+          p.write_text(fixed)
+          print(''.join(difflib.unified_diff(raw.splitlines(True),fixed.splitlines(True))))
+          PY
+          test -z "$(git diff --name-only)"
+          echo EXACT_TEST_ONLY_VERSION_ASSERTION_CORRECTED
+
+      - name: Enable KVM access
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+
+      - name: Actual original v5 baseline and exact v11 bubble lifecycle
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-v11-exact-bubble
+          emulator-port: 5554
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 600s bash -o pipefail -c 'bash "$RUNNER_TEMP/bubble-cold-restore-v11.sh" android/runtime/build/runtime-smoke/bubble-cold "$RUNNER_TEMP/aurora-public-v5.apk" android/runtime/build/runtime-smoke/aurora-browser-smoke.apk 2>&1 | tee android/runtime/build/runtime-smoke/bubble-exact.log'
+
+      - name: Require every original actual bubble marker and disabled-persistence proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=android/runtime/build/runtime-smoke
+          for marker in PUBLIC_V5_BUBBLE_COLD_DEFECT_REPRODUCED FIXED_BUBBLE_COLD_RESTORATION_AND_IMMERSIVE_OK FIXED_BUBBLE_FRESH_TAB_AND_REATTACH_OK FIXED_BUBBLE_DISABLE_PERSISTENCE_OK; do
+            grep -Fxq "$marker" "$out/bubble-exact.log"
+          done
+          for name in candidate-disabled-absent candidate-disabled-other-tab-absent candidate-disabled-cold-launch-absent candidate-disabled-persisted-preference-disabled; do
+            test -s "$out/bubble-cold/$name.xml"
+            python3 scripts/verify-android-theme-png.py "$out/bubble-cold/$name.png"
+          done
+          echo EXACT_V11_ORIGINAL_APK_BUBBLE_LIFECYCLE_OK
+
+      - name: Upload exact original APK native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aurora-v11-original-apk-bubble-evidence
+          path: android/runtime/build/runtime-smoke/
+          if-no-files-found: warn
+          retention-days: 30
