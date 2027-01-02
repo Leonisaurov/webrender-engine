@@ -11,7 +11,7 @@ disabled_compile='--disabled-compile' in sys.argv[4:]
 origin='http://127.0.0.1:4189'
 prefix='/aurora-js1d-linux/'
 GOOD=(34,136,68); BAD=(170,34,34)
-markers=['ready','initial','boundary','network','click','micro','timer','cancel','armed','stale','isolation','replacement','memory','escape','module']
+markers=['ready','initial','boundary','network','click','micro','timer','cancel','armed','stale','isolation','replacement','memory','escape','module','dom']
 points={name:(76+(i%5)*110,66+(i//5)*80) for i,name in enumerate(markers)}
 def document(title, scripts):
     style=['html,body{margin:0;background:#102030;color:white}.tile{position:absolute;width:72px;height:40px;background:#aa2222}.tile.ok{background:#228844}',
@@ -20,24 +20,52 @@ def document(title, scripts):
     divs=''.join('<div class="tile" id="'+name+'"></div>' for name in markers)
     return ('<!doctype html><html><head><title>'+title+'</title><style>'+''.join(style)+
            '</style></head><body>'+divs+'<div id="trigger">Click</div><div id="arm">Arm stale</div>'+
+           '<div id="scope" style="display:none"><span id="leaf-a" class="leaf">A</span><span id="leaf-b" class="leaf">B</span></div>'+
            scripts+'</body></html>').encode()
 
+# One authored DOM contract probe, executed in each independent document.
+# Uses only exposed native guest APIs; every green tile reflects page paint.
+dom_probe="""
+function probeDom(){
+  const scope=document.getElementById('scope'), a=document.getElementById('leaf-a'),
+        b=document.getElementById('leaf-b'), items=scope.querySelectorAll('.leaf');
+  const ok=scope.querySelector('.leaf')===a && items.length===2 && items.item(1)===b &&
+    Array.from(items).map(n=>n.id).join(',')==='leaf-a,leaf-b' &&
+    scope.firstChild===a && scope.lastChild===b && scope.firstElementChild===a &&
+    scope.lastElementChild===b && a.nextSibling===b && a.nextElementSibling===b &&
+    b.previousSibling===a && b.previousElementSibling===a &&
+    a.parentNode===scope && a.parentElement===scope && a.getRootNode()===document &&
+    scope.hasChildNodes() && !a.firstChild.hasChildNodes() &&
+    scope.children.length===2 && scope.children.item(0)===a &&
+    scope.childNodes.length===2 && scope.childNodes[1]===b &&
+    Array.from(document.childNodes).includes(document.documentElement) &&
+    a.matches('.leaf') && a.closest('#scope')===scope && b.hasAttribute('class') &&
+    a.getAttribute('id')==='leaf-a' && b.getAttribute('class')==='leaf';
+  if(ok)document.getElementById('dom').classList.add('ok');
+  return ok;
+}
+"""
 first=document('JS1D First',"""
-<script>
+<script>"""+dom_probe+"""
 function mark(id){document.getElementById(id).classList.add('ok')}
 const ready=document.getElementById('ready'), list=ready.classList;
 list.add('old');list.replace('old','old2');list.remove('old2');
 list.toggle('ok',true);
 if(list!==ready.classList || !list.contains('ok') || list.length!==2 ||
   list.item(1)!=='ok' || [...list].join(' ')!=='tile ok')list.remove('ok');
+probeDom();
 window.PILOT_PRIVATE='first only';
 let denied=0;
 try{localStorage.setItem('probe','x')}catch(e){denied++}
 try{sessionStorage.getItem('probe')}catch(e){denied++}
 try{document.write('<img src="/leak">')}catch(e){denied++}
 try{setInterval(()=>{},5)}catch(e){denied++}
+try{ready.getAttribute('src')}catch(e){denied++}
+try{ready.setAttribute('id','blocked')}catch(e){denied++}
+try{document.createElement('div')}catch(e){denied++}
 const raw=JSON.parse(__auroraGuestRpc(JSON.stringify({op:'navigate',url:'http://127.0.0.1:4189/leak'})));
-if(denied===4 && raw.__auroraError && parent===window && top===window &&
+const forbiddenCollection=JSON.parse(__auroraGuestRpc(JSON.stringify({op:'collection.get',id:ready.__auroraNodeId,key:'forms'})));
+if(denied===7 && raw.__auroraError && forbiddenCollection.__auroraError && parent===window && top===window &&
  typeof window.opener==='undefined' && typeof AuroraAndroid==='undefined' &&
  typeof __auroraNativeGuestEval==='undefined' && typeof __auroraLinuxHostAction==='undefined' &&
  typeof std==='undefined' && typeof os==='undefined')mark('boundary');
@@ -51,7 +79,7 @@ clickTarget.addEventListener('click', event=>{
  const sample=document.getElementById('click'), tokens=sample.classList;
  for(let n=0;n<80;n++)tokens.toggle('pulse');
  const rect=sample.getBoundingClientRect();
- if(event.type==='click'&&event.target===clickTarget&&!tokens.contains('pulse')&&rect.width===72&&rect.height===40)mark('click');
+ if(event.type==='click'&&event.target===clickTarget&&!tokens.contains('pulse')&&rect.width===72&&rect.height===40&&probeDom())mark('click');
  const order=[];
  Promise.resolve().then(()=>order.push('promise'));
  queueMicrotask(()=>{order.push('microtask');if(order.join(',')==='promise,microtask')mark('micro')});
@@ -69,15 +97,26 @@ throw new Error('original script exception');
 </script>
 """)
 other=document('JS1D Other',"""
-<script>
+<script>"""+dom_probe+"""
 if(typeof window.PILOT_PRIVATE==='undefined')document.getElementById('isolation').classList.add('ok');
 window.PILOT_PRIVATE='other only';
+probeDom();
+document.getElementById('trigger').addEventListener('click',event=>{
+  if(window.PILOT_PRIVATE!=='other only'||event.target.id!=='trigger'||!probeDom())return;
+  queueMicrotask(()=>document.getElementById('micro').classList.add('ok'));
+  setTimeout(()=>{
+    if(window.PILOT_PRIVATE==='other only'&&probeDom())document.getElementById('timer').classList.add('ok');
+  },200);
+});
 </script>
 """)
 replacement=document('JS1D Replacement',"""
-<script>
+<script>"""+dom_probe+"""
 if(typeof window.PILOT_PRIVATE==='undefined')document.getElementById('isolation').classList.add('ok');
-setTimeout(()=>document.getElementById('replacement').classList.add('ok'),150);
+probeDom();
+setTimeout(()=>queueMicrotask(()=>{
+  if(typeof window.PILOT_PRIVATE==='undefined'&&probeDom())document.getElementById('replacement').classList.add('ok');
+}),150);
 </script>
 """)
 limit=document('JS1D Limit',"""
@@ -158,7 +197,7 @@ def smoke_disabled(name,path,flag):
         assert 'JS1D_LINUX_POLICY enabled=0' in actual
         assert 'JS1D_LINUX_CREATE' not in actual
         assert 'native_classic=0' in actual
-        assert has_pixels(frame_path(folder,1,1),bad=['ready','initial','boundary','network'])
+        assert has_pixels(frame_path(folder,1,1),bad=['ready','initial','boundary','network','dom'])
     finally:stop(proc)
 def pss_kib(pid):
     rows=Path('/proc/%d/smaps_rollup'%pid).read_text().splitlines()
@@ -187,10 +226,11 @@ try:
             try:return wait(condition,timeout)
             except AssertionError:
                 raise AssertionError('missing frame pixels good='+str(good)+' bad='+str(bad)+'\n'+log.read_text(errors='replace')[-10000:])
-        pixels(1,good=['ready','initial','boundary','network'],bad=['click','micro','timer','cancel','armed','stale'],url=prefix+'first.html')
+        pixels(1,good=['ready','initial','boundary','network','dom'],bad=['click','micro','timer','cancel','armed','stale'],url=prefix+'first.html')
         firstId=int(regex(log,r'^JS1D_LINUX_CREATE id=(\d+)')[1])
         assert 'JS1D_LINUX_EVAL id=%d kind=inline'%firstId in log.read_text(errors='replace')
         report['checks']['canonicalClassListAndExceptionMicrotasks']=True
+        report['checks']['sharedIdlScopedTraversalCollectionsAndReadOnlyAttributes']=True
         report['checks']['noPrivilegedWindowStorageNetwork']=True
         report['measurements']['initialPssKiB']=pss_kib(proc.pid)
         m=regex(log,r'^AREA (\d+) (\d+) (\d+) (\d+)$');area=list(map(int,m.groups()))
@@ -202,7 +242,7 @@ try:
         def nav(path):
             key('ctrl+l');key('ctrl+a');xd('type','--delay','1','--clearmodifiers',origin+path);key('Return')
         offset=len(log.read_text());click(220,326)
-        pixels(1,good=['click','micro'],bad=['cancel','stale'],url=prefix+'first.html',action='tap',offset=offset)
+        pixels(1,good=['click','micro','dom'],bad=['cancel','stale'],url=prefix+'first.html',action='tap',offset=offset)
         pixels(1,good=['click','micro','timer'],bad=['cancel','stale'],url=prefix+'first.html',action='timer',offset=offset)
         time.sleep(.8)
         assert 'result=exception' in log.read_text(errors='replace')[offset:]
@@ -214,9 +254,15 @@ try:
         report['measurements']['postTimerPssKiB']=pss_kib(proc.pid)
         offset=len(log.read_text());key('ctrl+t');regex(log,r'^TAB_CREATED id=2 count=2$',offset)
         offset=len(log.read_text());nav(prefix+'other.html')
-        pixels(2,good=['isolation'],bad=['ready','click','stale'],url=prefix+'other.html',action='navigate',offset=offset)
+        pixels(2,good=['isolation','dom'],bad=['ready','click','stale','micro','timer'],url=prefix+'other.html',action='navigate',offset=offset)
         report['measurements']['twoTabsPssKiB']=pss_kib(proc.pid)
         otherId=int(regex(log,r'^JS1D_LINUX_CREATE id=(\d+)',offset)[1]);assert firstId!=otherId
+        # Actual clicks in two independent tab contexts must use their own
+        # dispatcher, node handles, global and timer/microtask checkpoints.
+        offset=len(log.read_text());click(220,326)
+        pixels(2,good=['isolation','dom','micro'],bad=['ready','click','stale'],url=prefix+'other.html',action='tap',offset=offset)
+        pixels(2,good=['isolation','dom','micro','timer'],bad=['ready','click','stale'],url=prefix+'other.html',action='timer',offset=offset)
+        report['checks']['twoNativeTabAdaptersIndependentPhysicalJobs']=True
         before=list(requests);offset=len(log.read_text());key('ctrl+Tab')
         regex(log,r'^TAB_ACTIVATED id=1 count=2 url='+re.escape(origin+prefix+'first.html'),offset)
         time.sleep(.2);assert requests==before,'switch unexpectedly reloaded'
@@ -224,12 +270,12 @@ try:
         offset=len(log.read_text());click(405,326)
         pixels(1,good=['armed','click','timer'],bad=['stale','cancel'],action='tap',offset=offset)
         offset=len(log.read_text());nav(prefix+'replacement.html')
-        pixels(1,good=['isolation'],bad=['stale','armed'],url=prefix+'replacement.html',action='navigate',offset=offset)
+        pixels(1,good=['isolation','dom'],bad=['stale','armed'],url=prefix+'replacement.html',action='navigate',offset=offset)
         replacementId=int(regex(log,r'^JS1D_LINUX_CREATE id=(\d+)',offset)[1]);assert replacementId not in (firstId,otherId)
         regex(log,r'^JS1D_LINUX_DESTROY id='+str(firstId)+r' ',offset)
         release=regex(log,r'^JS1D_LINUX_OWNER_RELEASE id='+str(firstId)+r' prior_native_timers=(\d+) owner_arrays_freed=1$',offset)
         assert int(release[1])>0,'replacement did not dispose armed timer ownership'
-        pixels(1,good=['replacement','isolation'],bad=['stale','armed'],url=prefix+'replacement.html',action='timer',offset=offset)
+        pixels(1,good=['replacement','isolation','dom'],bad=['stale','armed'],url=prefix+'replacement.html',action='timer',offset=offset)
         time.sleep(2.7)
         later=log.read_text(errors='replace')[offset:]
         destruction=later.index('JS1D_LINUX_DESTROY id='+str(firstId)+' ')
