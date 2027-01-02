@@ -2467,12 +2467,15 @@ export class ScriptRuntime {
       const query = ctx.getString(args[0]);
       const mq = ctx.newObject();
       let record: MediaQueryListRecord | null = null;
-      const ensureRecord = (target: QuickJSHandle) => {
+      // The record belongs to this matchMedia result. quickjs-emscripten
+      // newFunction callbacks receive argument handles only; host `this` is
+      // not the guest method receiver, so retain the closure-owned `mq`.
+      const ensureRecord = () => {
         if (!record) {
           record = {
             query,
             lastMatches: this.engine.evaluateMediaQuery(query),
-            object: target.dup(),
+            object: mq.dup(),
             listeners: [],
             onchange: null,
           };
@@ -2509,10 +2512,10 @@ export class ScriptRuntime {
         method.dispose();
         return valid;
       };
-      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
+      const addListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
         if (!acceptsListener(listener)) return;
         const { capture, once } = legacy ? { capture: false, once: false } : listenerOptions(options);
-        const active = ensureRecord(target);
+        const active = ensureRecord();
         if (active.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return;
         active.listeners.push({ handle: listener!.dup(), capture, once });
       };
@@ -2533,29 +2536,29 @@ export class ScriptRuntime {
       });
       ctx.defineProp(mq, 'onchange', {
         get: () => record?.onchange?.dup() ?? ctx.null,
-        set: function(this: QuickJSHandle, handler) {
+        set: (handler) => {
           if (record?.onchange) {
             record.onchange.dispose();
             record.onchange = null;
           }
-          if (handler && ctx.typeof(handler) === 'function') ensureRecord(this).onchange = handler.dup();
+          if (handler && ctx.typeof(handler) === 'function') ensureRecord().onchange = handler.dup();
           releaseRecordIfUnused();
           return undefined;
         }, enumerable: true, configurable: true,
       });
-      const addEventListener = ctx.newFunction('addEventListener', function(this: QuickJSHandle, ...listenerArgs) {
-        if (ctx.getString(listenerArgs[0]) === 'change') addListener(this, listenerArgs[1], listenerArgs[2]);
+      const addEventListener = ctx.newFunction('addEventListener', (...listenerArgs) => {
+        if (ctx.getString(listenerArgs[0]) === 'change') addListener(listenerArgs[1], listenerArgs[2]);
         return ctx.undefined;
       });
-      const removeEventListener = ctx.newFunction('removeEventListener', function(this: QuickJSHandle, ...listenerArgs) {
+      const removeEventListener = ctx.newFunction('removeEventListener', (...listenerArgs) => {
         if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);
         return ctx.undefined;
       });
-      const addLegacyListener = ctx.newFunction('addListener', function(this: QuickJSHandle, ...listenerArgs) {
-        addListener(this, listenerArgs[0], undefined, true);
+      const addLegacyListener = ctx.newFunction('addListener', (...listenerArgs) => {
+        addListener(listenerArgs[0], undefined, true);
         return ctx.undefined;
       });
-      const removeLegacyListener = ctx.newFunction('removeListener', function(this: QuickJSHandle, ...listenerArgs) {
+      const removeLegacyListener = ctx.newFunction('removeListener', (...listenerArgs) => {
         removeListener(listenerArgs[0], undefined, true);
         return ctx.undefined;
       });
