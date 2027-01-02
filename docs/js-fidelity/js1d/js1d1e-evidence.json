@@ -758,7 +758,7 @@
       "documentationHeadAfterEvidenceCommitsBeforeThisMetadataUpdate": "832f11bb7f2c496f0bd8965b4f7abc8c49930ece"
     }
   },
-  "smallestRemainingBlocker": "The exact current-head production WASM pair (run 53237223148, artifact 18440851727) completed all 168 warm samples and passed its input/observer/cancellation/replacement controls, but QuickJSRuntime.dispose aborts at JS_FreeRuntime with list_empty(&rt->gc_obj_list) in all four blocks. Renderer process memory bytes were unavailable from SystemInfo.getProcessInfo. Coordinator disposition of this pinned runtime teardown issue and the inaccessible process-memory dimension, or authorization for a supported runtime/API change and full requalification, is required before JS-1D.1e closure. Android aggregate qualification passed on the same-source failed-job rerun; its first intermittent observer error remains visible with no established cause.",
+  "smallestRemainingBlocker": "Android native multi-pointer movement loses the secondary pointer between the accepted MotionEvent/Android input path and guest delivery: five same-emulator trials accepted every MotionEvent and delivered both pointerdowns/up plus TouchLists, but only primary pointer 1 received pointermove. The exact handoff boundary is not yet proven; Android workstream instrumentation and a coordinated minimal correction are required. The 256 KiB WASM stack bound also remains provisional without owner ratification.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -1783,15 +1783,15 @@
     },
     "exactCandidateGates": {
       "js1dRun": "53256624393",
-      "job": "164926607634",
+      "job": "164925897963",
       "result": "passed.",
       "js1cRun": "53256624345",
       "inventoryRun": "53256624382",
       "mediaRun": "53256624351",
       "graphicsRun": "53256624335",
       "test262Run": "53256624401",
-      "artifact": "18449144035",
-      "artifactSha256": "20c4bb8f8d6053b4a905063e71b05cb1e29abb50f2c11f017a3c8574350198d0",
+      "artifact": "18449526268",
+      "artifactSha256": "5c996e7e7dba8421ddb0acf20335f6d05d5dbe285936bff678795c734c92997f",
       "test262Denominator": "272 selected files; 536/536 executed; 507 pass, 29 fail; zero timeouts, interruptions, unsupported harness cases or omissions. The accepted normative failures remain red and unchanged.",
       "wptRun": "53256846024",
       "wptDenominator": "35 selected and executed; 34 measured; 119 assertions; 101 pass, 18 fail, one unsupported prerequisite; no execution failures, omissions or timeouts. Existing failure set preserved.",
@@ -1819,7 +1819,11 @@
         "nativePair": "passed and independently validated within the artifact: counterbalanced shared,legacy,legacy,shared; 42 legacy and 42 shared samples; 4 blocks; JS-1D benchmark validator reported paired-resource valid.",
         "disposition": "intermittent Android multi-touch aggregate failure retained. No event-dispatch source change was made; the production diff from d49916a77fc5d5df8939180f0e39a7c55dc14632 to a193850c6770bb1c04838dc99abc1456e12a5a2b has no Android file changes and no pointer/touch code changes in runtime.ts."
       },
-      "androidAggregateGate": "incomplete due two differing outcomes on same source: attempt 1 multiTouch marker passed but instrumentation returned code -1 with no retained failing assertion; attempt 2 had explicit multiTouch failure. Paired native evidence in attempt 2 passed."
+      "androidAggregateGate": "incomplete due two differing outcomes on same source: attempt 1 multiTouch marker passed but instrumentation returned code -1 with no retained failing assertion; attempt 2 had explicit multiTouch failure. Paired native evidence in attempt 2 passed.",
+      "js1dJob": "164925897963",
+      "wptJob": "164926607634",
+      "test262Artifact": "18449526268",
+      "test262ArtifactSha256": "5c996e7e7dba8421ddb0acf20335f6d05d5dbe285936bff678795c734c92997f"
     },
     "stackBoundary": {
       "quickjs": "quickjs-emscripten 0.32.0",
@@ -1836,5 +1840,124 @@
       "postDestructionGuestOwnership": "structurally unavailable after native runtime destruction; accepted bounded pilot disposition, not zero and not universal leak freedom."
     },
     "status": "incomplete: stack-limit owner ratification remains pending; exact Core/Lua passed 31/31; Android aggregate has an unresolved intermittent multi-touch failure although its paired native benchmark and JS-1D lifecycle markers passed. Test262/WPT historical failures remain preserved."
+  },
+  "finalAndroidAggregateRecovery": {
+    "verifiedStartingRemoteHead": "cccb723056005d64cbfc3c5555e0c503dc4b5334",
+    "acceptedExecutableRuntimeCandidate": "a193850c6770bb1c04838dc99abc1456e12a5a2b",
+    "qualificationCommits": [
+      {
+        "sha": "1792e34c82d88cd0041bcf58eff063f6e24499ea",
+        "scope": "test/fixture and harness diagnostics; no production runtime changes"
+      },
+      {
+        "sha": "82535aebdb11d1762e17cbeb1021e37f2e08348d",
+        "scope": "workflow harness shell/environment correction"
+      },
+      {
+        "sha": "046464d666602adbd434bb7c7a0b37f66f1a218e",
+        "scope": "bounded per-trial diagnostics"
+      },
+      {
+        "sha": "648636e9128d817136b8c2cd6386924b25bba2ac",
+        "scope": "emit each multi-touch trial as its own instrumentation result"
+      }
+    ],
+    "productionRuntimeTreeChanged": false,
+    "acceptedBenchmarkArtifacts": {
+      "wasm": "18449486391",
+      "android": "18449688968",
+      "androidOwnershipDisposition": "complete=false remains raw and explicit; post-destruction guest ownership is structurally unavailable"
+    },
+    "harnessRecovery": {
+      "firstRetry": {
+        "run": "53265072980",
+        "job": "164952567971",
+        "artifact": "18452327946",
+        "artifactBytes": 15404393,
+        "result": "failed before instrumentation",
+        "exactFailure": "The reactivecircus emulator action ran a multiline Bash [[ ... ]] conditional through /usr/bin/sh -c and exited 2: Syntax error: end of file unexpected (expecting fi). The instrumentation command was never reached.",
+        "correction": "Moved AURORA_SKIP_JS1D_PAIRED_BENCHMARK into the action environment; emulator script now invokes the existing bash runner on one line."
+      },
+      "secondRetry": {
+        "run": "53266186672",
+        "job": "164956103563",
+        "artifact": "18452662801",
+        "artifactBytes": 16038433,
+        "instrumentationCommandStatus": 0,
+        "instrumentationResultCode": 0,
+        "result": "aggregate failed on explicit multi-touch failure; paired benchmark was intentionally skipped; all other reported instrumentation probes completed",
+        "multiTouch": "five controlled trials failed; first trial diagnostic was cut off because the full scheduler history preceded host/guest evidence in the status line."
+      },
+      "finalRetry": {
+        "run": "53268850267",
+        "job": "164964516460",
+        "artifact": "18454376263",
+        "artifactBytes": 16032027,
+        "artifactZipSha256": "e030e8dc3e2fb25091e67f611c769f3ed8a2afd06bb8f5871ff85915b2090884",
+        "integrationCheckout": "648636e9128d817136b8c2cd6386924b25bba2ac",
+        "instrumentationCommandStatus": 0,
+        "instrumentationResultCode": 0,
+        "result": "aggregate failed on multi-touch; paired benchmark intentionally skipped; artifact retains five separate bounded trial records",
+        "multiTouchTrials": 5,
+        "trialObservation": "all five trials have loaded generation, listener-ready state, 296x493 surface at DPR 1, and accepted ACTION_DOWN, ACTION_POINTER_DOWN, two-pointer ACTION_MOVE, ACTION_POINTER_UP, one-pointer ACTION_MOVE and ACTION_UP. Guest records pointerdown IDs 1/2, correct TouchLists, changedTouches and up ordering; guest pointerMoved remains [1], so the original secondary-pointer movement assertion fails.",
+        "otherInstrumentation": "The logged aggregate markers for JS-1D, pointer capture, single-contact touch, visibility, observer/API probes, Web Font/CSSOM/crypto, Fetch/XHR and touch stress passed. QUICKJS_INSTRUMENTATION_OK is absent because the original multi-touch assertion remains failed.",
+        "resultCodeInterpretation": "INSTRUMENTATION_CODE 0 and shell command_status 0 describe a normally completed instrumentation process, not a passing assertion suite; result=QUICKJS_INSTRUMENTATION_FAILED and the aggregate exit 1 are preserved."
+      }
+    },
+    "boundaryReview": {
+      "observedProductionPath": "AuroraSurfaceView.onTouchEvent(ACTION_MOVE) creates a batch for all MotionEvent pointer indexes; MainActivity.onScroll forwards its JSON to AuroraNativePageLoader.scrollAt; drainScrollInput evaluates AuroraAndroid.scrollAt; android/engine/entry.ts dispatches each pointerMoves sample via dispatchPointerInputs.",
+      "measuredBoundary": "host ACTION_MOVE had pointer IDs [0,1], both in-surface; dispatchTouchEvent returned true. Guest received only pointer 1 pointermove. The secondary sample loss is somewhere after native event acceptance and before/at guest pointermove delivery.",
+      "disposition": "No production input change made because the exact handoff where pointer 2 is dropped is not yet proven. Coordinate Android workstream tracing of the batch at SurfaceView, loader drain and engine adapter, then make the smallest contract correction and rerun full aggregate."
+    },
+    "stackBoundaryMatrix": {
+      "run": "53265013850",
+      "job": "164952369313",
+      "artifact": "18452332996",
+      "artifactBytes": 1506,
+      "artifactZipSha256": "f233e234fcc3a22c2f12ea17223bba9d77c5440efa60aad4889b51904b4fff2d",
+      "sourceCheckout": "1792e34c82d88cd0041bcf58eff063f6e24499ea",
+      "quickjsEmscripten": "0.32.0",
+      "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "environment": "GitHub Actions ubuntu-24.04; Node.js/V8. Browser is not applicable to this isolated probe.",
+      "boundsKiB": {
+        "64": {
+          "recursion": "guest stack overflow",
+          "recovery": "42",
+          "contextDestroyed": true,
+          "runtimeDestroyed": true
+        },
+        "128": {
+          "recursion": "guest stack overflow",
+          "recovery": "42",
+          "contextDestroyed": true,
+          "runtimeDestroyed": true
+        },
+        "256": {
+          "recursion": "guest stack overflow",
+          "recovery": "42",
+          "contextDestroyed": true,
+          "runtimeDestroyed": true
+        },
+        "512": {
+          "recursion": "host RangeError: Maximum call stack size exceeded",
+          "recovery": "42",
+          "contextDestroyed": true,
+          "runtimeDestroyed": false,
+          "runtimeDispose": "QuickJS list_empty(&rt->gc_obj_list) assertion"
+        },
+        "1024": {
+          "recursion": "host RangeError: Maximum call stack size exceeded",
+          "recovery": "42",
+          "contextDestroyed": true,
+          "runtimeDestroyed": false,
+          "runtimeDispose": "QuickJS list_empty(&rt->gc_obj_list) assertion"
+        }
+      },
+      "nestedGuestValue": 42,
+      "memoryLimitBytes": 268435456,
+      "interruptBudgetMs": 2000,
+      "ownerRatification": "pending; the 256 KiB production bound remains provisional; do not claim closure"
+    },
+    "overallDisposition": "Incomplete. Android native pair and WASM pair remain accepted and preserved; aggregate instrumentation is not green. Stack experiment is reproducible but owner ratification is outstanding."
   }
 }
