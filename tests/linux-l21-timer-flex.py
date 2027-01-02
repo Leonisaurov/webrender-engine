@@ -5,7 +5,9 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image
 binary,bundle,out=map(lambda p:Path(p).resolve(),sys.argv[1:4]);out.mkdir(parents=True,exist_ok=True)
-cases={"flat":(1,8),"nested":(3,2),"deep":(4,2)}
+cases={"flat":(1,8),"nested":(3,2),"deep":(4,2),"wide":(4,2)}
+selected_cases=os.environ.get("AURORA_TIMER_CASES","flat,nested,deep").split(",")
+assert all(name in cases for name in selected_cases)
 requests=[]
 def node(depth,breadth):
     if depth==0:return '<div class="leaf"></div>'
@@ -13,6 +15,7 @@ def node(depth,breadth):
     return '<div class="node'+cls+'">'+''.join(node(depth-1,breadth) for _ in range(breadth))+'</div>'
 def page(name):
     depth,breadth=cases[name]
+    content=node(depth,breadth) if name!='wide' else '<div class="node">'+''.join(node(depth-1,breadth) for _ in range(3))+'</div>'
     return ('<!doctype html><html><head><title>Timer Flex '+name+'</title><style>'
         'html,body{margin:0;background:#102030;color:white}'
         '#trigger{position:absolute;left:10px;top:10px;width:120px;height:40px;background:#445566;color:white}'
@@ -23,7 +26,7 @@ def page(name):
         '.node.contained{contain:layout paint}'
         '.leaf{height:3px;width:20px;background:#667788;min-height:auto}'
         '#scene.changed .leaf{height:5px;width:24px}'
-        '</style></head><body><div id="trigger">Run timer</div><div id="marker"></div><div id="scene">'+node(depth,breadth)+'</div>'
+        '</style></head><body><div id="trigger">Run timer</div><div id="marker"></div><div id="scene">'+content+'</div>'
         '<script>document.getElementById("trigger").addEventListener("click",()=>{setTimeout(()=>{document.getElementById("scene").classList.add("changed");document.getElementById("marker").classList.add("done");},600)});</script></body></html>').encode()
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
@@ -89,7 +92,7 @@ def await_pixel(url,action,color,off=0,timeout=30):
     raise AssertionError('pixel '+str(color)+' '+read()[-8000:])
 reports=[]
 try:
-    for name in cases:
+    for name in selected_cases:
       for profile in (0,1):
         out=root/(name+'-profile-'+str(profile));out.mkdir()
         env=dict(os.environ,XDG_CONFIG_HOME=str(out/'config'),XDG_DATA_HOME=str(out/'data'),AURORA_NATIVE_BUNDLE_MODE='auto',AURORA_LINUX_JS1D_PILOT='1',AURORA_LINUX_LUA_PILOT='1',AURORA_LINUX_TIMER_DIAGNOSTIC='1',AURORA_LINUX_TIMER_PROFILE=str(profile))

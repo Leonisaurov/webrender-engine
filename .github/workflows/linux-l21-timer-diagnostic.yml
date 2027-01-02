@@ -37,7 +37,7 @@ jobs:
           mkdir -p "$out/timer-diagnostic"
           git rev-parse HEAD > "$out/timer-diagnostic/SOURCE_SHA"
           "$out/aurora-browser" --version > "$out/timer-diagnostic/browser-version.txt"
-          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-l21-timer-flex.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/timer-diagnostic"
+          AURORA_TIMER_CASES=wide GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-l21-timer-flex.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/timer-diagnostic"
           test -s "$out/timer-diagnostic/baseline.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
