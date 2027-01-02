@@ -79,6 +79,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Pointer capture regression: status="+state[0]+" viewport="+surface.getWidth()+"x"+surface.getHeight()+" density="+surface.getResources().getDisplayMetrics().density+" "+surfaceTextSummary(surface));
             }
             result.putString("capture","AURORA_POINTER_CAPTURE_OK");
+            // A separate document guarantees the burst markers are not left
+            // over from the preceding successful capture gesture.
+            final String freshStressUrl=stressUrl+"?fresh-scroll-burst=1";
+            runOnMainSync(()->{address.setText(freshStressUrl);address.onEditorAction(EditorInfo.IME_ACTION_GO);});
+            assertEquals("Aurora rendered "+freshStressUrl,waitForStatus(status,"Aurora rendered "+freshStressUrl,120));
+            if(!waitForSurfaceText(surface,"POINTER_SCRIPT_READY",20)||!waitForSurfaceText(surface,"TOUCH_SCRIPT_READY",20))throw new AssertionError("Fresh stress listeners missing: "+surfaceTextSummary(surface));
             long framesBefore=scrollFrameCount(browser);
             dispatchScrollBurst(surface,400);
             assertEquals("Aurora page updated from touch input",waitForStatus(status,"Aurora page updated from touch input",120));
