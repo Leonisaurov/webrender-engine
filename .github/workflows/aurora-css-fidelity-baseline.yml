@@ -141,6 +141,17 @@ jobs:
           grep -F 'CSS_LOGICAL_SHORTHAND_MEASUREMENT=' css-fidelity/case-results.log
           grep -F 'MEASURED CSS logical shorthands: 45 paired declaration cases' css-fidelity/case-results.log
           echo 'OUTCOME=MEASURED CASE=tests/css-logical-shorthand-fidelity.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure supplemental logical cascade and CSSOM controls
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-logical-shorthand-supplemental.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-logical-shorthand-supplemental.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_LOGICAL_SHORTHAND_SUPPLEMENTAL=' css-fidelity/case-results.log
+          grep -F 'MEASURED CSS logical supplemental controls: 9 paired cases' css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/css-logical-shorthand-supplemental.mjs' | tee -a css-fidelity/case-results.log
       - name: Measure text alignment and repeating gradient production paths
         shell: bash
         env:

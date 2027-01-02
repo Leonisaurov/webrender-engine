@@ -39,10 +39,10 @@ function measureLogical(selected) {
     'border-block': ['border-block-start-width','border-block-start-style','border-block-start-color','border-block-end-width','border-block-end-style','border-block-end-color'],
     'border-inline': ['border-inline-start-width','border-inline-start-style','border-inline-start-color','border-inline-end-width','border-inline-end-style','border-inline-end-color'],
     'border-block-start': ['border-block-start-width','border-block-start-style','border-block-start-color'],
+    'border-inline-start': ['border-inline-start-width','border-inline-start-style','border-inline-start-color'],
     'border-inline-end': ['border-inline-end-width','border-inline-end-style','border-inline-end-color'],
     'border-block-width': ['border-block-start-width','border-block-end-width'], 'border-inline-width': ['border-inline-start-width','border-inline-end-width'],
     'border-block-style': ['border-block-start-style','border-block-end-style'], 'border-inline-style': ['border-inline-start-style','border-inline-end-style'],
-    'border-block-color': ['border-block-start-color','border-block-end-color'], 'border-inline-color': ['border-inline-start-color','border-inline-end-color'],
     'border-block-color': ['border-block-start-color','border-block-end-color'], 'border-inline-color': ['border-inline-start-color','border-inline-end-color'],
     'scroll-margin-block': ['scroll-margin-block-start','scroll-margin-block-end'], 'scroll-padding-inline': ['scroll-padding-inline-start','scroll-padding-inline-end'],
     'scroll-margin-inline': ['scroll-margin-inline-start','scroll-margin-inline-end'], 'scroll-padding-block': ['scroll-padding-block-start','scroll-padding-block-end'],
@@ -69,19 +69,21 @@ function measureLogical(selected) {
   for (const id of selected) {
     const [property, value] = cases[id];
     if (property === '__cascade') {
-      const el = document.createElement('div'); el.style.cssText = value; document.body.appendChild(el);
+      const parent = document.createElement('div'); parent.style.cssText = 'width:400px;height:300px'; document.body.appendChild(parent);
+      const el = document.createElement('div'); el.style.cssText = value; parent.appendChild(el);
       const read = () => { const computed = getComputedStyle(el); return Object.fromEntries(['margin-left','margin-right','margin-top','margin-inline-start','margin-inline-end'].map(n => [n, computed.getPropertyValue(n)])); };
       const before = read();
       if (id === 'cascadeDynamic') el.style.writingMode = 'vertical-rl';
-      result[id] = { cssText: el.style.cssText, before, after: read() }; el.remove(); continue;
+      result[id] = { cssText: el.style.cssText, before, after: read() }; parent.remove(); continue;
     }
     const names = constituents[property] ?? [property];
-    const el = document.createElement('div'); el.style.cssText = seed; document.body.appendChild(el);
+    const parent = document.createElement('div'); parent.style.cssText = 'width:400px;height:300px'; document.body.appendChild(parent);
+    const el = document.createElement('div'); el.style.cssText = seed; parent.appendChild(el);
     const before = snapshot(el, names, property), supports = CSS.supports(property, value), conditionSupports = CSS.supports(`${property}: ${value}`);
     el.style.setProperty(property, value);
     const after = snapshot(el, names, property), removed = el.style.removeProperty(property);
     result[id] = { property, value, supports, conditionSupports, before, after, removed, afterRemove: snapshot(el, names, property) };
-    el.remove();
+    parent.remove();
   }
   return { cases, result };
 }
@@ -90,7 +92,7 @@ const ids = ['marginBlockOne','marginBlockTwo','marginInlineCalc','marginInlineE
 const groups = Array.from({length: Math.ceil(ids.length / 2)}, (_, i) => ids.slice(i * 2, i * 2 + 2));
 const source = measureLogical.toString();
 try {
-  const auroraPage = await browser.newPage();
+  const auroraPage = await browser.newPage({viewport:{width:640,height:480},deviceScaleFactor:1});
   await auroraPage.goto(`${base}/?vw=640&vh=480`, {waitUntil:'domcontentloaded', timeout:60000});
   await auroraPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, {timeout:60000});
   const aurora = await auroraPage.evaluate(({groups, source}) => {
@@ -104,7 +106,7 @@ try {
     }
     return merged;
   }, {groups, source});
-  const chromiumPage = await browser.newPage(); await chromiumPage.goto('about:blank');
+  const chromiumPage = await browser.newPage({viewport:{width:640,height:480},deviceScaleFactor:1}); await chromiumPage.goto('about:blank');
   const chromium = await chromiumPage.evaluate(({groups, source}) => {
     const merged = {cases:{}, result:{}};
     for (const group of groups) { const part = (0,eval)(`(${source})(${JSON.stringify(group)})`); Object.assign(merged.cases,part.cases); Object.assign(merged.result,part.result); }
