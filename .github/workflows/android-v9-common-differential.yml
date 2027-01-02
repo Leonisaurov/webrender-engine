@@ -1,0 +1,33 @@
+name: Android v9 shared differential qualification
+on:
+  push:
+    branches: [diagnostic/android-v9-common-differential]
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.4
+      - name: Compare exact baseline and candidate selector budgets and paint stack
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "d1d0a2264bb9fedf81c98b17ad44050c89ba2a18"
+          git diff --exit-code HEAD^ HEAD -- src android
+          bun install --frozen-lockfile
+          git show 5902139103b4622c46996988feab89a173dfe72e:src/engine/css/matcher.ts >src/engine/css/matcher-legacy.ts
+          mkdir -p artifacts/android-v9-common
+          bun tests/selector-ordinal-cost.ts | tee artifacts/android-v9-common/ordinals.log
+          bun tests/linux-native-backdrop-restoration.ts candidate artifacts/android-v9-common/backdrop | tee artifacts/android-v9-common/backdrop.log
+          rm src/engine/css/matcher-legacy.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-v9-common-differential
+          path: artifacts/android-v9-common
