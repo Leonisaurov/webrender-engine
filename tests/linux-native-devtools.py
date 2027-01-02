@@ -171,7 +171,355 @@ def dom_denied(win,node,name):
     editor=dom_add(win,node);dom_entry(win,'name',name,editor);dom_entry(win,'value','test',editor)
     before=len(read());named(win,'dom-editor-apply',editor);wait(r'^DEVTOOLS_DOM_REJECTED$',before)
     assert 'DEVTOOLS_EDIT_FRAME' not in read()[before:] and 'DEVTOOLS_DOM_APPLIED' not in read()[before:]
-    named(win,'dom-editor-cancel',editor);wait(r'^DEVTOOLS_DOM_EDITOR_CANCEL$',before);time.sleep(.2)
+    # Rejection displays a status label which can move the actual editor.
+    # Wait for the post-error physical layout, not its previous bounds.
+    rejected=read().index('DEVTOOLS_DOM_REJECTED',before)
+    layout=wait(r'^DEVTOOLS_TREE_LAYOUT revision=\d+
+try:
+    wait(r'^TAB_FRAME id=1 .*action=navigate')
+    wid=xd('search','--name','^Aurora — Inspect fixture$').splitlines()[-1];xd('windowactivate','--sync',wid)
+    off=len(read());key('F12');m=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',off)
+    assert int(m[2])>0 and int(m[3])>100 and int(m[4])>0,m.groups()
+    dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.4);shot(dt,'elements')
+    root=int(m[1]);rows=tree_rows(off);body=next(uid for uid,depth,_,tag in rows if depth==1 and tag=='body')
+    off,rows=tree_action(dt,'toggle-'+str(body),selected=root)
+    retained=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='h1')
+    target=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='div')
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    off=reveal_tree(dt,'node-'+str(target),off)
+    off,rows=tree_action(dt,'node-'+str(target),selected=target,offset=off)
+    wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
+    off,rows=tree_action(dt,'toggle-'+str(target),selected=target,offset=off)
+    assert any(tag=='span' and depth==3 for _,depth,_,tag in rows) and any(tag=='#comment' and depth==3 for _,depth,_,tag in rows)
+    span=next(uid for uid,depth,_,tag in rows if tag=='span' and depth==3)
+    off=reveal_tree(dt,'toggle-'+str(span),off)
+    off,rows=tree_action(dt,'toggle-'+str(span),selected=target,offset=off)
+    txt=next(uid for uid,depth,_,tag in rows if tag=='#text' and depth==4)
+    off=reveal_tree(dt,'node-'+str(txt),off)
+    off,rows=tree_action(dt,'node-'+str(txt),selected=txt,offset=off)
+    assert any(uid==target and depth==2 for uid,depth,_,_ in rows)
+    off,rows=tree_action(dt,'crumb-'+str(target),selected=target,offset=off)
+    time.sleep(.25);shot(dt,'elements-expanded-dark')
+    dark=tree_palette(out/'elements-expanded-dark.png',False)
+    off=len(read());named(dt,'tree-theme');wait(r'^DEVTOOLS_TREE_THEME light$',off);wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',off);time.sleep(.3);shot(dt,'elements-expanded-light')
+    light=tree_palette(out/'elements-expanded-light.png',True)
+    (out/'tree-contrast.json').write_text(json.dumps({'dark':dark,'light':light},indent=2)+'\n')
+    off=len(read());named(dt,'tree-theme');wait(r'^DEVTOOLS_TREE_THEME dark$',off);wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',off);time.sleep(.2)
+    off=reveal_tree(dt,'toggle-'+str(target),off)
+    off,rows=tree_action(dt,'toggle-'+str(target),selected=target,offset=off)
+    assert not any(uid==span for uid,_,_,_ in rows)
+    off,rows=tree_action(dt,'crumb-'+str(body),selected=body,offset=off)
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    wideid=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='aside')
+    off=reveal_tree(dt,'toggle-'+str(wideid),off)
+    off,rows=tree_action(dt,'toggle-'+str(wideid),selected=body,offset=off)
+    assert sum(tag=='i' and depth==3 for _,depth,_,tag in rows)==64
+    off=reveal_tree(dt,'page-'+str(wideid)+'-64',off)
+    off,rows=tree_action(dt,'page-'+str(wideid)+'-64',selected=wideid,offset=off)
+    assert sum(tag=='i' and depth==3 for _,depth,_,tag in rows)==8 and any(uid==root for uid,_,_,_ in rows)
+    time.sleep(.2);shot(dt,'elements-wide-paged')
+    off=reveal_tree(dt,'toggle-'+str(wideid),off)
+    off,rows=tree_action(dt,'toggle-'+str(wideid),selected=wideid,offset=off)
+    deepid=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='section')
+    for depth in range(2,14):
+        off=reveal_tree(dt,'toggle-'+str(deepid),off)
+        off,rows=tree_action(dt,'toggle-'+str(deepid),selected=wideid,offset=off)
+        deepid=next(uid for uid,d,_,tag in rows if d==depth+1 and tag=='section')
+    off=reveal_tree(dt,'node-'+str(deepid),off)
+    off,rows=tree_action(dt,'node-'+str(deepid),selected=deepid,offset=off)
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    time.sleep(.2);shot(dt,'elements-deep')
+    off=reveal_tree(dt,'toggle-'+str(deepid),off)
+    off,rows=tree_action(dt,'toggle-'+str(deepid),selected=deepid,offset=off)
+    small=next(uid for uid,d,_,tag in rows if d==15 and tag=='small')
+    off=reveal_tree(dt,'toggle-'+str(small),off)
+    off,rows=tree_action(dt,'toggle-'+str(small),selected=deepid,offset=off)
+    long_id=next(uid for uid,d,_,tag in rows if d==16 and tag=='#text')
+    off=reveal_tree(dt,'node-'+str(long_id),off)
+    off,rows=tree_action(dt,'node-'+str(long_id),selected=long_id,offset=off)
+    shot(dt,'elements-long-compact')
+    expand_off=len(read());named(dt,'node-text-expander',off);time.sleep(.25)
+    named(dt,'node-text',expand_off);key('ctrl+a','ctrl+c');time.sleep(.15)
+    raw=clipboard();assert 'Deep text sample and <escaped> characters;' in raw and 'long node text' in raw and len(raw)<=512,raw
+    shot(dt,'elements-long-expanded')
+    # The text expander must not consume the tree's viewport for the next target.
+    close_off=len(read());named(dt,'node-text-expander',expand_off);time.sleep(.25)
+    off=reveal_tree(dt,'node-'+str(root),close_off)
+    before=len(read());named(dt,'node-'+str(root),off);mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',before)
+    assert int(mm[1])==root;shot(dt,'selected-child')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text');shot(dt,'styles')
+    assert 'Matched rules' in styles,styles[:200]
+    computed=copied(dt,'computed-switch','computed-text');assert 'color:' in computed,computed[:200]
+    shot(dt,'computed')
+    # Reset the nested notebook by closing and reopening below.
+    console=copied(dt,'Console','console-text');shot(dt,'console')
+    assert 'deshabilitado' in console or 'no se pudo cargar' in console,console[:200]
+    assert 'must not execute' not in console
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
+    off=len(read());click(wid,80,215);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
+    off=len(read());xd('mousemove','--window',wid,80,215,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=1 link=0$',off);shot('root','context-selected')
+    menu_click(wid,'copy',off);wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^WEB_CONTEXT_COPY bytes=16$',off);assert clipboard()=='actual selection'
+    off=len(read());xd('mousemove','--window',wid,70,275,'click',3);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=1$',off);shot('root','context-link')
+    menu_click(wid,'link-copy',off);wait(r'^WEB_CONTEXT_ACTION link-copy$',off);assert clipboard()==origin+'/second'
+    off=len(read());click(wid,80,325);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
+    off=len(read());xd('mousemove','--window',wid,80,325,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=0 link=0$',off);wait(r'^CONTEXT_CONTROL select ',off)
+    assert 'CONTEXT_CONTROL copy ' not in read()[off:] and 'CONTEXT_CONTROL search-selection ' not in read()[off:]
+    key('Escape');wait(r'^WEB_CONTEXT_CLOSED',off);assert clipboard()==origin+'/second'
+    # Physical right click; the context action receives real native focus.
+    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);time.sleep(.2);shot('root','context-menu');menu_click(wid,'inspect',off)
+    wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
+    dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.25);shot(dt,'context-inspected');shot('root','context-page-and-panel')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text')
+    assert '#target' in styles and '[Author]' in styles and '[lower rank]' in styles,styles[-2500:]
+    shot(dt,'matched-target-rules')
+    off=len(read());named(dt,'rules-switch');time.sleep(.35);shot(dt,'editable-rules');contrast_report(out/'editable-rules.png')
+    x,y=rect('author-background-display',off);hover_off=len(read());xd('mousemove','--window',dt,x,y);wait(r'^DEVTOOLS_RULE_HOVER$',hover_off);assert 'DEVTOOLS_RULE_EDITOR_OPEN' not in read()[hover_off:];shot(dt,'rule-hover')
+    edit_off=len(read());click(dt,x,y);wait(r'^DEVTOOLS_RULE_EDITOR_OPEN$',edit_off);time.sleep(.3)
+    named(dt,'author-background-value',edit_off);key('ctrl+a');xd('type','rgb(99, 88, 77)')
+    cancel_off=len(read());named(dt,'author-background-cancel');wait(r'^DEVTOOLS_RULE_EDITOR_CANCEL$',cancel_off);assert 'DEVTOOLS_EDIT_APPLIED' not in read()[edit_off:]
+    time.sleep(.2);edit_off=len(read());key('Return');wait(r'^DEVTOOLS_RULE_EDITOR_OPEN$',edit_off);time.sleep(.3);named(dt,'author-background-value',edit_off);key('ctrl+a','ctrl+c');time.sleep(.15);assert clipboard().replace(' ','')=='rgb(12,34,56)';xd('type','rgb(80, 60, 40)')
+    off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(80,60,40)
+    time.sleep(.3);named(dt,'author-background-display',off);time.sleep(.3);named(dt,'author-background-value');key('ctrl+a');xd('type','rgb(12, 34, 56)');off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
+    shot(dt,'author-rule-restored')
+    time.sleep(.3);off=len(read());named(dt,'author-background-disable');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(10,20,30)
+    time.sleep(.3);restore_off=len(read());named(dt,'author-background-apply',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',restore_off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
+    off=len(read());named(dt,'inline-editor');time.sleep(.25);named(dt,'property',off);key('ctrl+a');xd('type','background-color')
+    named(dt,'value');key('ctrl+a');xd('type','rgb(30, 90, 150)')
+    off=len(read());named(dt,'apply');wait(r'^DEVTOOLS_EDIT_FRAME$',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off)
+    assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(30,90,150)
+    shot(dt,'inline-edit')
+    named(dt,'Network');time.sleep(.3);shot(dt,'network-overview');assert re.search(r'^DEVTOOLS_NETWORK_ROWS [2-9]\d*$',read(),re.M)
+    # Network receives native keyboard focus on entry, often already selecting
+    # the first row. Prove two real selection changes rather than requiring a
+    # redundant signal from clicking an already-selected GtkListBoxRow.
+    off=len(read());named(dt,'request-1');wait(r'^DEVTOOLS_NETWORK_SELECTED row=1$',off);time.sleep(.25);shot(dt,'network-stylesheet-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Resource: stylesheet' in details and 'Status: Failed' in details and 'Content type: unavailable' in details,details
+    off=len(read());named(dt,'request-0');wait(r'^DEVTOOLS_NETWORK_SELECTED row=0$',off);time.sleep(.25);shot(dt,'network-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Method: GET' in details and 'Resource: document' in details and 'Status: 200' in details and 'Content type: text/html' in details and 'Redirected: no' in details and origin not in details,details
+    network=copied(dt,'network-text-switch','network-text');assert 'GET  document  200' in network and 'stylesheet' in network and '| text/html | no' in network,network
+    assert origin not in network and 'charset=' not in network,network
+    shot(dt,'network')
+    named(dt,'Performance');time.sleep(.3);shot(dt,'performance-overview');assert 'DEVTOOLS_PERFORMANCE_METRICS 5' in read()
+    performance=copied(dt,'performance-text-switch','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
+    shot(dt,'performance')
+    off=len(read());named(dt,'dock');wait(r'^DEVTOOLS_DOCKED 1$',off);time.sleep(.3);shot(wid,'docked');shot('root','docked-screen')
+    named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
+    off=len(read());key('ctrl+shift+i');wait(r'^DEVTOOLS_VIEW tab=1 document=2 ',off);dt2=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt2,'reopened')
+    # Real mutation fixture in the freshly navigated document: double-click
+    # syntax tokens, edit attribute name/value, add/remove and safe replacement.
+    dt2,node=inspect_editor(wid,2,dt2)
+    before=dom_double(dt2,node,'value','id');dom_entry(dt2,'value','ed2',before)
+    dom_apply(dt2,'attribute',(33,66,99),before);shot(dt2,'dom-id-edited')
+    before=dom_double(dt2,node,'name','data-mode');dom_entry(dt2,'name','data-state',before)
+    dom_apply(dt2,'attribute',(40,80,120),before);shot(dt2,'dom-name-edited')
+    before=dom_double(dt2,node,'value','data-state');dom_entry(dt2,'value','two',before)
+    shot(dt2,'dom-inline-editor');dom_apply(dt2,'attribute',(60,100,140),before)
+    before=dom_add(dt2,node);dom_entry(dt2,'name','data-tone',before);dom_entry(dt2,'value','warm',before)
+    dom_apply(dt2,'attribute',(70,120,70),before);shot(dt2,'dom-attribute-added')
+    before=dom_double(dt2,node,'name','data-tone');dom_apply(dt2,'removeAttribute',(60,100,140),before,'dom-editor-remove')
+    for attempted in ('onclick','src','data-token'):dom_denied(dt2,node,attempted)
+    before=dom_double(dt2,node,'tag');dom_entry(dt2,'name','p',before)
+    dom_apply(dt2,'rename',(110,65,35),before);shot(dt2,'dom-tag-renamed')
+    dt2,pnode=inspect_editor(wid,2,dt2);assert pnode!=node
+    before=dom_double(dt2,pnode,'tag');dom_entry(dt2,'name','div',before)
+    dom_apply(dt2,'rename',(60,100,140),before)
+    dt2,new_node=inspect_editor(wid,2,dt2);assert new_node!=node and new_node!=pnode
+    before=dom_double(dt2,new_node,'name','data-state');dom_entry(dt2,'name','data-mode',before)
+    dom_apply(dt2,'attribute',(33,66,99),before)
+    before=dom_double(dt2,new_node,'value','data-mode');dom_entry(dt2,'value','one',before)
+    dom_apply(dt2,'attribute',(33,66,99),before)
+    before=dom_double(dt2,new_node,'value','id');dom_entry(dt2,'value','ed',before)
+    dom_apply(dt2,'attribute',(22,44,66),before);shot(dt2,'dom-restored')
+    before=len(read());dom_apply(dt2,'delete',(10,20,30),0,'dom-delete');shot(dt2,'dom-deleted')
+    # The local mutation is not persisted or posted. Reload brings original DOM.
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
+    off=len(read());key('ctrl+r');wait(r'^TAB_FRAME id=1 .*action=reload',off)
+    dt2,reloaded=inspect_editor(wid,3);assert reloaded!=new_node or 'document=3' in read()[off:]
+    shot(dt2,'dom-reload-original')
+    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'localAttributeEdit':True,'localTagReplaceAndRestore':True,'protectedAttributeRefusals':True,'localNodeDeleteReload':True,'continuousTree':True,'actualBreadcrumb':True,'actualTreeThemes':True,'widePaged':True,'deepTree':True,'longTextExpandedAndCopied':True,'networkSelected':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
+    print('LINUX_DEVTOOLS_NATIVE_OK')
+finally:
+    proc.terminate()
+    try:proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    wm.terminate();server.shutdown()
+,rejected)
+    named(win,'dom-editor-cancel',rejected);wait(r'^DEVTOOLS_DOM_EDITOR_CANCEL
+try:
+    wait(r'^TAB_FRAME id=1 .*action=navigate')
+    wid=xd('search','--name','^Aurora — Inspect fixture$').splitlines()[-1];xd('windowactivate','--sync',wid)
+    off=len(read());key('F12');m=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',off)
+    assert int(m[2])>0 and int(m[3])>100 and int(m[4])>0,m.groups()
+    dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.4);shot(dt,'elements')
+    root=int(m[1]);rows=tree_rows(off);body=next(uid for uid,depth,_,tag in rows if depth==1 and tag=='body')
+    off,rows=tree_action(dt,'toggle-'+str(body),selected=root)
+    retained=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='h1')
+    target=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='div')
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    off=reveal_tree(dt,'node-'+str(target),off)
+    off,rows=tree_action(dt,'node-'+str(target),selected=target,offset=off)
+    wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
+    off,rows=tree_action(dt,'toggle-'+str(target),selected=target,offset=off)
+    assert any(tag=='span' and depth==3 for _,depth,_,tag in rows) and any(tag=='#comment' and depth==3 for _,depth,_,tag in rows)
+    span=next(uid for uid,depth,_,tag in rows if tag=='span' and depth==3)
+    off=reveal_tree(dt,'toggle-'+str(span),off)
+    off,rows=tree_action(dt,'toggle-'+str(span),selected=target,offset=off)
+    txt=next(uid for uid,depth,_,tag in rows if tag=='#text' and depth==4)
+    off=reveal_tree(dt,'node-'+str(txt),off)
+    off,rows=tree_action(dt,'node-'+str(txt),selected=txt,offset=off)
+    assert any(uid==target and depth==2 for uid,depth,_,_ in rows)
+    off,rows=tree_action(dt,'crumb-'+str(target),selected=target,offset=off)
+    time.sleep(.25);shot(dt,'elements-expanded-dark')
+    dark=tree_palette(out/'elements-expanded-dark.png',False)
+    off=len(read());named(dt,'tree-theme');wait(r'^DEVTOOLS_TREE_THEME light$',off);wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',off);time.sleep(.3);shot(dt,'elements-expanded-light')
+    light=tree_palette(out/'elements-expanded-light.png',True)
+    (out/'tree-contrast.json').write_text(json.dumps({'dark':dark,'light':light},indent=2)+'\n')
+    off=len(read());named(dt,'tree-theme');wait(r'^DEVTOOLS_TREE_THEME dark$',off);wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',off);time.sleep(.2)
+    off=reveal_tree(dt,'toggle-'+str(target),off)
+    off,rows=tree_action(dt,'toggle-'+str(target),selected=target,offset=off)
+    assert not any(uid==span for uid,_,_,_ in rows)
+    off,rows=tree_action(dt,'crumb-'+str(body),selected=body,offset=off)
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    wideid=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='aside')
+    off=reveal_tree(dt,'toggle-'+str(wideid),off)
+    off,rows=tree_action(dt,'toggle-'+str(wideid),selected=body,offset=off)
+    assert sum(tag=='i' and depth==3 for _,depth,_,tag in rows)==64
+    off=reveal_tree(dt,'page-'+str(wideid)+'-64',off)
+    off,rows=tree_action(dt,'page-'+str(wideid)+'-64',selected=wideid,offset=off)
+    assert sum(tag=='i' and depth==3 for _,depth,_,tag in rows)==8 and any(uid==root for uid,_,_,_ in rows)
+    time.sleep(.2);shot(dt,'elements-wide-paged')
+    off=reveal_tree(dt,'toggle-'+str(wideid),off)
+    off,rows=tree_action(dt,'toggle-'+str(wideid),selected=wideid,offset=off)
+    deepid=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='section')
+    for depth in range(2,14):
+        off=reveal_tree(dt,'toggle-'+str(deepid),off)
+        off,rows=tree_action(dt,'toggle-'+str(deepid),selected=wideid,offset=off)
+        deepid=next(uid for uid,d,_,tag in rows if d==depth+1 and tag=='section')
+    off=reveal_tree(dt,'node-'+str(deepid),off)
+    off,rows=tree_action(dt,'node-'+str(deepid),selected=deepid,offset=off)
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    time.sleep(.2);shot(dt,'elements-deep')
+    off=reveal_tree(dt,'toggle-'+str(deepid),off)
+    off,rows=tree_action(dt,'toggle-'+str(deepid),selected=deepid,offset=off)
+    small=next(uid for uid,d,_,tag in rows if d==15 and tag=='small')
+    off=reveal_tree(dt,'toggle-'+str(small),off)
+    off,rows=tree_action(dt,'toggle-'+str(small),selected=deepid,offset=off)
+    long_id=next(uid for uid,d,_,tag in rows if d==16 and tag=='#text')
+    off=reveal_tree(dt,'node-'+str(long_id),off)
+    off,rows=tree_action(dt,'node-'+str(long_id),selected=long_id,offset=off)
+    shot(dt,'elements-long-compact')
+    expand_off=len(read());named(dt,'node-text-expander',off);time.sleep(.25)
+    named(dt,'node-text',expand_off);key('ctrl+a','ctrl+c');time.sleep(.15)
+    raw=clipboard();assert 'Deep text sample and <escaped> characters;' in raw and 'long node text' in raw and len(raw)<=512,raw
+    shot(dt,'elements-long-expanded')
+    # The text expander must not consume the tree's viewport for the next target.
+    close_off=len(read());named(dt,'node-text-expander',expand_off);time.sleep(.25)
+    off=reveal_tree(dt,'node-'+str(root),close_off)
+    before=len(read());named(dt,'node-'+str(root),off);mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',before)
+    assert int(mm[1])==root;shot(dt,'selected-child')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text');shot(dt,'styles')
+    assert 'Matched rules' in styles,styles[:200]
+    computed=copied(dt,'computed-switch','computed-text');assert 'color:' in computed,computed[:200]
+    shot(dt,'computed')
+    # Reset the nested notebook by closing and reopening below.
+    console=copied(dt,'Console','console-text');shot(dt,'console')
+    assert 'deshabilitado' in console or 'no se pudo cargar' in console,console[:200]
+    assert 'must not execute' not in console
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
+    off=len(read());click(wid,80,215);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
+    off=len(read());xd('mousemove','--window',wid,80,215,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=1 link=0$',off);shot('root','context-selected')
+    menu_click(wid,'copy',off);wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^WEB_CONTEXT_COPY bytes=16$',off);assert clipboard()=='actual selection'
+    off=len(read());xd('mousemove','--window',wid,70,275,'click',3);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=1$',off);shot('root','context-link')
+    menu_click(wid,'link-copy',off);wait(r'^WEB_CONTEXT_ACTION link-copy$',off);assert clipboard()==origin+'/second'
+    off=len(read());click(wid,80,325);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
+    off=len(read());xd('mousemove','--window',wid,80,325,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=0 link=0$',off);wait(r'^CONTEXT_CONTROL select ',off)
+    assert 'CONTEXT_CONTROL copy ' not in read()[off:] and 'CONTEXT_CONTROL search-selection ' not in read()[off:]
+    key('Escape');wait(r'^WEB_CONTEXT_CLOSED',off);assert clipboard()==origin+'/second'
+    # Physical right click; the context action receives real native focus.
+    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);time.sleep(.2);shot('root','context-menu');menu_click(wid,'inspect',off)
+    wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
+    dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.25);shot(dt,'context-inspected');shot('root','context-page-and-panel')
+    named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text')
+    assert '#target' in styles and '[Author]' in styles and '[lower rank]' in styles,styles[-2500:]
+    shot(dt,'matched-target-rules')
+    off=len(read());named(dt,'rules-switch');time.sleep(.35);shot(dt,'editable-rules');contrast_report(out/'editable-rules.png')
+    x,y=rect('author-background-display',off);hover_off=len(read());xd('mousemove','--window',dt,x,y);wait(r'^DEVTOOLS_RULE_HOVER$',hover_off);assert 'DEVTOOLS_RULE_EDITOR_OPEN' not in read()[hover_off:];shot(dt,'rule-hover')
+    edit_off=len(read());click(dt,x,y);wait(r'^DEVTOOLS_RULE_EDITOR_OPEN$',edit_off);time.sleep(.3)
+    named(dt,'author-background-value',edit_off);key('ctrl+a');xd('type','rgb(99, 88, 77)')
+    cancel_off=len(read());named(dt,'author-background-cancel');wait(r'^DEVTOOLS_RULE_EDITOR_CANCEL$',cancel_off);assert 'DEVTOOLS_EDIT_APPLIED' not in read()[edit_off:]
+    time.sleep(.2);edit_off=len(read());key('Return');wait(r'^DEVTOOLS_RULE_EDITOR_OPEN$',edit_off);time.sleep(.3);named(dt,'author-background-value',edit_off);key('ctrl+a','ctrl+c');time.sleep(.15);assert clipboard().replace(' ','')=='rgb(12,34,56)';xd('type','rgb(80, 60, 40)')
+    off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(80,60,40)
+    time.sleep(.3);named(dt,'author-background-display',off);time.sleep(.3);named(dt,'author-background-value');key('ctrl+a');xd('type','rgb(12, 34, 56)');off=len(read());named(dt,'author-background-apply');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
+    shot(dt,'author-rule-restored')
+    time.sleep(.3);off=len(read());named(dt,'author-background-disable');wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(10,20,30)
+    time.sleep(.3);restore_off=len(read());named(dt,'author-background-apply',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',restore_off);assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(12,34,56)
+    off=len(read());named(dt,'inline-editor');time.sleep(.25);named(dt,'property',off);key('ctrl+a');xd('type','background-color')
+    named(dt,'value');key('ctrl+a');xd('type','rgb(30, 90, 150)')
+    off=len(read());named(dt,'apply');wait(r'^DEVTOOLS_EDIT_FRAME$',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off)
+    assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(30,90,150)
+    shot(dt,'inline-edit')
+    named(dt,'Network');time.sleep(.3);shot(dt,'network-overview');assert re.search(r'^DEVTOOLS_NETWORK_ROWS [2-9]\d*$',read(),re.M)
+    # Network receives native keyboard focus on entry, often already selecting
+    # the first row. Prove two real selection changes rather than requiring a
+    # redundant signal from clicking an already-selected GtkListBoxRow.
+    off=len(read());named(dt,'request-1');wait(r'^DEVTOOLS_NETWORK_SELECTED row=1$',off);time.sleep(.25);shot(dt,'network-stylesheet-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Resource: stylesheet' in details and 'Status: Failed' in details and 'Content type: unavailable' in details,details
+    off=len(read());named(dt,'request-0');wait(r'^DEVTOOLS_NETWORK_SELECTED row=0$',off);time.sleep(.25);shot(dt,'network-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Method: GET' in details and 'Resource: document' in details and 'Status: 200' in details and 'Content type: text/html' in details and 'Redirected: no' in details and origin not in details,details
+    network=copied(dt,'network-text-switch','network-text');assert 'GET  document  200' in network and 'stylesheet' in network and '| text/html | no' in network,network
+    assert origin not in network and 'charset=' not in network,network
+    shot(dt,'network')
+    named(dt,'Performance');time.sleep(.3);shot(dt,'performance-overview');assert 'DEVTOOLS_PERFORMANCE_METRICS 5' in read()
+    performance=copied(dt,'performance-text-switch','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
+    shot(dt,'performance')
+    off=len(read());named(dt,'dock');wait(r'^DEVTOOLS_DOCKED 1$',off);time.sleep(.3);shot(wid,'docked');shot('root','docked-screen')
+    named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
+    off=len(read());key('ctrl+shift+i');wait(r'^DEVTOOLS_VIEW tab=1 document=2 ',off);dt2=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt2,'reopened')
+    # Real mutation fixture in the freshly navigated document: double-click
+    # syntax tokens, edit attribute name/value, add/remove and safe replacement.
+    dt2,node=inspect_editor(wid,2,dt2)
+    before=dom_double(dt2,node,'value','id');dom_entry(dt2,'value','ed2',before)
+    dom_apply(dt2,'attribute',(33,66,99),before);shot(dt2,'dom-id-edited')
+    before=dom_double(dt2,node,'name','data-mode');dom_entry(dt2,'name','data-state',before)
+    dom_apply(dt2,'attribute',(40,80,120),before);shot(dt2,'dom-name-edited')
+    before=dom_double(dt2,node,'value','data-state');dom_entry(dt2,'value','two',before)
+    shot(dt2,'dom-inline-editor');dom_apply(dt2,'attribute',(60,100,140),before)
+    before=dom_add(dt2,node);dom_entry(dt2,'name','data-tone',before);dom_entry(dt2,'value','warm',before)
+    dom_apply(dt2,'attribute',(70,120,70),before);shot(dt2,'dom-attribute-added')
+    before=dom_double(dt2,node,'name','data-tone');dom_apply(dt2,'removeAttribute',(60,100,140),before,'dom-editor-remove')
+    for attempted in ('onclick','src','data-token'):dom_denied(dt2,node,attempted)
+    before=dom_double(dt2,node,'tag');dom_entry(dt2,'name','p',before)
+    dom_apply(dt2,'rename',(110,65,35),before);shot(dt2,'dom-tag-renamed')
+    dt2,pnode=inspect_editor(wid,2,dt2);assert pnode!=node
+    before=dom_double(dt2,pnode,'tag');dom_entry(dt2,'name','div',before)
+    dom_apply(dt2,'rename',(60,100,140),before)
+    dt2,new_node=inspect_editor(wid,2,dt2);assert new_node!=node and new_node!=pnode
+    before=dom_double(dt2,new_node,'name','data-state');dom_entry(dt2,'name','data-mode',before)
+    dom_apply(dt2,'attribute',(33,66,99),before)
+    before=dom_double(dt2,new_node,'value','data-mode');dom_entry(dt2,'value','one',before)
+    dom_apply(dt2,'attribute',(33,66,99),before)
+    before=dom_double(dt2,new_node,'value','id');dom_entry(dt2,'value','ed',before)
+    dom_apply(dt2,'attribute',(22,44,66),before);shot(dt2,'dom-restored')
+    before=len(read());dom_apply(dt2,'delete',(10,20,30),0,'dom-delete');shot(dt2,'dom-deleted')
+    # The local mutation is not persisted or posted. Reload brings original DOM.
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
+    off=len(read());key('ctrl+r');wait(r'^TAB_FRAME id=1 .*action=reload',off)
+    dt2,reloaded=inspect_editor(wid,3);assert reloaded!=new_node or 'document=3' in read()[off:]
+    shot(dt2,'dom-reload-original')
+    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'localAttributeEdit':True,'localTagReplaceAndRestore':True,'protectedAttributeRefusals':True,'localNodeDeleteReload':True,'continuousTree':True,'actualBreadcrumb':True,'actualTreeThemes':True,'widePaged':True,'deepTree':True,'longTextExpandedAndCopied':True,'networkSelected':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
+    print('LINUX_DEVTOOLS_NATIVE_OK')
+finally:
+    proc.terminate()
+    try:proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    wm.terminate();server.shutdown()
+,before);time.sleep(.2)
 try:
     wait(r'^TAB_FRAME id=1 .*action=navigate')
     wid=xd('search','--name','^Aurora — Inspect fixture$').splitlines()[-1];xd('windowactivate','--sync',wid)

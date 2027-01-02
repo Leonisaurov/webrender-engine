@@ -690,7 +690,7 @@ static void devtools_publish(App*a,Result*r){
     g_object_set_data(G_OBJECT(a->devtools_panel),"tree-pending",NULL);
     JsonParser*p=json_parser_new();if(!r->devtools||!json_parser_load_from_data(p,r->devtools,-1,NULL)||!JSON_NODE_HOLDS_OBJECT(json_parser_get_root(p))){gtk_label_set_text(GTK_LABEL(a->devtools_selected),"No current document. Close and reopen after loading.");gtk_widget_set_visible(a->devtools_selected,TRUE);gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->devtools_console)),a->devtools_error?a->devtools_error:"",-1);if(a->evidence){g_print("DEVTOOLS_NO_DOCUMENT browser_diagnostic=%d\n",a->devtools_error!=NULL);fflush(stdout);}g_object_unref(p);return;}
     JsonObject*o=json_node_get_object(json_parser_get_root(p));
-    const char*edit_error=dt_string(o,"editError");if(*edit_error){if(boolean(o,"domEditError")){dt_dom_status(a,edit_error,TRUE);if(a->evidence){g_print("DEVTOOLS_DOM_REJECTED\n");fflush(stdout);}}else gtk_label_set_text(GTK_LABEL(a->dt_status),edit_error);g_object_unref(p);return;}
+    const char*edit_error=dt_string(o,"editError");if(*edit_error){if(boolean(o,"domEditError")){dt_dom_status(a,edit_error,TRUE);if(a->evidence){g_print("DEVTOOLS_DOM_REJECTED\n");fflush(stdout);g_timeout_add(140,dt_evidence_layout,app_ref(a));}}else gtk_label_set_text(GTK_LABEL(a->dt_status),edit_error);g_object_unref(p);return;}
     JsonNode*bound=json_object_get_member(o,"bounds");gboolean visible=bound&&JSON_NODE_HOLDS_OBJECT(bound);JsonObject*rect=visible?json_node_get_object(bound):NULL;
     double bx=rect?num(rect,"x",0):0,by=rect?num(rect,"y",0):0,bw=rect?num(rect,"width",0):0,bh=rect?num(rect,"height",0):0;
     devtools_set_highlight(a,visible&&bw>0&&bh>0,bx,by,bw,bh);
