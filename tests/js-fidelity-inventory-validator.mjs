@@ -137,7 +137,7 @@ test('rejects public classification for an internal callback adapter', async () 
   assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webCallbackRoutes does not match current source extraction')));
 });
 test('rejects contradictory web platform disposition', async () => {
-  const manifest = await coreManifest(); manifest.surfaces.find(item=>item.id==='JS0A-SURF-WEB-BOOTSTRAP').platformDispositions.web='partial';
+  const manifest = await coreManifest(); manifest.surfaces.find(item=>item.id==='JS0A-SURF-WEB-BOOTSTRAP').platformDispositions.web='closed';
   assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('web platform disposition contradicts derived evidence')));
 });
 test('rejects a closed surface with unresolved required scopes', async () => {
