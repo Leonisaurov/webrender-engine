@@ -1,0 +1,79 @@
+name: Android v11 exact original scroll replay
+on:
+  push:
+    branches: [diagnostic/android-v11-ordinary-scroll-replay]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+      - name: Check exact product and instrumentation source
+        run: |
+          test "$(git rev-parse HEAD^)" = d94a5a820694c4a92b7f176314f45f8746aef09a
+          git diff --exit-code HEAD^ HEAD -- src android scripts
+      - name: Select isolated SDK
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 system-images;android-35;google_apis;x86_64"
+      - name: Fetch immutable exact artifacts and verify archive hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/exact"; mkdir -p "$dir"
+          api=https://api.github.com/repos/Leonisaurov/webrender-engine/actions/artifacts
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" "$api/18442593385/zip" -o "$dir/early.zip"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" "$api/18443212241/zip" -o "$dir/full.zip"
+          echo "d628a203dcf75caedd8470a54cc340878d5d0ed571c0490e95b064165087c05d  $dir/early.zip" | sha256sum -c -
+          echo "ba19cf804ba6cc98df1ccd61188bc7589a9bb54c305b64c03678dcc429c5879d  $dir/full.zip" | sha256sum -c -
+          out=android/runtime/build/runtime-smoke; mkdir -p "$out"
+          python3 - "$dir" "$out" <<'PY'
+          import pathlib,zipfile,sys
+          d,out=map(pathlib.Path,sys.argv[1:])
+          with zipfile.ZipFile(d/'early.zip') as a,zipfile.ZipFile(d/'full.zip') as b:
+              def find(z,name):return z.read(next(n for n in z.namelist() if n.endswith('/'+name) or n==name))
+              for name in ['aurora-browser-smoke.apk','signing-identity.txt']:
+                  assert find(a,name)==find(b,name)
+                  (out/name).write_bytes(find(a,name))
+              (out/'aurora-runtime-smoke-test.apk').write_bytes(find(b,'aurora-runtime-smoke-test.apk'))
+          PY
+          sha256sum "$out/"*.apk
+          for apk in "$out/"*.apk; do "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"; done
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$out/aurora-browser-smoke.apk" | grep -F "package: name='dev.aurora.browser' versionCode='11' versionName='0.1.10'"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Replay original scroll gate on actual Activity
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-v11-ordinary-scroll-clean
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 600s bash qualification/android/v11-ordinary-scroll-preflight.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-v11-exact-ordinary-scroll-replay
+          path: android/runtime/build/runtime-smoke/
+          if-no-files-found: warn
