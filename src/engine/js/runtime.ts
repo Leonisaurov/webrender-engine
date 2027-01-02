@@ -433,11 +433,23 @@ export class ScriptRuntime {
     this.domProxyFactories = null;
     const runtimeBeforeDispose = this.vm;
     const contextBeforeDispose = this.ctx;
-    let disposalFailure: string | undefined;
+    const disposalFailures: string[] = [];
+    // QuickJS contexts own resources inside their runtime. Dispose each layer
+    // in order so the runtime's context registry is empty before destroying
+    // the runtime itself. Keep attempting the runtime cleanup if context
+    // disposal reports an error, and retain both failures for diagnostics.
+    try {
+      contextBeforeDispose?.dispose();
+    } catch (error) {
+      const detail = String((error as any)?.message ?? error);
+      disposalFailures.push(`QuickJSContext.dispose: ${detail}`);
+      this.reportCleanupFailure('QuickJSContext.dispose', error);
+    }
     try {
       runtimeBeforeDispose?.dispose();
     } catch (error) {
-      disposalFailure = String((error as any)?.message ?? error);
+      const detail = String((error as any)?.message ?? error);
+      disposalFailures.push(`QuickJSRuntime.dispose: ${detail}`);
       this.reportCleanupFailure('QuickJSRuntime.dispose', error);
     }
     this.vm = null;
@@ -449,14 +461,14 @@ export class ScriptRuntime {
     this.qualificationDisposal = {
       attempted: runtimeBeforeDispose !== null,
       succeeded: !!runtimeBeforeDispose && runtimeBeforeDispose.alive === false
-        && (!contextBeforeDispose || contextBeforeDispose.alive === false) && !disposalFailure,
+        && (!contextBeforeDispose || contextBeforeDispose.alive === false) && disposalFailures.length === 0,
       runtimeAliveAfterDispose: runtimeBeforeDispose ? runtimeBeforeDispose.alive : null,
       contextAliveAfterDispose: contextBeforeDispose ? contextBeforeDispose.alive : null,
       ownerMapEntriesAfterExplicitRelease: this.nodeWrappers.size + this.nodeByUid.size + this.timerHandles.size
         + this.listenerHandles.size + this.mutationObserverHandles.size + this.mediaQueryLists.size
         + [...this.windowListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0),
       ownerMapScope: 'host ownership registries after explicit release paths; not a post-destruction QuickJS heap measurement',
-      ...(disposalFailure ? { failure: disposalFailure.slice(0, 300) } : {}),
+      ...(disposalFailures.length ? { failure: disposalFailures.join('; ').slice(0, 500) } : {}),
     };
   }
 
