@@ -143,7 +143,7 @@ try {
     ['guest execution recovers after bounded heap exhaustion', observed.failureContainment.afterHeap === 42],
     ['guest exceptions preserve source attribution', observed.failureContainment.attributedSource === 'js1c-source-attribution.js' && observed.failureContainment.attributedException?.includes('js1c source diagnostic')],
     ['pending registrations and stress handles are released on runtime teardown', observed.failureContainment.liveBeforeDestroy.guestRecords === 1 && observed.failureContainment.liveBeforeDestroy.engineTimers === 1 && observed.failureContainment.failedRuntimeDisposed && observed.failureContainment.hostSchedulerEmpty],
-    ['stack-only, heap-only, and recovered stress controls all destroy their runtimes', observed.failureContainment.disposalControls.every(control => control.disposal?.succeeded === true && control.runtimeAlive === false && control.contextAlive === false)],
+    ['stack-only, heap-only, and recovered stress controls all destroy their runtimes', observed.failureContainment.disposalControls.every(control => control.disposal?.succeeded === true && control.disposal.runtimeAliveAfterDispose === false && control.disposal.contextAliveAfterDispose === false)],
     ['a healthy independent engine remains functional after peer failures', observed.failureContainment.independentGuest],
     ['cleanup failure diagnostics preserve source and cleared ownership state', observed.disposal.disposalFailureReported && observed.disposal.disposalStateCleared],
   ];
