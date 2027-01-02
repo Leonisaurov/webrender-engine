@@ -37,7 +37,7 @@ jobs:
           mkdir -p "$out/private-qualification"
           git rev-parse HEAD > "$out/SOURCE_SHA"
           "$out/aurora-browser" --version > "$out/browser-version.txt"
-          /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$out/private-distribution" --notes "Private experimental test: ordinary owned loopback pages, native explicit consent per committed document, no remote or persistent scripting. Not a public update."
+          /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$out/private-distribution" --notes "Private experimental test archive: bounded shared JS/Lua with native explicit controls; see README and exact qualification result. Not a public update."
           archive="$(find "$out/private-distribution" -maxdepth 1 -name '*.tar.gz' -print)"
           mkdir -p "$RUNNER_TEMP/ordinary-extracted"
           tar -xzf "$archive" -C "$RUNNER_TEMP/ordinary-extracted"
@@ -47,6 +47,19 @@ jobs:
           test ! -e "$package/aurora-local-script-demo.py"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-ordinary-script-optin.py "$package/aurora-browser" "$package/aurora-engine.js" "$out/private-qualification/ordinary"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-script-consent.py "$package/aurora-browser" "$package/aurora-engine.js" "$out/private-qualification/pinned-regression"
+          if [ "$GITHUB_REF_NAME" = qualification/linux-ordinary-https-policy ]; then
+            certdir="$RUNNER_TEMP/aurora-owned-tls"
+            mkdir -p "$certdir"
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Aurora-CI-Root -keyout "$certdir/ca.key" -out "$certdir/ca.crt"
+            openssl req -newkey rsa:2048 -nodes -subj /CN=aurora-owned.test -keyout "$certdir/owned.key" -out "$certdir/owned.csr"
+            printf '%s\n' 'subjectAltName=DNS:aurora-owned.test' 'extendedKeyUsage=serverAuth' > "$certdir/owned.ext"
+            openssl x509 -req -days 1 -in "$certdir/owned.csr" -CA "$certdir/ca.crt" -CAkey "$certdir/ca.key" -CAcreateserial -extfile "$certdir/owned.ext" -out "$certdir/owned.crt"
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=aurora-untrusted.test -addext subjectAltName=DNS:aurora-untrusted.test -keyout "$certdir/untrusted.key" -out "$certdir/untrusted.crt"
+            sudo cp "$certdir/ca.crt" /usr/local/share/ca-certificates/aurora-owned-ci.crt
+            sudo update-ca-certificates
+            printf '%s\n' '127.0.0.1 aurora-owned.test aurora-untrusted.test' | sudo tee -a /etc/hosts
+            GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-ordinary-https-optin.py "$package/aurora-browser" "$package/aurora-engine.js" "$out/private-qualification/https" "$certdir/owned.crt" "$certdir/owned.key" "$certdir/untrusted.crt" "$certdir/untrusted.key"
+          fi
           sha256sum "$archive" | tee "$out/private-qualification/archive.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
