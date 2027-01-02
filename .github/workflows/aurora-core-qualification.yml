@@ -8,7 +8,7 @@ on:
     branches:
       - main
       - preview/linux-v16-selector-qualification
-      - diagnostic/github-media-style-pass-qualified
+      - diagnostic/github-matcher-fast-path-qualified
   workflow_dispatch:
 
 permissions:

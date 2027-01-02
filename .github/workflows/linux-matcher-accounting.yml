@@ -1,7 +1,7 @@
 name: Qualify selector matcher work accounting and native pairs
 on:
   push:
-    branches: [diagnostic/github-matcher-fast-path-qualification]
+    branches: [diagnostic/github-matcher-fast-path-qualified]
 permissions:
   contents: read
 jobs:
