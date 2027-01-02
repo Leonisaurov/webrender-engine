@@ -2798,7 +2798,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(edit);domRow("Añadir atributo");domField("DOM edit name","onclick");domField("DOM edit value","alert(1)");domRow("Aplicar");
         SystemClock.sleep(300);
         require(awaitDialogNode(getUiAutomation(),"DOM edit name",false)!=null,"Protected edit should remain rejected");
-        require(before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"onclick="),"Protected event attribute was not added");
+        onMainBounded(()->require(before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"onclick="),"Protected event attribute was not added"));
         domRow("Cancelar");
         tapView(edit);domRow("id = context-target");domField("DOM edit value","context-updated");domRow("Aplicar");
         waitForUi("Direct ID edit updated actual tree",()->nativeTreeHas((ListView)tree,"id=\"context-updated\""));
