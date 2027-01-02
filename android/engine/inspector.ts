@@ -89,7 +89,10 @@ export class AndroidInspector {
       attributes.push({name:safeName,value:safeValue,editable:passive(el)&&!redacted&&safeName===name&&safeValue===value&&safeAttributeName(name)&&safeAttributeValue(name,value)});
       attrs+=' '+safeName+'='+JSON.stringify(safeValue);
     }
-    return { id: el.uid, tag, label: '<'+tag+attrs+'>',
+    const id = cut(el.id, 100);
+    const classes = cut(el.getAttribute('class'), 128).trim().split(/\s+/).filter(Boolean).slice(0,3);
+    // Keep the established host descriptor (used by navigation and tests); the UI renders structured attributes instead.
+    return { id: el.uid, tag, label: `<${tag}${id ? '#' + id : ''}${classes.length ? '.' + classes.join('.') : ''}>`,
       hasChildren: el.childNodes.length > 0, index, text: directText, textOnly, attributes, attributesTruncated };
   }
 

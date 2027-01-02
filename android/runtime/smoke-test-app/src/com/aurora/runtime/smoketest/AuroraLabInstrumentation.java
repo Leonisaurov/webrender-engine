@@ -218,7 +218,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 contextRow("Inspeccionar elemento");
                 waitDevTools(activity);waitForUi("Actual selected element",()->{
                     org.json.JSONObject node=selectedStyle(activity);return node!=null&&"p".equals(node.optJSONObject("selected").optString("tag"));});
-                verifyNativeDomEdit(activity,surface);
+                verifyNativeDomEdit(activity,surface,root+"/page");
                 phase("AURORA_ANDROID_NATIVE_DOM_EDIT_OK");
                 phase("AURORA_NATIVE_CONTEXT_MENU_OK link copy/open, dismiss, focused select/copy, explicit search row, inspect");
                 result.putString("result","AURORA_NATIVE_CONTEXT_MENU_OK");code=Activity.RESULT_OK;
@@ -2701,7 +2701,24 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         Bundle input=new Bundle();input.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);
         require(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,input),"DOM field input failed");field.recycle();
     }
-    private void verifyNativeDomEdit(Activity activity,View surface)throws Exception{
+    private void contextDomPixelAndReselect(Activity activity,View surface,int expected,String screenshot)throws Exception{
+        View panel=waitDevTools(activity);
+        tapView(view(activity,"Close Aurora DevTools",Button.class));
+        waitForUi("DOM pixel probe with inspector closed",()->!panel.isShown());
+        float[] point=contextPoint(activity,surface,180,244);
+        long deadline=SystemClock.uptimeMillis()+10000;int rgb=-1;
+        while(SystemClock.uptimeMillis()<deadline){
+            android.graphics.Bitmap bitmap=getUiAutomation().takeScreenshot();
+            if(bitmap!=null){rgb=bitmap.getPixel(Math.round(point[0]),Math.round(point[1]))&0xffffff;bitmap.recycle();if(rgb==expected)break;}
+            SystemClock.sleep(150);
+        }
+        require(rgb==expected,"Actual native DOM pixel expected "+Integer.toHexString(expected)+" received "+Integer.toHexString(rgb));
+        phase("DOM_NATIVE_PIXEL "+screenshot+"="+Integer.toHexString(rgb));contextScreenshot(screenshot);
+        float[] p=contextPoint(activity,surface,55,244);
+        longPressContext(p[0],p[1]);contextRow("Inspeccionar elemento");waitDevTools(activity);
+        waitForUi("Reselected actual paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+    }
+    private void verifyNativeDomEdit(Activity activity,View surface,String page)throws Exception{
         Button edit=view(activity,"Edit selected DOM node",Button.class);
         require(edit!=null&&edit.isShown()&&edit.isEnabled(),"DOM editor unavailable");
         require(!view(activity,"Inspector selection",TextView.class).isShown(),"Duplicated selection markup visible");
@@ -2712,11 +2729,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         // The physical context menu selected a real paragraph. Edit a safe
         // local data attribute and require a computed style change.
         String before=computedStyle(activity,"background-color");require(before!=null,"Original background absent");
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-before");
         tapView(edit);domRow("Añadir atributo");domField("DOM edit name","data-state");domField("DOM edit value","changed");domRow("Aplicar");
         waitForUi("Real attribute selector updated style",()->!before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-state=\"changed\""));
         contextScreenshot("devtools-dom-edited");
-        tapView(edit);domRow("data-state = changed");domRow("Eliminar atributo");
+        contextDomPixelAndReselect(activity,surface,0xff0000,"devtools-dom-pixel-edited");
+        tapView(edit);domRow("data-state = changed");domField("DOM edit name","data-note");domRow("Aplicar");
+        waitForUi("Attribute rename restored selector state",()->before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-note=\"changed\""));
+        tapView(edit);domRow("data-note = changed");domRow("Eliminar atributo");
         waitForUi("Actual attribute deletion restored style",()->before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"data-state=\"changed\""));
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-pixel-restored");
         tapView(edit);domRow("Añadir atributo");domField("DOM edit name","onclick");domField("DOM edit value","alert(1)");domRow("Aplicar");
         SystemClock.sleep(300);
         require(awaitDialogNode(getUiAutomation(),"DOM edit name",false)!=null,"Protected edit should remain rejected");
@@ -2726,6 +2748,24 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi("Direct ID edit updated actual tree",()->nativeTreeHas((ListView)tree,"id=\"context-updated\""));
         tapView(edit);domRow("id = context-updated");domField("DOM edit value","context-target");domRow("Aplicar");
         waitForUi("ID restored",()->nativeTreeHas((ListView)tree,"id=\"context-target\""));
+        tapView(edit);domRow("Cambiar etiqueta");domField("DOM edit name","span");domRow("Aplicar");
+        waitForUi("Actual passive tag changed",()->selectedStyle(activity)!=null&&"span".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+        tapView(edit);domRow("Cambiar etiqueta");domField("DOM edit name","p");domRow("Aplicar");
+        waitForUi("Actual passive tag restored",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+        org.json.JSONObject prior=selectedStyle(activity);long staleGeneration=prior.getLong("generation"),staleId=prior.getJSONObject("selected").getLong("id");
+        tapView(view(activity,"Close Aurora DevTools",Button.class));
+        navigateNative(activity,page,"Context fixture");
+        float[] point=contextPoint(activity,surface,55,244);longPressContext(point[0],point[1]);contextRow("Inspeccionar elemento");
+        waitDevTools(activity);waitForUi("New document paragraph selected",()->selectedStyle(activity)!=null&&selectedStyle(activity).optLong("generation")!=staleGeneration);
+        final Object[] loader={null};onMainBounded(()->loader[0]=reflectedField(reflectedField(activity,"activeTab"),"pageLoader"));
+        java.util.concurrent.Executor thread=(java.util.concurrent.Executor)reflectedField(loader[0],"runtimeThread");
+        java.util.concurrent.FutureTask<String> stale=new java.util.concurrent.FutureTask<>(()->{
+            Object runtime=reflectedField(loader[0],"runtime");
+            String query="(()=>{try{AuroraAndroid.inspectEditDom("+staleGeneration+","+staleId+",'attribute','p','','','data-state','changed');return 'accepted'}catch(e){return String(e)}})()";
+            return (String)runtime.getClass().getMethod("evaluate",String.class,String.class,long.class).invoke(runtime,query,"native-stale-inspector-probe.js",4000L);
+        });thread.execute(stale);
+        require(stale.get(7,java.util.concurrent.TimeUnit.SECONDS).contains("changed; refresh"),"Actual old document edit must be refused");
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-stale-refused");
     }
 
     private void verifyNativeStyleEdit(Activity lab,View surface) throws Exception {
