@@ -91,14 +91,18 @@ src=(Path(__file__).parent/'linux-js1d-pilot.py').read_text()
 ns={}
 exec(src[src.index("origin="):src.index("requests=[]")],ns)
 js_origin=ns['origin'];js_prefix=ns['prefix'];js_pages=ns['pages'];js_points=ns['points']
-js_requests=[];tampered=[True]
+poly=(fixtures/'linux-shared-dom-polyglot.html').read_bytes()
+assert hashlib.sha256(poly).hexdigest()=='d1429289602d5f7d0c51f48c4fa3f6b903e6e1987f769e080d61377b31ba2bd5'
+poly_path=js_prefix+'polyglot.html';poly_url=js_origin+poly_path
+js_pages[poly_path]=poly
+js_requests=[];tampered=[True];poly_tampered=[False]
 class JSHandler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def do_GET(self):
         js_requests.append(self.path)
         if self.path not in js_pages:self.send_error(404);return
         body=js_pages[self.path]
-        if tampered[0] and self.path==js_prefix+'first.html':body+=b'<!-- modified body -->'
+        if (tampered[0] and self.path==js_prefix+'first.html') or (poly_tampered[0] and self.path==poly_path):body+=b'<!-- modified body -->'
         self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8')
         self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
 js_server=ThreadingHTTPServer(('127.0.0.1',4189),JSHandler)
@@ -180,6 +184,54 @@ try:
     assert len(lua_created)==2 and sorted(lua_created)==sorted(lua_closed)
     assert all(p in pages for p in requests) and all(p in js_pages for p in js_requests)
     report.update(twoActualTabs=True,physicalBothLanguages=True,microtaskBeforeTimer=True,languageReplacementBothWays=True,oldLuaTimerRevoked=True,nativeOwnerDisposal=True,noUnexpectedRequests=True)
+    poly_names=['jsStart','luaSawJS','jsSawLua','luaIsolated','jsIsolated','jsClick','luaClick','jsMicro','luaMicro','jsTimer','luaTimer','armed','stale','jsBoundary','luaBoundary']
+    poly_points={name:(76+(i%5)*110,66+(i//5)*80) for i,name in enumerate(poly_names)}
+    initial=['jsStart','luaSawJS','jsSawLua','luaIsolated','jsIsolated','jsBoundary','luaBoundary']
+    untouched=['jsClick','luaClick','jsMicro','luaMicro','jsTimer','luaTimer','armed','stale']
+    def poly_start(name,js,lua,smoke=True):
+        f=out/name;f.mkdir(exist_ok=True)
+        env=dict(os.environ,XDG_DATA_HOME=str(f/'data'),XDG_CONFIG_HOME=str(f/'cfg'),AURORA_NATIVE_BUNDLE_MODE='auto')
+        env.pop('AURORA_LINUX_JS1D_PILOT',None);env.pop('AURORA_LINUX_LUA_PILOT',None)
+        if js:env['AURORA_LINUX_JS1D_PILOT']='1'
+        if lua:env['AURORA_LINUX_LUA_PILOT']='1'
+        l=f/'browser.log';args=[str(binary),str(bundle),poly_url,str(f),'--no-update-check']
+        if smoke:args.append('--smoke')
+        return f,l,subprocess.Popen(args,env=env,stdout=l.open('w'),stderr=subprocess.STDOUT)
+    for name,js,lua,tamper in [('poly-default',False,False,False),('poly-js-only',True,False,False),('poly-lua-only',False,True,False),('poly-altered',True,True,True)]:
+        poly_tampered[0]=tamper
+        folder,log,proc=poly_start(name,js,lua)
+        assert proc.wait(timeout=40)==0,log.read_text()
+        actual=log.read_text()
+        assert 'JS1D_LINUX_POLICY enabled=0' in actual and 'LUA_PILOT_POLICY enabled=0' in actual
+        assert pixelset(frame_path(folder,1,1),poly_points,bad=poly_names)
+    poly_tampered[0]=False
+    report['sameDocumentDualGateAndTamperRefused']=True
+    folder,log,proc=poly_start('poly-both',True,True,False)
+    pixels(1,poly_url,poly_points,initial,untouched,'navigate')
+    first_js=int(regex(log,r'^JS1D_LINUX_CREATE id=(\d+)')[1])
+    first_lua=int(regex(log,r'^LUA_PILOT_POLICY enabled=1 id=(\d+) active=1 executions=1 failures=0')[1])
+    regex(log,r'^JS1D_LINUX_SCRIPT_COUNTS enabled=1 native_classic=2 module_refusals=0 ')
+    wid=xd('search','--name','^Aurora — Shared DOM Fixture$').splitlines()[-1]
+    o=len(log.read_text());click(220,326)
+    pixels(1,poly_url,poly_points,initial+['jsClick','luaClick','jsMicro','luaMicro'],['jsTimer','luaTimer','stale'],'tap',o)
+    pixels(1,poly_url,poly_points,initial+['jsClick','luaClick','jsMicro','luaMicro','jsTimer','luaTimer'],['stale'],'timer',o)
+    report['sameDocumentActualSharedDOMAndIndependentLanguageJobs']=True
+    o=len(log.read_text());click(405,326)
+    pixels(1,poly_url,poly_points,['armed'],['stale'],'tap',o)
+    o=len(log.read_text());nav(js3)
+    pixels(1,js3,js_points,['replacement','isolation','dom'],['stale'],'timer',o)
+    regex(log,r'^JS1D_LINUX_DESTROY id='+str(first_js)+r' ',o)
+    regex(log,r'^LUA_PILOT_OWNER_RELEASE id='+str(first_lua)+r' close_ok=1 timers_before=\d+ timers_after=0$',o)
+    time.sleep(2.7)
+    frames=re.finditer(r'^TAB_FRAME id=1 frame=(\d+) action=\S+ url='+re.escape(poly_url)+r'(?= )',log.read_text(),re.M)
+    assert not any(pixelset(frame_path(folder,1,int(m[1])),poly_points,good=['stale']) for m in frames)
+    o=len(log.read_text());nav(poly_url)
+    pixels(1,poly_url,poly_points,initial,untouched,'navigate',o)
+    key('ctrl+q');assert proc.wait(timeout=10)==0
+    actual=log.read_text(errors='replace')
+    assert sorted(re.findall(r'^JS1D_LINUX_CREATE id=(\d+)',actual,re.M))==sorted(re.findall(r'^JS1D_LINUX_DESTROY id=(\d+)',actual,re.M))
+    assert sorted(re.findall(r'^LUA_PILOT_POLICY enabled=1 id=(\d+)',actual,re.M))==sorted(re.findall(r'^LUA_PILOT_OWNER_RELEASE id=(\d+) close_ok=1 timers_before=\d+ timers_after=0$',actual,re.M))
+    report['sameDocumentBothOwnersRevokedAndFreshReplacement']=True
     (out/'report.json').write_text(json.dumps(report,indent=2));print('PASS mixed native languages '+json.dumps(report),flush=True)
 finally:
     if proc is not None:stop(proc)
