@@ -1233,6 +1233,15 @@ export class RenderEngine {
   // Estilos
   // -----------------------------------------------------------------------
   computeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
+    // The complete style pass is synchronous. A caller callback is an
+    // explicit reentrancy boundary: suspend the snapshot, then re-fingerprint.
+    const notify = onStyleBatch
+      ? (visited: number, computed: number) => this.styleEngine.withoutRuleIndexPass(() => onStyleBatch(visited, computed))
+      : undefined;
+    this.styleEngine.withRuleIndexPass(() => this.computeAllStylesPass(notify));
+  }
+
+  private computeAllStylesPass(onStyleBatch?: (visited: number, computed: number) => void) {
     const doc = this.document;
     if (!doc?.documentElement) return;
     const adaptiveBackgrounds = this.ready ? new Set<string>() : null;
@@ -2093,6 +2102,7 @@ export class RenderEngine {
   }
 
   invalidate(kind: 'style' | 'layout' | 'dom' | 'paint') {
+    if (kind === 'style' || kind === 'dom') this.styleEngine.invalidateRuleIndex();
     if (kind === 'dom') {
       this.captureAllTransitionSnapshotsBeforeMutation();
       this.containerUnitUsage = null;
