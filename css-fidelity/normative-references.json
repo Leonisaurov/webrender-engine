@@ -702,6 +702,33 @@
       "execution": "reference-only"
     },
     {
+      "id": "css2-float-placement-and-clearance",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css2/Overview.bs",
+      "anchors": [
+        "#float-position",
+        "#float-rules",
+        "#float-width",
+        "#clearance"
+      ],
+      "usedFor": "CSS 2.2 Sections 9.5 and 9.5.2: float placement against occupied float bands, shrink-to-fit width, and clearance.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-css2-float-avoids-float-with-margin-001",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/CSS2/floats/float-avoids-float-with-margin-001.html",
+      "blob": "270a8faffc794e0058bfe608514bd2dd3213ce8e",
+      "usedFor": "Adapted by tests/css-float-bfc-exclusion.mjs for placement of a later float when occupied space prevents side-by-side placement.",
+      "execution": "adapted-execution",
+      "adaptation": "The upstream float-band relation is exercised with production QuickJS layout and paired Chromium geometry at wide and narrow viewports. The WPT testharness and reftest are not executed directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
       "id": "wpt-css2-table-anonymous-objects-214",
       "kind": "wpt-reference",
       "repository": "https://github.com/web-platform-tests/wpt",
