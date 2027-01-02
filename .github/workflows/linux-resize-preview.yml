@@ -1,0 +1,88 @@
+name: Native Linux resize preview and maximize qualification
+on:
+  push:
+    branches: [diagnostic/linux-resize-preview-v16, preview/linux-v17-zen-qualification]
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      AURORA_INTEGRATED_CONTEXT: ${{ github.ref_name == 'preview/linux-v17-zen-qualification' && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - name: Build exact v16 and candidate with identical shared engine
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev weston openbox wmctrl xdotool imagemagick x11-utils librsvg2-bin
+          bun install --frozen-lockfile
+          old=0ed9e2a033feb1314a746ff7feaf729071f4d96b
+          if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
+          git worktree add --detach "$RUNNER_TEMP/aurora-old" "$old"
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/aurora-old/node_modules"
+          out="$PWD/artifacts/resize-preview"
+          mkdir -p "$out"
+          AURORA_LINUX_UPDATE_TEST=1 AURORA_LINUX_OUT="$out/candidate" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_OUT="$out/baseline" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$RUNNER_TEMP/aurora-old/scripts/build-linux-native.sh"
+          "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
+          "$out/baseline/aurora-browser" --version | grep "source=$old$"
+          if [ "$AURORA_INTEGRATED_CONTEXT" = 1 ]; then
+            test -z "$(git diff --name-only "$old" -- src/engine android/engine)"
+            test "$(git diff --name-only "$old" -- linux/native)" = "$(printf '%s\n' linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/updater.h linux/native/version.h)"
+          else
+            test "$(git diff --name-only "$old" -- src/engine android/engine linux/native)" = "linux/native/browser.c"
+            cmp "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js"
+          fi
+      - name: Physical X11 maximize, resize burst, pointer and tab lifecycle
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/resize-preview"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x900x24' /usr/bin/python3 tests/linux-native-resize-preview.py "$out/baseline/aurora-browser" "$out/candidate/aurora-browser" "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js" "$out/x11" | tee "$out/x11.log"
+      - name: Actual wide-screen unsupported viewport stays bounded
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/resize-preview"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 2300x1000x24' /usr/bin/python3 tests/linux-native-resize-preview.py "$out/baseline/aurora-browser" "$out/candidate/aurora-browser" "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js" "$out/wide" --oversize | tee "$out/wide.log"
+      - name: Actual GTK maximize under Weston Wayland
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/resize-preview"
+          mkdir -p "$out/wayland" "$RUNNER_TEMP/aurora-wayland"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/aurora-wayland"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless-backend.so --width=1280 --height=900 --socket=aurora-test --idle-time=0 --log="$out/weston.log" &
+          compositor=$!
+          /usr/bin/python3 -u tests/linux-native-resize-preview.py "$out/baseline/aurora-browser" "$out/candidate/aurora-browser" "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js" "$out/wayland" --serve > "$out/server.log" &
+          server=$!
+          trap 'kill "$compositor" "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do test -S "$XDG_RUNTIME_DIR/aurora-test" && test -s "$out/server.log" && break; sleep .1; done
+          test -S "$XDG_RUNTIME_DIR/aurora-test"
+          address="$(head -n1 "$out/server.log")/small"
+          GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/candidate/aurora-browser-update-test" "$out/candidate/aurora-engine.js" "$address" "$out/wayland" --smoke-resize --no-update-check | tee "$out/wayland.log"
+          grep -q 'GTK_MAXIMIZE_SMOKE_OK backend=GdkWaylandDisplay' "$out/wayland.log"
+          grep -q 'GTK_VIEWPORT_DRAW .*preview=1' "$out/wayland.log"
+          grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland.log"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-resize-preview
+          path: |
+            artifacts/resize-preview/*.log
+            artifacts/resize-preview/x11
+            artifacts/resize-preview/wide
+            artifacts/resize-preview/wayland
