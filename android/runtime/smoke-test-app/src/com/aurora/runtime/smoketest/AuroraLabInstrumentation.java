@@ -74,6 +74,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("finish-choice".equals(suite)){runFinishChoiceSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
         if("focused-search".equals(suite)||"focused-search-baseline".equals(suite)){runFocusedSearchSuite("focused-search-baseline".equals(suite));return;}
@@ -1436,6 +1437,56 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
 
+    private int finishPixel(View surface, float x, float y) {
+        Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+        float density=surface.getResources().getDisplayMetrics().density;
+        android.graphics.Bitmap capture=getUiAutomation().takeScreenshot();
+        int pixel=capture.getPixel(bounds.left+Math.round(x*density),bounds.top+Math.round(y*density));
+        capture.recycle();
+        return pixel;
+    }
+    private void tapFinishPoint(View surface,float x,float y) {
+        Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+        float density=surface.getResources().getDisplayMetrics().density;
+        touchScreen(bounds.left+x*density,bounds.top+y*density);
+    }
+    private void expectFinishPixel(View surface,float x,float y,int expected,String label) {
+        waitForUi(label,()->finishPixel(surface,x,y)==expected);
+        phase("finish-pixel:"+label+":"+Integer.toHexString(finishPixel(surface,x,y)));
+    }
+    private void runFinishChoiceSuite() {
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/finish-options"),"Choose finishes");
+            Button close=view(owner,"Close browser controls",Button.class);
+            if(close!=null&&close.isShown())tapView(close);
+            expectFinishPixel(surface,5,34,0xff6f2a41,"first tile");
+            expectFinishPixel(surface,109,34,0xff334b77,"second grid column");
+            expectFinishPixel(surface,20,50,0xff33bb66,"actual first image");
+            expectFinishPixel(surface,124,50,0xff33bb66,"actual second image");
+            tapFinishPoint(surface,20,50);
+            expectFinishPixel(surface,5,34,0xff1a995a,"explicit image label selected");
+            waitForUi("Surface keyboard focus after ordinary label tap",surface::hasFocus);
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_SPACE);
+            expectFinishPixel(surface,5,34,0xff6f2a41,"physical Space toggles focused checkbox");
+            tapFinishPoint(surface,20,50);
+            expectFinishPixel(surface,5,34,0xff1a995a,"explicit image selected again");
+            tapFinishPoint(surface,124,50);
+            expectFinishPixel(surface,109,34,0xff1a995a,"implicit image label selected");
+            checkDarkAppearance(owner,null,"finish-options-selected");
+            Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+            dragScreen(bounds.centerX(),bounds.bottom-30,bounds.centerX(),bounds.top+60);
+            tapRenderedText(surface,"Save finishes");
+            waitForSurface(surface,"Both finishes saved",15);
+            require(fixture.count("/finish-result?finish=warm&finish=cool")==1,"Only successful selected controls serialized");
+            phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, scroll, GET serialization");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("finish-choice-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
+    }
     private void runSvgImageSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){

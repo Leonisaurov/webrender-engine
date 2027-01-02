@@ -459,7 +459,7 @@ export class InputController {
         }
       }
       // edición de texto
-      if (focused && (focused.tagName === 'input' || focused.tagName === 'textarea') && !focused.disabled && !focused.readOnly) {
+      if (focused && (focused.tagName === 'textarea' || (focused.tagName === 'input' && ['text','search','email','password','tel','url','number'].includes(focused.type))) && !focused.disabled && !focused.readOnly) {
         void focused;
         this.handleTextInput(focused, e, notPrevented);
         e.preventDefault();
@@ -485,6 +485,14 @@ export class InputController {
       }
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
+        if (e.key === ' ' && focused?.tagName === 'input' && ['checkbox','radio'].includes(focused.type)) {
+          if (!e.repeat && !this.isDisabledFormControl(focused)) {
+            const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+            if (dispatchEvent(focused, click)) this.activateCheckable(focused);
+          }
+          e.preventDefault();
+          return;
+        }
         // acciones de teclado por defecto: espacio activa botón enfocado
         if ((e.key === ' ' || (this.nativeFormPost && e.key === 'Enter')) && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
           const clickEv = new EngineEvent('click', {});
@@ -621,6 +629,17 @@ export class InputController {
       if(parent)el=parent;
       if (this.isDisabledFormControl(el)) return;
     }
+    // An image or text descendant of a label participates in the label's
+    // default activation; an independently interactive descendant does not.
+    for (let candidate: Element | null = el; candidate; candidate = candidate.parentElement) {
+      if (candidate.tagName === 'label') { el = candidate; break; }
+      const t = candidate.tagName;
+      if (['button','input','select','textarea','summary','details','iframe','embed'].includes(t) ||
+          (t === 'a' && candidate.hasAttribute('href')) ||
+          (t === 'img' && candidate.hasAttribute('usemap')) ||
+          ((t === 'video' || t === 'audio') && candidate.hasAttribute('controls')) ||
+          candidate.hasAttribute('contenteditable')) break;
+    }
     const tag = el.tagName;
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
       const hit = this.hit(p);
@@ -652,15 +671,18 @@ export class InputController {
       return;
     }
     if (tag === 'label') {
+      const labelable = (element: Element | null): element is Element => !!element &&
+        ['button','input','meter','output','progress','select','textarea'].includes(element.tagName) &&
+        !(element.tagName === 'input' && element.type === 'hidden');
       const forId = el.getAttribute('for');
-      let target: Element | null = forId ? this.engine.document?.getElementById(forId) : null;
-      if (!target) {
-        target = el.querySelector('input, textarea, select');
-      }
-      if (target) {
-        if (isFocusable(target)) this.engine.requestFocus(target);
-        if (target.tagName === 'input' && (target.type === 'checkbox' || target.type === 'radio')) {
-          this.activateCheckable(target);
+      const candidate = forId !== null
+        ? el.ownerDocument?.getElementById(forId) ?? null
+        : el.querySelectorAll('button,input,meter,output,progress,select,textarea').find(labelable) ?? null;
+      if (labelable(candidate) && !this.isDisabledFormControl(candidate)) {
+        if (isFocusable(candidate)) this.engine.requestFocus(candidate);
+        if (candidate.tagName === 'input' && ['checkbox','radio'].includes(candidate.type)) {
+          const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+          if (dispatchEvent(candidate, click)) this.activateCheckable(candidate);
         }
       }
       return;
@@ -695,7 +717,7 @@ export class InputController {
   }
 
   private activateCheckable(input: Element) {
-    if (input.disabled) return;
+    if (this.isDisabledFormControl(input)) return;
     if (input.type === 'radio') {
       // deseleccionar el grupo
       const form = this.closestForm(input);

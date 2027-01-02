@@ -339,12 +339,33 @@ public final class AuroraSurfaceView extends View {
     }
 
     @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        InputListener listener = inputListener;
+        if (!textInputEditable && listener != null && inspectorTapListener == null &&
+                keyCode == KeyEvent.KEYCODE_SPACE && !event.isCtrlPressed() && !event.isAltPressed() &&
+                !event.isMetaPressed()) {
+            if (event.getRepeatCount() == 0) listener.onKey(" ", "Space");
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (!textInputEditable && inputListener != null && inspectorTapListener == null &&
+                keyCode == KeyEvent.KEYCODE_SPACE && !event.isCtrlPressed() && !event.isAltPressed() &&
+                !event.isMetaPressed()) return true;
+        return super.onKeyUp(keyCode, event);
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (inspectorTapListener != null || inspectorGesture) return inspectTouch(event);
         InputListener listener = inputListener;
         if (listener == null) return super.onTouchEvent(event);
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                if (!hasFocus()) requestFocus();
                 int downIndex = event.getActionIndex();
                 primaryTouchId = event.getPointerId(downIndex);
                 multiTouchGesture = false;
