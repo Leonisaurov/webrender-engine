@@ -106,20 +106,22 @@ try:
         report[key]=row
         (out/'report.json').write_text(json.dumps(report,indent=2))
     assert report['small']['baseline']['frame'] and report['small']['candidate']['frame'] and report['small']['differingPixels']==0
-    # The previously failed medium/heavy/limit fixtures remain in the report;
-    # never relabel their timeout as a rendered success.
-    balanced=report['container-balanced'];assert balanced['baseline']['frame'] and balanced['candidate']['frame'] and balanced['differingPixels']==0
-    # Class/type-indexed workloads are negative controls: this optimization
-    # intentionally only changes the generic bucket and must not affect them.
-    for key in ('map-heavy','pseudo-sparse'):
+    for key in ('small','map-heavy','pseudo-sparse'):
         row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
+        for variant in ('baseline','candidate'):
+            counts=row[variant]['last']['stats']['containers']
+            assert counts['partsCalls']==counts['classifyCalls']==counts['axesCalls']==0
         assert row['candidate']['last']['stats']['candidates']['candidateEntries']==row['baseline']['last']['stats']['candidates']['candidateEntries']
-    assert balanced['candidate']['last']['stats']['candidates']['candidateEntries']<balanced['baseline']['last']['stats']['candidates']['candidateEntries']/2
-    assert balanced['candidate']['last']['stats']['containers']['lookups']<balanced['baseline']['last']['stats']['containers']['lookups']/2
-    medium=report['container-medium'];assert medium['candidate']['frame']
-    if medium['baseline']['frame']:
-        assert medium['differingPixels']==0
-        assert medium['candidate']['last']['stats']['candidates']['candidateEntries']<medium['baseline']['last']['stats']['candidates']['candidateEntries']/2
-    print('PASS generic data index measurement and exact matched frames; pressure outcomes remain separately reported',flush=True)
+    for key in ('container-balanced','container-medium'):
+        row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
+        a=row['baseline']['last']['stats']['containers'];b=row['candidate']['last']['stats']['containers']
+        assert a['overflowSyntax']==b['overflowSyntax']==0
+        assert a['uniqueSyntax']==b['uniqueSyntax'] and a['lookups']==b['lookups'] and a['queries']==b['queries']
+        for kind in ('parts','classify','axes'):
+            assert a[kind+'Calls']==a[kind+'Builds']==b[kind+'Calls']
+            assert 0<b[kind+'Builds']<a[kind+'Builds']/2,(key,kind,a,b)
+        assert row['candidate']['last']['stats']['candidates']['candidateEntries']==row['baseline']['last']['stats']['candidates']['candidateEntries']
+    print('PASS bounded immutable syntax experiment, matched exact frames and live evaluation counts; pressure outcomes remain separately reported',flush=True)
+
 finally:
     server.shutdown();server.server_close()
