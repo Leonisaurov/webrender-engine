@@ -175,3 +175,14 @@ Current derived evidence after this increment: 538 inventory records (376 proper
 | `86e52ca8`, final evidence commit | `css-fidelity/*` | Reconcile additive references, current scoped evidence, and regenerated fingerprints/matrix with canonical CSS-1 evidence; preserve the frozen counts. |
 
 The correction changes `layout.ts` only. At the latest canonical CSS checkpoint checked for this increment, `ecfc1964513314c699ff47d47b57963b129d188b`, the file remained byte-identical to the pinned canonical baseline. There is no current production-file overlap; shared CSS inventory/evidence files remain an additive reconciliation point.
+
+#### Full canonical CSS qualification and completion
+
+- Full existing CSS fidelity workflow: run `53269980054`, job `164968087151`, checkout `4de242c2c2ece29f2adef1b23b250ea95bf11d04`, completed successfully.
+- Full-lab artifact: `18454223775` (`aurora-css-fidelity-4de242c2c2ece29f2adef1b23b250ea95bf11d04`), API SHA-256 `6489bd8d0a2a9ac3fa89db8a62896a5b9a3bdf6f901d7a55d5683a534d6d4eb3`.
+- The workflow passed inventory and evidence checks, the CSS production-path and differential controls, and the Android guest computed-style adapter check. It did not run an Android emulator.
+- Layout qualification run `53268131629` passed all steps at checkout `86e52ca85fd17761d87e711610ff8872a551d99f`, including expected pre-fix BFC failure capture, candidate BFC assertions, previous table/float/residual assertions, CSS/layout controls, assertion-enabled font shorthand, typecheck, full `npm test`, and the simplified Wikipedia comparison.
+- The first candidate attempts `53266210086` and `53267214546` stopped in the pinned CSS differential because the source fingerprint manifest still described the pre-fix `layout.ts`. They did not reach BFC candidate qualification. The manifest and derived matrix were regenerated in `86e52ca8`; the later exact candidate workflow completed successfully. The failure diagnostic preserved the nonzero exit and identified `npm run css:differential` as the invalid-report step.
+- Baseline measurement workflow `53264317163` completed successfully on pre-fix checkout `006cadfc320c9ea5e6f1da6b2692f268468bbba1`; it is measurement evidence, not a semantic pass. Candidate and full-lab artifacts have API-reported SHA-256 values recorded above. Artifact download from this workspace returned HTTP 403 for both layout artifacts; their measurements are therefore distinguished from the local paired numeric results in this manifest.
+
+The final evidence-only staging HEAD contains the BFC assertions, additive normative references, regenerated source fingerprint/matrix, and this handoff. The exact executable candidate remains `402727513224d36d29883edca3a6113219f0f1df`; source and test files are unchanged in the evidence-only descendants. No integration into PR #7 was performed.
