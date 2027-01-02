@@ -667,11 +667,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
                     + "reader.readAsText(file);"
                     + "}catch(error){console.error('AURORA_FILE_PROBE_EXCEPTION stage='+apiProbeStage+' name='+(error&&error.name||'Error')+' message='+String(error&&error.message||''))}</script></body></html>";
+            long budgetWallStart=SystemClock.elapsedRealtimeNanos(), budgetCpuStart=android.os.Debug.threadCpuTimeNanos();
             String fileReaderInitialPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
                             + ",320,600,'http://127.0.0.1:4174/file-reader.html')",
                     "load-file-reader-fixture.js", 20_000);
+            phase("FILE_BUDGET_LOAD wall-ms="+((SystemClock.elapsedRealtimeNanos()-budgetWallStart)/1e6)+" thread-cpu-ms="+((android.os.Debug.threadCpuTimeNanos()-budgetCpuStart)/1e6));
+            long schedulerWall=SystemClock.elapsedRealtimeNanos(), schedulerCpu=android.os.Debug.threadCpuTimeNanos();
             boolean fileProbeScheduled = driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
                     "AURORA_IMAGE_BITMAP_OK", fileReaderInitialPage);
+            phase("FILE_BUDGET_SCHEDULER wall-ms="+((SystemClock.elapsedRealtimeNanos()-schedulerWall)/1e6)+" thread-cpu-ms="+((android.os.Debug.threadCpuTimeNanos()-schedulerCpu)/1e6)+" completion="+fileProbeScheduled+" heap="+runtime.memoryUsage());
             String fileReaderApiResultText = lastScheduledPageText;
             String[] fileApiMarkers = {
                 "AURORA_FILE_READER_OK", "AURORA_TEXT_DECODER_OK", "AURORA_ABORT_SIGNAL_OK",
@@ -1613,7 +1617,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
         } catch (Throwable failure) {
             phase("failed: " + failure);
             result.putString("result", "QUICKJS_INSTRUMENTATION_FAILED");
-            result.putString("failure", failure.toString());
+            Log.e("AuroraInstrumentation", "Native test failure including nested cause", failure);
+            result.putString("failure", android.util.Log.getStackTraceString(failure));
             sendStatus(Activity.RESULT_CANCELED, result);
             finish(Activity.RESULT_CANCELED, result);
         }
