@@ -4,6 +4,12 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.widget.HorizontalScrollView;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.content.Context;
@@ -56,6 +62,8 @@ final class AuroraDevTools {
     private final AuroraNativePageLoader loader;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final TextView status, selectedText;
+    private final LinearLayout domToolbar, breadcrumbs;
+    private final Button editDom;
     private final Button pick, collapse;
     private final LinearLayout tabRow;
     private final FrameLayout body;
@@ -160,6 +168,19 @@ final class AuroraDevTools {
         selectedText.setContentDescription("Inspector selection");
         selectedText.setMaxLines(2);
         view.addView(selectedText, size(-1,-2));
+
+        domToolbar=row();
+        domToolbar.setPadding(dp(4),dp(2),dp(4),dp(2));
+        HorizontalScrollView trail=new HorizontalScrollView(activity);
+        trail.setHorizontalScrollBarEnabled(false);
+        trail.setFillViewport(false);
+        breadcrumbs=row();trail.addView(breadcrumbs);
+        domToolbar.addView(trail,new LinearLayout.LayoutParams(0,dp(42),1));
+        editDom=button("Editar","Edit selected DOM node");
+        editDom.setOnClickListener(v->openDomActions());
+        domToolbar.addView(editDom,size(dp(66),dp(42)));
+        view.addView(domToolbar,size(-1,-2));
+        renderBreadcrumbs();
 
         body = new FrameLayout(activity);
         treeList = new ListView(activity);
@@ -367,7 +388,8 @@ final class AuroraDevTools {
         collapse.setText(next?"▴":"▾");
         collapse.setContentDescription(next?"Expand DevTools details":"Collapse DevTools details");
         tabRow.setVisibility(next?View.GONE:View.VISIBLE);
-        selectedText.setVisibility(next||tab==2?View.GONE:View.VISIBLE);
+        selectedText.setVisibility(next||tab!=1?View.GONE:View.VISIBLE);
+        domToolbar.setVisibility(next||tab!=0?View.GONE:View.VISIBLE);
         body.setVisibility(next?View.GONE:View.VISIBLE);
         if(floating&&bubbleFrame!=null)bubbleFrame.updateFloatingPanel(expandedPanel,next);
     }
@@ -380,7 +402,7 @@ final class AuroraDevTools {
         consoleEntries = new JSONArray(); consoleSnapshot = "";
         handler.removeCallbacks(pollConsole); handler.removeCallbacks(refreshBounds);
         surface.setInspectorBounds(null);
-        selectedText.setText("Ningún elemento seleccionado");
+        selectedText.setText("Ningún elemento seleccionado"); renderBreadcrumbs();
         rebuildTree(false); renderStyles(); renderConsole(false);
     }
     private void clearForNavigation() {
@@ -398,7 +420,8 @@ final class AuroraDevTools {
         treeList.setVisibility(next==0?View.VISIBLE:View.GONE);
         stylesScroll.setVisibility(next==1?View.VISIBLE:View.GONE);
         consolePane.setVisibility(next==2?View.VISIBLE:View.GONE);
-        selectedText.setVisibility(compact||next==2?View.GONE:View.VISIBLE);
+        selectedText.setVisibility(compact||next!=1?View.GONE:View.VISIBLE);
+        domToolbar.setVisibility(compact||next!=0?View.GONE:View.VISIBLE);
         handler.removeCallbacks(pollConsole);
         if (!visible) return;
         if (next==0) { rebuildTree(true); if (!pages.containsKey(ROOT_ID)) enqueueTree(ROOT_ID,0); }
@@ -424,10 +447,11 @@ final class AuroraDevTools {
     }
 
     private static final class Node {
-        final long id; final int index; final String tag,label,text; final boolean hasChildren,textOnly;
+        final long id; final int index; final String tag,label,text; final boolean hasChildren,textOnly; final JSONArray attributes; final boolean truncated;
         Node(JSONObject json) {
             id=json.optLong("id",-1); index=Math.max(0,json.optInt("index",0));
             tag=json.optString("tag","element"); label=json.optString("label",tag); text=json.optString("text","");
+            attributes=json.optJSONArray("attributes");truncated=json.optBoolean("attributesTruncated",false);
             textOnly=json.optBoolean("textOnly",false);hasChildren=json.optBoolean("hasChildren",false)&&!textOnly;
         }
         String markup() { return textOnly ? label + text + "</" + tag + ">" : label; }
@@ -557,6 +581,7 @@ final class AuroraDevTools {
             parent=ancestor.id;
         }
         selectedPath.put(parent,selected);
+        renderBreadcrumbs();
         enqueueTree(parent,selected.index/PAGE_SIZE*PAGE_SIZE);
         JSONObject bounds=json.optJSONObject("bounds");
         RectF rect=null;
@@ -590,7 +615,7 @@ final class AuroraDevTools {
         TreeMap<Integer,Node> items=new TreeMap<>();
         if(page!=null)items.putAll(page.nodes);
         Node pinned=selectedPath.get(parent);
-        if(pinned!=null&&!items.containsKey(pinned.index))items.put(pinned.index,pinned);
+        if(pinned!=null)items.put(pinned.index,pinned);
         if(items.isEmpty()) {
             if(page==null)out.add(new Row(parent,0,depth,"Cargando… / ver elementos"));
             return;
@@ -629,7 +654,7 @@ final class AuroraDevTools {
         @Override public View getView(int position,View reused,ViewGroup parent) {
             Row item=rows.get(position);
             LinearLayout line=row();
-            line.setMinimumHeight(dp(34));
+            line.setMinimumHeight(dp(44));
             line.setPadding(dp(Math.min(72,item.depth*10)),0,dp(2),0);
             if(item.node==null) {
                 TextView more=text(item.message,12,item.closing?MUTED:ACCENT); more.setPadding(dp(item.closing?37:6),dp(7),dp(4),dp(7));
@@ -645,15 +670,113 @@ final class AuroraDevTools {
             arrow.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
             arrow.setEnabled(node.hasChildren);
             arrow.setOnClickListener(v->toggleNode(node));
-            line.addView(arrow,size(dp(35),dp(34)));
-            TextView label=text(node.markup(),13,node.tag.startsWith("#")?MUTED:INK);
+            line.addView(arrow,size(dp(39),dp(44)));
+            TextView label=text("",13,INK); label.setText(syntax(node));
             label.setTypeface(Typeface.MONOSPACE); label.setMaxLines(2); label.setGravity(Gravity.CENTER_VERTICAL);
             label.setContentDescription("Inspect "+node.label);
             label.setOnClickListener(v->selectNode(node));
-            line.addView(label,new LinearLayout.LayoutParams(0,dp(36),1));
+            label.setOnLongClickListener(v->{if(selected!=null&&selected.id==node.id)openDomActions();else selectNode(node);return true;});
+            line.addView(label,new LinearLayout.LayoutParams(0,dp(44),1));
             if(selected!=null&&node.id==selected.id) { line.setBackgroundColor(AuroraTheme.SELECTED); label.setTypeface(Typeface.MONOSPACE,Typeface.BOLD); }
             return line;
         }
+    }
+
+    private void appendSyntax(SpannableStringBuilder out,String value,int color) {
+        int start=out.length();out.append(value);
+        if(out.length()>start)out.setSpan(new ForegroundColorSpan(color),start,out.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+    private CharSequence syntax(Node node) {
+        SpannableStringBuilder out=new SpannableStringBuilder();
+        if(node.tag.startsWith("#")){appendSyntax(out,node.markup(),MUTED);return out;}
+        // Palette is legible on Aurora's dark inspector surface. Text itself keeps normal contrast.
+        appendSyntax(out,"<"+node.tag,ACCENT);
+        if(node.attributes!=null)for(int i=0;i<node.attributes.length();i++){
+            JSONObject attribute=node.attributes.optJSONObject(i);if(attribute==null)continue;
+            appendSyntax(out," "+attribute.optString("name"),AuroraTheme.WARNING);
+            appendSyntax(out,"=",MUTED);
+            appendSyntax(out,JSONObject.quote(attribute.optString("value")),INK);
+        }
+        if(node.truncated)appendSyntax(out," …",MUTED);
+        appendSyntax(out,">",ACCENT);
+        if(node.textOnly){appendSyntax(out,node.text,INK);appendSyntax(out,"</"+node.tag+">",ACCENT);}
+        return out;
+    }
+    private void renderBreadcrumbs(){
+        breadcrumbs.removeAllViews();
+        if(selection==null||selected==null){TextView empty=text("DOM",13,MUTED);empty.setPadding(dp(8),0,dp(8),0);breadcrumbs.addView(empty);editDom.setEnabled(false);return;}
+        JSONArray ancestors=selection.optJSONArray("ancestors");
+        if(ancestors!=null)for(int i=0;i<ancestors.length();i++){
+            JSONObject obj=ancestors.optJSONObject(i);if(obj==null)continue;
+            Node ancestor=new Node(obj);Button b=button(ancestor.tag,"Inspect ancestor "+ancestor.tag);
+            b.setOnClickListener(v->selectNode(ancestor));breadcrumbs.addView(b,size(-2,dp(42)));
+            TextView separator=text("›",13,MUTED);breadcrumbs.addView(separator);
+        }
+        TextView item=text(selected.tag,13,ACCENT);item.setPadding(dp(8),0,dp(8),0);breadcrumbs.addView(item);
+        JSONObject policy=selection.optJSONObject("domPolicy");
+        boolean editable=policy!=null&&(policy.optBoolean("canAdd")||policy.optBoolean("canRename")||policy.optBoolean("canDelete"));
+        if(!editable&&selected.attributes!=null)for(int i=0;i<selected.attributes.length();i++){
+            JSONObject a=selected.attributes.optJSONObject(i);if(a!=null&&a.optBoolean("editable"))editable=true;
+        }
+        editDom.setEnabled(editable);
+        if(breadcrumbs.getParent() instanceof HorizontalScrollView){HorizontalScrollView h=(HorizontalScrollView)breadcrumbs.getParent();h.post(()->h.fullScroll(View.FOCUS_RIGHT));}
+    }
+    private void openDomActions(){
+        if(selected==null||selection==null||editRunning)return;
+        Node node=selected;JSONObject policy=selection.optJSONObject("domPolicy");
+        if(policy==null)return;
+        ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+        if(node.attributes!=null)for(int i=0;i<node.attributes.length();i++){
+            JSONObject a=node.attributes.optJSONObject(i);if(a==null||!a.optBoolean("editable"))continue;
+            labels.add(a.optString("name")+" = "+a.optString("value"));actions.add(()->openDomDialog(node,a,"attribute"));
+        }
+        if(policy.optBoolean("canAdd")){labels.add("Añadir atributo");actions.add(()->openDomDialog(node,null,"attribute"));}
+        if(policy.optBoolean("canRename")){labels.add("Cambiar etiqueta");actions.add(()->openDomDialog(node,null,"rename"));}
+        if(policy.optBoolean("canDelete")){labels.add("Eliminar nodo");actions.add(()->openDomDialog(node,null,"delete"));}
+        if(labels.isEmpty())return;
+        new AlertDialog.Builder(activity).setTitle("Editar nodo · "+node.tag)
+            .setItems(labels.toArray(new String[0]),(d,index)->actions.get(index).run()).setNegativeButton("Cancelar",null).show();
+    }
+    private void openDomDialog(Node node,JSONObject attribute,String operation){
+        if(selected==null||selected.id!=node.id||editRunning)return;
+        long token=epoch,document=generation;
+        String originalName=attribute==null?"":attribute.optString("name"),originalValue=attribute==null?"":attribute.optString("value");
+        LinearLayout fields=column();fields.setPadding(dp(16),dp(8),dp(16),0);
+        EditText name=new EditText(activity);name.setSingleLine(true);name.setContentDescription("DOM edit name");
+        name.setHint(operation.equals("rename")?"Etiqueta":"Nombre del atributo");name.setText(operation.equals("rename")?node.tag:originalName);
+        EditText value=new EditText(activity);value.setSingleLine(true);value.setContentDescription("DOM edit value");value.setHint("Valor");value.setText(originalValue);
+        if(!operation.equals("delete"))fields.addView(name,size(-1,-2));
+        if(operation.equals("attribute"))fields.addView(value,size(-1,-2));
+        AlertDialog.Builder builder=new AlertDialog.Builder(activity).setTitle(operation.equals("delete")?"¿Eliminar este nodo?":"Editar DOM")
+            .setView(fields).setNegativeButton("Cancelar",null).setPositiveButton("Aplicar",null);
+        if(attribute!=null)builder.setNeutralButton("Eliminar atributo",null);
+        AlertDialog dialog=builder.create();dialog.setOnShowListener(ignored->{
+            View.OnClickListener submit=v->{
+                if(!current(token)||generation!=document||selected==null||selected.id!=node.id){dialog.dismiss();return;}
+                String action=v==dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?"removeAttribute":operation;
+                editRunning=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                if(attribute!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+                loader.editInspectorDom(document,node.id,action,node.tag,originalName,originalValue,name.getText().toString(),value.getText().toString(),new AuroraNativePageLoader.InspectorCallback(){
+                    @Override public void onResult(String raw){
+                        editRunning=false;if(!current(token)){dialog.dismiss();return;}
+                        try{
+                            JSONObject updated=new JSONObject(raw).getJSONObject("selection");
+                            epoch++;selectionSerial++;pages.clear();treeRequests.clear();treeRunning=false;expanded.clear();
+                            applySelection(updated);enqueueTree(ROOT_ID,0);status.setText("DOM actualizado en la página");
+                        }catch(Exception ex){status.setText("DOM: "+ex.getMessage());}
+                        dialog.dismiss();
+                    }
+                    @Override public void onError(String message){
+                        editRunning=false;if(!current(token)){dialog.dismiss();return;}
+                        if(operation.equals("delete")){status.setText("DOM: "+message);dialog.dismiss();return;}
+                        name.setError(message);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                        if(attribute!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
+                    }
+                });
+            };
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(submit);
+            if(attribute!=null)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(submit);
+        });dialog.show();
     }
 
     private void renderStyles() {

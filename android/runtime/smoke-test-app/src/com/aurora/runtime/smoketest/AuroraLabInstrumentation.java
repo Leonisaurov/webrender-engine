@@ -152,7 +152,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
             String root="http://127.0.0.1:"+server.getLocalPort();
             java.util.concurrent.atomic.AtomicInteger next=new java.util.concurrent.atomic.AtomicInteger();
-            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px;background:#123456}p[data-state='changed']{background:#ff0000}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p id='context-target'>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
             Thread host=localFixtureHost(server,stopped,path->{
                 if("/page".equals(path))return new LocalReply("text/html",page);
                 if("/next".equals(path)){next.incrementAndGet();return new LocalReply("text/html","<h1>Context destination</h1>");}
@@ -216,7 +216,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 longPressContext(plain[0],plain[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar selección")&&!contextHas("Seleccionar todo el campo"),"No fictitious browser-wide selection");
                 contextRow("Inspeccionar elemento");
-                waitDevTools(activity);waitForUi("Actual selected element",()->{TextView t=view(activity,"Inspector selection",TextView.class);return t!=null&&t.getText().toString().contains("p");});
+                waitDevTools(activity);waitForUi("Actual selected element",()->{
+                    org.json.JSONObject node=selectedStyle(activity);return node!=null&&"p".equals(node.optJSONObject("selected").optString("tag"));});
+                verifyNativeDomEdit(activity,surface);
+                phase("AURORA_ANDROID_NATIVE_DOM_EDIT_OK");
                 phase("AURORA_NATIVE_CONTEXT_MENU_OK link copy/open, dismiss, focused select/copy, explicit search row, inspect");
                 result.putString("result","AURORA_NATIVE_CONTEXT_MENU_OK");code=Activity.RESULT_OK;
             }finally{stopped.set(true);server.close();host.join(1000);}
@@ -361,7 +364,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 tapRenderedText(surface,"Invocar");
                 try {
                     waitForUi("Visual pick selected actual rune button", () ->
-                            selection.isShown() && selection.getText().toString().contains("summon"));
+                            selectedStyle(labActivity)!=null && selection.getText().toString().contains("summon"));
                     selectedRune=true;
                 }catch(AssertionError error){pickFailure=error;phase("devtools-pick-retry:"+attempt);}
             }
@@ -2678,6 +2681,53 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     /** Exercise the actual native authored-rule edit button, dialog value
      * field and Apply button. Assertion reads the returned computed cascade;
      * no engine mutation or callback is invoked directly by the test. */
+    private android.view.accessibility.AccessibilityNodeInfo strictDomNode(android.view.accessibility.AccessibilityNodeInfo node,String label){
+        if(node==null)return null;
+        if(node.isVisibleToUser()&&node.isClickable()&&label.contentEquals(node.getText()==null?"":node.getText()))return node;
+        for(int i=0;i<node.getChildCount();i++){android.view.accessibility.AccessibilityNodeInfo found=strictDomNode(node.getChild(i),label);if(found!=null)return found;}
+        return null;
+    }
+    private void domRow(String label){
+        long until=SystemClock.uptimeMillis()+10000;
+        while(SystemClock.uptimeMillis()<until){
+            android.view.accessibility.AccessibilityNodeInfo node=strictDomNode(getUiAutomation().getRootInActiveWindow(),label);
+            if(node!=null){Rect b=new Rect();node.getBoundsInScreen(b);node.recycle();require(!b.isEmpty(),"DOM action has screen bounds");touchScreen(b.centerX(),b.centerY());return;}
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("DOM action missing: "+label);
+    }
+    private void domField(String description,String value){
+        android.view.accessibility.AccessibilityNodeInfo field=awaitDialogNode(getUiAutomation(),description,false);
+        Bundle input=new Bundle();input.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);
+        require(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,input),"DOM field input failed");field.recycle();
+    }
+    private void verifyNativeDomEdit(Activity activity,View surface)throws Exception{
+        Button edit=view(activity,"Edit selected DOM node",Button.class);
+        require(edit!=null&&edit.isShown()&&edit.isEnabled(),"DOM editor unavailable");
+        require(!view(activity,"Inspector selection",TextView.class).isShown(),"Duplicated selection markup visible");
+        View tree=view(activity,"Element tree",ListView.class);
+        waitForUi("Tree shows real selected markup",()->nativeTreeHas((ListView)tree,"id=\"context-target\""));
+        Button ancestor=view(activity,"Inspect ancestor body",Button.class);
+        require(ancestor!=null,"Clickable ancestor missing");
+        // The physical context menu selected a real paragraph. Edit a safe
+        // local data attribute and require a computed style change.
+        String before=computedStyle(activity,"background-color");require(before!=null,"Original background absent");
+        tapView(edit);domRow("Añadir atributo");domField("DOM edit name","data-state");domField("DOM edit value","changed");domRow("Aplicar");
+        waitForUi("Real attribute selector updated style",()->!before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-state=\"changed\""));
+        contextScreenshot("devtools-dom-edited");
+        tapView(edit);domRow("data-state = changed");domRow("Eliminar atributo");
+        waitForUi("Actual attribute deletion restored style",()->before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"data-state=\"changed\""));
+        tapView(edit);domRow("Añadir atributo");domField("DOM edit name","onclick");domField("DOM edit value","alert(1)");domRow("Aplicar");
+        SystemClock.sleep(300);
+        require(awaitDialogNode(getUiAutomation(),"DOM edit name",false)!=null,"Protected edit should remain rejected");
+        require(before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"onclick="),"Protected event attribute was not added");
+        domRow("Cancelar");
+        tapView(edit);domRow("id = context-target");domField("DOM edit value","context-updated");domRow("Aplicar");
+        waitForUi("Direct ID edit updated actual tree",()->nativeTreeHas((ListView)tree,"id=\"context-updated\""));
+        tapView(edit);domRow("id = context-updated");domField("DOM edit value","context-target");domRow("Aplicar");
+        waitForUi("ID restored",()->nativeTreeHas((ListView)tree,"id=\"context-target\""));
+    }
+
     private void verifyNativeStyleEdit(Activity lab,View surface) throws Exception {
         String authorSelector="button", original="#17162a", replacement="#123456";
         final String[] before={null},uaSelector={null},uaDisplay={null};

@@ -12,14 +12,25 @@ const MAX_DEPTH = 128;
 const MAX_STYLE_DECLARATIONS = 512;
 const MAX_STYLE_CHARS = 32768;
 
-type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string; textOnly?: boolean };
+type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string; textOnly?: boolean; attributes?: Array<{name:string;value:string;editable:boolean}>; attributesTruncated?:boolean };
 type Declaration = { name: string; value: string; important: boolean; index: number; status: InspectorDeclarationStatus; editable: boolean };
 type InspectorRule = { selector: string; source: string; declarations: Declaration[]; ruleId: number; editable: boolean };
-const cut = (value: unknown, max = 256): string => typeof value === 'string' ? value.slice(0, max) : '';
+const MAX_DOM_EDIT_NODES=1024;
+const MAX_DOM_EDIT_DEPTH=64;
+const PASSIVE_TAGS=new Set('div span p section article aside header footer main nav h1 h2 h3 h4 h5 h6 ul ol li dl dt dd strong em b i small mark code pre blockquote figure figcaption'.split(' '));
+const SECRET_ATTR=/(?:token|password|passcode|secret|credential|authorization|cookie|session|authcode|one-time|otp|(?:^|[-_])pin(?:$|[-_])|cvv|cvc|cardnumber|creditcard)/i;
+const RESERVED_ATTR=/^(?:on|src|href|action|formaction|ping|poster|srcdoc|xlink|xmlns|integrity|nonce|value|contenteditable|autofocus|form|download|target)/i;
+const SAFE_ATTR=/^(?:id|class|name|title|lang|dir|role|hidden|(?:aria|data)-[a-z0-9][a-z0-9_-]{0,90})$/;
+const safeAttributeName=(name:string)=>SAFE_ATTR.test(name)&&!SECRET_ATTR.test(name)&&!RESERVED_ATTR.test(name);
+const safeAttributeValue=(name:string,value:string)=>value.length<=128&&cut(value,128)===value&&(name!=='dir'||['','ltr','rtl','auto'].includes(value));
+const passive=(node:DomNode)=>node.nodeType===1&&(node as Element).namespaceURI==='http://www.w3.org/1999/xhtml'&&PASSIVE_TAGS.has((node as Element).tagName);
+const cut = (value: unknown, max = 256): string => typeof value === 'string' ? value.slice(0, max).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ') : '';
+
 
 /** Trusted document projection and bounded CSS editing; never exposed as page globals. */
 export class AndroidInspector {
   private generation = 0;
+  private selectedId = 0;
   private rules = new WeakMap<StyleRule, number>();
   private nextRuleId = 1;
   private ruleId(rule: StyleRule): number {
@@ -28,7 +39,7 @@ export class AndroidInspector {
     return id;
   }
   constructor(private readonly engine: () => RenderEngine | null) {}
-  reset(): void { this.generation++; this.rules = new WeakMap(); this.nextRuleId = 1; }
+  reset(): void { this.generation++; this.selectedId=0; this.rules = new WeakMap(); this.nextRuleId = 1; }
 
   private root(expected: number = this.generation): Element | null {
     if (!Number.isSafeInteger(expected) || expected !== this.generation) return null;
@@ -67,10 +78,19 @@ export class AndroidInspector {
     }
     const textOnly = el.childNodes.length > 0 && el.childNodes.length <= 64 && el.childNodes.every(child => child.nodeType === 3);
     const tag = cut(el.tagName, 64);
-    const id = cut(el.id, 100);
-    const classes = cut(el.getAttribute('class'), 128).trim().split(/\s+/).filter(Boolean).slice(0, 3);
-    return { id: el.uid, tag, label: `<${tag}${id ? '#' + id : ''}${classes.length ? '.' + classes.join('.') : ''}>`,
-      hasChildren: el.childNodes.length > 0, index, text: directText, textOnly };
+    let attrs = '';
+    const attributes: Array<{name:string;value:string;editable:boolean}>=[];
+    let attributesTruncated=false;
+    let count = 0;
+    for(const [name,value] of el._attrs) {
+      if(count++>=12||attrs.length>=512){attrs+=' …';attributesTruncated=true;break;}
+      const redacted=/^(?:value|nonce|integrity|authorization|cookie)$/i.test(name)||SECRET_ATTR.test(name);
+      const safeName=cut(name,64),safeValue=redacted?'[redacted]':cut(value,128);
+      attributes.push({name:safeName,value:safeValue,editable:passive(el)&&!redacted&&safeName===name&&safeValue===value&&safeAttributeName(name)&&safeAttributeValue(name,value)});
+      attrs+=' '+safeName+'='+JSON.stringify(safeValue);
+    }
+    return { id: el.uid, tag, label: '<'+tag+attrs+'>',
+      hasChildren: el.childNodes.length > 0, index, text: directText, textOnly, attributes, attributesTruncated };
   }
 
   tree(expected = this.generation, parentId = 0, offset = 0) {
@@ -193,7 +213,7 @@ export class AndroidInspector {
     return this.selection(engine, root, el);
   }
 
-  clear() { return { generation: this.generation }; }
+  clear() { this.selectedId=0; return { generation: this.generation }; }
 
   private selection(engine: RenderEngine, root: Element, target: DomNode) {
     if (!target.isConnected) return null;
@@ -284,7 +304,10 @@ export class AndroidInspector {
         computed.push({ name: d.name, value: d.value });
       }
     }
-    return { generation: this.generation, selected, ancestors, bounds, computed, matched, truncated };
+    this.selectedId=target.uid;
+    const canDelete=this.canDelete(root,target);
+    const domPolicy={canAdd:!!el&&passive(el)&&el._attrs.size<12,canRename:!!el&&passive(el)&&canDelete&&this.retainedAttrs(el),canDelete};
+    return { generation: this.generation, selected, ancestors, bounds, computed, matched, truncated, domPolicy };
   }
 
   edit(expected: number, nodeId: number, ruleId: number, rawName: string, rawValue: string, important: boolean, original?: {index:number; name:string; value:string; important:boolean}) {
@@ -347,6 +370,86 @@ export class AndroidInspector {
     }
     engine.flushLayout();
     return this.selection(engine, root!, el);
+  }
+
+  private safeSubtree(node:DomNode):boolean {
+    const stack=[{node,depth:0}];let count=0;
+    while(stack.length){
+      const item=stack.pop()!;
+      if(++count>MAX_DOM_EDIT_NODES||item.depth>MAX_DOM_EDIT_DEPTH)return false;
+      const child=item.node;
+      if(child.nodeType===1){
+        if(!passive(child))return false;
+        const el=child as Element;if(el._attrs.size>32)return false;
+        for(const [name,value] of el._attrs){
+          if(SECRET_ATTR.test(name)||RESERVED_ATTR.test(name))return false;
+          if(name==='style'&&(/(?:url\s*\(|@import|image-set\s*\(|\\)/i.test(value)||value.length>1024))return false;
+        }
+      }else if(child.nodeType!==3&&child.nodeType!==8)return false;
+      if(count+stack.length+child.childNodes.length>MAX_DOM_EDIT_NODES)return false;
+      for(let n=child.childNodes.length-1;n>=0;n--)stack.push({node:child.childNodes[n],depth:item.depth+1});
+    }
+    return true;
+  }
+  private canDelete(root:Element,node:DomNode):boolean {
+    return node!==root&&!!node.parentNode&&node.isConnected&&
+      (passive(node)||(node.nodeType===3||node.nodeType===8)&&passive(node.parentNode))&&this.safeSubtree(node);
+  }
+  private retainedAttrs(el:Element):boolean {
+    // Rename never silently drops or rewrites existing attributes. If a
+    // target has anything outside the ordinary safe set, refuse replacement.
+    return el._attrs.size<=12&&Array.from(el._attrs).every(([name,value])=>safeAttributeName(name)&&safeAttributeValue(name,value));
+  }
+  editDom(expected:number,id:number,operation:unknown,originalTag:unknown,originalName:unknown,originalValue:unknown,name:unknown,value:unknown){
+    const reject=(editError:string):never=>{throw new Error(editError);};
+    const root=this.root(expected),engine=this.engine(),node=root&&this.find(root,id);
+    if(!root||!engine||!node||node.uid!==this.selectedId||!node.isConnected)return reject('Selected node or document changed; refresh');
+    const tag=node.nodeType===1?(node as Element).tagName:node.nodeType===3?'#text':node.nodeType===8?'#comment':'#node';
+    if(originalTag!==tag)return reject('Node type changed; refresh');
+    const parent=node.parentNode;
+    if(!parent)return reject('Protected document node');
+    let selection=node;
+    if(operation==='attribute'||operation==='removeAttribute'){
+      if(!passive(node)||typeof originalName!=='string'||typeof originalValue!=='string'||typeof name!=='string'||typeof value!=='string')return reject('Protected attribute or element');
+      const el=node as Element;
+      const prior=originalName!==''?el.getAttribute(originalName):null;
+      if(originalName!==''&&(!safeAttributeName(originalName)||!safeAttributeValue(originalName,originalValue)||prior!==originalValue))return reject('Attribute changed or protected; refresh');
+      if(operation==='removeAttribute'){
+        if(originalName==='')return reject('No attribute to remove');
+        el.removeAttribute(originalName);
+      }else{
+        const key=name.trim().toLowerCase();
+        if(!safeAttributeName(key)||!safeAttributeValue(key,value))return reject('Only ordinary local id/class/name/title/lang/dir/role/hidden/data/aria attributes are editable');
+        if(key!==originalName&&el.hasAttribute(key))return reject('Attribute already exists');
+        if(originalName===''&&el._attrs.size>=12)return reject('Attribute display budget reached');
+        el.setAttribute(key,value);
+        if(originalName!==''&&key!==originalName)el.removeAttribute(originalName);
+      }
+    }else if(operation==='rename'||operation==='delete'){
+      if(!this.canDelete(root,node))return reject('Protected, active or oversized subtree');
+      if(operation==='rename'){
+        if(!passive(node)||typeof name!=='string')return reject('Only ordinary HTML tags can be renamed');
+        const targetName=name.trim().toLowerCase(),el=node as Element;
+        if(!PASSIVE_TAGS.has(targetName)||!this.retainedAttrs(el)||!el.ownerDocument)return reject('Unsupported tag or protected existing attribute');
+        if(targetName===el.tagName)return reject('Tag is unchanged');
+        const replacement=el.ownerDocument.createElement(targetName);
+        for(const [key,attribute] of el._attrs)replacement.setAttribute(key,attribute);
+        
+        // The safe preflight above bounds adoption depth and disallows active
+        // descendants. Move the original children, not a parsed HTML copy.
+        let focus:DomNode|null=engine.focusedElement;
+        while(focus){if(focus===el){engine.requestFocus(null);break;}focus=focus.parentNode;}
+        while(el.firstChild)replacement.appendChild(el.firstChild);
+        parent.replaceChild(replacement,el); selection=replacement;
+      }else{
+        let focus:DomNode|null=engine.focusedElement;
+        while(focus){if(focus===node){engine.requestFocus(null);break;}focus=focus.parentNode;}
+        parent.removeChild(node); selection=parent;
+      }
+    }else return reject('Unknown local DOM edit');
+    engine.invalidate('style');engine.flushLayout();engine.requestPaint();
+    const snapshot=this.selection(engine,root,selection);
+    return snapshot??reject('DOM changed; refresh inspector');
   }
 
   console() {

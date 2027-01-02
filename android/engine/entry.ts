@@ -1109,6 +1109,12 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder.resetCommands();
     return { selection, display: repaintActivePage('DevTools style edit') };
   },
+  inspectEditDom(generation:number,id:number,operation:string,tag:string,originalName:string,originalValue:string,name:string,value:string) {
+    if (!activeRecorder) throw new Error('No Aurora page is loaded');
+    const selection=inspector.editDom(generation,id,operation,tag,originalName,originalValue,name,value);
+    activeRecorder.resetCommands();
+    return {selection,display:repaintActivePage('DevTools DOM edit')};
+  },
   async inspectEvaluate(language: string, source: string) {
     const engine = activeEngine, generation = nativeDocumentGeneration;
     if (!engine || !activeRecorder) throw new Error('No Aurora page is loaded');
