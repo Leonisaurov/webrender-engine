@@ -61,7 +61,7 @@ terminal=re.compile(r'^STYLE_MEMORY_TERMINAL result=(success|failure) mode=(samp
 fields=['malloc','used','limit','objects','props','shapes','strings','collected','afterMalloc','afterUsed','gcUs','remainingUs']
 report={}
 try:
-    for key in ('small','container-balanced','container-medium','container-heavy','container-limit'):
+    for key in ('small','map-heavy','pseudo-sparse','container-balanced','container-medium','container-heavy','container-limit'):
         doc,css=fixtures[key]
         row={'htmlBytes':len(doc),'cssBytes':len(css)}
         for mode in ('baseline','candidate'):
@@ -109,8 +109,10 @@ try:
     # The previously failed medium/heavy/limit fixtures remain in the report;
     # never relabel their timeout as a rendered success.
     balanced=report['container-balanced'];assert balanced['baseline']['frame'] and balanced['candidate']['frame'] and balanced['differingPixels']==0
-    old=balanced['baseline']['signaturePhases'];new=balanced['candidate']['signaturePhases'];assert old and len(old)==len(new)
-    assert sum(x['calls'] for x in new)<sum(x['calls'] for x in old)/8
-    print('PASS signature fingerprint measurement and exact matched frames; severe pressure remains separately reported',flush=True)
+    for key in ('map-heavy','pseudo-sparse','container-balanced'):
+        row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
+        assert row['candidate']['last']['stats']['candidates']['candidateEntries']<row['baseline']['last']['stats']['candidates']['candidateEntries']/2
+    assert balanced['candidate']['last']['stats']['containers']['lookups']<balanced['baseline']['last']['stats']['containers']['lookups']/2
+    print('PASS generic data index measurement and exact matched frames; pressure outcomes remain separately reported',flush=True)
 finally:
     server.shutdown();server.server_close()
