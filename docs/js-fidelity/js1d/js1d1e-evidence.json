@@ -1795,13 +1795,31 @@
       "test262Denominator": "272 selected files; 536/536 executed; 507 pass, 29 fail; zero timeouts, interruptions, unsupported harness cases or omissions. The accepted normative failures remain red and unchanged.",
       "wptRun": "53256846024",
       "wptDenominator": "35 selected and executed; 34 measured; 119 assertions; 101 pass, 18 fail, one unsupported prerequisite; no execution failures, omissions or timeouts. Existing failure set preserved.",
-      "coreLuaRun": "53256624371",
+      "coreLuaRun": "53258441490",
       "jobsExpected": 31,
-      "statusAtEvidence": "in progress; 21 completed, one lua-modules test job failed and remaining jobs queued/running; not claimed qualified.",
-      "npm": "152/152 was already verified by an alternate same-source run; exact final Core/Lua matrix still outstanding.",
+      "statusAtEvidence": "Core/Lua run 53258441490 completed 31/31 successful distinct jobs after targeted css-3d-camera-plane retry; full npm job 164935364465 passed. Android aggregate remained failed after attempt 2.",
+      "npm": "exact-head full-npm-unit-suite job 164935364465 passed; accepted denominator 152/152.",
       "androidRun": "53256624380",
       "jobOriginal": "164925897885",
-      "androidOriginalResult": "build succeeded; instrumentation emitted expected page API, visibility, render completion, multi-touch and DOMTokenList markers but ended with INSTRUMENTATION_CODE -1. Emulator log showed adb unavailable/device offline during boot. Failed-job rerun is queued; no pass is claimed yet."
+      "androidOriginalResult": "Attempt 1 job 164925897885/artifact 18449144035 reported AURORA_MULTI_TOUCH_OK and expected JS1D markers but ended with INSTRUMENTATION_CODE -1; adb was offline during early boot, and no failed assertion was retained. Attempt 2 and its explicit multi-touch failure are recorded in androidRerun.",
+      "coreLuaJobCount": "31/31 distinct jobs passed after rerunning one failed CSS 3D camera-plane regression; exact checkout b85133f1207a06a79eaad1002e08d02e483ad247.",
+      "coreLuaFullNpmJob": "164935364465: passed; the accepted suite denominator is 152/152.",
+      "coreLuaFirstAttempt": "53256624371 was superseded by the documentation push after 23 jobs; lua-modules failed before its logs became available and the rest were cancelled. This partial result is not counted as qualification.",
+      "androidRerun": {
+        "run": "53256624380",
+        "attempt": "2",
+        "job": "164930360156",
+        "prHead": "8bd71a382c1cf5de976c7e4435472a8e315ebcca",
+        "integrationCheckout": "0b88c3716c7b198a26b4cb9f3bec1e94e3db8aa0",
+        "artifact": "18449688968",
+        "artifactBytes": 16230170,
+        "artifactSha256": "e14ff42b43b133824aa6ed5972a414118b47e976c51500bc7e14e589caf08e20",
+        "aggregate": "failed: second MotionEvent contact did not reach expected Aurora pointer and TouchLists; surface remained AURORA_MULTI_TOUCH_PENDING. The first attempt passed this marker but ended with unexplained INSTRUMENTATION_CODE -1.",
+        "js1dLifecycle": "passed; replacement callback and stale timeout suppression markers present; DOMTokenList trusted input, mutation, exception and Promise/microtask marker passed; render-completion marker passed.",
+        "nativePair": "passed and independently validated within the artifact: counterbalanced shared,legacy,legacy,shared; 42 legacy and 42 shared samples; 4 blocks; JS-1D benchmark validator reported paired-resource valid.",
+        "disposition": "intermittent Android multi-touch aggregate failure retained. No event-dispatch source change was made; the production diff from d49916a77fc5d5df8939180f0e39a7c55dc14632 to a193850c6770bb1c04838dc99abc1456e12a5a2b has no Android file changes and no pointer/touch code changes in runtime.ts."
+      },
+      "androidAggregateGate": "incomplete due two differing outcomes on same source: attempt 1 multiTouch marker passed but instrumentation returned code -1 with no retained failing assertion; attempt 2 had explicit multiTouch failure. Paired native evidence in attempt 2 passed."
     },
     "stackBoundary": {
       "quickjs": "quickjs-emscripten 0.32.0",
@@ -1817,6 +1835,6 @@
       "rendererRss": "unavailable: Chromium SystemInfo.getProcessInfo supplied no memory field; QuickJS memory, WASM capacity, browser JS heap and CDP CPU/task metrics recorded separately.",
       "postDestructionGuestOwnership": "structurally unavailable after native runtime destruction; accepted bounded pilot disposition, not zero and not universal leak freedom."
     },
-    "status": "incomplete: pending stack-limit owner ratification, exact Core/Lua completion, and Android rerun disposition; historical Test262/WPT normative failures retained."
+    "status": "incomplete: stack-limit owner ratification remains pending; exact Core/Lua passed 31/31; Android aggregate has an unresolved intermittent multi-touch failure although its paired native benchmark and JS-1D lifecycle markers passed. Test262/WPT historical failures remain preserved."
   }
 }
