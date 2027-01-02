@@ -491,7 +491,7 @@ export class InputController {
         }
       }
       // edición de texto
-      if (focused && (focused.tagName === 'input' || focused.tagName === 'textarea') && !focused.disabled && !focused.readOnly) {
+      if (focused && (focused.tagName === 'textarea' || (focused.tagName === 'input' && ['text','search','email','password','tel','url','number'].includes(focused.type))) && !focused.disabled && !focused.readOnly) {
         void focused;
         this.handleTextInput(focused, e, notPrevented);
         e.preventDefault();
@@ -517,6 +517,14 @@ export class InputController {
       }
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
+        if (e.key === ' ' && focused?.tagName === 'input' && ['checkbox','radio'].includes(focused.type.toLowerCase())) {
+          if (!e.repeat && !this.isDisabledFormControl(focused)) {
+            const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+            if (dispatchEvent(focused, click)) this.activateCheckable(focused);
+          }
+          e.preventDefault();
+          return;
+        }
         // acciones de teclado por defecto: espacio activa botón enfocado
         if ((e.key === ' ' || (this.nativeFormPost && e.key === 'Enter')) && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
           const clickEv = new EngineEvent('click', {});
@@ -599,11 +607,20 @@ export class InputController {
         // envío implícito del formulario
         const form = input.form;
         if (form) {
-          const submitBtn = this.nativeFormPost ? this.formControls(form,'button, input').find(control => !this.isDisabledFormControl(control) && ((control.tagName==='button' && (!control.getAttribute('type') || control.type==='submit')) || (control.tagName==='input' && control.type==='submit'))) ?? null : form.querySelector('button[type=submit], input[type=submit]');
+          // HTML implicit submission uses the first submit control owned by
+          // this form, even when it is outside the form's DOM subtree. A
+          // disabled default button blocks implicit submission, not fallback.
+          const submitBtn = this.formControls(form, 'button,input').find(control => this.isSubmitControl(control)) ?? null;
           if (submitBtn) {
-            const clickEv = new EngineEvent('click', {});
-            const ok = dispatchEvent(submitBtn, clickEv);
-            if (ok) this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, e.isTrusted === true && keyNotPrevented && !e.repeat);
+            if (!this.isDisabledFormControl(submitBtn)) {
+              const clickEv = new EngineEvent('click', { bubbles: true, cancelable: true });
+              if (dispatchEvent(submitBtn, clickEv))
+                this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, e.isTrusted === true && keyNotPrevented && !e.repeat);
+            }
+          } else {
+            const blocking = this.formControls(form, 'input').filter(control =>
+              ['text','search','tel','url','email','password','date','month','week','time','datetime-local','number'].includes(control.type.toLowerCase()));
+            if (blocking.length <= 1) this.submitFormOf(form, null, { userInitiated: e.isTrusted === true && keyNotPrevented && !e.repeat });
           }
         }
       }
@@ -646,14 +663,20 @@ export class InputController {
 
   /** Acciones por defecto tras un click no prevenido. */
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }, userInitiated = false) {
-    // A real click on a nested icon/text inside a submit button activates it.
-    if (this.nativeFormPost && userInitiated) {
-      let parent:Element|null=el;
-      while(parent && parent.tagName!=='button') parent=parent.parentElement;
-      if(parent)el=parent;
-      if (this.isDisabledFormControl(el)) return;
+    // An image or text descendant of a button or label participates in
+    // its default activation; an independently interactive descendant does not.
+    for (let candidate: Element | null = el; candidate; candidate = candidate.parentElement) {
+      if (candidate.tagName === 'label' || candidate.tagName === 'button') { el = candidate; break; }
+      const t = candidate.tagName;
+      if (['button','input','select','textarea','summary','details','iframe','embed'].includes(t) ||
+          (t === 'a' && candidate.hasAttribute('href')) ||
+          (t === 'img' && candidate.hasAttribute('usemap')) ||
+          ((t === 'video' || t === 'audio') && candidate.hasAttribute('controls')) ||
+          candidate.hasAttribute('contenteditable')) break;
     }
     const tag = el.tagName;
+    const type = el.type.toLowerCase();
+    if (['input','button','select','textarea'].includes(tag) && this.isDisabledFormControl(el)) return;
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
       const hit = this.hit(p);
       if (hit?.element !== el || hit.localX === undefined || hit.localY === undefined) return;
@@ -684,24 +707,27 @@ export class InputController {
       return;
     }
     if (tag === 'label') {
+      const labelable = (element: Element | null): element is Element => !!element &&
+        ['button','input','meter','output','progress','select','textarea'].includes(element.tagName) &&
+        !(element.tagName === 'input' && element.type === 'hidden');
       const forId = el.getAttribute('for');
-      let target: Element | null = forId ? this.engine.document?.getElementById(forId) : null;
-      if (!target) {
-        target = el.querySelector('input, textarea, select');
-      }
-      if (target) {
-        if (isFocusable(target)) this.engine.requestFocus(target);
-        if (target.tagName === 'input' && (target.type === 'checkbox' || target.type === 'radio')) {
-          this.activateCheckable(target);
+      const candidate = forId !== null
+        ? el.ownerDocument?.getElementById(forId) ?? null
+        : el.querySelectorAll('button,input,meter,output,progress,select,textarea').find(labelable) ?? null;
+      if (labelable(candidate) && !this.isDisabledFormControl(candidate)) {
+        if (isFocusable(candidate)) this.engine.requestFocus(candidate);
+        if (candidate.tagName === 'input' && ['checkbox','radio'].includes(candidate.type.toLowerCase())) {
+          const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+          if (dispatchEvent(candidate, click)) this.activateCheckable(candidate);
         }
       }
       return;
     }
-    if (tag === 'input' && (el.type === 'checkbox' || el.type === 'radio')) {
+    if (tag === 'input' && (type === 'checkbox' || type === 'radio')) {
       this.activateCheckable(el);
       return;
     }
-    if (tag === 'input' && ['text', 'email', 'password', 'search', 'tel', 'url', 'number'].includes(el.type)) {
+    if (tag === 'input' && ['text', 'email', 'password', 'search', 'tel', 'url', 'number'].includes(type)) {
       this.engine.requestFocus(el);
       return;
     }
@@ -709,66 +735,48 @@ export class InputController {
       this.engine.requestFocus(el);
       return;
     }
-    if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(el.type))) {
-      // submit/reset implícitos
-      if (el.type === 'submit' || (tag === 'button' && (!el.getAttribute('type') || el.getAttribute('type') === 'submit'))) {
-        this.submitFormOf(el, el, { userInitiated });
-      } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
-        const form = this.closestForm(el);
-        if (form) {
-          const ev = new EngineEvent('reset', { bubbles: true });
-          const ok = dispatchEvent(form, ev);
-          if (ok) this.resetForm(form);
-        }
-      }
+    if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(type))) {
+      if (this.isSubmitControl(el)) this.submitFormOf(el, el, { userInitiated });
+      else if (type === 'reset') this.closestForm(el)?.reset();
       return;
     }
     // botón genérico dentro de form con type implícito submit — cubierto arriba
   }
 
   private activateCheckable(input: Element) {
-    if (input.disabled) return;
-    if (input.type === 'radio') {
-      // deseleccionar el grupo
-      const form = this.closestForm(input);
-      const name = input.getAttribute('name');
-      const scope: Element = form ?? this.engine.document?.documentElement;
-      if (name && scope) {
-        for (const other of scope.querySelectorAll(`input[type=radio][name="${name}"]`)) {
-          if (other !== input) {
-            other.checked = false;
-            const changeEv = new EngineEvent('change', { bubbles: true });
-            dispatchEvent(other, changeEv);
-          }
-        }
-      }
+    if (this.isDisabledFormControl(input)) return;
+    if (input.type.toLowerCase() === 'radio') {
+      // The DOM setter already applies the actual form-owner radio grouping,
+      // including externally associated controls. Do not uncheck DOM siblings
+      // owned by other forms or synthesize change on the unchecked peer.
+      if (input.checked) return;
       input.checked = true;
     } else {
       input.checked = !input.checked;
     }
-    const changeEv = new EngineEvent('change', { bubbles: true });
-    dispatchEvent(input, changeEv);
-    const inputEv = new EngineEvent('input', { bubbles: true, cancelable: false });
-    dispatchEvent(input, inputEv);
+    dispatchEvent(input, new EngineEvent('input', { bubbles: true, cancelable: false }));
+    dispatchEvent(input, new EngineEvent('change', { bubbles: true }));
     this.engine.invalidate('layout');
     this.engine.requestPaint();
   }
 
   private closestForm(el: Element): Element | null {
+    // Explicit form="" or a missing form id disassociates a control, even
+    // when it has a form ancestor. Element.form is the authoritative owner.
     const owner = el.form;
-    if (owner?.tagName === 'form') return owner;
-    let p = el.parentElement;
-    while (p && p.tagName !== 'form') p = p.parentElement;
-    return p;
+    return owner?.tagName === 'form' ? owner : null;
+  }
+
+  private isSubmitControl(control: Element): boolean {
+    const type = (control.getAttribute('type') ?? '').toLowerCase();
+    if (control.tagName === 'button') return type !== 'button' && type !== 'reset';
+    return control.tagName === 'input' && (type === 'submit' || type === 'image');
   }
 
   requestSubmit(form: Element, submitter: Element | null = null): void {
     if (form?.tagName !== 'form') throw new TypeError('requestSubmit requires a form element');
     if (submitter) {
-      const type = String(submitter.getAttribute('type') ?? (submitter.tagName === 'button' ? 'submit' : 'text')).toLowerCase();
-      const isSubmitter = (submitter.tagName === 'button' && type === 'submit')
-        || (submitter.tagName === 'input' && (type === 'submit' || type === 'image'));
-      if (!isSubmitter || submitter.form !== form) {
+      if (!this.isSubmitControl(submitter) || submitter.form !== form) {
         const error = new Error('The submitter must be a submit button owned by this form');
         error.name = 'InvalidStateError';
         throw error;
@@ -871,7 +879,7 @@ export class InputController {
       const name = control.getAttribute('name') ?? '';
       if (!name || this.isDisabledFormControl(control)) continue;
       if (control.tagName === 'button') {
-        if (control === submitter && (control.getAttribute('type') ?? 'submit').toLowerCase() === 'submit'
+        if (control === submitter && this.isSubmitControl(control)
           && !append(name, control.getAttribute('value') ?? '')) return null;
         continue;
       }
@@ -927,17 +935,6 @@ export class InputController {
       parts.push(part);
     }
     return parts.join('&');
-  }
-
-  private resetForm(form: Element) {
-    for (const input of form.querySelectorAll('input, textarea')) {
-      input.value = input.getAttribute('value') ?? '';
-      if (input.type === 'checkbox' || input.type === 'radio') {
-        input.checked = input.hasAttribute('checked');
-      }
-    }
-    this.engine.invalidate('layout');
-    this.engine.requestPaint();
   }
 
   private setActiveChain(el: Element, active: boolean) {
