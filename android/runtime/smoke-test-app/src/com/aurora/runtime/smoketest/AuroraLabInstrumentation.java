@@ -1523,7 +1523,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                         for(int i=0;i<66;i++)deep.append("<div>");
                         deep.append("Ordinary nested content");
                         for(int i=0;i<66;i++)deep.append("</div>");
-                        html=ordinary+deep+"</div></body></html>";
+                        html=ordinary.replace("#deep div{","#deep{position:absolute;left:0;top:0}#deep div{")+deep+"</div></body></html>";
                     }else html=ordinary+"</body></html>";
                     extra="Cache-Control: no-store\r\n";
                 }
@@ -1713,6 +1713,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             reload=view(owner,"Reload page",Button.class);require(reload!=null&&reload.isShown(),"Native recovery reload control");
             tapView(reload);
             waitForUi("Explicit reload reaches ordinary recovered response",()->fixture.count("/paint-error-reload")==2);
+            waitForUi("Actual recovered page status replaces original failure",()->{Object tab=reflectedField(activity,"activeTab");return tab!=null&&String.valueOf(reflectedField(tab,"status")).startsWith("Aurora rendered ");});
             waitForSurface(surface,"Paint recovery ready",15);
             close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
             expectFinishPixel(surface,100,50,0xffcc2040,"native successful recovered pixel");
