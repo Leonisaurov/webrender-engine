@@ -128,7 +128,7 @@ jobs:
             grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
           done
           browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
-          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='11' versionName='0.1.10'"
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='12' versionName='0.1.11'"
           entries="$(unzip -Z1 "$browser_apk")"
           grep -Fxq "assets/aurora-engine.js" <<< "$entries"
           grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"

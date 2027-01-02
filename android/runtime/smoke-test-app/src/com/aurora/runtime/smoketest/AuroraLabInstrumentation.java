@@ -261,6 +261,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("paint-recovery-ui".equals(suite)){runPaintRecoveryUiSuite();return;}
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
@@ -1515,6 +1516,17 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
                 }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
                 else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
+                else if("/paint-recovery".equals(path)||"/paint-error-reload".equals(path)){
+                    String ordinary="<!doctype html><html><head><style>html,body{margin:0;background:#eee}.card{width:180px;height:100px;overflow:hidden;transform:translate(4px,3px);clip-path:inset(1px);background:#cc2040}.inner{width:60px;height:25px;opacity:.8;background:linear-gradient(red,blue)}input{display:block;width:160px;height:30px;margin-top:12px}#deep div{overflow:hidden;width:120px;height:40px}</style></head><body><div class=card><div class=inner></div>Paint recovery ready</div><input aria-label='Test input' value='ready'><div style='height:650px'></div><p>Scroll reached</p>";
+                    if("/paint-error-reload".equals(path)&&count(path)==1){
+                        StringBuilder deep=new StringBuilder("<div id=deep>");
+                        for(int i=0;i<66;i++)deep.append("<div>");
+                        deep.append("Ordinary nested content");
+                        for(int i=0;i<66;i++)deep.append("</div>");
+                        html=ordinary+deep+"</div></body></html>";
+                    }else html=ordinary+"</body></html>";
+                    extra="Cache-Control: no-store\r\n";
+                }
                 else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit' "+("/finish-options?scroll=1".equals(path)?"":"style='position:absolute;left:0;top:110px;width:140px;height:38px;display:block;border:0;padding:0;background:#492e8f;color:white;font:16px sans-serif'")+">Save finishes</button></form></body></html>";
                 }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
@@ -1657,6 +1669,59 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void expectFinishPixel(View surface,float x,float y,int expected,String label) {
         waitForUi(label,()->finishPixel(surface,x,y)==expected);
         phase("finish-pixel:"+label+":"+Integer.toHexString(finishPixel(surface,x,y)));
+    }
+    private void runPaintRecoveryUiSuite(){
+        Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null,"Actual native Canvas surface");
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/paint-recovery"),"Paint recovery ready");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            expectFinishPixel(surface,100,50,0xffcc2040,"ordinary transformed and clipped pixel");
+            checkDarkAppearance(owner,null,"paint-recovery-before");
+            int fullHeight=surface.getHeight();
+            tapFinishPoint(surface,40,127);
+            waitForUi("Real page keyboard resizes native viewport",()->{
+                android.view.WindowInsets insets=surface.getRootWindowInsets();
+                return insets!=null&&insets.isVisible(android.view.WindowInsets.Type.ime())&&surface.getHeight()<fullHeight;
+            });
+            expectFinishPixel(surface,100,50,0xffcc2040,"focused resized frame pixel");
+            checkDarkAppearance(owner,null,"paint-recovery-keyboard");
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            waitForUi("Keyboard dismissed and native viewport restored",()->{
+                android.view.WindowInsets insets=surface.getRootWindowInsets();
+                return insets!=null&&!insets.isVisible(android.view.WindowInsets.Type.ime())&&surface.getHeight()==fullHeight;
+            });
+            for(int i=0;i<3&&!Float.isFinite(renderedTextLocation(surface,"Scroll reached")[0]);i++)swipeViewport(surface,.55f,.78f,.22f);
+            waitForSurface(surface,"Scroll reached",15);
+            openBrowserControls(owner);
+            Button reload=view(owner,"Reload page",Button.class);require(reload!=null&&reload.isShown(),"Native reload control");
+            tapView(reload);
+            waitForUi("Ordinary physical reload requested",()->fixture.count("/paint-recovery")==2);
+            waitForSurface(surface,"Paint recovery ready",15);
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            expectFinishPixel(surface,100,50,0xffcc2040,"ordinary reload pixel");
+            submitNativeAddress(owner,fixture.url("/paint-error-reload"));
+            waitForUi("Visible exact paint refusal before explicit reload",()->{
+                Object tab=reflectedField(activity,"activeTab");
+                return tab!=null&&String.valueOf(reflectedField(tab,"status")).contains("save stack");
+            });
+            require(fixture.count("/paint-error-reload")==1,"One refused normal navigation");
+            openBrowserControls(owner);
+            reload=view(owner,"Reload page",Button.class);require(reload!=null&&reload.isShown(),"Native recovery reload control");
+            tapView(reload);
+            waitForUi("Explicit reload reaches ordinary recovered response",()->fixture.count("/paint-error-reload")==2);
+            waitForSurface(surface,"Paint recovery ready",15);
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            expectFinishPixel(surface,100,50,0xffcc2040,"native successful recovered pixel");
+            require(!owner.isDestroyed()&&!owner.isFinishing(),"Same Activity survives error and reload");
+            checkDarkAppearance(owner,null,"paint-recovery-after");
+            phase("AURORA_NATIVE_PAINT_RECOVERY_UI_OK same Activity, actual IME viewport resize, scroll, physical reload and post-error pixel recovery");
+            code=Activity.RESULT_OK;
+        }catch(Throwable error){phase("paint-recovery-ui-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(code,result);}
     }
     private void runFinishChoiceSuite(boolean scrollRequired) {
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;

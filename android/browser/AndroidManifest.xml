@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.aurora.browser"
-    android:versionCode="11"
-    android:versionName="0.1.10">
+    android:versionCode="12"
+    android:versionName="0.1.11">
 
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />

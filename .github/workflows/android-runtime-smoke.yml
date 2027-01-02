@@ -62,6 +62,7 @@ on:
       - preview/android-v9-shared-parity
       - preview/android-v10-index-parser-parity
       - preview/android-v11-shared-grid-label-parity
+      - preview/android-v12-paint-transaction
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
@@ -226,9 +227,9 @@ jobs:
         env:
           APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
           AURORA_NATIVE_LUA_HOST_TEST: "1"
-          AURORA_ANDROID_KEYSTORE_B64: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && github.ref_name != 'preview/android-v6-cumulative-qualification' && github.ref_name != 'preview/android-v7-cumulative-qualification' && github.ref_name != 'preview/android-v8-search-qualification' && github.ref_name != 'preview/android-v9-shared-parity' && github.ref_name != 'preview/android-v10-index-parser-parity' && github.ref_name != 'preview/android-v11-shared-grid-label-parity' && secrets.AURORA_ANDROID_KEYSTORE_B64 || '' }}
-          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && github.ref_name != 'preview/android-v6-cumulative-qualification' && github.ref_name != 'preview/android-v7-cumulative-qualification' && github.ref_name != 'preview/android-v8-search-qualification' && github.ref_name != 'preview/android-v9-shared-parity' && github.ref_name != 'preview/android-v10-index-parser-parity' && github.ref_name != 'preview/android-v11-shared-grid-label-parity' && secrets.AURORA_ANDROID_KEYSTORE_PASSWORD || '' }}
-          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && github.ref_name != 'preview/android-v6-cumulative-qualification' && github.ref_name != 'preview/android-v7-cumulative-qualification' && github.ref_name != 'preview/android-v8-search-qualification' && github.ref_name != 'preview/android-v9-shared-parity' && github.ref_name != 'preview/android-v10-index-parser-parity' && github.ref_name != 'preview/android-v11-shared-grid-label-parity' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.AURORA_ANDROID_REQUIRE_STABLE_SIGNING || '0' }}
+          AURORA_ANDROID_KEYSTORE_B64: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && github.ref_name != 'preview/android-v6-cumulative-qualification' && github.ref_name != 'preview/android-v7-cumulative-qualification' && github.ref_name != 'preview/android-v8-search-qualification' && github.ref_name != 'preview/android-v9-shared-parity' && github.ref_name != 'preview/android-v10-index-parser-parity' && github.ref_name != 'preview/android-v11-shared-grid-label-parity' && github.ref_name != 'preview/android-v12-paint-transaction' && secrets.AURORA_ANDROID_KEYSTORE_B64 || '' }}
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && github.ref_name != 'preview/android-v6-cumulative-qualification' && github.ref_name != 'preview/android-v7-cumulative-qualification' && github.ref_name != 'preview/android-v8-search-qualification' && github.ref_name != 'preview/android-v9-shared-parity' && github.ref_name != 'preview/android-v10-index-parser-parity' && github.ref_name != 'preview/android-v11-shared-grid-label-parity' && github.ref_name != 'preview/android-v12-paint-transaction' && secrets.AURORA_ANDROID_KEYSTORE_PASSWORD || '' }}
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && github.ref_name != 'preview/android-v6-cumulative-qualification' && github.ref_name != 'preview/android-v7-cumulative-qualification' && github.ref_name != 'preview/android-v8-search-qualification' && github.ref_name != 'preview/android-v9-shared-parity' && github.ref_name != 'preview/android-v10-index-parser-parity' && github.ref_name != 'preview/android-v11-shared-grid-label-parity' && github.ref_name != 'preview/android-v12-paint-transaction' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.AURORA_ANDROID_REQUIRE_STABLE_SIGNING || '0' }}
         run: bash scripts/build-android-runtime-smoke.sh
 
       - name: Verify APK archives and signatures
@@ -260,6 +261,8 @@ jobs:
             "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='10' versionName='0.1.9'"
           elif [ "${GITHUB_REF_NAME}" = "preview/android-v11-shared-grid-label-parity" ]; then
             "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='11' versionName='0.1.10'"
+          elif [ "${GITHUB_REF_NAME}" = "preview/android-v12-paint-transaction" ]; then
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='12' versionName='0.1.11'"
           fi
           entries="$(unzip -Z1 "$browser_apk")"
           grep -Fxq "assets/aurora-engine.js" <<< "$entries"
@@ -476,7 +479,7 @@ jobs:
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny-software
 
       - name: Verified native clip boundary
-        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction'))))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -490,7 +493,7 @@ jobs:
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh clip-boundary
 
       - name: Controlled native URI, redirect, search and HTTP errors
-        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction'))))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -504,7 +507,7 @@ jobs:
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh navigation
 
       - name: Original inline SVG signed arc and compact path parity
-        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction'))))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -518,7 +521,7 @@ jobs:
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh svg-arcs
 
       - name: Native hidden-input visibility and physical GET submission
-        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v5-cumulative-qualification' || (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction'))))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -532,7 +535,7 @@ jobs:
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh hidden-input
 
       - name: Verify exact published v0.1.4 baseline APK before test
-        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity'))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -543,7 +546,7 @@ jobs:
           grep -Fxq "Signer #1 certificate SHA-256 digest: 58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df" android/runtime/build/runtime-smoke/baseline-public-cert.txt
       - name: Cold process baseline and fixed actual screen qualification
         id: cold_bubble
-        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity'))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -557,7 +560,7 @@ jobs:
           script: timeout --foreground 600s bash -o pipefail -c 'bash qualification/android/bubble-cold-restore.sh android/runtime/build/runtime-smoke/bubble-cold "$RUNNER_TEMP/aurora-public-v5.apk" android/runtime/build/runtime-smoke/aurora-browser-smoke.apk 2>&1 | tee android/runtime/build/runtime-smoke/bubble-cold.log'
 
       - name: Exact native navigation hint runtime and fourteen physical interactions
-        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity'))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -570,8 +573,22 @@ jobs:
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-navigation-hint-clean.sh
 
+      - name: Native ordinary paint recovery after actual resize and reload
+        if: always() && github.ref_name == 'preview/android-v12-paint-transaction' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-paint-recovery-ui
+          emulator-port: 5590
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh paint-recovery-ui
+
       - name: Native trusted SVG image MIME and exact bounded pixels
-        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity'))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -585,7 +602,7 @@ jobs:
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh svg-image
 
       - name: Local cross-stylesheet magnifier provenance, actual click and IME search
-        if: always() && (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity')))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction'))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -599,7 +616,7 @@ jobs:
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh magnifier-origin
 
       - name: Focused native search and caret regression
-        if: always() && (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || github.ref_name == 'preview/android-v11-shared-grid-label-parity'))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction')))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
