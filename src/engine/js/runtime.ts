@@ -104,6 +104,8 @@ type QualificationDisposal = {
   succeeded: boolean;
   runtimeAliveAfterDispose: boolean | null;
   contextAliveAfterDispose: boolean | null;
+  contextHandleLifetimesBeforeDispose?: number;
+  runtimeManagedLifetimesBeforeDispose?: number;
   ownerMapEntriesAfterExplicitRelease?: number;
   ownerMapScope?: string;
   failure?: string;
@@ -433,6 +435,10 @@ export class ScriptRuntime {
     this.domProxyFactories = null;
     const runtimeBeforeDispose = this.vm;
     const contextBeforeDispose = this.ctx;
+    const qualificationOwnedCounts = this.isQualificationBuild() ? {
+      contextHandleLifetimesBeforeDispose: Number((contextBeforeDispose as any)?.scope?._disposables?.value?.size) || 0,
+      runtimeManagedLifetimesBeforeDispose: Number((runtimeBeforeDispose as any)?.scope?._disposables?.value?.size) || 0,
+    } : null;
     const disposalFailures: string[] = [];
     // QuickJS contexts own resources inside their runtime. Dispose each layer
     // in order so the runtime's context registry is empty before destroying
@@ -454,8 +460,12 @@ export class ScriptRuntime {
         try {
           const contextMapEntries = (runtimeBeforeDispose as any).contextMap instanceof Map
             ? (runtimeBeforeDispose as any).contextMap.size : 'unavailable';
+          const hostRefGroups = (runtimeBeforeDispose as any).hostRefs?.groups;
+          const liveHostReferences = hostRefGroups instanceof Map
+            ? [...hostRefGroups.values()].reduce((sum: number, group: unknown) => sum + ((group as Map<unknown, unknown>).size ?? 0), 0)
+            : 'unavailable';
           const memoryDump = runtimeBeforeDispose.dumpMemoryUsage();
-          disposalFailures.push(`post-context-dispose diagnostics: contextMapEntries=${contextMapEntries}; ${memoryDump.slice(0, 1600)}`);
+          disposalFailures.push(`post-context-dispose diagnostics: contextMapEntries=${contextMapEntries}; liveHostReferences=${liveHostReferences}; ${memoryDump.slice(0, 4000)}`);
         } catch (diagnosticError) {
           disposalFailures.push(`post-context-dispose diagnostic failed: ${String((diagnosticError as any)?.message ?? diagnosticError).slice(0, 250)}`);
         }
@@ -478,7 +488,8 @@ export class ScriptRuntime {
         + this.listenerHandles.size + this.mutationObserverHandles.size + this.mediaQueryLists.size
         + [...this.windowListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0),
       ownerMapScope: 'host ownership registries after explicit release paths; not a post-destruction QuickJS heap measurement',
-      ...(disposalFailures.length ? { failure: disposalFailures.join('; ').slice(0, 500) } : {}),
+      ...(qualificationOwnedCounts ?? {}),
+      ...(disposalFailures.length ? { failure: disposalFailures.join('; ').slice(0, 5000) } : {}),
     };
   }
 

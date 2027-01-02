@@ -505,7 +505,7 @@ async function runBlock(blockIndex, route) {
     block.status = 'completed';
   } catch (error) {
     block.status = 'failed';
-    block.failures.push(String(error?.stack ?? error).slice(0, 2000));
+    block.failures.push(String(error?.stack ?? error).slice(0, 6000));
     throw error;
   } finally {
     block.rawSampleStart = rowStart;
