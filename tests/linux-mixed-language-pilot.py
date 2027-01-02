@@ -95,16 +95,38 @@ poly=(fixtures/'linux-shared-dom-polyglot.html').read_bytes()
 assert hashlib.sha256(poly).hexdigest()=='d1429289602d5f7d0c51f48c4fa3f6b903e6e1987f769e080d61377b31ba2bd5'
 poly_path=js_prefix+'polyglot.html';poly_url=js_origin+poly_path
 js_pages[poly_path]=poly
-js_requests=[];tampered=[True];poly_tampered=[False]
+external=(fixtures/'linux-external-polyglot.html').read_bytes()
+external_js=(fixtures/'linux-external-polyglot.js').read_bytes()
+external_lua=(fixtures/'linux-external-polyglot.lua').read_bytes()
+for b,digest in [(external,'ea55b9f035e5fe81241ed1b26e0d099731076686ba6608ef6ce867321168e2d5'),(external_js,'28610b16ff785b5c743d5c31ef68bd2ef20e2b80f50781e1ae614459e9ef79dd'),(external_lua,'196d08d1def50c89a1886590400d25b3784130792584155310366b837eab0a82')]:
+    assert hashlib.sha256(b).hexdigest()==digest
+external_path=js_prefix+'external.html';external_url=js_origin+external_path
+external_js_path=js_prefix+'ext-js.js';external_lua_path=js_prefix+'ext-lua.lua'
+js_pages[external_path]=external
+js_pages[external_js_path]=external_js
+js_pages[external_lua_path]=external_lua
+js_requests=[];tampered=[True];poly_tampered=[False];external_mode=['normal'];external_started=threading.Event()
 class JSHandler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def do_GET(self):
         js_requests.append(self.path)
         if self.path not in js_pages:self.send_error(404);return
         body=js_pages[self.path]
+        if self.path==external_js_path:
+            if external_mode[0]=='redirect':
+                self.send_response(302);self.send_header('Location',js_origin+js_prefix+'forbidden.js');self.end_headers();return
+            if external_mode[0]=='missing':self.send_error(404);return
+            if external_mode[0]=='delay':
+                external_started.set();time.sleep(2.5)
+            if external_mode[0]=='tampered-js':body+=b"\nmark('stale');\n"
+        if self.path==external_lua_path and external_mode[0]=='tampered-lua':body+=b'\nmark("stale")\n'
         if (tampered[0] and self.path==js_prefix+'first.html') or (poly_tampered[0] and self.path==poly_path):body+=b'<!-- modified body -->'
-        self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8')
-        self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+        self.send_response(200)
+        mime='text/javascript' if self.path==external_js_path else 'text/lua' if self.path==external_lua_path else 'text/html'
+        self.send_header('Content-Type',mime+'; charset=utf-8')
+        self.send_header('Content-Length',str(len(body)));self.end_headers()
+        try:self.wfile.write(body)
+        except (BrokenPipeError,ConnectionResetError):pass
 js_server=ThreadingHTTPServer(('127.0.0.1',4189),JSHandler)
 threading.Thread(target=js_server.serve_forever,daemon=True).start()
 report={};proc=None
@@ -188,13 +210,13 @@ try:
     poly_points={name:(76+(i%5)*110,66+(i//5)*80) for i,name in enumerate(poly_names)}
     initial=['jsStart','luaSawJS','jsSawLua','luaIsolated','jsIsolated','jsBoundary','luaBoundary']
     untouched=['jsClick','luaClick','jsMicro','luaMicro','jsTimer','luaTimer','armed','stale']
-    def poly_start(name,js,lua,smoke=True):
+    def poly_start(name,js,lua,smoke=True,url=poly_url):
         f=out/name;f.mkdir(exist_ok=True)
         env=dict(os.environ,XDG_DATA_HOME=str(f/'data'),XDG_CONFIG_HOME=str(f/'cfg'),AURORA_NATIVE_BUNDLE_MODE='auto')
         env.pop('AURORA_LINUX_JS1D_PILOT',None);env.pop('AURORA_LINUX_LUA_PILOT',None)
         if js:env['AURORA_LINUX_JS1D_PILOT']='1'
         if lua:env['AURORA_LINUX_LUA_PILOT']='1'
-        l=f/'browser.log';args=[str(binary),str(bundle),poly_url,str(f),'--no-update-check']
+        l=f/'browser.log';args=[str(binary),str(bundle),url,str(f),'--no-update-check']
         if smoke:args.append('--smoke')
         return f,l,subprocess.Popen(args,env=env,stdout=l.open('w'),stderr=subprocess.STDOUT)
     for name,js,lua,tamper in [('poly-default',False,False,False),('poly-js-only',True,False,False),('poly-lua-only',False,True,False),('poly-altered',True,True,True)]:
@@ -232,6 +254,58 @@ try:
     assert sorted(re.findall(r'^JS1D_LINUX_CREATE id=(\d+)',actual,re.M))==sorted(re.findall(r'^JS1D_LINUX_DESTROY id=(\d+)',actual,re.M))
     assert sorted(re.findall(r'^LUA_PILOT_POLICY enabled=1 id=(\d+)',actual,re.M))==sorted(re.findall(r'^LUA_PILOT_OWNER_RELEASE id=(\d+) close_ok=1 timers_before=\d+ timers_after=0$',actual,re.M))
     report['sameDocumentBothOwnersRevokedAndFreshReplacement']=True
+    external_mode[0]='normal'
+    before=len(js_requests)
+    folder,log,proc=poly_start('external-both',True,True,False,external_url)
+    pixels(1,external_url,poly_points,initial,untouched,'navigate')
+    actual=log.read_text(errors='replace')
+    assert js_requests[before:]==[external_path,external_js_path,external_lua_path],js_requests[before:]
+    assert re.findall(r'^EXTERNAL_SCRIPT_ADMITTED language=(\S+)',actual,re.M)==['js','lua']
+    wid=xd('search','--name','^Aurora — External Shared DOM Fixture$').splitlines()[-1]
+    first_js=int(regex(log,r'^JS1D_LINUX_CREATE id=(\d+)')[1])
+    first_lua=int(regex(log,r'^LUA_PILOT_POLICY enabled=1 id=(\d+) active=1 executions=1 failures=0')[1])
+    o=len(log.read_text());click(220,326)
+    pixels(1,external_url,poly_points,initial+['jsClick','luaClick','jsMicro','luaMicro'],['jsTimer','luaTimer','stale'],'tap',o)
+    pixels(1,external_url,poly_points,initial+['jsClick','luaClick','jsMicro','luaMicro','jsTimer','luaTimer'],['stale'],'timer',o)
+    o=len(log.read_text());key('ctrl+t');regex(log,r'^TAB_CREATED id=2 count=2$',o)
+    o=len(log.read_text());nav(external_url)
+    pixels(2,external_url,poly_points,initial,untouched,'navigate',o)
+    regex(log,r'^JS1D_LINUX_CREATE id=(\d+)',o);regex(log,r'^LUA_PILOT_POLICY enabled=1 id=(\d+) active=1 executions=1 failures=0',o)
+    o=len(log.read_text());key('ctrl+Tab');regex(log,r'^TAB_ACTIVATED id=1 count=2 url='+re.escape(external_url),o)
+    o=len(log.read_text());click(405,326)
+    pixels(1,external_url,poly_points,['armed'],['stale'],'tap',o)
+    o=len(log.read_text());nav(js3)
+    pixels(1,js3,js_points,['replacement','isolation','dom'],['stale'],'timer',o)
+    regex(log,r'^JS1D_LINUX_DESTROY id='+str(first_js)+r' ',o)
+    regex(log,r'^LUA_PILOT_OWNER_RELEASE id='+str(first_lua)+r' close_ok=1 timers_before=\d+ timers_after=0$',o)
+    key('ctrl+q');assert proc.wait(timeout=10)==0
+    report['externalOrderedAdmissionPhysicalJobsAndIsolatedTabs']=True
+    # Reject altered bytes or redirect/missing responses and continue the
+    # other language's valid script. No unapproved origin or path is fetched.
+    for mode in ['tampered-js','tampered-lua','redirect','missing']:
+        before=len(js_requests);external_mode[0]=mode
+        folder,log,proc=poly_start('external-'+mode,True,True,True,external_url)
+        assert proc.wait(timeout=40)==0,log.read_text()
+        actual=log.read_text(errors='replace')
+        assert js_requests[before:]==[external_path,external_js_path,external_lua_path],js_requests[before:]
+        admitted=re.findall(r'^EXTERNAL_SCRIPT_ADMITTED language=(\S+)',actual,re.M)
+        if mode=='tampered-lua':
+            assert admitted==['js'] and pixelset(frame_path(folder,1,1),poly_points,good=['jsStart'],bad=['luaSawJS','jsSawLua','stale'])
+        else:
+            assert admitted==['lua'] and pixelset(frame_path(folder,1,1),poly_points,good=['luaIsolated'],bad=['jsStart','jsSawLua','stale'])
+    report['externalTamperRedirectAndMissingRefused']=True
+    # New physical navigation request cancels the outstanding authenticated GET.
+    external_mode[0]='delay';external_started.clear()
+    folder,log,proc=poly_start('external-cancel',True,True,False,external_url)
+    assert external_started.wait(20),'no actual delayed script request'
+    wid=xd('search','--name','Aurora').splitlines()[-1];xd('windowactivate','--sync',wid)
+    o=len(log.read_text());nav(js3)
+    pixels(1,js3,js_points,['replacement','isolation','dom'],['stale'],'timer',o)
+    time.sleep(2.7)
+    assert 'EXTERNAL_SCRIPT_ADMITTED' not in log.read_text(errors='replace')
+    key('ctrl+q');assert proc.wait(timeout=10)==0
+    report['externalPhysicalNavigationCancelsOutstandingScript']=True
+    assert all(p in pages for p in requests) and all(p in js_pages for p in js_requests)
     (out/'report.json').write_text(json.dumps(report,indent=2));print('PASS mixed native languages '+json.dumps(report),flush=True)
 finally:
     if proc is not None:stop(proc)
