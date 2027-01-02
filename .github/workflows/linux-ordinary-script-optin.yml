@@ -1,7 +1,7 @@
 name: Linux private ordinary script opt-in qualification
 on:
   push:
-    branches: [qualification/linux-ordinary-script-optin]
+    branches: [qualification/linux-ordinary-script-optin, qualification/linux-ordinary-https-policy]
 permissions:
   contents: read
 jobs:
