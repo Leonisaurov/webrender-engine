@@ -10,12 +10,16 @@
 <body>
   <main>
     <h1>Aurora Android</h1>
-    <p id="android-release-version">Canal experimental · versión 0.1.10 (11) · ARM64 y x86_64</p>
-    <p><a id="android-migration-apk" href="aurora-11.apk" download>Descargar Aurora 0.1.10 (APK actual)</a></p>
-    <h2>Actualizar desde 0.1.9 (10), 0.1.8 (9), 0.1.7 (8), 0.1.6 (7), 0.1.5 (6), 0.1.4 (5) o 0.1.3 (4)</h2>
-    <p id="android-same-signer-update">Aurora 0.1.10 conserva la misma firma de pruebas de 0.1.9, 0.1.8, 0.1.7, 0.1.6, 0.1.5, 0.1.4 y 0.1.3. Puedes actualizar sin desinstalar y mantener tus datos. La verificación de actualización en el mismo lugar y conservación de preferencias se registra en las pruebas de migración firmada de Android. Consulta el <a href="update-v2.json">canal de actualizaciones experimental</a>. No se instala nada automáticamente: tú confirmas la instalación.</p>
-    <h2>Novedades de 0.1.10</h2>
+    <p id="android-release-version">Canal experimental · versión 0.1.11 (12) · ARM64 y x86_64</p>
+    <p><a id="android-migration-apk" href="aurora-12.apk" download>Descargar Aurora 0.1.11 (APK actual)</a></p>
+    <h2>Actualizar desde 0.1.10 (11), 0.1.9 (10), 0.1.8 (9), 0.1.7 (8), 0.1.6 (7), 0.1.5 (6), 0.1.4 (5) o 0.1.3 (4)</h2>
+    <p id="android-same-signer-update">Aurora 0.1.11 conserva la misma firma de pruebas de 0.1.10, 0.1.9, 0.1.8, 0.1.7, 0.1.6, 0.1.5, 0.1.4 y 0.1.3. Puedes actualizar sin desinstalar y mantener tus datos. La actualización real desde 0.1.10 conservó la identidad de instalación y las preferencias, y rechazó una versión anterior. Consulta el <a href="update-v2.json">canal de actualizaciones experimental</a>. No se instala nada automáticamente: tú confirmas la instalación.</p>
+    <h2>Novedades de 0.1.11</h2>
+    <p id="android-v12-notes">Amplía el inspector de DOM con marcado, atributos, etiquetas y edición visual de reglas y propiedades; pule el selector de elementos y el lenguaje de la consola. Añade tema de página claro, oscuro o del sistema con persistencia, favicon en las pestañas, mejoras del desplazamiento anidado, selección y formularios HTML ordinarios, y recuperación de pintura Canvas tras cambios de tamaño y recarga. En pruebas controladas se verificaron el inspector, tema, menú contextual, captura de puntero, formularios y recuperación visual nativa, además de la migración firmada desde 0.1.10. No se afirma compatibilidad completa ni verificación de sitios externos.</p>
+    <p id="android-v12-limitation"><strong>Limitación conocida de esta beta:</strong> algunas pruebas generales de FileReader y otras APIs JavaScript no completan dentro del presupuesto de ejecución actual del runtime. No se han ampliado esos límites; la validación general de APIs sigue pendiente.</p>
+    <details><summary>Novedades de 0.1.10</summary>
     <p id="android-v11-notes">Corrige la activación de casillas por imágenes y etiquetas HTML, el teclado Space, el ancho de cuadrículas CSS, el desplazamiento y el envío de formularios HTML ordinarios. Incluye optimizaciones compartidas de memoria y consultas de medios. En pruebas controladas de la actividad nativa se verificaron imágenes, cuadrícula, desplazamiento, envío GET y actualización firmada desde 0.1.9. No se afirma compatibilidad completa ni verificación de sitios externos.</p>
+    </details>
     <details><summary>Novedades de 0.1.9</summary>
     <p id="android-v10-notes">Optimiza la construcción del documento con un parser más eficiente y el índice de reglas CSS. Añade un menú contextual táctil con acciones para enlaces y selección, copiar al portapapeles e inspeccionar, y evita exponer contraseñas. En pruebas controladas, se verificaron píxeles, interacciones, comparador y rendimiento de la actividad nativa; no se afirma compatibilidad externa completa ni una mejora universal de memoria.</p>
     </details>
@@ -27,14 +31,16 @@
     <h2>Migrar desde 0.1.2 (3)</h2>
     <p id="android-migration-warning"><strong>La versión 0.1.2 usa una firma anterior incompatible.</strong> Primero haz una copia de tus datos importantes. Para pasar de esa firma a la actual debes desinstalar la aplicación anterior e instalar la APK actual manualmente. La desinstalación puede borrar tus datos locales.</p>
     <h2>Versiones anteriores</h2>
-    <p><a id="android-v10-apk" href="aurora-10.apk" download>Descargar Aurora 0.1.9 (10)</a> · misma firma de pruebas que 0.1.10.</p>
-    <p><a id="android-v9-apk" href="aurora-9.apk" download>Descargar Aurora 0.1.8 (9)</a> · misma firma de pruebas que 0.1.10.</p>
-    <p><a id="android-v8-apk" href="aurora-8.apk" download>Descargar Aurora 0.1.7 (8)</a> · misma firma de pruebas que 0.1.10.</p>
-    <p><a id="android-v7-apk" href="aurora-7.apk" download>Descargar Aurora 0.1.6 (7)</a> · misma firma de pruebas que 0.1.10.</p>
-    <p><a id="android-v6-apk" href="aurora-6.apk" download>Descargar Aurora 0.1.5 (6)</a> · misma firma de pruebas que 0.1.10.</p>
-    <p><a id="android-v5-apk" href="aurora-5.apk" download>Descargar Aurora 0.1.4 (5)</a> · misma firma de pruebas que 0.1.10.</p>
-    <p><a id="android-v4-apk" href="aurora-4.apk" download>Descargar Aurora 0.1.3 (4)</a> · misma firma de pruebas que 0.1.10.</p>
+    <p><a id="android-v11-apk" href="aurora-11.apk" download>Descargar Aurora 0.1.10 (11)</a> · misma firma de pruebas que 0.1.11.</p>
+    <p><a id="android-v10-apk" href="aurora-10.apk" download>Descargar Aurora 0.1.9 (10)</a> · misma firma de pruebas que 0.1.11.</p>
+    <p><a id="android-v9-apk" href="aurora-9.apk" download>Descargar Aurora 0.1.8 (9)</a> · misma firma de pruebas que 0.1.11.</p>
+    <p><a id="android-v8-apk" href="aurora-8.apk" download>Descargar Aurora 0.1.7 (8)</a> · misma firma de pruebas que 0.1.11.</p>
+    <p><a id="android-v7-apk" href="aurora-7.apk" download>Descargar Aurora 0.1.6 (7)</a> · misma firma de pruebas que 0.1.11.</p>
+    <p><a id="android-v6-apk" href="aurora-6.apk" download>Descargar Aurora 0.1.5 (6)</a> · misma firma de pruebas que 0.1.11.</p>
+    <p><a id="android-v5-apk" href="aurora-5.apk" download>Descargar Aurora 0.1.4 (5)</a> · misma firma de pruebas que 0.1.11.</p>
+    <p><a id="android-v4-apk" href="aurora-4.apk" download>Descargar Aurora 0.1.3 (4)</a> · misma firma de pruebas que 0.1.11.</p>
     <p><a id="android-v3-apk" href="aurora-3.apk" download>Descargar Aurora 0.1.2 (3)</a> · <a href="update.json">canal anterior</a>, sin cambios.</p>
+    <p>Verificación 0.1.11: <a id="android-v12-source" href="https://github.com/Leonisaurov/webrender-engine/commit/80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9">fuente exacta</a> · <a id="android-v12-qualification" href="https://github.com/Leonisaurov/webrender-engine/actions/runs/53271577716">prueba de actualización firmada</a>. Versión de pruebas, no de producción.</p>
     <p>Verificación 0.1.10: <a id="android-v11-source" href="https://github.com/Leonisaurov/webrender-engine/commit/d94a5a820694c4a92b7f176314f45f8746aef09a">fuente exacta</a> · <a id="android-v11-qualification" href="https://github.com/Leonisaurov/webrender-engine/actions/runs/53251448984">prueba de actualización firmada</a>. Versión de pruebas, no de producción.</p>
     <p>Verificación 0.1.9: <a id="android-v10-source" href="https://github.com/Leonisaurov/webrender-engine/commit/2362a7605e88aeafef2280b04dc6f931aa3fc829">fuente exacta</a> · <a id="android-v10-qualification" href="https://github.com/Leonisaurov/webrender-engine/actions/runs/53243388248">prueba de actualización firmada</a>. Versión de pruebas, no de producción.</p>
     <p>Verificación 0.1.8: <a id="android-v9-source" href="https://github.com/Leonisaurov/webrender-engine/commit/d1d0a2264bb9fedf81c98b17ad44050c89ba2a18">fuente exacta</a> · <a id="android-v9-qualification" href="https://github.com/Leonisaurov/webrender-engine/actions/runs/53227539991">prueba de actualización firmada</a>. Versión de pruebas, no de producción.</p>
