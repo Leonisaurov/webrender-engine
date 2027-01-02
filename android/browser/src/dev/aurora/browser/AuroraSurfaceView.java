@@ -56,6 +56,9 @@ public final class AuroraSurfaceView extends View {
         void onKey(String key, String code);
     }
 
+    interface ContextPressListener { void onContextPress(float xCssPx,float yCssPx); }
+    private ContextPressListener contextPressListener;
+    void setContextPressListener(ContextPressListener listener){contextPressListener=listener;}
     interface InspectorTapListener { void onInspectTap(float xCssPx, float yCssPx); }
     private InspectorTapListener inspectorTapListener;
     private boolean inspectorGesture, inspectorMoved;
@@ -385,9 +388,13 @@ public final class AuroraSurfaceView extends View {
                 int upIndex = event.getActionIndex();
                 float upX = event.getX(upIndex);
                 float upY = event.getY(upIndex);
-                listener.onPointerEvent("pointerup", upX / density, upY / density, 0,
+                boolean contextPress=contextPressListener!=null&&!touchMoved&&!multiTouchGesture
+                        &&Math.hypot(upX-downX,upY-downY)<=touchSlop
+                        &&event.getEventTime()-event.getDownTime()>=ViewConfiguration.getLongPressTimeout();
+                listener.onPointerEvent(contextPress?"pointercancel":"pointerup", upX / density, upY / density, 0,
                         pointerBatchJson(event, new int[] { upIndex }, new int[] { 0 }));
-                if (!touchMoved && !multiTouchGesture && Math.hypot(upX - downX, upY - downY) <= touchSlop) {
+                if(contextPress){ contextPressListener.onContextPress(upX/density,upY/density); }
+                else if (!touchMoved && !multiTouchGesture && Math.hypot(upX - downX, upY - downY) <= touchSlop) {
                     listener.onTap(upX / density, upY / density);
                     performClick();
                 }

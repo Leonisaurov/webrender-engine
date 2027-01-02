@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  context-menu|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -153,7 +153,14 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == focused-search-live ]]; then
+if [[ "$suite" == context-menu ]]; then
+  grep -Fq AURORA_NATIVE_CONTEXT_MENU_OK "${artifact_prefix}-instrumentation.log"
+  for name in context-link context-selection context-password; do
+    target="${artifact_prefix}-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == focused-search-live ]]; then
   grep -Fq AURORA_FOCUSED_SEARCH_LIVE_OK "${artifact_prefix}-instrumentation.log"
   for name in live-search-unfocused live-search-focused; do
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"

@@ -404,6 +404,14 @@ final class AuroraNativePageLoader implements AutoCloseable {
         }
         queryInspector("AuroraAndroid.inspectSelect(" + generation + "," + id + ")", callback);
     }
+    long contextPageGeneration() { return pageGeneration.get(); }
+    void inspectContext(float x,float y,InspectorCallback callback) {
+        queryInspector("AuroraAndroid.inspectContext("+finiteJsCoordinate(x)+","+finiteJsCoordinate(y)+")",callback);
+    }
+    void contextSelectAll(float x,float y,long generation,long node,int length,Callback callback) {
+        if(!inspectorNumber(generation)||!inspectorNumber(node)||length<1||length>65536){callback.onError("Invalid context");return;}
+        evaluateInput("AuroraAndroid.contextSelectAll("+finiteJsCoordinate(x)+","+finiteJsCoordinate(y)+","+generation+","+node+","+length+")","android-context-selection.js",false,callback);
+    }
     void inspectAt(float x, float y, InspectorCallback callback) {
         queryInspector("AuroraAndroid.inspectAt(" + finiteJsCoordinate(x) + "," + finiteJsCoordinate(y) + ")", callback);
     }

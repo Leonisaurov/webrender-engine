@@ -46,6 +46,12 @@ public final class MainActivity extends Activity {
     private long nextTabId=1;
     private final ThreadPoolExecutor iconExecutor=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(3),r->{Thread t=new Thread(r,"aurora-tab-icons");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
     private ListPopupWindow screenMenu;
+    private android.app.AlertDialog contextMenu;
+    private long contextSerial;
+    private void dismissContext(){
+        contextSerial++;
+        if(contextMenu!=null){contextMenu.dismiss();contextMenu=null;}
+    }
     private TextView statusView;
     private TextView surfaceCaption;
     private AuroraSurfaceView surfaceView;
@@ -196,6 +202,7 @@ public final class MainActivity extends Activity {
     }
     private void activateTab(BrowserTab tab){
         if(activeTab==tab||tab.closed)return;
+        dismissContext();
         hideKeyboard();
         if(activeTab!=null){
             activeTab.devTools.setHostActive(false);
@@ -214,6 +221,7 @@ public final class MainActivity extends Activity {
     }
     private void closeTab(BrowserTab tab){
         int index=tabs.indexOf(tab);if(index<0)return;
+        dismissContext();
         if(activeTab==tab){hideKeyboard();tab.pageLoader.setFrameSchedulingEnabled(false);tabHost.removeView(tab.root);activeTab=null;surfaceView=null;pageLoader=null;devTools=null;viewportFrame=null;}
         tabs.remove(tab);tab.dispose();
         if(activeTab==null){if(tabs.isEmpty())createTab("");else activateTab(tabs.get(Math.min(index,tabs.size()-1)));}
@@ -368,7 +376,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        resumed=false;hideTabPanel();
+        resumed=false;hideTabPanel();dismissContext();
         if(updates!=null)updates.onPause();
         if (devTools != null) devTools.setHostActive(false);
         if (screenMenu != null) screenMenu.dismiss();
@@ -382,6 +390,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        dismissContext();
         if(updates!=null)updates.close();
         if (screenMenu != null) screenMenu.dismiss();
         for(BrowserTab tab:tabs)tab.dispose();tabs.clear();iconExecutor.shutdownNow();
@@ -427,6 +436,7 @@ public final class MainActivity extends Activity {
                 pageLoader.setViewport(widthCssPx, heightCssPx, viewportCallback());
             }
         });
+        surfaceView.setContextPressListener(this::openContext);
         surfaceView.setInputListener(new AuroraSurfaceView.InputListener() {
             @Override
             public void onScroll(float xCssPx, float yCssPx, float deltaXCssPx, float deltaYCssPx,
@@ -488,6 +498,69 @@ public final class MainActivity extends Activity {
         });
 
         }
+        private boolean currentContext(long serial,long page){
+            return !closed&&activeTab==this&&resumed&&!isFinishing()&&!isDestroyed()&&contextSerial==serial&&pageLoader.isCurrentPage(page);
+        }
+        private void openContext(float x,float y){
+            if(closed||activeTab!=this||!resumed)return;
+            dismissContext();
+            final long serial=contextSerial,page=pageLoader.contextPageGeneration();
+            pageLoader.inspectContext(x,y,new AuroraNativePageLoader.InspectorCallback(){
+                @Override public void onResult(String raw){
+                    if(!currentContext(serial,page))return;
+                    try{showContext(x,y,serial,page,new org.json.JSONObject(raw));}catch(org.json.JSONException ignored){}
+                }
+                @Override public void onError(String ignored){}
+            });
+        }
+        private boolean sameContext(org.json.JSONObject a,org.json.JSONObject b){
+            return a.optLong("generation",-1)==b.optLong("generation",-2)&&a.optLong("node",-1)==b.optLong("node",-2)
+                &&a.optBoolean("editable")==b.optBoolean("editable")&&a.optInt("length")==b.optInt("length")
+                &&a.optInt("start")==b.optInt("start")&&a.optInt("end")==b.optInt("end")
+                &&a.optString("href").equals(b.optString("href"))&&a.optString("selectedText").equals(b.optString("selectedText"));
+        }
+        private void showContext(float x,float y,long serial,long page,org.json.JSONObject snapshot){
+            if(snapshot.optLong("node",-1)<1||snapshot.optLong("generation",-1)<0)return;
+            final ArrayList<String> labels=new ArrayList<>();
+            final ArrayList<Runnable> actions=new ArrayList<>();
+            java.util.function.BiConsumer<String,Runnable> row=(label,action)->{labels.add(label);actions.add(action);};
+            if(historyIndex>0&&!historyPost.get(historyIndex-1))row.accept("Atrás",()->traverseHistory(-1));
+            if(historyIndex>=0&&historyIndex+1<history.size()&&!historyPost.get(historyIndex+1))row.accept("Adelante",()->traverseHistory(1));
+            if(historyIndex<0||!historyPost.get(historyIndex))row.accept("Recargar",this::reloadPage);
+            final String href=snapshot.optString("href","");
+            if(!href.isEmpty()&&isSafeHttpAddress(href)){
+                row.accept("Abrir enlace en nueva pestaña",()->createTab(href));
+                row.accept("Copiar enlace",()->copyContextText(href));
+            }
+            final String selected=snapshot.optString("selectedText","");
+            if(snapshot.optBoolean("editable")&&!selected.isEmpty()&&selected.length()<=4096){
+                row.accept("Copiar selección",()->copyContextText(selected));
+                row.accept("Buscar texto seleccionado",()->createTab("https://html.duckduckgo.com/html/?q="+Uri.encode(selected)));
+            }
+            if(snapshot.optBoolean("editable")&&snapshot.optInt("length")>0)
+                row.accept("Seleccionar todo el campo",()->pageLoader.contextSelectAll(x,y,snapshot.optLong("generation"),snapshot.optLong("node"),snapshot.optInt("length"),inputCallback()));
+            row.accept("Inspeccionar elemento",()->devTools.inspectContext(snapshot.optLong("generation"),snapshot.optLong("node")));
+            android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(MainActivity.this)
+                .setTitle("Acciones de página")
+                .setItems(labels.toArray(new String[0]),(d,which)->{
+                    if(!currentContext(serial,page)||which<0||which>=actions.size())return;
+                    pageLoader.inspectContext(x,y,new AuroraNativePageLoader.InspectorCallback(){
+                        @Override public void onResult(String raw){
+                            if(!currentContext(serial,page))return;
+                            try{if(sameContext(snapshot,new org.json.JSONObject(raw))){contextSerial++;actions.get(which).run();}}catch(org.json.JSONException ignored){}
+                        }
+                        @Override public void onError(String ignored){}
+                    });
+                }).setNegativeButton("Cancelar",(d,w)->dismissContext()).create();
+            dialog.setOnCancelListener(d->dismissContext());
+            dialog.setOnDismissListener(d->{if(contextMenu==dialog)contextMenu=null;});
+            contextMenu=dialog;dialog.show();
+        }
+        private void copyContextText(String text){
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            if(clipboard!=null)clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Aurora",text));
+        }
+
         private Bitmap tabIcon;private Future<?> iconFuture;private Button tabButton;private String iconAddress="";
         String title(){String host=Uri.parse(address).getHost();return (tabIcon==null?"◈ ":"")+(!pageTitle.isEmpty()?pageTitle:host!=null?host:"Aurora")+" · "+id;}
         void updateTabButton(){
@@ -551,6 +624,7 @@ public final class MainActivity extends Activity {
         void dispose(){if(closed)return;closed=true;clearMetadata();devTools.dispose();pageLoader.close();}
     private void loadBundledAuroraFixture() {
         if (closed) return;
+        if(activeTab==this)dismissContext();
         clearMetadata();
         address="";if(activeTab==this)addressField.setText("");
         if(historyIndex<0){history.add("");historyPost.add(false);historyIndex=0;}
@@ -625,6 +699,7 @@ public final class MainActivity extends Activity {
     private void loadAddress(String normalized) {loadAddress(normalized, null, null);}
 
     private void loadAddress(String normalized, String postBody, String initiator) {
+        if(activeTab==this)dismissContext();
         if (closed) {
             setStatus("Aurora navigation is not ready yet.");
             return;
