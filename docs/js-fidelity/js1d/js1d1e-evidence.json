@@ -1600,5 +1600,107 @@
       "allPairedNativeBlocks": "passed",
       "pageApiAndObserverMarkers": "passed"
     }
+  },
+  "disposalRecovery": {
+    "status": "production correction implemented; JS1C passes; paired WASM and cumulative exact-candidate gates pending",
+    "runtimeCandidate": "537f478d9a777bcd48951e02c916d6d45e655d1c",
+    "runtimeSourceSha256": "1eedc3c112be13b187810d9b27c86ca1a31db7a7",
+    "qualificationSuccessor": "2bdfcea5ee2954c6a7c834a72dfe3d642e5aa5d7",
+    "qualificationSuccessorDiff": [
+      "tests/js1c-runtime-failures.mjs"
+    ],
+    "quickjs": {
+      "version": "quickjs-emscripten 0.32.0",
+      "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "minimalPinnedRuntimeControl": {
+        "setup": "Correctly owned QuickJS runtime/context; execute recursive guest call; dispose context, then runtime",
+        "stackLimitsBytes": {
+          "65536": "guest stack overflow returned; context and runtime disposal succeeded",
+          "131072": "guest stack overflow returned; context and runtime disposal succeeded",
+          "262144": "guest stack overflow returned; context and runtime disposal succeeded",
+          "524288": "WASM host RangeError: Maximum call stack size exceeded; context disposed; JS_FreeRuntime aborted on gc_obj_list",
+          "1048576": "WASM host RangeError: Maximum call stack size exceeded; context disposed; JS_FreeRuntime aborted on gc_obj_list"
+        },
+        "heapOnlyAt262144": "out of memory returned; context and runtime disposal succeeded",
+        "interpretation": "The pinned distribution traps in the WASM host stack at the prior 1 MiB QuickJS stack setting. A supported 256 KiB QuickJS stack limit lets QuickJS return its normal guest stack-overflow error and leaves the runtime destroyable."
+      },
+      "productionCorrection": "ScriptRuntime now calls setMaxStackSize(256 * 1024); memory limit remains 268435456 bytes; guest interrupt budget remains 2000 ms; no distribution change."
+    },
+    "js1c": {
+      "initialCandidateRun": "53244868595",
+      "initialCandidateJob": "164888398438",
+      "initialCandidateArtifact": "18443533503",
+      "initialCandidateResult": "All production controls showed successful runtime destruction, but the newly added test assertion incorrectly expected nulled vm/ctx fields to remain false; preserve as a test-only failure, not a disposal failure.",
+      "qualifiedSuccessorRun": "53245030090",
+      "qualifiedSuccessorJob": "164888930888",
+      "qualifiedSuccessorArtifact": "18443859360",
+      "artifactDigest": "sha256:3974b9691fa128dca11981fd26e8ac5b8c8e508d216903bc4521fcadc93b1f88",
+      "result": "success",
+      "checks": {
+        "js1cRuntimeFailures": "12/12",
+        "js1cIsolation": "13/13",
+        "js1bLifecycle": "19/19",
+        "js1aMicrotasks": "14/14",
+        "js0bPageIntegration": "7/7"
+      },
+      "stressControls": [
+        "stack-only",
+        "heap-only",
+        "stack-recovery",
+        "heap-recovery"
+      ],
+      "allStressControlsDestroyedContextAndRuntime": true,
+      "pendingTimerTeardownDestroyedContextAndRuntime": true,
+      "preContextHostReferences": 137,
+      "ownerMapEntriesAfterExplicitRelease": 0,
+      "meaningOfHostReferences": "Pre-context diagnostic value only; not a handle leak count or post-destruction heap measurement."
+    },
+    "pendingExactCandidateWorkflows": {
+      "pairedProductionWasm": "completed with paired-resource artifact 18444935380; aggregate run failed only at matchMedia feature assertion",
+      "webApiDifferential": {
+        "run": "53245713375",
+        "head": "8259eaaed47094ee5f87db7b390567a27c317b60",
+        "status": "queued"
+      },
+      "inventory": {
+        "run": "53245671861",
+        "head": "8259eaaed47094ee5f87db7b390567a27c317b60",
+        "status": "queued"
+      },
+      "coreGraphicsMediaTest262Android": "Exact runtime candidate or its test-only successor workflows are still in progress/queued; outcomes are not claimed."
+    },
+    "closure": "incomplete until exact-head inventory and differential gates plus applicable cumulative workflows finish; the production paired WASM lifecycle now validates all 4 blocks and 168 samples; the known matchMedia feature assertion remains a preserved aggregate failure.",
+    "pairedProductionWasm": {
+      "runtimeCandidate": "537f478d9a777bcd48951e02c916d6d45e655d1c",
+      "sourceCheckout": "537f478d9a777bcd48951e02c916d6d45e655d1c",
+      "workflowRun": "53244868559",
+      "job": "164888398405",
+      "artifact": "18444935380",
+      "artifactName": "js1d-web-537f478d9a777bcd48951e02c916d6d45e655d1c",
+      "artifactBytes": 21988,
+      "artifactZipSha256": "a644cfa2303f58b2686639a64637340369932b4ba6f28d8c49d90f05b6d94c5b",
+      "artifactUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/53244868559/artifacts/18444935380",
+      "collectorVerdict": "verified=true complete=true blocks=4/4 samples=168/168; validator reports paired-resource valid",
+      "instrumentedWarmSamplesPerRoute": 42,
+      "uninstrumentedWarmSamplesPerRoute": 42,
+      "totalWarmSamples": 168,
+      "order": "shared \u2192 legacy \u2192 legacy \u2192 shared",
+      "runtimeSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "limitations": "Artifact is present and downloadable from the Actions run; this session received HTTP 403 when attempting gh run download. Detailed raw-resource records remain in the uploaded artifact."
+    },
+    "pairedWorkflowAggregateFailure": {
+      "reason": "npm run test:features had matchMedia change/onchange/alias transitions empty",
+      "result": "186/187 feature assertions passed",
+      "sameAssertionPreviouslyObserved": "Yes, in run 53243258776 on f6493292, before the 256 KiB stack-limit change; no causal link to this correction is established.",
+      "pairStep": "passed independently before aggregate feature step"
+    },
+    "inventoryIntegrityFollowup": {
+      "failedRun": "53245030105",
+      "failure": "Self-test changed JS0A-SURF-WEB-BOOTSTRAP web disposition to partial, matching its actual partial state, so the contradiction assertion was invalid.",
+      "correction": "tests/js-fidelity-inventory-validator.mjs now changes the disposition to closed.",
+      "localResult": "node --test tests/js-fidelity-inventory-validator.mjs: 37/37 passed",
+      "exactHeadRerun": "53245671861",
+      "rerunStatus": "queued"
+    }
   }
 }
