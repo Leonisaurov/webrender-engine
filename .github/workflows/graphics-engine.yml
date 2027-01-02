@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, preview/linux-v16-selector-qualification]
+    branches: [main, preview/linux-v16-selector-qualification, diagnostic/github-rule-index-qualified]
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification, diagnostic/github-rule-index-qualified]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification') && 'auto' || 'source') }}
+      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/github-rule-index-qualified') && 'auto' || 'source') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,7 +58,7 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
-          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification') && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/github-rule-index-qualified') && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -76,7 +76,7 @@ jobs:
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
       - name: Qualify native DevTools and failed-page console
-        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification'
+        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/github-rule-index-qualified'
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -87,7 +87,7 @@ jobs:
           grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/renderer.log"
           ! grep -q DO_NOT_LEAK_TEST_TOKEN "$out/github-errors/renderer.log"
       - name: Qualify real native GDK cursor hover states
-        if: github.ref_name == 'preview/linux-v16-selector-qualification'
+        if: github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/github-rule-index-qualified'
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -380,7 +380,7 @@ jobs:
           package="$(find "$RUNNER_TEMP/aurora-linux-extracted" -mindepth 1 -maxdepth 1 -type d -print)"
           (cd "$package" && sha256sum -c SHA256SUMS && ./run.sh --version) | tee "$out/packaged-version.log"
           grep -q "source=$GITHUB_SHA$" "$out/packaged-version.log"
-          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v15-devtools-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v16-selector-qualification ]; then
+          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v15-devtools-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v16-selector-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/github-rule-index-qualified ]; then
             python3 -m http.server 8766 --bind 127.0.0.1 --directory linux/native >"$out/packaged-http.log" 2>&1 &
             server=$!; trap 'kill "$server" 2>/dev/null || true' EXIT
             for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8766/fixture.html >/dev/null && break; sleep .1; done
