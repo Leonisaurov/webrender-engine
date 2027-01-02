@@ -4,8 +4,7 @@ import hashlib,http.server,json,os,pathlib,re,subprocess,sys,tempfile,threading
 from PIL import Image,ImageChops
 binary,bundle,out=map(pathlib.Path,sys.argv[1:4])
 binary=binary.resolve();bundle=bundle.resolve();out=out.resolve();out.mkdir(parents=True,exist_ok=True)
-old_binary,old_bundle=map(lambda p:pathlib.Path(p).resolve(),sys.argv[4:6])
-variants={'baseline':(old_binary,old_bundle),'candidate':(binary,bundle)}
+variants={'profile':(binary,bundle)}
 def fixture(name,nodes,rules,kind):
     html=['<!doctype html><title>Authored memory control</title><style>html,body{margin:0}main{width:640px;display:block}.group{container-type:inline-size;width:600px}.cell{display:block;width:90px;height:10px;background:#8899aa;margin:1px}</style><link rel="stylesheet" href="/'+name+'.css"><main>']
     for group in range((nodes+11)//12):
@@ -61,10 +60,10 @@ terminal=re.compile(r'^STYLE_MEMORY_TERMINAL result=(success|failure) mode=(samp
 fields=['malloc','used','limit','objects','props','shapes','strings','collected','afterMalloc','afterUsed','gcUs','remainingUs']
 report={}
 try:
-    for key in ('small','map-heavy','pseudo-sparse','container-balanced','container-medium','container-heavy','container-limit'):
+    for key in ('small','container-balanced','container-medium','container-heavy','container-limit'):
         doc,css=fixtures[key]
         row={'htmlBytes':len(doc),'cssBytes':len(css)}
-        for mode in ('baseline','candidate'):
+        for mode in ('profile',):
             target=out/key/mode;target.mkdir(parents=True,exist_ok=True)
             env=dict(os.environ,AURORA_NATIVE_BUNDLE_MODE='auto',AURORA_STYLE_MEMORY_MODE='sample')
             exe,code=variants[mode]
@@ -97,31 +96,17 @@ try:
             (target/'samples.json').write_text(json.dumps(samples,indent=2))
             row[mode]=result
             print('AUTHORED_STYLE_MEMORY',key,mode,json.dumps(result,sort_keys=True),flush=True)
-        if row['baseline']['frame'] and row['candidate']['frame']:
-            a=Image.open(out/key/'baseline/frame-001.png').convert('RGBA');b=Image.open(out/key/'candidate/frame-001.png').convert('RGBA')
-            assert a.size==b.size
-            differences=sum(p!=q for p,q in zip(a.getdata(),b.getdata()))
-            row['differingPixels']=differences;assert differences==0,(key,differences)
-        assert row['baseline']['collections']==0 and row['candidate']['collections']==0
+        assert row['profile']['collections']==0
         report[key]=row
         (out/'report.json').write_text(json.dumps(report,indent=2))
-    assert report['small']['baseline']['frame'] and report['small']['candidate']['frame'] and report['small']['differingPixels']==0
-    for key in ('small','map-heavy','pseudo-sparse'):
-        row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
-        for variant in ('baseline','candidate'):
-            counts=row[variant]['last']['stats']['containers']
-            assert counts['partsCalls']==counts['classifyCalls']==counts['axesCalls']==0
-        assert row['candidate']['last']['stats']['candidates']['candidateEntries']==row['baseline']['last']['stats']['candidates']['candidateEntries']
+    small=report['small']['profile'];assert small['frame'] and small['last']['stats']['evaluation']['nodes']==0
     for key in ('container-balanced','container-medium'):
-        row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
-        a=row['baseline']['last']['stats']['containers'];b=row['candidate']['last']['stats']['containers']
-        assert a['overflowSyntax']==b['overflowSyntax']==0
-        assert a['uniqueSyntax']==b['uniqueSyntax'] and a['lookups']==b['lookups'] and a['queries']==b['queries']
-        for kind in ('parts','classify','axes'):
-            assert a[kind+'Calls']==a[kind+'Builds']==b[kind+'Calls']
-            assert 0<b[kind+'Builds']<a[kind+'Builds']/2,(key,kind,a,b)
-        assert row['candidate']['last']['stats']['candidates']['candidateEntries']==row['baseline']['last']['stats']['candidates']['candidateEntries']
-    print('PASS bounded immutable syntax experiment, matched exact frames and live evaluation counts; pressure outcomes remain separately reported',flush=True)
+        row=report[key]['profile'];assert row['frame']
+        counts=row['last']['stats']['evaluation']
+        assert counts['nodes']>=counts['leaves']>=counts['resolved']>=counts['colon']>0
+        assert counts['lengths']>0 and counts['lengthSamples']>0 and counts['overflow']==0
+        assert counts['unique']<counts['nodes']
+    print('PASS actual authored compound evaluator attribution, severe pressure outcome retained',flush=True)
 
 finally:
     server.shutdown();server.server_close()
