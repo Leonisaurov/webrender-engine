@@ -1,0 +1,29 @@
+<!doctype html><html><head><title>Shared DOM Fixture</title><style>html,body{margin:0;background:#102030;color:white}.tile{position:absolute;width:72px;height:40px;background:#aa2222}.tile.ok{background:#228844}#trigger,#arm{position:absolute;top:300px;width:150px;height:55px;background:#445566;color:white;font-size:20px}#trigger{left:160px}#arm{left:350px}
+#jsStart{left:46px;top:51px}#luaSawJS{left:156px;top:51px}#jsSawLua{left:266px;top:51px}#luaIsolated{left:376px;top:51px}#jsIsolated{left:486px;top:51px}#jsClick{left:46px;top:131px}#luaClick{left:156px;top:131px}#jsMicro{left:266px;top:131px}#luaMicro{left:376px;top:131px}#jsTimer{left:486px;top:131px}#luaTimer{left:46px;top:211px}#armed{left:156px;top:211px}#stale{left:266px;top:211px}#jsBoundary{left:376px;top:211px}#luaBoundary{left:486px;top:211px}</style></head><body><div class="tile" id="jsStart"></div><div class="tile" id="luaSawJS"></div><div class="tile" id="jsSawLua"></div><div class="tile" id="luaIsolated"></div><div class="tile" id="jsIsolated"></div><div class="tile" id="jsClick"></div><div class="tile" id="luaClick"></div><div class="tile" id="jsMicro"></div><div class="tile" id="luaMicro"></div><div class="tile" id="jsTimer"></div><div class="tile" id="luaTimer"></div><div class="tile" id="armed"></div><div class="tile" id="stale"></div><div class="tile" id="jsBoundary"></div><div class="tile" id="luaBoundary"></div><div id="trigger">Click</div><div id="arm">Arm stale</div>
+<script>
+function mark(id){document.getElementById(id).classList.add('ok')}
+window.POLY_PRIVATE='js-only';mark('jsStart');
+let denied=0;try{localStorage.setItem('x','x')}catch(e){denied++}
+try{document.createElement('div')}catch(e){denied++}
+if(denied===2&&typeof __auroraNativeLuaModule==='undefined'&&typeof AuroraAndroid==='undefined')mark('jsBoundary');
+document.getElementById('trigger').addEventListener('click',()=>{
+ if(window.POLY_PRIVATE==='js-only'&&document.getElementById('luaSawJS').classList.contains('ok'))mark('jsClick');
+ queueMicrotask(()=>mark('jsMicro'));setTimeout(()=>mark('jsTimer'),650);
+});
+document.getElementById('arm').addEventListener('click',()=>{mark('armed');setTimeout(()=>mark('stale'),2500)});
+</script><script type="text/lua">
+function mark(id) document:getElementById(id).classList:add("ok") end
+if document:getElementById("jsStart").classList:contains("ok") then mark("luaSawJS") end
+if POLY_PRIVATE == nil then mark("luaIsolated") end
+POLY_PRIVATE = "lua-only"
+if io == nil and os == nil and window == nil and AuroraAndroid == nil and not pcall(function() require("/leak-module") end) then mark("luaBoundary") end
+document:getElementById("trigger"):addEventListener("click", function(e)
+ if e.type == "click" and POLY_PRIVATE == "lua-only" and document:getElementById("jsStart").classList:contains("ok") then mark("luaClick") end
+ queueMicrotask(function() mark("luaMicro") end)
+ setTimeout(function() mark("luaTimer") end,700)
+end)
+document:getElementById("arm"):addEventListener("click",function() setTimeout(function() mark("stale") end,2500) end)
+</script><script>
+if(document.getElementById('luaSawJS').classList.contains('ok'))mark('jsSawLua');
+if(window.POLY_PRIVATE==='js-only')mark('jsIsolated');
+</script></body></html>
