@@ -490,6 +490,7 @@ public final class AuroraSurfaceView extends View {
         return new int[event.getPointerCount()];
     }
 
+    private int diagnosticPointerBatches;
     private String pointerBatchJson(MotionEvent event, int[] indexes, int[] buttons) {
         JSONArray events = new JSONArray();
         int[] screenLocation = new int[2];
@@ -515,6 +516,7 @@ public final class AuroraSurfaceView extends View {
             }
             events.put(pointer);
         }
+        if (diagnosticPointerBatches++ < 80) android.util.Log.i("AuroraTouchTrace", "surface action=" + event.getActionMasked() + " batch=" + events);
         return events.toString();
     }
 

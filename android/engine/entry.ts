@@ -925,6 +925,7 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
         throw new TypeError('Android pointer coordinates or identifier are invalid');
       }
       const pointerType = sample.pointerType === 'pen' ? 'pen' : 'touch';
+      if (activeEngine?.currentUrl.startsWith('http://127.0.0.1:4174/multi-touch.html')) activeEngine.log('TOUCH_ENTRY '+type+' id='+pointerId+' x='+clientX+' y='+clientY, 'info', 'engine');
       activeRecorder.dispatchHostEvent(type, {
         clientX, clientY, screenX: Number(sample.screenX) || 0, screenY: Number(sample.screenY) || 0,
         pointerId, pointerType, isPrimary: !!sample.isPrimary,

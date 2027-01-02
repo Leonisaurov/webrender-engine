@@ -115,6 +115,10 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private boolean pendingScrollInput;
     private long pendingScrollGeneration;
     private Callback pendingScrollCallback;
+    private final java.util.concurrent.atomic.AtomicInteger diagnosticPointerTrace = new java.util.concurrent.atomic.AtomicInteger();
+    private void tracePointer(String detail) {
+        if(diagnosticPointerTrace.getAndIncrement()<160) android.util.Log.i("AuroraTouchTrace", detail);
+    }
     private String pendingScrollPointerMovesJson = "[]";
     private boolean scrollDrainQueued;
     private float pendingViewportWidth;
@@ -568,6 +572,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         }
         boolean scheduleDrain = false;
         synchronized (scrollLock) {
+            tracePointer("enqueue move previous="+pendingScrollPointerMovesJson+" next="+pointerMovesJson+" queued="+scrollDrainQueued);
             pendingScrollInput = true;
             pendingScrollX = x;
             pendingScrollY = y;
@@ -611,6 +616,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Android pointer event batch exceeds its limit");
             return;
         }
+        tracePointer("enqueue lifecycle "+type+" batch="+pointerEventsJson);
         evaluateInput("AuroraAndroid.pointerEvents(" + JSONObject.quote(type) + ",JSON.parse("
                 + JSONObject.quote(pointerEventsJson) + "))", "android-pointer.js", false, callback);
     }
@@ -702,7 +708,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 }
                 if(rootScrollListener!=null&&input.dispatchWheel)
                     android.util.Log.d("AuroraComparison","Aurora input CSS x="+input.x+" y="+input.y+" dx="+input.deltaX+" dy="+input.deltaY);
+                tracePointer("drain move batch="+input.pointerMovesJson);
                 String result = runtime.evaluate(expression.toString(), "android-scroll.js", EVALUATION_BUDGET_MS);
+                tracePointer("entry console="+runtime.evaluate("JSON.stringify(AuroraAndroid.getPageConsole())", "android-test-pointer-trace.js", EVALUATION_BUDGET_MS));
                 if (dispatchPendingNavigation(input.callback)) return;
                 DisplayList displayList = DisplayList.parse(result);
                 input.callback.onDisplayList(displayList);
