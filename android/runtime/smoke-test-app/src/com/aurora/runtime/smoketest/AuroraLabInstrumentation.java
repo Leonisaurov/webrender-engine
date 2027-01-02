@@ -154,7 +154,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             java.util.concurrent.atomic.AtomicInteger loads=new java.util.concurrent.atomic.AtomicInteger(),next=new java.util.concurrent.atomic.AtomicInteger();
             StringBuilder padded=new StringBuilder();
             for(int i=0;i<90;i++)padded.append("<!-- ordinary source comment "+i+" -->\n");
-            final String page="<!doctype html>\n<html><head><meta charset='utf-8'><style>body{margin:0}p{position:absolute;left:12px;top:230px;width:220px;height:35px;margin:0;background:#123456}p[data-state='changed']{background:#ff0000}</style>\n<script type='text/plain'>literal <tag> & text</script>\n</head><body><h1>Source fixture</h1><p id='context-target' title='long attribute "+new String(new char[320]).replace('\\0','x')+"'>Context plain</p>\n"+padded+"<!-- FINAL_SOURCE_MARKER -->\n</body></html>";
+            final String page="<!doctype html>\n<html><head><meta charset='utf-8'><style>body{margin:0}p{position:absolute;left:12px;top:230px;width:220px;height:35px;margin:0;background:#123456}p[data-state='changed']{background:#ff0000}</style>\n<script type='text/plain'>literal <tag> & text</script>\n</head><body><h1>Source fixture</h1><p id='context-target' title='long attribute "+new String(new char[320]).replace((char)0,'x')+"'>Context plain</p>\n"+padded+"<!-- FINAL_SOURCE_MARKER -->\n</body></html>";
             final String second="<!doctype html>\n<h1>Second source document</h1>\n";
             Thread host=localFixtureHost(server,stopped,path->{
                 if("/page".equals(path)){loads.incrementAndGet();return new LocalReply("text/html",page);}
