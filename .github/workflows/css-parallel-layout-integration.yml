@@ -84,6 +84,21 @@ jobs:
           test "$result" -ne 0
           grep -E 'must have a production layout box|whitespace between ordinary inline children remains a collapsed inter-word space' css-fidelity/parallel-layout-integration/baseline-assertions.log
           WIKI_VISUAL_OUT=css-fidelity/parallel-layout-integration/wiki-before BASE_URL=http://127.0.0.1:3001 node tests/wiki-visual-fidelity.mjs > css-fidelity/parallel-layout-integration/wiki-before.log 2>&1
+      - name: Build pinned pre-fix residual renderer
+        run: |
+          set -euo pipefail
+          pre_fix="$RUNNER_TEMP/css-parallel-layout-residual-before"
+          git worktree add --detach "$pre_fix" 310ca2c7bd2469607e9fb5fc53d33c9c7b0030d3
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pre_fix/node_modules"
+          cp tests/css-float-placement-residual.mjs "$pre_fix/tests/"
+          npm --prefix "$pre_fix" run build > css-fidelity/parallel-layout-integration/residual-before-build.log 2>&1
+          (cd "$pre_fix" && node scripts/serve.mjs --port 3002 --dir dist > "$GITHUB_WORKSPACE/css-fidelity/parallel-layout-integration/residual-before-server.log" 2>&1) &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3002/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3002/ >/dev/null
+          echo "RESIDUAL_BEFORE_SHA=310ca2c7bd2469607e9fb5fc53d33c9c7b0030d3" >> css-fidelity/parallel-layout-integration/workflow-identity.txt
       - name: Build candidate renderer
         run: npm run build > css-fidelity/parallel-layout-integration/candidate-build.log 2>&1
       - name: Start candidate renderer
@@ -98,11 +113,23 @@ jobs:
           exit 1
       - name: Measure residual float placement before correction
         env:
-          BASE_URL: http://127.0.0.1:3000
+          BASE_URL: http://127.0.0.1:3002
           FLOAT_RESIDUAL_OUT: css-fidelity/parallel-layout-integration/residual-float-before
         run: |
           set -euo pipefail
           node tests/css-float-placement-residual.mjs > css-fidelity/parallel-layout-integration/residual-float-before.log 2>&1
+      - name: Confirm expected pre-fix float overlap
+        env:
+          BASE_URL: http://127.0.0.1:3002
+          FLOAT_RESIDUAL_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          set +e
+          node tests/css-float-placement-residual.mjs > css-fidelity/parallel-layout-integration/residual-float-before-assertions.log 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -F 'explicit-table must be left of auto-table or below its bottom margin edge' css-fidelity/parallel-layout-integration/residual-float-before-assertions.log
       - name: Run assertion-enabled paired table regression
         env:
           BASE_URL: http://127.0.0.1:3000
@@ -125,11 +152,23 @@ jobs:
             cat css-fidelity/parallel-layout-integration/candidate-floats.log
             exit 1
           fi
+      - name: Run assertion-enabled residual float regression
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          FLOAT_RESIDUAL_OUT: css-fidelity/parallel-layout-integration/residual-float-after
+          FLOAT_RESIDUAL_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          if ! node tests/css-float-placement-residual.mjs > css-fidelity/parallel-layout-integration/residual-float-after.log 2>&1; then
+            cat css-fidelity/parallel-layout-integration/residual-float-after.log
+            exit 1
+          fi
       - name: Run canonical CSS and layout controls
         env:
           BASE_URL: http://127.0.0.1:3000
           CSS_DECORATION_ASSERT: '1'
           CSS_LAYOUT_SHORTHAND_ASSERT: '1'
+          CSS_FONT_ASSERT: '1'
         run: |
           set -euo pipefail
           npm run check:css-inventory > css-fidelity/parallel-layout-integration/inventory-check.log 2>&1
@@ -146,6 +185,7 @@ jobs:
           node tests/css-writing-mode-blocks.mjs > css-fidelity/parallel-layout-integration/writing-mode.log 2>&1
           node tests/css-overflow-clip-margin.mjs > css-fidelity/parallel-layout-integration/overflow.log 2>&1
           node tests/css-font-shorthand.mjs > css-fidelity/parallel-layout-integration/font-shorthand.log 2>&1
+          grep -F 'PASS CSS font shorthand production-path assertions' css-fidelity/parallel-layout-integration/font-shorthand.log
           node tests/css-registered-custom-properties.mjs --assert > css-fidelity/parallel-layout-integration/custom-properties.log 2>&1
           npm run css:differential > css-fidelity/parallel-layout-integration/differential-lab.log 2>&1
           npm run test:android-guest-runtime > css-fidelity/parallel-layout-integration/android-guest-adapter.log 2>&1

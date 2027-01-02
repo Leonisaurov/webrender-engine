@@ -1349,26 +1349,38 @@ export class LayoutEngine {
           // the block and float creates no line box.
           let floatY = cursorY + ((box as any)._pendingMarginBottom ?? 0) + marginTop;
           const allFloats = floatExclusions;
-          let leftUsed = 0, rightUsed = 0, availableW = geom.width;
+          let bandLeft = geom.x, bandRight = geom.x + geom.width;
+          let availableW = geom.width;
           let childBox: Box | null = null;
-          // Floats may share a row only when their outer widths fit between
-          // the active left and right exclusions. If the candidate cannot fit,
-          // move it to the next float bottom and recompute its shrink-to-fit
-          // width against the newly available line band.
+          // A later float must fit a contiguous band that obeys the CSS 2
+          // placement rules. Same-side floats advance away from their side's
+          // edge (a later right float goes left of earlier right floats); an
+          // opposite-side float bounds the other edge. Summing widths treats
+          // displaced floats as edge-contiguous and can place a new float on
+          // top of an existing one.
           for (let attempt = 0; attempt < 256; attempt++) {
             const overlaps = allFloats.filter(f =>
               floatY >= f.y - 0.01 && floatY < f.y + f.height - 0.01,
             );
-            leftUsed = overlaps.filter(f => f.side === 'left').reduce((sum, f) => sum + f.width, 0);
-            rightUsed = overlaps.filter(f => f.side === 'right').reduce((sum, f) => sum + f.width, 0);
-            availableW = Math.max(0, geom.width - leftUsed - rightUsed);
+            bandLeft = geom.x;
+            bandRight = geom.x + geom.width;
+            for (const float of overlaps) {
+              if (floatSide === 'right') {
+                if (float.side === 'right') bandRight = Math.min(bandRight, float.x);
+                else bandLeft = Math.max(bandLeft, float.x + float.width);
+              } else {
+                if (float.side === 'left') bandLeft = Math.max(bandLeft, float.x + float.width);
+                else bandRight = Math.min(bandRight, float.x);
+              }
+            }
+            availableW = Math.max(0, bandRight - bandLeft);
             if (availableW <= 0.01 && overlaps.length) {
               const nextBottom = Math.min(...overlaps.map(f => f.y + f.height).filter(bottom => bottom > floatY + 0.01));
               if (Number.isFinite(nextBottom)) { floatY = nextBottom; continue; }
             }
             const floatCb: ContainingBlock = {
               ...geom.cb, width: availableW, height: geom.cbHeight,
-              x: geom.x + leftUsed, y: floatY, box,
+              x: bandLeft, y: floatY, box,
               floats: allFloats,
             };
             childBox = this.layoutElement(child.element, cs, floatCb, floatCb.x, floatY, {
@@ -1392,8 +1404,8 @@ export class LayoutEngine {
             });
           }
           const targetX = floatSide === 'left'
-            ? geom.x + leftUsed + childBox.marginLeft
-            : geom.x + geom.width - rightUsed - childBox.marginRight - childBox.width;
+            ? bandLeft + childBox.marginLeft
+            : bandRight - childBox.marginRight - childBox.width;
           this.shiftBox(childBox, targetX - childBox.x, 0);
           (child.element as any)._primaryBox = childBox;
           box.children.push(childBox);
