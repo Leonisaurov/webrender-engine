@@ -77,7 +77,149 @@ def run(binary,label,complexity,storm=False):
    time.sleep(.025)
   else:raise AssertionError('no full viewport/final frame '+log()[-3000:])
   final=wait(lambda:getframe(n,w,h),'settled frame');fp=d/f'frame-{final[0]:03}.png';wait(fp.exists,'final image')
-  rec={'size':[w,h],'allocationAckMs':round((allocation-t0)*1000,1),'firstCoverMs':round((first_cover-allocation)*1000,1),'settledMs':round((settled-allocation)*1000,1),'workerFinalMs':final[4],'resizeFrames':sum(q[1]=='resize' and q[0]>n for q in rows(log())),'allocations':log()[offset:].count('RESIZE_ALLOCATION'),'queued':log()[offset:].count('RESIZE_QUEUED'),'coalesced':log()[offset:].count('RESIZE_COALESCED'),'previewDraws':re.findall(r'^GTK_VIEWPORT_DRAW size=(\d+x\d+) surface=(\d+x\d+) preview=(\d) elapsed_us=(\d+)$',log()[offset:],re.M),'workerStages':re.findall(r'^RESIZE_WORK size=(\d+x\d+) engine_us=(\d+) replay_us=(\d+)$',log()[offset:],re.M),'final':str(fp),'firstWindow':first_shot,'coverWindow':cover_shot}
+  rec={'size':[w,h],'allocationAckMs':round((allocation-t0)*1000,1),'firstCoverMs':round((first_cover-allocation)*1000,1),'settledMs':round((settled-allocation)*1000,1),'workerFinalMs':final[4],'resizeFrames':sum(q[1]=='resize' and q[0]>n for q in rows(log())),'allocations':log()[offset:].count('RESIZE_ALLOCATION'),'queued':log()[offset:].count('RESIZE_QUEUED'),'coalesced':log()[offset:].count('RESIZE_COALESCED'),'previewDraws':re.findall(r'^GTK_VIEWPORT_DRAW size=(\d+x\d+) surface=(\d+x\d+) preview=(\d) elapsed_us=(\d+)$',log()[offset:],re.M),'burstAdmissions':re.findall(r'^RESIZE_BURST_ADMIT stage=(\w+) size=(\d+x\d+) time_us=(\d+) first_us=(\d+) latest_us=(\d+)(r'^RESIZE_WORK size=(\d+x\d+) engine_us=(\d+) replay_us=(\d+)$',log()[offset:],re.M),'final':str(fp),'firstWindow':first_shot,'coverWindow':cover_shot}
+  assert len(hits)==start_hits+1,'unexpected document refetch on resize'
+  if binary==cand and complexity=='complex' and not storm:
+   # Return to normal size. A pointer attempt during the provisional viewport
+   # is explicitly refused, not dispatched against a stale layout.
+   off=len(log());old=nframe();maximize(wid,False)
+   wait(lambda:'RESIZE_ALLOCATION' in log()[off:],'unmaximize allocation')
+   xd('mousemove','--window',wid,300,200,'click',1)
+   refused=wait(lambda:'RESIZE_PREVIEW_INPUT_REFUSED action=tap' in log()[off:] or getframe(old,640,400),'preview input state')
+   rec['previewTapRefused']='RESIZE_PREVIEW_INPUT_REFUSED action=tap' in log()[off:]
+   if rec['previewTapRefused']:assert not any(q[1]=='tap' for q in rows(log()[off:])),'provisional tap reached page'
+   if os.environ.get('AURORA_INTEGRATED_CONTEXT')=='1':
+    assert rec['previewTapRefused'],'no provisional input window'
+    xd('mousemove','--window',wid,300,200,'click',3)
+    wait(lambda:'RESIZE_PREVIEW_INPUT_REFUSED action=context-menu' in log()[off:],'provisional context refusal')
+    assert 'WEB_CONTEXT_MENU' not in log()[off:],'stale context menu opened'
+    rec['previewContextRefused']=True
+   wait(lambda:getframe(old,640,400),'restore exact viewport')
+   before=nframe();xd('mousemove','--window',wid,570,350,'click',1)
+   state=wait(lambda:re.search(r'^FRAME (\d+) action=tap .*? input=(\{[^\n]+\})$',log(),re.M) if nframe()>before else None,'focused input')
+   # Find latest tap after the known frame; earlier clicks must not match.
+   current=wait(lambda:next((m for m in reversed(list(re.finditer(r'^FRAME (\d+) action=tap .*? input=(\{[^\n]+\})$',log(),re.M))) if int(m[1])>before),None),'actual tap')
+   assert json.loads(current[2]).get('focusedId')=='target',current[2]
+   before=nframe();xd('mousemove','--window',wid,300,200,'click',5);wait(lambda:any(q[0]>before and q[1]=='scroll' for q in rows(log())),'scroll after exact viewport')
+   off=len(log());xd('key','ctrl+t');wait(lambda:'TAB_ACTIVATED id=2' in log()[off:],'new tab');xd('key','ctrl+Tab');wait(lambda:'TAB_ACTIVATED id=1' in log()[off:],'return tab')
+   rec['exactInputScrollTab']=True
+  print('NATIVE_RESIZE_CASE',label,json.dumps(rec),flush=True)
+  return rec
+ finally:
+  p.terminate()
+  try:p.wait(timeout=8)
+  except subprocess.TimeoutExpired:p.kill();p.wait()
+if '--oversize' in sys.argv:
+ d=out/'oversize';d.mkdir();lp=d/'browser.log';p=subprocess.Popen([str(cand),str(bundle),url+'/small',str(d),'--no-update-check'],stdout=lp.open('w'),stderr=subprocess.STDOUT,env=env)
+ try:
+  def wait_text(pattern,timeout=20):
+   end=time.monotonic()+timeout
+   while time.monotonic()<end:
+    m=re.search(pattern,lp.read_text(errors='replace'),re.M)
+    if m:return m
+    time.sleep(.025)
+   raise AssertionError('oversize timeout '+pattern)
+  wait_text(r'^FRAME \d+ action=navigate .*size=640x400')
+  wid=xd('search','--name','^Aurora — Resize small$').splitlines()[-1];xd('windowactivate','--sync',wid);maximize(wid,True)
+  over=wait_text(r'^RESIZE_UNSUPPORTED size=(\d+)x(\d+) max=2048');assert int(over[1])>2048 or int(over[2])>2048
+  time.sleep(.15);subprocess.run(['import','-window',wid,str(d/'unsupported-window.png')],check=True,timeout=5)
+  assert all(q[2]<=2048 and q[3]<=2048 for q in rows(lp.read_text(errors='replace')))
+  maximize(wid,False);time.sleep(.4);assert geom(wid)==(640,400),geom(wid)
+  subprocess.run(['import','-window',wid,str(d/'restored-window.png')],check=True,timeout=5)
+  print('OVERSIZE_GUARD_OBSERVED',over[0],flush=True)
+ finally:
+  p.terminate();p.wait(timeout=8);server.shutdown();wm.terminate();wm.wait(timeout=8)
+ sys.exit()
+try:
+ report={}
+ for complexity in ('small','complex'):
+  a=run(base,'baseline-'+complexity,complexity);b=run(cand,'candidate-'+complexity,complexity)
+  report[complexity]={'baseline':a,'candidate':b};assert a['size']==b['size'];assert ImageChops.difference(Image.open(a['final']).convert('RGB'),Image.open(b['final']).convert('RGB')).getbbox() is None,'final pixel drift'
+ a=run(base,'baseline-storm','complex',True);b=run(cand,'candidate-storm','complex',True);report['storm']={'baseline':a,'candidate':b}
+ assert ImageChops.difference(Image.open(a['final']).convert('RGB'),Image.open(b['final']).convert('RGB')).getbbox() is None,'storm final pixel drift'
+ assert b['resizeFrames']<=a['resizeFrames'],'candidate increased expensive viewport frames'
+ # A burst has a maximum of two expensive admissions (first and final), even
+ # if the owner finishes a prior result while GTK is still allocating.
+ times=b['allocationTimesUs'];assert len(times)>=45,'missing actual physical allocations'
+ gaps=[y-x for x,y in zip(times,times[1:])];burst_count=1+sum(g>=120000 for g in gaps)
+ stages=b['burstAdmissions'];assert stages and len(stages)<=2*burst_count,(burst_count,stages)
+ assert b['resizeFrames']<=2*burst_count,(burst_count,b['resizeFrames'])
+ report['storm']['candidate']['observedBurstCount']=burst_count
+ report['storm']['candidate']['maxAllocationGapUs']=max(gaps,default=0)
+ report['storm']['candidate']['admissionDelaysUs']=[int(t)-int(first if stage=='first' else latest) for stage,size,t,first,latest in stages if stage in ('first','final')]
+ assert all(stage in ('first','final') for stage,*_ in stages),'unexpected input barrier during resize-only storm'
+ assert any(x[2]=='1' for x in report['complex']['candidate']['previewDraws']),'no genuine GTK preview callback'
+ assert any(x[2]=='0' and x[0]==x[1] for x in report['complex']['candidate']['previewDraws']),'no final exact GTK draw'
+ (out/'report.json').write_text(json.dumps(report,indent=2));print('NATIVE_VIEWPORT_RESPONSE',json.dumps(report),flush=True)
+finally:
+ server.shutdown();wm.terminate();wm.wait(timeout=8)
+,log()[offset:],re.M),'burstReplacements':log()[offset:].count('RESIZE_BURST_REPLACE'),'allocationTimesUs':[int(t) for t in re.findall(r'^RESIZE_ALLOCATION .* time_us=(\d+)(r'^RESIZE_WORK size=(\d+x\d+) engine_us=(\d+) replay_us=(\d+)$',log()[offset:],re.M),'final':str(fp),'firstWindow':first_shot,'coverWindow':cover_shot}
+  assert len(hits)==start_hits+1,'unexpected document refetch on resize'
+  if binary==cand and complexity=='complex' and not storm:
+   # Return to normal size. A pointer attempt during the provisional viewport
+   # is explicitly refused, not dispatched against a stale layout.
+   off=len(log());old=nframe();maximize(wid,False)
+   wait(lambda:'RESIZE_ALLOCATION' in log()[off:],'unmaximize allocation')
+   xd('mousemove','--window',wid,300,200,'click',1)
+   refused=wait(lambda:'RESIZE_PREVIEW_INPUT_REFUSED action=tap' in log()[off:] or getframe(old,640,400),'preview input state')
+   rec['previewTapRefused']='RESIZE_PREVIEW_INPUT_REFUSED action=tap' in log()[off:]
+   if rec['previewTapRefused']:assert not any(q[1]=='tap' for q in rows(log()[off:])),'provisional tap reached page'
+   if os.environ.get('AURORA_INTEGRATED_CONTEXT')=='1':
+    assert rec['previewTapRefused'],'no provisional input window'
+    xd('mousemove','--window',wid,300,200,'click',3)
+    wait(lambda:'RESIZE_PREVIEW_INPUT_REFUSED action=context-menu' in log()[off:],'provisional context refusal')
+    assert 'WEB_CONTEXT_MENU' not in log()[off:],'stale context menu opened'
+    rec['previewContextRefused']=True
+   wait(lambda:getframe(old,640,400),'restore exact viewport')
+   before=nframe();xd('mousemove','--window',wid,570,350,'click',1)
+   state=wait(lambda:re.search(r'^FRAME (\d+) action=tap .*? input=(\{[^\n]+\})$',log(),re.M) if nframe()>before else None,'focused input')
+   # Find latest tap after the known frame; earlier clicks must not match.
+   current=wait(lambda:next((m for m in reversed(list(re.finditer(r'^FRAME (\d+) action=tap .*? input=(\{[^\n]+\})$',log(),re.M))) if int(m[1])>before),None),'actual tap')
+   assert json.loads(current[2]).get('focusedId')=='target',current[2]
+   before=nframe();xd('mousemove','--window',wid,300,200,'click',5);wait(lambda:any(q[0]>before and q[1]=='scroll' for q in rows(log())),'scroll after exact viewport')
+   off=len(log());xd('key','ctrl+t');wait(lambda:'TAB_ACTIVATED id=2' in log()[off:],'new tab');xd('key','ctrl+Tab');wait(lambda:'TAB_ACTIVATED id=1' in log()[off:],'return tab')
+   rec['exactInputScrollTab']=True
+  print('NATIVE_RESIZE_CASE',label,json.dumps(rec),flush=True)
+  return rec
+ finally:
+  p.terminate()
+  try:p.wait(timeout=8)
+  except subprocess.TimeoutExpired:p.kill();p.wait()
+if '--oversize' in sys.argv:
+ d=out/'oversize';d.mkdir();lp=d/'browser.log';p=subprocess.Popen([str(cand),str(bundle),url+'/small',str(d),'--no-update-check'],stdout=lp.open('w'),stderr=subprocess.STDOUT,env=env)
+ try:
+  def wait_text(pattern,timeout=20):
+   end=time.monotonic()+timeout
+   while time.monotonic()<end:
+    m=re.search(pattern,lp.read_text(errors='replace'),re.M)
+    if m:return m
+    time.sleep(.025)
+   raise AssertionError('oversize timeout '+pattern)
+  wait_text(r'^FRAME \d+ action=navigate .*size=640x400')
+  wid=xd('search','--name','^Aurora — Resize small$').splitlines()[-1];xd('windowactivate','--sync',wid);maximize(wid,True)
+  over=wait_text(r'^RESIZE_UNSUPPORTED size=(\d+)x(\d+) max=2048');assert int(over[1])>2048 or int(over[2])>2048
+  time.sleep(.15);subprocess.run(['import','-window',wid,str(d/'unsupported-window.png')],check=True,timeout=5)
+  assert all(q[2]<=2048 and q[3]<=2048 for q in rows(lp.read_text(errors='replace')))
+  maximize(wid,False);time.sleep(.4);assert geom(wid)==(640,400),geom(wid)
+  subprocess.run(['import','-window',wid,str(d/'restored-window.png')],check=True,timeout=5)
+  print('OVERSIZE_GUARD_OBSERVED',over[0],flush=True)
+ finally:
+  p.terminate();p.wait(timeout=8);server.shutdown();wm.terminate();wm.wait(timeout=8)
+ sys.exit()
+try:
+ report={}
+ for complexity in ('small','complex'):
+  a=run(base,'baseline-'+complexity,complexity);b=run(cand,'candidate-'+complexity,complexity)
+  report[complexity]={'baseline':a,'candidate':b};assert a['size']==b['size'];assert ImageChops.difference(Image.open(a['final']).convert('RGB'),Image.open(b['final']).convert('RGB')).getbbox() is None,'final pixel drift'
+ a=run(base,'baseline-storm','complex',True);b=run(cand,'candidate-storm','complex',True);report['storm']={'baseline':a,'candidate':b}
+ assert ImageChops.difference(Image.open(a['final']).convert('RGB'),Image.open(b['final']).convert('RGB')).getbbox() is None,'storm final pixel drift'
+ assert b['resizeFrames']<=a['resizeFrames'],'candidate increased expensive viewport frames'
+ assert any(x[2]=='1' for x in report['complex']['candidate']['previewDraws']),'no genuine GTK preview callback'
+ assert any(x[2]=='0' and x[0]==x[1] for x in report['complex']['candidate']['previewDraws']),'no final exact GTK draw'
+ (out/'report.json').write_text(json.dumps(report,indent=2));print('NATIVE_VIEWPORT_RESPONSE',json.dumps(report),flush=True)
+finally:
+ server.shutdown();wm.terminate();wm.wait(timeout=8)
+,log()[offset:],re.M)],'workerStages':re.findall(r'^RESIZE_WORK size=(\d+x\d+) engine_us=(\d+) replay_us=(\d+)$',log()[offset:],re.M),'final':str(fp),'firstWindow':first_shot,'coverWindow':cover_shot}
   assert len(hits)==start_hits+1,'unexpected document refetch on resize'
   if binary==cand and complexity=='complex' and not storm:
    # Return to normal size. A pointer attempt during the provisional viewport
