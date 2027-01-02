@@ -100,6 +100,39 @@ def run(binary,label,complexity,storm=False):
   p.terminate()
   try:p.wait(timeout=8)
   except subprocess.TimeoutExpired:p.kill();p.wait()
+if '--oversize' in sys.argv:
+ d=out/'oversize';d.mkdir();lp=d/'browser.log';p=subprocess.Popen([str(cand),str(bundle),url+'/small',str(d),'--no-update-check'],stdout=lp.open('w'),stderr=subprocess.STDOUT,env=env)
+ try:
+  def wait_text(pattern,timeout=20):
+   end=time.monotonic()+timeout
+   while time.monotonic()<end:
+    m=re.search(pattern,lp.read_text(errors='replace'),re.M)
+    if m:return m
+    time.sleep(.025)
+   raise AssertionError('oversize timeout '+pattern)
+  wait_text(r'^FRAME \d+ action=navigate .*size=640x400')
+  wid=xd('search','--name','^Aurora — Resize small
+ for complexity in ('small','complex'):
+  a=run(base,'baseline-'+complexity,complexity);b=run(cand,'candidate-'+complexity,complexity)
+  report[complexity]={'baseline':a,'candidate':b};assert a['size']==b['size'];assert ImageChops.difference(Image.open(a['final']).convert('RGB'),Image.open(b['final']).convert('RGB')).getbbox() is None,'final pixel drift'
+ a=run(base,'baseline-storm','complex',True);b=run(cand,'candidate-storm','complex',True);report['storm']={'baseline':a,'candidate':b}
+ assert ImageChops.difference(Image.open(a['final']).convert('RGB'),Image.open(b['final']).convert('RGB')).getbbox() is None,'storm final pixel drift'
+ assert b['resizeFrames']<=a['resizeFrames'],'candidate increased expensive viewport frames'
+ assert any(x[2]=='1' for x in report['complex']['candidate']['previewDraws']),'no genuine GTK preview callback'
+ assert any(x[2]=='0' and x[0]==x[1] for x in report['complex']['candidate']['previewDraws']),'no final exact GTK draw'
+ (out/'report.json').write_text(json.dumps(report,indent=2));print('NATIVE_VIEWPORT_RESPONSE',json.dumps(report),flush=True)
+finally:
+ server.shutdown();wm.terminate();wm.wait(timeout=8)
+).splitlines()[-1];xd('windowactivate','--sync',wid);xd('key','alt+F10')
+  over=wait_text(r'^RESIZE_UNSUPPORTED size=(\d+)x(\d+) max=2048');assert int(over[1])>2048 or int(over[2])>2048
+  time.sleep(.15);subprocess.run(['import','-window',wid,str(d/'unsupported-window.png')],check=True,timeout=5)
+  assert all(q[2]<=2048 and q[3]<=2048 for q in rows(lp.read_text(errors='replace')))
+  xd('key','alt+F10');time.sleep(.4);assert geom(wid)==(640,400),geom(wid)
+  subprocess.run(['import','-window',wid,str(d/'restored-window.png')],check=True,timeout=5)
+  print('OVERSIZE_GUARD_OBSERVED',over[0],flush=True)
+ finally:
+  p.terminate();p.wait(timeout=8);server.shutdown();wm.terminate();wm.wait(timeout=8)
+ sys.exit()
 try:
  report={}
  for complexity in ('small','complex'):
