@@ -89,7 +89,7 @@ export function expandLayoutShorthand(property: string, source: string): Array<[
       if (grow === undefined) grow = token;
       else if (shrink === undefined) shrink = token;
       else return null;
-    } else if (basis === undefined && (token === 'content' || acceptsSizingValue('flex-basis', token))) basis = token;
+    } else if (basis === undefined && (token === 'content' || acceptsSizingValue('width', token))) basis = token;
     else return null;
   }
   if (grow === undefined && shrink !== undefined) return null;
@@ -113,7 +113,7 @@ export function acceptsLayoutDeclaration(property: string, source: string): bool
   if (property === 'flex-grow' || property === 'flex-shrink') {
     return numberValue.test(value) && Number.isFinite(Number(value)) && Number(value) >= 0;
   }
-  if (property === 'flex-basis') return value === 'content' || acceptsSizingValue(property, value);
+  if (property === 'flex-basis') return value === 'content' || acceptsSizingValue('width', value);
   if (property === 'flex-direction') return directionValues.has(value);
   if (property === 'flex-wrap') return wrapValues.has(value);
   if (property === 'column-count') return value === 'auto' || /^[1-9]\d*$/.test(value);

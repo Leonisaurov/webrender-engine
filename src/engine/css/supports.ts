@@ -697,19 +697,6 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return types.length <= 1 && positions.length <= 1 && imageTokens.length <= 1 &&
         types.length + positions.length + imageTokens.length === tokens.length;
     }
-    case 'column-count': return value === 'auto' || /^[1-9]\d*$/.test(value);
-    case 'column-width': {
-      if (value === 'auto') return true;
-      const length = parseLengthValue(value);
-      return !!length && (length.type === 'calc' || length.type === 'length' && length.num > 0);
-    }
-    case 'column-height': {
-      if (value === 'auto') return true;
-      const length = parseLengthValue(value);
-      return !!length && !value.includes('%') && (length.type === 'calc' ||
-        length.type === 'length' && length.num >= 0 || length.type === 'number' && length.num === 0);
-    }
-    case 'column-wrap': return /^(auto|nowrap|wrap)$/.test(value);
     case 'column-gap':
       return value === 'normal' || isNonNegativeLengthOrPercentage(value);
     case 'table-layout': return /^(auto|fixed)$/.test(value);
