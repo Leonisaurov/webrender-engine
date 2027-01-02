@@ -2039,6 +2039,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             navigateNative(owner,direct.url("/root-only"),"Zen Root");openTabs(owner);
             waitForUi("Actual root-only icon in tab",()->direct.rootCount.get()==1&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Root",0xff3355ff));
             contextScreenshot("favicon-root-only");
+            tapView(view(owner,"New browser tab",Button.class));
+            navigateNative(owner,direct.url("/one"),"Zen One");openTabs(owner);
+            waitForUi("Two independent real tab icons",()->faviconMatches(view(activity,"Select browser tab 2",Button.class),"Zen One",0xffff3333)&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Root",0xff3355ff));
+            tapView(view(owner,"Close browser tab 2",Button.class));
             tapView(view(owner,"Close browser tabs",Button.class));
             navigateNative(owner,same.url("/fallback"),"Zen Fallback");openTabs(owner);
             waitForUi("Missing declaration followed by same-origin root redirect",()->same.missing.get()>0&&same.rootCount.get()==1&&same.blueCount.get()==1&&faviconMatches(view(activity,"Select browser tab 1",Button.class),"Zen Fallback",0xff3355ff));
