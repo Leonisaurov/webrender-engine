@@ -1,7 +1,7 @@
-name: Matched authored generic data attribute index memory attribution
+name: Matched authored bounded container syntax experiment
 on:
   push:
-    branches: [diagnostic/github-generic-data-attribute-memory-pairs]
+    branches: [diagnostic/github-container-syntax-pairs]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,7 @@ jobs:
           bun install --frozen-lockfile
           npm run typecheck
           AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          baseline=8e23e9ff56033121c186771a0322f1210cc396ac
+          baseline=626d46e1700fd3b89996b96de3511171d8f80cf6
           oldtree="$RUNNER_TEMP/authored-memory-baseline"
           git worktree add --detach "$oldtree" "$baseline"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
