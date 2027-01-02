@@ -12,11 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Check exact product and instrumentation source
         run: |
-          test "$(git rev-parse HEAD^)" = d94a5a820694c4a92b7f176314f45f8746aef09a
-          git diff --exit-code HEAD^ HEAD -- src android scripts
+          test "$(git rev-parse HEAD^^)" = d94a5a820694c4a92b7f176314f45f8746aef09a
+          git diff --exit-code HEAD^^ HEAD -- src android scripts
       - name: Select isolated SDK
         run: |
           echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
