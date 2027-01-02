@@ -788,8 +788,15 @@ export class LayoutEngine {
     const appendPseudo = (owner: Element, key: '_pseudoBefore' | '_pseudoAfter') => {
       const pseudo = (owner as any)[key] as Element | undefined;
       const style = pseudo?._computedStyle as ComputedStyle | undefined;
-      if (!pseudo || !style || style.display === 'none' ||
-          ['none', 'normal', '', '""', "''"].includes(style.get('content'))) return;
+      if (!pseudo || !style || style.display === 'none') return;
+      const content = style.get('content');
+      if (['none', 'normal', ''].includes(content)) return;
+      // An explicitly empty string is generated content, and its positioned
+      // box may have a background, border, inset or percentage dimensions.
+      // Do not drop it merely because it has no glyphs. Keep the existing
+      // in-flow empty-inline handling separate from this out-of-flow fix.
+      if ((content === '""' || content === "''") &&
+          style.position !== 'absolute' && style.position !== 'fixed') return;
       out.push({ element: pseudo, style });
     };
     const visit = (owner: Element) => {
