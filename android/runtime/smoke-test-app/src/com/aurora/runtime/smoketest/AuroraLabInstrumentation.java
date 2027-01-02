@@ -181,17 +181,24 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 require(page.contentEquals(source.getText()),"Exact original decoded HTML must be unchanged after DOM edit");
                 require(loads.get()==1&&next.get()==0,"Viewing original source must not re-fetch a document");
                 contextScreenshot("source-original");
-                android.view.accessibility.AccessibilityNodeInfo find=awaitDialogNode(getUiAutomation(),"Buscar en el código fuente",false);
-                Bundle query=new Bundle();query.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"FINAL_SOURCE_MARKER");
-                require(find.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,query),"Enter source find text");
-                contextRow("Siguiente");SystemClock.sleep(500);
-                source=awaitDialogNode(getUiAutomation(),"HTML recibido",false);
-                Bundle selection=new Bundle();int marker=page.indexOf("FINAL_SOURCE_MARKER");
-                selection.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT,marker);
-                selection.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT,marker+"FINAL_SOURCE_MARKER".length());
-                require(source.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION,selection),"Select actual source marker");
-                source=awaitDialogNode(getUiAutomation(),"HTML recibido",false);
-                require(source.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_COPY),"Explicit selected source copy");
+                final android.app.AlertDialog dialog=(android.app.AlertDialog)reflectedField(activity,"sourceDialog");
+                View decor=dialog.getWindow().getDecorView();
+                EditText findText=find(decor,"Buscar en el código fuente",EditText.class);
+                Button findButton=find(decor,"Buscar siguiente coincidencia",Button.class);
+                TextView sourceText=find(decor,"HTML recibido",TextView.class);
+                TextView searchStatus=find(decor,"Estado de búsqueda del código fuente",TextView.class);
+                android.widget.ScrollView sourceScroll=find(decor,"Desplazamiento del código fuente",android.widget.ScrollView.class);
+                Button copy=find(decor,"Copiar selección o coincidencia del código fuente",Button.class);
+                require(findText!=null&&findButton!=null&&sourceText!=null&&sourceScroll!=null&&copy!=null&&searchStatus!=null,"Actual source dialog controls available");
+                require(sourceText.isTextSelectable()&&page.contentEquals(sourceText.getText()),"Inert original text is selectable");
+                tapView(findText);
+                onMainBounded(()->findText.setText("FINAL_SOURCE_MARKER"));
+                tapView(findButton);
+                int marker=page.indexOf("FINAL_SOURCE_MARKER");
+                waitForUi("Actual find marker scrolled and selected",()->sourceScroll.getScrollY()>0&&
+                    searchStatus.getText().toString().contains("Coincidencia en "+(marker+1))&&
+                    sourceText.getSelectionStart()==marker&&sourceText.getSelectionEnd()==marker+"FINAL_SOURCE_MARKER".length());
+                tapView(copy);
                 waitForUi("Actual selected source copied",()->"FINAL_SOURCE_MARKER".equals(contextClipboard(activity)));
                 contextScreenshot("source-find");
                 long overlayDeadline=SystemClock.uptimeMillis()+20000;

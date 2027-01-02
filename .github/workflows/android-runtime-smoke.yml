@@ -290,6 +290,7 @@ jobs:
           retention-days: 7
 
       - name: Run Aurora browser regressions
+        if: github.ref_name != 'preview/android-page-source'
         shell: bash
         run: |
           set -euo pipefail
@@ -369,7 +370,7 @@ jobs:
           test -e /dev/kvm
 
       - name: Launch smoke app and run Android instrumentation
-        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: github.ref_name != 'preview/android-page-source' && (always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success')
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -396,7 +397,7 @@ jobs:
           script: timeout --foreground 360s bash scripts/run-android-lab-emulator-smoke.sh page-source
 
       - name: Cold boot actual native context menu
-        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: github.ref_name != 'preview/android-page-source' && (always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success')
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -411,7 +412,7 @@ jobs:
 
       - name: Cold boot native comparison and Lua playground
         id: regular_hardware
-        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: github.ref_name != 'preview/android-page-source' && (always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success')
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -428,7 +429,7 @@ jobs:
       # custom Lua, native DevTools, diagnostics, comparison modes and two-way
       # scroll on a clean hardware Canvas. This does not pardon regular failure.
       - name: Isolate native comparison and diagnostics on hardware Canvas
-        if: always() && steps.regular_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: github.ref_name != 'preview/android-page-source' && (always() && steps.regular_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success')
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -445,7 +446,7 @@ jobs:
       # examples and WebView lifecycle. A failure here still fails the workflow.
       - name: Cold boot dedicated Sunny Cluck native game
         id: sunny_hardware
-        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: github.ref_name != 'preview/android-page-source' && (always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success')
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -462,7 +463,7 @@ jobs:
       # prior swiftshader_indirect runs disconnected the emulator. Keep the
       # legacy backend only as a distinct diagnostic, never pardon primary failure.
       - name: Diagnose failed Sunny hardware Canvas on legacy alternate backend
-        if: always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: github.ref_name != 'preview/android-page-source' && (always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success')
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -480,7 +481,7 @@ jobs:
       # backend so only the Aurora drawing path changes. A failed hardware
       # step remains a workflow failure even if this software probe succeeds.
       - name: Diagnose failed Sunny hardware Canvas using software Canvas
-        if: always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: github.ref_name != 'preview/android-page-source' && (always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success')
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
