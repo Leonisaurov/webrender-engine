@@ -16,33 +16,60 @@ points={name:(76+(i%5)*110,66+(i//5)*80) for i,name in enumerate(markers)}
 def document(title, scripts):
     style=['html,body{margin:0;background:#102030;color:white}.tile{position:absolute;width:72px;height:40px;background:#aa2222}.tile.ok{background:#228844}',
            '#trigger,#arm{position:absolute;top:300px;width:150px;height:55px;background:#445566;color:white;font-size:20px}#trigger{left:160px}#arm{left:350px}']
+    style.append('.detail{position:absolute;top:370px;width:20px;height:20px;background:#888888}.detail.pass{background:#228844}.detail.mismatch{background:#aa2222}.detail.exception{background:#cc22cc}')
+    for i in range(len(dom_details)):style.append('#dom-detail-'+str(i)+'{left:'+str(10+i*30)+'px}')
     for name,(x,y) in points.items():style.append('#'+name+'{left:'+str(x-30)+'px;top:'+str(y-15)+'px}')
     divs=''.join('<div class="tile" id="'+name+'"></div>' for name in markers)
     return ('<!doctype html><html><head><title>'+title+'</title><style>'+''.join(style)+
            '</style></head><body>'+divs+'<div id="trigger">Click</div><div id="arm">Arm stale</div>'+
            '<div id="scope" style="display:none"><span id="leaf-a" class="leaf">A</span><span id="leaf-b" class="leaf">B</span></div>'+
+           ''.join('<i class="detail" id="dom-detail-'+str(i)+'"></i>' for i in range(len(dom_details)))+
            scripts+'</body></html>').encode()
 
 # One authored DOM contract probe, executed in each independent document.
 # Uses only exposed native guest APIs; every green tile reflects page paint.
+dom_details=[
+    'scoped query','query list length','query list item','query list iterator',
+    'first/last child','first/last element','next sibling','previous sibling',
+    'parent','root','has children','text has no children','element collection',
+    'node collection','document child collection','matches','closest',
+    'attribute presence','attribute reads',
+]
 dom_probe="""
 function probeDom(){
   const scope=document.getElementById('scope'), a=document.getElementById('leaf-a'),
-        b=document.getElementById('leaf-b'), items=scope.querySelectorAll('.leaf');
-  const ok=scope.querySelector('.leaf')===a && items.length===2 && items.item(1)===b &&
-    Array.from(items).map(n=>n.id).join(',')==='leaf-a,leaf-b' &&
-    scope.firstChild===a && scope.lastChild===b && scope.firstElementChild===a &&
-    scope.lastElementChild===b && a.nextSibling===b && a.nextElementSibling===b &&
-    b.previousSibling===a && b.previousElementSibling===a &&
-    a.parentNode===scope && a.parentElement===scope && a.getRootNode()===document &&
-    scope.hasChildNodes() && !a.firstChild.hasChildNodes() &&
-    scope.children.length===2 && scope.children.item(0)===a &&
-    scope.childNodes.length===2 && scope.childNodes[1]===b &&
-    Array.from(document.childNodes).includes(document.documentElement) &&
-    a.matches('.leaf') && a.closest('#scope')===scope && b.hasAttribute('class') &&
-    a.getAttribute('id')==='leaf-a' && b.getAttribute('class')==='leaf';
-  if(ok)document.getElementById('dom').classList.add('ok');
-  return ok;
+        b=document.getElementById('leaf-b');
+  const checks=[
+    ()=>scope.querySelector('.leaf')===a,
+    ()=>scope.querySelectorAll('.leaf').length===2,
+    ()=>scope.querySelectorAll('.leaf').item(1)===b,
+    ()=>Array.from(scope.querySelectorAll('.leaf')).map(n=>n.id).join(',')==='leaf-a,leaf-b',
+    ()=>scope.firstChild===a && scope.lastChild===b,
+    ()=>scope.firstElementChild===a && scope.lastElementChild===b,
+    ()=>a.nextSibling===b && a.nextElementSibling===b,
+    ()=>b.previousSibling===a && b.previousElementSibling===a,
+    ()=>a.parentNode===scope && a.parentElement===scope,
+    ()=>a.getRootNode()===document,
+    ()=>scope.hasChildNodes(),
+    ()=>!a.firstChild.hasChildNodes(),
+    ()=>scope.children.length===2 && scope.children.item(0)===a,
+    ()=>scope.childNodes.length===2 && scope.childNodes[1]===b,
+    ()=>Array.from(document.childNodes).includes(document.documentElement),
+    ()=>a.matches('.leaf'),
+    ()=>a.closest('#scope')===scope,
+    ()=>b.hasAttribute('class'),
+    ()=>a.getAttribute('id')==='leaf-a' && b.getAttribute('class')==='leaf',
+  ];
+  let all=true;
+  for(let i=0;i<checks.length;i++){
+    let state='mismatch';
+    try{if(checks[i]())state='pass'}catch(e){state='exception'}
+    const result=document.getElementById('dom-detail-'+i).classList;
+    result.remove('pass','mismatch','exception');result.add(state);
+    all=all&&state==='pass';
+  }
+  document.getElementById('dom').classList.toggle('ok',all);
+  return all;
 }
 """
 first=document('JS1D First',"""
@@ -225,6 +252,14 @@ try:
                 return None
             try:return wait(condition,timeout)
             except AssertionError:
+                actual_folder=folder if tab==1 else folder/('tab-'+str(tab))
+                last=sorted(actual_folder.glob('frame-*.png'))
+                if last:
+                    with Image.open(last[-1]) as im:
+                        rgb=im.convert('RGB')
+                        detail_colors={name:rgb.getpixel((20+i*30,380)) for i,name in enumerate(dom_details)}
+                        print('DOM detail actual rendered colors (green=pass red=mismatch purple=exception): '+str(detail_colors),flush=True)
+                        print('Actual main marker colors: '+str({name:rgb.getpixel(point) for name,point in points.items()}),flush=True)
                 raise AssertionError('missing frame pixels good='+str(good)+' bad='+str(bad)+'\n'+log.read_text(errors='replace')[-10000:])
         pixels(1,good=['ready','initial','boundary','network','dom'],bad=['click','micro','timer','cancel','armed','stale'],url=prefix+'first.html')
         firstId=int(regex(log,r'^JS1D_LINUX_CREATE id=(\d+)')[1])
