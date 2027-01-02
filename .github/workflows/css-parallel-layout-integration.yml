@@ -8,6 +8,7 @@ on:
       - 'tests/css-float-bfc-exclusion.mjs'
       - 'tests/css-float-table-intrinsic.mjs'
       - 'tests/css-float-placement-residual.mjs'
+      - 'tests/css-bfc-external-float-avoidance.mjs'
       - 'tests/wiki-visual-fidelity.mjs'
       - 'css-fidelity/normative-references.json'
       - '.github/workflows/css-parallel-layout-integration.yml'
@@ -135,6 +136,21 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:3002/ >/dev/null
           echo "RESIDUAL_BEFORE_SHA=310ca2c7bd2469607e9fb5fc53d33c9c7b0030d3" >> css-fidelity/parallel-layout-integration/workflow-identity.txt
+      - name: Build previous staging renderer for BFC avoidance baseline
+        run: |
+          set -euo pipefail
+          pre_fix="$RUNNER_TEMP/css-bfc-avoidance-before"
+          git worktree add --detach "$pre_fix" 6083e57cd858d63e949bb3565e5f74d370f40aea
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pre_fix/node_modules"
+          cp tests/css-bfc-external-float-avoidance.mjs "$pre_fix/tests/"
+          npm --prefix "$pre_fix" run build > css-fidelity/parallel-layout-integration/bfc-avoid-before-build.log 2>&1
+          (cd "$pre_fix" && node scripts/serve.mjs --port 3003 --dir dist > "$GITHUB_WORKSPACE/css-fidelity/parallel-layout-integration/bfc-avoid-before-server.log" 2>&1) &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3003/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3003/ >/dev/null
+          echo "BFC_AVOID_BEFORE_SHA=6083e57cd858d63e949bb3565e5f74d370f40aea" >> css-fidelity/parallel-layout-integration/workflow-identity.txt
       - name: Build candidate renderer
         run: npm run build > css-fidelity/parallel-layout-integration/candidate-build.log 2>&1
       - name: Start candidate renderer
@@ -147,6 +163,31 @@ jobs:
           done
           cat css-fidelity/parallel-layout-integration/candidate-server.log
           exit 1
+      - name: Measure BFC avoidance on current candidate before correction
+        env:
+          BASE_URL: http://127.0.0.1:3003
+          BFC_FLOAT_AVOID_OUT: css-fidelity/parallel-layout-integration/bfc-avoid-before
+        run: |
+          set -euo pipefail
+          node tests/css-bfc-external-float-avoidance.mjs > css-fidelity/parallel-layout-integration/bfc-avoid-before.log 2>&1
+      - name: Confirm expected pre-fix BFC float overlap
+        env:
+          BASE_URL: http://127.0.0.1:3003
+          BFC_FLOAT_AVOID_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          if node tests/css-bfc-external-float-avoidance.mjs > css-fidelity/parallel-layout-integration/bfc-avoid-before-assertions.log 2>&1; then
+            echo 'pre-fix BFC fixture unexpectedly passed its no-overlap assertion'
+            exit 1
+          fi
+          grep -F 'right-flow BFC margin box avoids external float 0' css-fidelity/parallel-layout-integration/bfc-avoid-before-assertions.log
+      - name: Measure current candidate BFC avoidance controls
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          BFC_FLOAT_AVOID_OUT: css-fidelity/parallel-layout-integration/bfc-avoid-current
+        run: |
+          set -euo pipefail
+          node tests/css-bfc-external-float-avoidance.mjs > css-fidelity/parallel-layout-integration/bfc-avoid-current.log 2>&1
       - name: Measure residual float placement before correction
         env:
           BASE_URL: http://127.0.0.1:3002
