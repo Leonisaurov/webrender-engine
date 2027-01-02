@@ -254,6 +254,25 @@ static JSValue cancel_frame(JSContext*c,JSValueConst self,int argc,JSValueConst*
     for(guint i=0;i<p->frames->len;i++)if(g_array_index(p->frames,int32_t,i)==id){g_array_remove_index(p->frames,i);break;}
     return JS_UNDEFINED;
 }
+/* Owned-fixture diagnostic only: fixed numeric trace, never page strings. */
+static gboolean timer_diag_enabled(void){return !g_strcmp0(g_getenv("AURORA_LINUX_TIMER_DIAGNOSTIC"),"1");}
+static gboolean timer_profile_enabled(void){return timer_diag_enabled()&&!g_strcmp0(g_getenv("AURORA_LINUX_TIMER_PROFILE"),"1");}
+static JSValue timer_profile_emit(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
+    (void)self;int32_t v[8]={0};if(argc!=8)return JS_UNDEFINED;
+    for(int i=0;i<8;i++)if(JS_ToInt32(c,&v[i],argv[i]))return JS_EXCEPTION;
+    g_print("TIMER_PROFILE phase=%d layout_calls=%d identical_probes=%d contain_calls=%d stacking_calls=%d style_passes=%d layout_passes=%d elapsed_ms=%d\n",v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7]);fflush(stdout);return JS_UNDEFINED;
+}
+static void timer_profile_control(Page*p,const char*name){
+    if(!timer_profile_enabled())return;
+    JSContext*c=p->host.ctx;JSValue global=JS_GetGlobalObject(c),fn=JS_GetPropertyStr(c,global,name);
+    if(JS_IsFunction(c,fn)){JSValue result=JS_Call(c,fn,global,0,NULL);if(JS_IsException(result)){JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);}JS_FreeValue(c,result);}
+    JS_FreeValue(c,fn);JS_FreeValue(c,global);
+}
+static void timer_stage(Page*p,const char*stage,gint64 start,int id){
+    if(!timer_diag_enabled())return;
+    Host*h=&p->host;gint64 now=g_get_monotonic_time();
+    g_print("TIMER_STAGE stage=%s id=%d caret=%d elapsed_us=%"G_GINT64_FORMAT" deadline_expired=%d epoch_changed=%d queued_frames=%u queued_timers=%u\n",stage,id,id==p->caret_timer,now-start,now>h->deadline,h->cancel_epoch&&g_atomic_int_get(h->cancel_epoch)!=h->epoch,p->frames->len,p->timers->len);fflush(stdout);
+}
 static JSValue schedule_timer(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id,delay;
     if(argc<2||JS_ToInt32(c,&id,argv[0])||JS_ToInt32(c,&delay,argv[1])||p->timers->len>=256)return JS_ThrowRangeError(c,"Timer budget");
@@ -402,6 +421,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
       {"__auroraNativeResourceRequest",request,3},{"__auroraNativeResourceStart",start_request,4},{"__auroraNativeResourcePoll",completed_request,1},{"__auroraNativeResourceCancel",cancel_request,1},
       {"__auroraNativeRequestFrame",request_frame,1},{"__auroraNativeCancelFrame",cancel_frame,1},{"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
     for(gsize i=0;i<G_N_ELEMENTS(funcs);i++)JS_SetPropertyStr(c,global,funcs[i].name,JS_NewCFunction(c,funcs[i].func,funcs[i].name,funcs[i].count));
+    if(timer_profile_enabled())JS_SetPropertyStr(c,global,"__auroraNativeTimerTrace",JS_NewCFunction(c,timer_profile_emit,"__auroraNativeTimerTrace",8));
     if(p->pilot.enabled){
         JS_SetPropertyStr(c,global,"__auroraNativeGuestEval",JS_NewCFunction(c,native_pilot_eval,"__auroraNativeGuestEval",4));
         JS_SetPropertyStr(c,global,"__auroraNativeGuestDispose",JS_NewCFunction(c,native_pilot_dispose,"__auroraNativeGuestDispose",0));
@@ -845,7 +865,7 @@ static gint eligible_timer_index(Page*p){
 static gint64 next_timer_due(Page*p){gint i=eligible_timer_index(p);return i>=0?g_array_index(p->timers,Timer,i).due:G_MAXINT64;}
 static char* native_timers(Page*p,gint epoch,char**error){
     Host*h=&p->host;JSContext*c=h->ctx;h->epoch=epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
-    char*display=NULL;
+    char*display=NULL;gint64 diagnostic_start=g_get_monotonic_time();int diagnostic_id=0;
     /* Ordinary pages remain caret-only. Only the authenticated local Lua
      * fixture can schedule a document-owned task, and only one due task is
      * dispatched per worker iteration. Existing epoch/job/deadline caps hold. */
@@ -853,8 +873,11 @@ static char* native_timers(Page*p,gint epoch,char**error){
     if(i>=0){
         Timer timer=g_array_index(p->timers,Timer,i);
         if(timer.due<=g_get_monotonic_time()&&!cancelled(h)){
-            g_array_remove_index(p->timers,i);JSValue arg=JS_NewInt32(c,timer.id),v=await_value(p,invoke(p,"runScheduledTimer",1,&arg),error);
-            if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);
+            diagnostic_id=timer.id;timer_profile_control(p,"__auroraLinuxTimerProfileBegin");timer_stage(p,"timer-begin",diagnostic_start,diagnostic_id);
+            g_array_remove_index(p->timers,i);JSValue arg=JS_NewInt32(c,timer.id),invoked=invoke(p,"runScheduledTimer",1,&arg);
+            timer_stage(p,"timer-invoke",diagnostic_start,diagnostic_id);
+            JSValue v=await_value(p,invoked,error);timer_stage(p,"timer-await",diagnostic_start,diagnostic_id);
+            if(JS_IsException(v)){if(!cancelled(h))timer_profile_control(p,"__auroraLinuxTimerProfileEnd");return NULL;}char*s=js_string(c,v);JS_FreeValue(c,v);
             if(s&&strcmp(s,"null"))display=s;else g_free(s);
         }
     }
@@ -862,7 +885,7 @@ static char* native_timers(Page*p,gint epoch,char**error){
         if(jobs>=2048||cancelled(h)){g_free(display);*error=g_strdup("Native scheduled task budget exceeded");return NULL;}
         JSContext*job=NULL;int n=JS_ExecutePendingJob(h->rt,&job);if(n<0){g_free(display);*error=js_error(job?job:c);return NULL;}if(!n)break;
     }
-    char*frame=native_frame(p,error);if(frame){g_free(display);display=frame;}return display;
+    timer_stage(p,"jobs-complete",diagnostic_start,diagnostic_id);char*frame=native_frame(p,error);timer_stage(p,"frame-complete",diagnostic_start,diagnostic_id);if(!cancelled(h))timer_profile_control(p,"__auroraLinuxTimerProfileEnd");if(frame){g_free(display);display=frame;}return display;
 }
 static char* native_control(Page*p,Command*c,Result*r){
     Host*h=&p->host;h->epoch=c->epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
