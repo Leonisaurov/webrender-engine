@@ -130,9 +130,14 @@ jobs:
           disable-animations: true
           script: |
             mkdir -p artifacts/android-portable-media
+            adb shell wm dismiss-keyguard || true
+            adb shell wm size 320x640
+            adb shell wm density 160
             adb install "$RUNNER_TEMP/default-media-lab/aurora-browser-smoke.apk"
             adb install "$RUNNER_TEMP/default-media-lab/aurora-runtime-smoke-test.apk"
             adb shell am instrument -w -r -e disabled true com.aurora.runtime.smoketest/.BundledMediaLabInstrumentation | tee artifacts/android-portable-media/default-disabled-instrumentation.txt
+            adb logcat -d -t 5000 > artifacts/android-portable-media/default-disabled-logcat.txt || true
+            adb shell dumpsys window > artifacts/android-portable-media/default-disabled-window.txt || true
             grep -Fq 'INSTRUMENTATION_CODE: -1' artifacts/android-portable-media/default-disabled-instrumentation.txt
             grep -Fq 'defaultMediaLabDisabled=true' artifacts/android-portable-media/default-disabled-instrumentation.txt
             adb uninstall com.aurora.runtime.smoketest

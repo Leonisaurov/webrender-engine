@@ -31,7 +31,17 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     private static Object field(Object o,String n)throws Exception{return NativeBrowserMediaHost.field(o,n);}
     private static View find(View v,String d){if(d.contentEquals(v.getContentDescription()==null?"":v.getContentDescription())&&v.isShown())return v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View s=find(g.getChildAt(i),d);if(s!=null)return s;}}return null;}
     private View lookup(String d)throws Exception{return (View)ui(()->find(activity.getWindow().getDecorView(),d));}
-    private void pointer(View v,float x,float y)throws Exception{require(v!=null,"actual native control");int[] at=(int[])ui(()->{int[] p=new int[2];v.getLocationOnScreen(p);return p;});long t=SystemClock.uptimeMillis();MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,at[0]+x,at[1]+y,0),up=MotionEvent.obtain(t,t+50,MotionEvent.ACTION_UP,at[0]+x,at[1]+y,0);try{sendPointerSync(down);sendPointerSync(up);}finally{down.recycle();up.recycle();}waitForIdleSync();}
+    private void pointer(View v,float x,float y)throws Exception{
+        require(v!=null,"actual native control");
+        await(()->(Boolean)ui(()->{android.graphics.Rect clip=new android.graphics.Rect();return v.isShown()&&v.hasWindowFocus()&&v.getLocalVisibleRect(clip)&&clip.contains((int)x,(int)y);}),"target own focused visible window "+v.getContentDescription()+" "+v.getClass().getSimpleName(),7000);
+        int[] at=(int[])ui(()->{int[] p=new int[2];v.getLocationOnScreen(p);return p;});
+        android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+        String foreground=root==null?"none":String.valueOf(root.getPackageName());if(root!=null)root.recycle();
+        require("dev.aurora.browser".equals(foreground),"native app window foreground before injection "+foreground);
+        Log.i(TAG,"PHYSICAL_MEDIA_POINTER "+v.getClass().getSimpleName()+" desc="+v.getContentDescription()+" x="+(at[0]+x)+" y="+(at[1]+y)+" foreground="+foreground);
+        long t=SystemClock.uptimeMillis();MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,at[0]+x,at[1]+y,0),up=MotionEvent.obtain(t,t+50,MotionEvent.ACTION_UP,at[0]+x,at[1]+y,0);
+        try{sendPointerSync(down);sendPointerSync(up);}finally{down.recycle();up.recycle();}waitForIdleSync();
+    }
     private void touch(String d)throws Exception{View v=lookup(d);require(v!=null,"missing physical control "+d);pointer(v,v.getWidth()/2f,v.getHeight()/2f);}
     private void controls()throws Exception{if(lookup("Browser tabs panel")!=null)touch("Close browser tabs");if(lookup("Web address")==null)touch("Open browser controls");await(()->lookup("Web address")!=null,"actual browser address control visible",3000);}
     private interface Check{boolean ok()throws Exception;}
@@ -159,6 +169,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
         Bundle result=new Bundle();
         try{
             Intent intent=new Intent(Intent.ACTION_MAIN);intent.setClassName(getTargetContext(),"dev.aurora.browser.MainActivity");intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);activity=startActivitySync(intent);
+            await(()->(Boolean)ui(()->activity.getWindow().getDecorView().hasWindowFocus()&&activity.getWindow().getDecorView().isShown()),"MainActivity actual initial focused native window",12000);waitForIdleSync();
             if(disabled){navigate(PAGE);require(owner(tab())==null&&noMediaThreads(),"default build has no media capability");controls();touch("Aurora screens");android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());require(list.getAdapter().getCount()==6,"default build has no media menu");result.putString("defaultMediaLabDisabled","true");finish(Activity.RESULT_OK,result);return;}
             int manifestRefusals=manifestRefusals(),httpRefusals=httpTransportRefusals();
             navigate(PAGE);Object firstTab=tab(),first=owner(firstTab);View firstSurface=surface(firstTab);
@@ -222,7 +233,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             }
             JSONObject evidence=new JSONObject().put("format",format).put("manifestRefusals",manifestRefusals).put("httpRefusals",httpRefusals).put("firstPlayback",firstPlayback).put("remoteEnd",remoteEnd).put("exactOracles",exactOracles).put("beforeNavigation",beforeNav).put("navigationRelease",navReleased).put("tabHidden",hidden).put("activeTabClosed",closed).put("startupMs",startupMs).put("seekMs",seekMs).put("nativePixel",Integer.toHexString(actualPixel)).put("oraclePixel",Integer.toHexString(expected)).put("staleDocumentDrawRefused",true).put("foreignTabDrawRefused",true).put("staleSeekDrawRefused",true).put("guestPrivate",true).put("typedUrlRefused",true).put("ordinaryF00dImagePreserved",true).put("malformedTaggedIdsRefused",true).put("nonOwnedDocumentRefused",true).put("normalPageLoaderPath",true).put("assetAndWorkerThreadsAfter",noMediaThreads()?0:1);
             result.putString("mediaLab",evidence.toString());Log.i(TAG,"AURORA_BUNDLED_MEDIA_LAB_OK "+evidence);finish(Activity.RESULT_OK,result);
-        }catch(Throwable e){Log.e(TAG,"bundled media lab failure",e);result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}
+        }catch(Throwable e){Log.e(TAG,"bundled media lab failure",e);result.putString("failure",e.toString());try{result.putString("failureScreenshot",screenshot());}catch(Throwable capture){Log.w(TAG,"failure screenshot unavailable",capture);}finish(Activity.RESULT_CANCELED,result);}
         finally{if(activity!=null)runOnMainSync(()->activity.finish());}
     }
 }
