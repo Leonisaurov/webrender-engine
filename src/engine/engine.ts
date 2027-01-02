@@ -26,7 +26,7 @@ import { ResourceLoader } from './resources/resources';
 import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
-import { LuaScriptRuntime } from './lua/runtime';
+import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
 import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 
@@ -38,7 +38,7 @@ type StylesheetReplacementOptions = {
 };
 import { isFocusable } from './events/events';
 import { measureText, TextBackend } from './text/metrics';
-import { SchedulerBackend, webSchedulerBackend } from './scheduler';
+import { SchedulerBackend, webSchedulerBackend, PlatformMicrotaskQueue } from './scheduler';
 import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 import { MediaController } from './media/controller';
 import type { MediaBackendFactory } from './media/backend';
@@ -415,6 +415,9 @@ export interface EngineOptions {
   textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
   scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
+  /** Trusted host-provided native Lua ABI; never installed in a page runtime. */
+  luaModuleFactory?: LuaModuleFactory;
+  luaPilotLocalOnly?: boolean;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
@@ -493,6 +496,13 @@ export class RenderEngine {
   private readonly scheduler: SchedulerBackend;
   readonly networkBackend: NetworkBackend;
   private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
+  readonly luaModuleFactory?: LuaModuleFactory;
+  readonly luaPilotLocalOnly: boolean;
+  private readonly luaPilotMicrotasks?: PlatformMicrotaskQueue;
+  readonly enqueuePlatformMicrotask?: (callback: () => void, owner?: object, onDiscard?: () => void) => boolean;
+  readonly cancelPlatformMicrotasks?: (owner: object) => void;
+  luaPilotExecutions = 0;
+  luaPilotFailures = 0;
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -610,6 +620,20 @@ export class RenderEngine {
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
     this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
+    this.luaModuleFactory = opts.luaModuleFactory;
+    this.luaPilotLocalOnly = opts.luaPilotLocalOnly === true && !!opts.luaModuleFactory;
+    if (this.luaPilotLocalOnly) {
+      const queue = this.luaPilotMicrotasks = new PlatformMicrotaskQueue({
+        now: () => this.scheduler.now(),
+        scheduleTask: callback => this.scheduler.setTimeout(callback, 0),
+        cancelTask: handle => this.scheduler.clearTimeout(handle),
+      });
+      this.enqueuePlatformMicrotask = (callback, owner, onDiscard) => {
+        const generation = this.documentGeneration;
+        return queue.enqueue(callback, {owner, onDiscard, isCurrent: () => generation === this.documentGeneration});
+      };
+      this.cancelPlatformMicrotasks = owner => queue.cancelOwner(owner);
+    }
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
@@ -922,6 +946,7 @@ export class RenderEngine {
 
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
     this.documentGeneration++;
+    this.luaPilotMicrotasks?.advanceGeneration();
     this.scriptRuntimeInitialization = null;
     this.media.clear();
     this.luaModulePreloadController?.abort();
@@ -1183,8 +1208,12 @@ export class RenderEngine {
     if (!this.pageScripting.lua) return false;
     try {
       this.luaRuntime ??= await LuaScriptRuntime.create(this);
-      return this.luaRuntime.execute(code, filename);
+      if (this.luaPilotLocalOnly) this.luaPilotExecutions++;
+      const result = this.luaRuntime.execute(code, filename);
+      if (this.luaPilotLocalOnly && !result) this.luaPilotFailures++;
+      return result;
     } catch (error: any) {
+      if (this.luaPilotLocalOnly) this.luaPilotFailures++;
       this.reportError(error, filename);
       return false;
     }
@@ -3310,6 +3339,7 @@ export class RenderEngine {
   destroy() {
     this.stopCaretBlink();
     this.documentGeneration++;
+    this.luaPilotMicrotasks?.dispose();
     this.scriptRuntimeInitialization = null;
     this.media.clear();
     this.running = false;
