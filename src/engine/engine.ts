@@ -1233,6 +1233,11 @@ export class RenderEngine {
   // Estilos
   // -----------------------------------------------------------------------
   computeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
+    const p = ((globalThis as any).__auroraStyleProfile ??= {}), entry = p.stylePass ??= { calls: 0, ms: 0 };
+    entry.calls++; const start = Date.now();
+    try { return this.profiledComputeAllStyles(onStyleBatch); } finally { entry.ms += Date.now() - start; }
+  }
+  private profiledComputeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
     // The complete style pass is synchronous. A caller callback is an
     // explicit reentrancy boundary: suspend the snapshot, then re-fingerprint.
     const notify = onStyleBatch
@@ -1682,6 +1687,11 @@ export class RenderEngine {
   // Layout y paint
   // -----------------------------------------------------------------------
   layoutDocument() {
+    const p = ((globalThis as any).__auroraStyleProfile ??= {}), entry = p.layout ??= { calls: 0, ms: 0 };
+    entry.calls++; const start = Date.now();
+    try { return this.profiledLayoutDocument(); } finally { entry.ms += Date.now() - start; }
+  }
+  private profiledLayoutDocument() {
     const anchors = this.captureScrollAnchors();
     const hasQueries = this.hasContainerQueries();
     const hasScrollStates = this.hasScrollStateContainerQueries();
@@ -2046,6 +2056,11 @@ export class RenderEngine {
   }
 
   paint() {
+    const p = ((globalThis as any).__auroraStyleProfile ??= {}), entry = p.paint ??= { calls: 0, ms: 0 };
+    entry.calls++; const start = Date.now();
+    try { return this.profiledPaint(); } finally { entry.ms += Date.now() - start; }
+  }
+  private profiledPaint() {
     if (!this.rootBox || !this.paintEngine) return;
     let damageRects: ReturnType<typeof canvasDamageRects> = null;
     if (this.partialCanvasPaint && this.dirtyCanvasNodes.size && !this.dirtyStyle && !this.dirtyLayout &&

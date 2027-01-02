@@ -255,6 +255,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     if(!scheme||strcmp(scheme,"{\"ok\":true,\"paint\":false}")){g_free(scheme);if(!*error)*error=g_strdup("Native color-scheme initialization failed");net_free(r);goto fail;}g_free(scheme);
     JSValue args[]={JS_NewStringLen(c,html,html_len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
     *stage="Engine document layout and paint";net_free(r);g_clear_pointer(&html,g_free);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v))goto fail;
+    if(a->evidence){JSValue g=JS_GetGlobalObject(c),profile=JS_GetPropertyStr(c,g,"__auroraStyleProfile");if(JS_IsObject(profile)){JSValue json=JS_JSONStringify(c,profile,JS_UNDEFINED,JS_UNDEFINED);char*raw=js_string(c,json);if(raw){g_print("NATIVE_STYLE_PROFILE %s\n",raw);fflush(stdout);}g_free(raw);JS_FreeValue(c,json);}JS_FreeValue(c,profile);JS_FreeValue(c,g);}
     *stage="Display list generation";*display=js_string(c,v);JS_FreeValue(c,v);if(!*display){*error=g_strdup("Invalid display list");goto fail;}
     JSValue d=invoke(p,"getModuleDiagnostics",0,NULL);
     JSValue e=JS_GetPropertyStr(c,d,"scriptEvaluations"),m=JS_GetPropertyStr(c,d,"moduleEvaluations");int32_t ev=-1,me=-1;JS_ToInt32(c,&ev,e);JS_ToInt32(c,&me,m);JS_FreeValue(c,e);JS_FreeValue(c,m);JS_FreeValue(c,d);

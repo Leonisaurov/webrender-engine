@@ -24,6 +24,14 @@ import {
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
 
+const styleProfile = ((globalThis as any).__auroraStyleProfile ??= {});
+function profileStyle<T>(key: string, fn: () => T): T {
+  const entry = styleProfile[key] ??= { calls: 0, ms: 0 };
+  entry.calls++;
+  const start = Date.now();
+  try { return fn(); } finally { entry.ms += Date.now() - start; }
+}
+
 export interface StyleContext {
   viewport: { width: number; height: number };
   rootFontSize: number;
@@ -1594,7 +1602,8 @@ export class StyleEngine {
    * Calcula el estilo computado de un elemento.
    * @param parentStyle estilo computado del padre (para herencia), null para raíz
    */
-  computeStyle(el: Element, parentStyle: ComputedStyle | null, extraContext?: { viewport?: { width: number; height: number } }): ComputedStyle {
+  computeStyle(el: Element, parentStyle: ComputedStyle | null, extraContext?: { viewport?: { width: number; height: number } }): ComputedStyle { return profileStyle('computeStyle', () => this.profiledComputeStyle(el, parentStyle, extraContext)); }
+  private profiledComputeStyle(el: Element, parentStyle: ComputedStyle | null, extraContext?: { viewport?: { width: number; height: number } }): ComputedStyle {
     const viewport = extraContext?.viewport ?? this.ctx.viewport;
     const pseudo = null;
     // 1. Recopilar declaraciones
@@ -1975,11 +1984,12 @@ export class StyleEngine {
     return id;
   }
 
-  private ruleIndex() {
-    if (this.ruleIndexPass?.byKey) return this.ruleIndexPass.byKey;
+  private ruleIndex() { return profileStyle('ruleIndex', () => this.profiledRuleIndex()); }
+  private profiledRuleIndex() {
+    if (this.ruleIndexPass?.byKey) { styleProfile.passHits = (styleProfile.passHits ?? 0) + 1; return this.ruleIndexPass.byKey; }
     const sheets = this.ctx.sheets.filter(sheet => !sheet.disabled &&
       (!sheet.mediaText?.trim() || this.ctx.mediaActive(parseMediaCondition(sheet.mediaText))));
-    const fingerprint = (s: StyleSheet) => {
+    const fingerprint = (s: StyleSheet) => profileStyle('fingerprint', () => {
       const registrations = s.rules.filter((rule): rule is PropertyRule =>
         'type' in rule && rule.type === 'property').map(rule =>
         `${rule.name}:${rule.syntax}:${rule.inherits}:${rule.initialValue ?? ''}`).join(',');
@@ -1988,14 +1998,16 @@ export class StyleEngine {
         .map(rule => `${rule.selectorText}:${rule.startingStyle ? 'starting' : ''}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
         .join(';');
       return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
-    };
+    });
     const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|` +
       fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
     const cached = this.ruleIndexCache;
     if (cached && cached.key === key) {
+      styleProfile.cacheHits = (styleProfile.cacheHits ?? 0) + 1;
       if (this.ruleIndexPass) this.ruleIndexPass.byKey = cached.byKey;
       return cached.byKey;
     }
+    styleProfile.cacheMisses = (styleProfile.cacheMisses ?? 0) + 1;
     const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
     this.registeredProperties.clear();
     for (const sheet of sheets) {
@@ -2326,7 +2338,7 @@ export class StyleEngine {
     const selectorBudget = passBudget
       ? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK, passBudget)
       : undefined;
-    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length, rule.namespaces, selectorBudget);
+    const pe = profileStyle('matchRuleSelector', () => matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length, rule.namespaces, selectorBudget));
     if (pe === false) return; // el selector no coincide con este elemento
     if (pe !== wantedPseudo) {
       // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
