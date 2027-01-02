@@ -157,15 +157,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set -e
-            out=android/runtime/build/runtime-smoke
-            adb install -r "$out/aurora-browser-smoke.apk"
-            adb install -r "$out/aurora-runtime-smoke-test.apk"
-            timeout 480s adb shell am instrument -w -r -e suite paint-transaction com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation > "$out/paint-transaction.log"
-            cat "$out/paint-transaction.log"
-            grep -Fq 'AURORA_NATIVE_PAINT_TRANSACTION_OK refusals=3 resizes=180 balanced=true reload=true' "$out/paint-transaction.log"
-            grep -Fxq 'INSTRUMENTATION_CODE: -1' "$out/paint-transaction.log"
+          script: timeout --foreground 600s bash qualification/android/paint-transaction-native.sh candidate
       - uses: actions/upload-artifact@v4
         if: always()
         with:
