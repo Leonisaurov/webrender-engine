@@ -1,7 +1,7 @@
 name: Linux native mixed-language isolated fixture qualification
 on:
   push:
-    branches: [diagnostic/linux-mixed-language-pilot, diagnostic/linux-polyglot-shared-dom]
+    branches: [diagnostic/linux-mixed-language-pilot, diagnostic/linux-polyglot-shared-dom, diagnostic/linux-external-script-pilot]
   workflow_dispatch:
 permissions:
   contents: read
