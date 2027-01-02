@@ -2183,8 +2183,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             navigateNative(owner,fixture.url("/fallback"),"Zen Fallback");
             openTabs(owner);
             waitForUi("Missing icon uses generic fallback and new title",()->{Button v=view(owner,"Select browser tab 1",Button.class);return fixture.missing.get()>0&&v!=null&&v.getText().toString().contains("Zen Fallback")&&v.getCompoundDrawablesRelative()[0]==null;});
-            tapView(view(owner,"Close browser tab 3",Button.class));
-            tapView(view(owner,"Close browser tabs",Button.class));
+            tapMeasuredTabAction(owner,"Close browser tab 3");
+            tapMeasuredTabAction(owner,"Close browser tabs");
             openBrowserControls(owner);tapView(view(owner,"Back in page history",Button.class));
             waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Zen One",10);
             // Back and forward are real navigations through native loader.

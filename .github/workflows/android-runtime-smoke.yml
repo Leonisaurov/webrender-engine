@@ -557,7 +557,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 600s bash -o pipefail -c 'bash qualification/android/bubble-cold-restore.sh android/runtime/build/runtime-smoke/bubble-cold "$RUNNER_TEMP/aurora-public-v5.apk" android/runtime/build/runtime-smoke/aurora-browser-smoke.apk 2>&1 | tee android/runtime/build/runtime-smoke/bubble-cold.log'
+          script: timeout --foreground 600s bash -o pipefail -c 'bash qualification/android/bubble-cold-restore.sh android/runtime/build/runtime-smoke/bubble-cold "$RUNNER_TEMP/aurora-public-v5.apk" android/runtime/build/runtime-smoke/aurora-browser-smoke.apk "$(case "$GITHUB_REF_NAME" in preview/android-v12-paint-transaction) echo 12;; *) echo 10;; esac)" 2>&1 | tee android/runtime/build/runtime-smoke/bubble-cold.log'
 
       - name: Exact native navigation hint runtime and fourteen physical interactions
         if: always() && (github.ref_name == 'preview/android-v6-cumulative-qualification' || (github.ref_name == 'preview/android-v7-cumulative-qualification' || (github.ref_name == 'preview/android-v8-search-qualification' || (github.ref_name == 'preview/android-v9-shared-parity' || (github.ref_name == 'preview/android-v10-index-parser-parity' || (github.ref_name == 'preview/android-v11-shared-grid-label-parity' || github.ref_name == 'preview/android-v12-paint-transaction')))))) && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
