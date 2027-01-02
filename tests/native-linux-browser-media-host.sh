@@ -130,3 +130,17 @@ echo fragment-success > "$out/http-server/mode"
 echo fragment-corrupt > "$out/http-server/mode"
 (cd html-fragments/negative && AURORA_MEDIA_FRAGMENT_TEST=1 timeout --foreground 30s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/linux-media-http-negative.py")
 cat "$out/http-server/server.log"
+
+# Progressive phase is a distinct opt-in on the same authenticated fixture.
+# The original finite/default/redirect/audio gain/corruption gates above remain.
+cd "$out"
+for check in play close navigate corrupt; do
+    mkdir -p "html-fragments/progressive-$check"
+    cp media-bundle.js ref.yuv ref.f32 "html-fragments/progressive-$check/"
+    if [ "$check" = corrupt ]; then echo fragment-progressive-corrupt > "$out/http-server/mode"; else echo fragment-progressive > "$out/http-server/mode"; fi
+    (cd "html-fragments/progressive-$check" && AURORA_PROGRESSIVE_CASE="$check" timeout --foreground 45s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-progressive-media.py")
+    # A cancelled server handler may still wait before noticing the disconnected
+    # client. Let that independent local handler finish before the next case.
+    sleep 4
+done
+cat "$out/http-server/server.log"

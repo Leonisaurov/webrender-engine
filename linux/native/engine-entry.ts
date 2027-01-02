@@ -57,7 +57,7 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
   activeLinuxEngine=this;
   if(nativeMediaHost){
     const video=this.document?.getElementById('media-fixture');
-    if(video&&(video.tagName==='video'||video.tagName==='audio'))for(const event of ['play','playing','pause','seeking','seeked','ended','volumechange'])
+    if(video&&(video.tagName==='video'||video.tagName==='audio'))for(const event of ['play','playing','waiting','pause','seeking','seeked','ended','volumechange'])
       video.addEventListener(event,()=>nativeMediaHost('event',event));
   }
   // The carrier exists only in this script-disabled Linux host. It is drained

@@ -12,8 +12,9 @@ class Handler(BaseHTTPRequestHandler):
             allowed={"fragment-manifest.json","fragment-init.mp4"}|{p.name for p in root.glob("fragment-*.m4s")}
             if name not in allowed:self.send_error(404);return
             body=(root/name).read_bytes()
-            if name=="fragment-1.m4s":time.sleep(.25)
-            if mode=="fragment-corrupt" and name=="fragment-1.m4s":body=body[:-1]+bytes([body[-1]^1])
+            if mode.startswith("fragment-progressive") and name in ("fragment-1.m4s","fragment-2.m4s"):time.sleep(3.5)
+            elif name=="fragment-1.m4s":time.sleep(.25)
+            if mode in ("fragment-corrupt","fragment-progressive-corrupt") and name=="fragment-1.m4s":body=body[:-1]+bytes([body[-1]^1])
             self.send_response(200);self.send_header("Content-Type","application/octet-stream");self.send_header("Content-Length",str(len(body)));self.end_headers()
             try:self.wfile.write(body)
             except BrokenPipeError:pass

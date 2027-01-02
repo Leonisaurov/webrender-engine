@@ -16,5 +16,5 @@ cairo_surface_t *media_owner_frame(MediaHost *host);
 gboolean media_owner_playing(MediaHost *host);
 
 gboolean media_manifest_authenticated(const uint8_t*bytes,size_t size);
-MediaHost*media_feed_open(const uint8_t*bytes,size_t size);
+MediaHost*media_feed_open(const uint8_t*bytes,size_t size,gboolean progressive);
 void media_feed_append(MediaHost*host,const uint8_t*bytes,size_t size,gboolean final);

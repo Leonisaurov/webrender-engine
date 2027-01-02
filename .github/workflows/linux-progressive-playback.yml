@@ -1,0 +1,95 @@
+name: Actual Linux browser progressive playback before final
+on:
+  push:
+    branches: [diagnostic/linux-progressive-playback]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-native-media-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install and verify pinned dependencies
+        run: |
+          set -euxo pipefail
+          bun install --frozen-lockfile
+          test "$(git hash-object src/engine/media/fragmented-iso-bmff.ts)" = 6d8eaa99668a0ceb1cb4b928d83b1d596f37cf99
+          test "$(git hash-object src/engine/media/portable-playback-clock.ts)" = 619e2844f8b104a700f8a02ae65977422790ef83
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libpango1.0-dev libcurl4-openssl-dev libjson-glib-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev ffmpeg xvfb xauth xdotool imagemagick python3-pil
+          git clone --no-checkout https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
+          git -C "$RUNNER_TEMP/quickjs" checkout 6ec23107805f2bec02cd06d70eceee037c6095b9
+          test "$(git -C "$RUNNER_TEMP/quickjs" rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
+          python3 -c 'import ast;ast.parse(open("tests/native-linux-media-lab.py").read())'
+          bun run typecheck
+      - name: Actual portable demux, native GTK lifecycle and ALSA test device
+        env:
+          QUICKJS_NG_SOURCE_DIR: ${{ runner.temp }}/quickjs
+        run: bash tests/native-linux-browser-media-host.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-media-lab-${{ github.sha }}
+          path: |
+            artifacts/linux-native-media-lab/*.json
+            artifacts/linux-native-media-lab/*.txt
+            artifacts/linux-native-media-lab/*.log
+            artifacts/linux-native-media-lab/*.png
+            artifacts/linux-native-media-lab/*.mp4
+            artifacts/linux-native-media-lab/*.yuv
+            artifacts/linux-native-media-lab/*.f32
+            artifacts/linux-native-media-lab/*.bgra
+            artifacts/linux-native-media-lab/audio-device/*.json
+            artifacts/linux-native-media-lab/audio-device/*.txt
+            artifacts/linux-native-media-lab/audio-device/*.log
+            artifacts/linux-native-media-lab/audio-device/*.png
+            artifacts/linux-native-media-lab/audio-device/*.f32
+            artifacts/linux-browser-media-host/*.json
+            artifacts/linux-browser-media-host/*.txt
+            artifacts/linux-browser-media-host/*.log
+            artifacts/linux-browser-media-host/*.png
+            artifacts/linux-browser-media-host/*.f32
+
+            artifacts/linux-browser-media-host/html-video/*.json
+            artifacts/linux-browser-media-host/html-video/*.txt
+            artifacts/linux-browser-media-host/html-video/*.log
+            artifacts/linux-browser-media-host/html-video/*.png
+            artifacts/linux-browser-media-host/html-video/*.f32
+            artifacts/linux-browser-media-host/html-video/evidence/*.json
+            artifacts/linux-browser-media-host/html-video/evidence/*.png
+
+            artifacts/linux-browser-media-host/html-video-gain/*.json
+            artifacts/linux-browser-media-host/html-video-gain/*.log
+            artifacts/linux-browser-media-host/html-video-gain/*.png
+            artifacts/linux-browser-media-host/html-video-gain/*.f32
+
+            artifacts/linux-browser-media-host/html-audio/*.json
+            artifacts/linux-browser-media-host/html-audio/*.log
+            artifacts/linux-browser-media-host/html-audio/*.txt
+            artifacts/linux-browser-media-host/html-audio/*.png
+            artifacts/linux-browser-media-host/html-audio/*.f32
+            artifacts/linux-browser-media-host/html-audio/*.mp4
+
+            artifacts/linux-browser-media-host/html-http/*.json
+            artifacts/linux-browser-media-host/html-http/*.log
+            artifacts/linux-browser-media-host/html-http/*.png
+            artifacts/linux-browser-media-host/html-http/*.f32
+            artifacts/linux-browser-media-host/html-http/*/*.log
+            artifacts/linux-browser-media-host/http-server/*.log
+
+            artifacts/linux-browser-media-host/html-fragments/*/*.json
+            artifacts/linux-browser-media-host/html-fragments/*/*.log
+            artifacts/linux-browser-media-host/html-fragments/*/*.png
+            artifacts/linux-browser-media-host/html-fragments/*/*.f32
+            artifacts/linux-browser-media-host/http-server/fragment-manifest.json

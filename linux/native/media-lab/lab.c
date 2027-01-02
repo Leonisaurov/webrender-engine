@@ -39,7 +39,7 @@ typedef struct {
     GMainLoop *loop;
     GtkWidget *window,*drawing,*label;
     guint timer;
-    gboolean cancelled,closed,audio_only;
+    gboolean cancelled,closed,audio_only,waiting;
     char state[16];
 #ifdef AURORA_MEDIA_TEST_AUDIO
     gboolean test_audio;
@@ -325,6 +325,8 @@ static void step(Lab *l,const char *action,int64_t target,gboolean force){
     int64_t pos=json_object_get_int_member(o,"positionUs"),ticks=json_object_get_int_member(o,"audioTick");
     check((l->audio_only?idx==-1:idx>=0&&idx<l->count)&&pos>=0&&pos<=l->duration_us&&ticks>=0&&ticks<=l->decoded_audio_ticks,"clock window");
     l->position_us=pos;l->audio_tick=ticks;
+    gboolean waiting=json_object_get_boolean_member(o,"waiting");
+    if(waiting!=l->waiting){l->waiting=waiting;printf("MEDIA_CLOCK_%s pos=%"PRId64" ticks=%"PRId64"\n",waiting?"WAIT":"RESUME",pos,ticks);fflush(stdout);}
 #ifdef AURORA_MEDIA_TEST_AUDIO
     if(l->test_audio){
         if(seek||replay){

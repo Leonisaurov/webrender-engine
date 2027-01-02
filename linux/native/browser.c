@@ -24,16 +24,19 @@ static const char MEDIA_DOM_HTML[]="<!doctype html><html><head><title>Native HTM
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
+#ifdef AURORA_BROWSER_MEDIA_HOST
+typedef struct { GThread*thread; gint stop,done; unsigned attempts; gint64 start; char*url; char sha[65]; gsize size; NetResponse*response; } MediaPartJob;
+#endif
 typedef struct { Host host;
 #ifdef AURORA_BROWSER_MEDIA_HOST
-    MediaHost *media_owner; gboolean media_dom,media_closed,media_audio,media_http,media_fragments; unsigned media_pulses;
+    MediaHost *media_owner; gboolean media_dom,media_closed,media_audio,media_http,media_fragments,media_progressive; unsigned media_pulses,media_part_index; JsonParser*media_manifest; size_t media_cumulative; MediaPartJob*media_job;
 #endif
     JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
 static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g_ptr_array_index(history,at);if(e->requires_repost){*err=g_strdup("Form result cannot be reloaded or restored without a new explicit submission");return NULL;}return g_strdup(e->url);}
-typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,CURSOR_QUERY,QUIT } Kind;
+typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,CURSOR_QUERY,MEDIA_ABORT,QUIT } Kind;
 typedef enum { ICON_TABS,ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_SEARCH,ICON_COUNT } ChromeIcon;
 static const char*icon_names[]={"Tabs","Back","Forward","Home","Reload","Search"};
 typedef struct { Kind type; gint epoch; guint64 document_id,focus_serial; int w,h; double x,y,dx,dy; char *text; NetResponse*icon_response; guint icon_index; } Command;
@@ -61,7 +64,7 @@ struct App {
 };
 struct Shell {
 #ifdef AURORA_BROWSER_MEDIA_HOST
-    gboolean media_fixture,media_dom_fixture,media_audio_fixture,media_http_fixture,media_fragment_fixture;
+    gboolean media_fixture,media_dom_fixture,media_audio_fixture,media_http_fixture,media_fragment_fixture,media_progressive_fixture;
 #endif
     GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*tab_add,*tab_hide,*tab_hide_icon,*side_options[2];
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater; GThreadPool*icon_pool; GdkTexture*brand_icon; GPtrArray*local_history;
@@ -82,7 +85,7 @@ static void shell_title(App*a){
     if(a->tab_label){gtk_label_set_text(GTK_LABEL(a->tab_label),title);gtk_widget_set_tooltip_text(a->tab_label,a->committed_url?a->committed_url:title);}
     if(a->shell->active==a){char*name=g_strdup_printf("Aurora — %s",title);gtk_window_set_title(GTK_WINDOW(a->window),name);g_free(name);}
 }
-static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","devtools","cursor-query","quit"};return names[type];}
+static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","devtools","cursor-query","media-abort","quit"};return names[type];}
 /* Exceptions may include author-controlled strings. Retain only recognized
  * error class/cause and locations in the trusted bundled engine. */
 static char* safe_engine_error(JSContext*ctx,JSValueConst e){
@@ -227,8 +230,57 @@ static JSValue await_value(Page*p,JSValue v,char**error){
     return v;
 }
 #ifdef AURORA_BROWSER_MEDIA_HOST
+static gpointer media_part_thread(gpointer opaque){
+    MediaPartJob*j=opaque;Host transport={.cancel_epoch=&j->stop,.epoch=0,.deadline=g_get_monotonic_time()+6000000};
+    char*err=NULL;j->response=fetch_url_bounded(&transport,j->url,FALSE,MEDIA_HTTP_DOM_URL,NULL,j->size,TRUE,&err);g_free(err);
+    j->attempts=transport.requested;g_atomic_int_set(&j->done,1);return NULL;
+}
+static void media_job_free(MediaPartJob*j,gboolean cancel){
+    if(!j)return;if(cancel)g_atomic_int_set(&j->stop,1);g_thread_join(j->thread);
+    if(cancel){g_print("MEDIA_PART_JOIN cancelled=1 response=%d live_jobs=0\n",j->response!=NULL);fflush(stdout);}
+    net_free(j->response);g_free(j->url);g_free(j);
+}
 static void media_dom_close(Page*p){
+    if(p->media_job){media_job_free(p->media_job,TRUE);p->media_job=NULL;}
+    g_clear_object(&p->media_manifest);
     if(p->media_owner){g_hash_table_remove(p->host.images,MEDIA_IMAGE_ID);media_host_destroy(&p->media_owner);p->media_closed=TRUE;}
+}
+static gboolean media_part_spec(JsonArray*parts,guint i,size_t cumulative,const char**sha,gsize*size){
+    JsonObject*part=json_array_get_object_element(parts,i);
+    *sha=part?str(part,"sha256",NULL):NULL;
+    gint64 n=part?json_object_get_int_member(part,"bytes"):0;
+    if(!*sha||strlen(*sha)!=64||n<=0||n>1024*1024-cumulative)return FALSE;
+    *size=(gsize)n;return TRUE;
+}
+static gboolean media_part_valid(NetResponse*r,const char*url,const char*sha,gsize size){
+    if(!r||r->status!=200||r->redirected||strcmp(r->url,url)||r->body->len!=size)return FALSE;
+    char*actual=g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len);
+    gboolean ok=actual&&!strcmp(actual,sha);g_free(actual);return ok;
+}
+static gboolean media_part_start(Page*p){
+    JsonArray*parts=json_node_get_array(json_parser_get_root(p->media_manifest));guint i=p->media_part_index;
+    if(i>=json_array_get_length(parts))return TRUE;
+    const char*sha=NULL;gsize size=0;if(!media_part_spec(parts,i,p->media_cumulative,&sha,&size))return FALSE;
+    MediaPartJob*j=g_new0(MediaPartJob,1);j->url=g_strdup_printf("http://127.0.0.1:4187/fragment-%u.m4s",i-1);j->size=size;g_strlcpy(j->sha,sha,sizeof j->sha);j->start=g_get_monotonic_time();
+    p->media_job=j;j->thread=g_thread_new("bounded-media-part",media_part_thread,j);
+    g_print("MEDIA_PART_START index=%u live_jobs=1\n",i);fflush(stdout);return TRUE;
+}
+static gboolean media_progressive_poll(Page*p){
+    MediaPartJob*j=p->media_job;
+    if(!j||!g_atomic_int_get(&j->done))return TRUE;
+    p->media_job=NULL;p->host.requested+=j->attempts;
+    gboolean ok=media_part_valid(j->response,j->url,j->sha,j->size);
+    if(ok){
+        guint i=p->media_part_index,n=json_array_get_length(json_node_get_array(json_parser_get_root(p->media_manifest)));
+        p->media_cumulative+=j->size;
+        g_print("MEDIA_PART_AUTH index=%u bytes=%zu transport_us=%"G_GINT64_FORMAT"\n",i,j->size,g_get_monotonic_time()-j->start);fflush(stdout);
+        media_feed_append(p->media_owner,j->response->body->data,j->size,i+1==n);p->media_part_index++;
+        if(i+1==n)g_clear_object(&p->media_manifest);
+    }
+    media_job_free(j,FALSE);
+    if(ok&&p->media_manifest)ok=media_part_start(p);
+    if(!ok){media_dom_close(p);g_print("MEDIA_PROGRESSIVE_REFUSED\n");fflush(stdout);}
+    return ok;
 }
 static MediaHost*media_http_fragments(Page*p){
     const char*manifest_url="http://127.0.0.1:4187/fragment-manifest.json";
@@ -254,10 +306,17 @@ static MediaHost*media_http_fragments(Page*p){
         if(!ok){net_free(r);goto refuse;}
         cumulative+=r->body->len;
         printf("MEDIA_PART_AUTH index=%u bytes=%u transport_us=%"G_GINT64_FORMAT"\n",i,r->body->len,g_get_monotonic_time()-start);fflush(stdout);
-        if(!i)owner=media_feed_open(r->body->data,r->body->len);
+        if(!i)owner=media_feed_open(r->body->data,r->body->len,p->media_progressive);
         else media_feed_append(owner,r->body->data,r->body->len,i+1==n);
         net_free(r);
         if(cancelled(&p->host))goto refuse;
+        if(p->media_progressive&&i==1){
+            p->media_manifest=parser;p->media_part_index=2;p->media_cumulative=cumulative;
+            /* Preflight the entire authenticated manifest before any media
+             * is exposed; future requests remain strictly individually bounded. */
+            size_t remaining=cumulative;for(guint k=2;k<n;k++){const char*hash=NULL;gsize length=0;if(!media_part_spec(parts,k,remaining,&hash,&length)){p->media_manifest=NULL;goto refuse;}remaining+=length;}
+            if(!media_part_start(p)){p->media_manifest=NULL;goto refuse;}return owner;
+        }
     }
     g_object_unref(parser);return owner;
 refuse:
@@ -291,7 +350,7 @@ static JSValue media_dom_command(JSContext*c,JSValueConst self,int argc,JSValueC
     else if((!strcmp(op,"event")||!strcmp(op,"unsupported"))&&argc==2){
         const char*name=JS_ToCString(c,argv[1]);
         if(name&&strlen(name)<=32){
-            if(!strcmp(op,"event")&&(!strcmp(name,"play")||!strcmp(name,"playing")||!strcmp(name,"pause")||!strcmp(name,"seeking")||!strcmp(name,"seeked")||!strcmp(name,"ended")||!strcmp(name,"volumechange"))){g_print("MEDIA_DOM_EVENT %s\n",name);ok=TRUE;}
+            if(!strcmp(op,"event")&&(!strcmp(name,"play")||!strcmp(name,"playing")||!strcmp(name,"waiting")||!strcmp(name,"pause")||!strcmp(name,"seeking")||!strcmp(name,"seeked")||!strcmp(name,"ended")||!strcmp(name,"volumechange"))){g_print("MEDIA_DOM_EVENT %s\n",name);ok=TRUE;}
             if(!strcmp(op,"unsupported")&&(!strcmp(name,"volume")||!strcmp(name,"muted")||!strcmp(name,"playbackRate")||!strcmp(name,"defaultPlaybackRate"))){g_print("MEDIA_DOM_UNSUPPORTED %s\n",name);ok=TRUE;}
             fflush(stdout);
         }
@@ -325,7 +384,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
 #ifdef AURORA_BROWSER_MEDIA_HOST
     if(a->shell->media_fixture){
         if(!a->shell->media_dom_fixture||a->tab_id!=1||strcmp(url,a->shell->media_http_fixture?MEDIA_HTTP_DOM_URL:MEDIA_DOM_URL)||post_body){*error=g_strdup("Local media fixture refused navigation");goto fail;}
-        p->media_dom=TRUE;p->media_audio=a->shell->media_audio_fixture;p->media_http=a->shell->media_http_fixture;p->media_fragments=a->shell->media_fragment_fixture;r=g_new0(NetResponse,1);r->body=g_byte_array_new();
+        p->media_dom=TRUE;p->media_audio=a->shell->media_audio_fixture;p->media_http=a->shell->media_http_fixture;p->media_fragments=a->shell->media_fragment_fixture;p->media_progressive=a->shell->media_progressive_fixture;r=g_new0(NetResponse,1);r->body=g_byte_array_new();
         const char*fixture=p->media_audio?MEDIA_AUDIO_HTML:MEDIA_DOM_HTML;
         g_byte_array_append(r->body,(const guint8*)fixture,strlen(fixture));r->url=g_strdup(p->media_http?MEDIA_HTTP_DOM_URL:MEDIA_DOM_URL);r->mime=g_strdup("text/html; charset=utf-8");r->status=200;
         g_print("MEDIA_DOM_STATIC_DOCUMENT no_network=1 bytes=%u\n",r->body->len);fflush(stdout);
@@ -756,7 +815,7 @@ static char* native_timers(Page*p,gint epoch,char**error){
     Host*h=&p->host;JSContext*c=h->ctx;h->epoch=epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
     char*display=NULL;
 #ifdef AURORA_BROWSER_MEDIA_HOST
-    if(p->media_dom&&!p->media_closed){p->media_pulses++;char*reply=linux_action(p,"media-pulse","",error);g_free(reply);if(error&&*error)return NULL;}
+    if(p->media_dom&&!p->media_closed){if(!media_progressive_poll(p)){*error=g_strdup("Authenticated media fragment refused");return NULL;}p->media_pulses++;char*reply=linux_action(p,"media-pulse","",error);g_free(reply);if(error&&*error)return NULL;}
 #endif
     /* Only the authenticated engine-owned caret timer is eligible for idle
      * pumping, never other page/animation timers. */
@@ -800,7 +859,7 @@ static gpointer worker(gpointer data){
         Command*c=NULL;
         gboolean media_tick=FALSE;
 #ifdef AURORA_BROWSER_MEDIA_HOST
-        media_tick=p&&p->media_dom&&!p->media_closed&&((!p->media_owner&&p->media_pulses<25)||media_owner_playing(p->media_owner)||p->frames->len);
+        media_tick=p&&p->media_dom&&!p->media_closed&&((!p->media_owner&&p->media_pulses<25)||p->media_job||media_owner_playing(p->media_owner)||p->frames->len);
 #endif
         if(p&&(media_tick||(p->caret_timer>0&&next_timer_due(p)!=G_MAXINT64))&&p->host.epoch==g_atomic_int_get(&a->epoch)){
             gint64 wait=media_tick?40000:MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
@@ -810,6 +869,9 @@ static gpointer worker(gpointer data){
          * command fields. GTK may still be updating a pending resize. */
         g_mutex_lock(&a->resize_lock);if(a->queued_resize==c)a->queued_resize=NULL;g_mutex_unlock(&a->resize_lock);
         if(c->type==QUIT){free_command(c);break;}
+#ifdef AURORA_BROWSER_MEDIA_HOST
+        if(c->type==MEDIA_ABORT){page_free(p);p=NULL;document_id++;g_print("MEDIA_NAV_CANCELLED live_jobs=0\n");fflush(stdout);free_command(c);continue;}
+#endif
         if(c->type==CURSOR_QUERY){Result*r=g_new0(Result,1);r->app=a;r->action=CURSOR_QUERY;r->epoch=c->epoch;r->document_id=document_id;r->focus_serial=c->focus_serial;if(p&&c->epoch==g_atomic_int_get(&a->epoch)&&c->document_id==document_id){p->host.deadline=g_get_monotonic_time()+200000;p->host.epoch=c->epoch;p->host.calls=0;r->cursor=linux_action(p,"cursor",c->text,NULL);}send_result(r);free_command(c);continue;}
         if(c->type==COLOR_SCHEME)g_atomic_int_set(&a->scheme_queued,0);
         if(c->epoch!=g_atomic_int_get(&a->epoch)){if(c->type==SETTLE&&p&&c->document_id==document_id&&p->settle_epoch==c->epoch)p->settle_queued=FALSE;free_command(c);continue;}
@@ -922,7 +984,7 @@ static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,
     if(nav&&a->shell->media_fixture){
         gboolean initial=a->shell->media_dom_fixture&&a->tab_id==1&&!a->media_dom_admitted&&type==NAV&&text&&!strcmp(text,a->shell->media_http_fixture?MEDIA_HTTP_DOM_URL:MEDIA_DOM_URL);
         if(initial)a->media_dom_admitted=TRUE;
-        else {media_host_destroy(&a->media_host);chrome_status(a,"error","Local media qualification: navigation disabled",NULL);g_print("MEDIA_HOST_NAV_REFUSED\n");fflush(stdout);return;}
+        else {if(a->shell->media_progressive_fixture){g_atomic_int_inc(&a->epoch);Command*abort=g_new0(Command,1);abort->type=MEDIA_ABORT;abort->epoch=g_atomic_int_get(&a->epoch);g_async_queue_push_front(a->queue,abort);}media_host_destroy(&a->media_host);chrome_status(a,"error","Local media qualification: navigation disabled",NULL);g_print("MEDIA_HOST_NAV_REFUSED\n");fflush(stdout);return;}
     }
 #endif
     if(nav)resize_cancel(a);else if(type!=RESIZE)resize_flush(a);
@@ -1578,7 +1640,7 @@ int main(int argc,char**argv){
     const char*initial=AURORA_HOME,*evidence=NULL,*update_feed=AURORA_LINUX_UPDATE_ORIGIN AURORA_LINUX_UPDATE_PATH,*update_origin=AURORA_LINUX_UPDATE_ORIGIN,*test_ca=NULL;
     gboolean smoke=FALSE,explicit_url=FALSE,no_update=FALSE;
 #ifdef AURORA_BROWSER_MEDIA_HOST
-    gboolean media_fixture=FALSE,media_dom_fixture=FALSE,media_audio_fixture=FALSE,media_http_fixture=FALSE,media_fragment_fixture=FALSE;
+    gboolean media_fixture=FALSE,media_dom_fixture=FALSE,media_audio_fixture=FALSE,media_http_fixture=FALSE,media_fragment_fixture=FALSE,media_progressive_fixture=FALSE;
 #endif
 #ifdef AURORA_UPDATE_TESTING
     char*owned_origin=NULL;gboolean test_feed=FALSE,test_chrome=FALSE,test_icon=FALSE,test_settings=FALSE,test_resize=FALSE;
@@ -1592,6 +1654,7 @@ int main(int argc,char**argv){
         else if(!strcmp(argv[i],"--media-audio-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_audio_fixture=TRUE;}
         else if(!strcmp(argv[i],"--media-http-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_http_fixture=TRUE;}
         else if(!strcmp(argv[i],"--media-fragment-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_http_fixture=TRUE;media_fragment_fixture=TRUE;}
+        else if(!strcmp(argv[i],"--media-progressive-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_http_fixture=TRUE;media_fragment_fixture=TRUE;media_progressive_fixture=TRUE;}
 #endif
 #ifdef AURORA_UPDATE_TESTING
         else if(!strcmp(argv[i],"--smoke-resize")){smoke=TRUE;test_resize=TRUE;}
@@ -1614,7 +1677,7 @@ int main(int argc,char**argv){
 #ifdef AURORA_BROWSER_MEDIA_HOST
     if(media_fixture){
         if(explicit_url||smoke||g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")!=0){fprintf(stderr,"Explicit authenticated local media fixture required; no URL or smoke mode\n");g_free(bundle);return 2;}
-        s.media_fixture=TRUE;s.media_dom_fixture=media_dom_fixture;s.media_audio_fixture=media_audio_fixture;s.media_http_fixture=media_http_fixture;s.media_fragment_fixture=media_fragment_fixture;initial=media_dom_fixture?(media_http_fixture?MEDIA_HTTP_DOM_URL:MEDIA_DOM_URL):NULL;no_update=TRUE;
+        s.media_fixture=TRUE;s.media_dom_fixture=media_dom_fixture;s.media_audio_fixture=media_audio_fixture;s.media_http_fixture=media_http_fixture;s.media_fragment_fixture=media_fragment_fixture;s.media_progressive_fixture=media_progressive_fixture;initial=media_dom_fixture?(media_http_fixture?MEDIA_HTTP_DOM_URL:MEDIA_DOM_URL):NULL;no_update=TRUE;
     }
 #endif
     if(s.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);

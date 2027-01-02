@@ -8,7 +8,7 @@ struct MediaHost {
     Lab lab;
     GtkOverlay *parent;
     GtkWidget *pane;
-    gboolean disposed,feeding;
+    gboolean disposed,feeding,progressive;
     DecoderTrack feed_tracks[2];unsigned feed_count;size_t feed_bytes;
 };
 static void host_draw(GtkDrawingArea *area,cairo_t *cr,int w,int h,gpointer data){
@@ -32,7 +32,7 @@ static void host_dispose(MediaHost *host){
     if(host->feeding){
         for(unsigned i=0;i<2;i++)decoder_release(&host->feed_tracks[i]);
         if(l->rawv)fclose(l->rawv);if(l->rawa)fclose(l->rawa);if(l->rawrgb)fclose(l->rawrgb);if(l->metadata)fclose(l->metadata);
-        g_free(l->pcm_window);l->pcm_window=NULL;
+        if(l->pcm){step(l,"dispose",0,TRUE);close_test_audio(l);}else{g_free(l->pcm_window);l->pcm_window=NULL;}
         puts("MEDIA_FEED_CANCEL before_final=1 decoder_owners=0");fflush(stdout);
     }else {step(l,"dispose",0,TRUE);if(l->test_audio)close_test_audio(l);}
     for(int i=0;i<l->count;i++){cairo_surface_destroy(l->frames[i].surface);g_free(l->frames[i].bgra);l->retained-=RGB_BYTES;}
@@ -106,11 +106,11 @@ gboolean media_manifest_authenticated(const uint8_t*bytes,size_t size){
     char*sha=g_compute_checksum_for_data(G_CHECKSUM_SHA256,bytes,size);
     gboolean valid=sha&&!strcmp(sha,AURORA_MEDIA_FIXTURE_SHA);g_free(sha);return valid;
 }
-MediaHost *media_feed_open(const uint8_t*bytes,size_t size){
-    MediaHost*host=media_owner_alloc(FALSE);host->feeding=TRUE;host->feed_bytes=size;
+MediaHost *media_feed_open(const uint8_t*bytes,size_t size,gboolean progressive){
+    MediaHost*host=media_owner_alloc(FALSE);host->feeding=TRUE;host->progressive=progressive;host->feed_bytes=size;
     Lab*l=&host->lab;open_vm(l);
-    JSValue input=JS_NewArrayBufferCopy(l->ctx,bytes,size);jsok(l,input);
-    JsonParser*p=host_call(l,"__auroraMediaFeedInit",1,&input);JS_FreeValue(l->ctx,input);
+    JSValue args[]={JS_NewArrayBufferCopy(l->ctx,bytes,size),JS_NewBool(l->ctx,progressive)};jsok(l,args[0]);
+    JsonParser*p=host_call(l,"__auroraMediaFeedInit",2,args);JS_FreeValue(l->ctx,args[0]);JS_FreeValue(l->ctx,args[1]);
     check(json_object_get_int_member(json_node_get_object(json_parser_get_root(p)),"tracks")==2,"incremental AVC/AAC pair");g_object_unref(p);
     l->rawv=fopen("decoded.yuv","wb");l->rawa=fopen("decoded.f32","wb");l->rawrgb=fopen("decoded.bgra","wb");l->metadata=fopen("frames.txt","w");
     check(l->rawv&&l->rawa&&l->rawrgb&&l->metadata,"incremental evidence");
@@ -119,6 +119,7 @@ MediaHost *media_feed_open(const uint8_t*bytes,size_t size){
 void media_feed_append(MediaHost*host,const uint8_t*bytes,size_t size,gboolean final){
     check(host&&host->feeding&&!host->disposed&&size>0&&size<=LAB_MAX_INPUT-host->feed_bytes,"bounded incremental feed");host->feed_bytes+=size;
     Lab*l=&host->lab;
+    if(host->progressive&&host->feed_count)step(l,"snapshot",0,FALSE);
     JSValue args[]={JS_NewArrayBufferCopy(l->ctx,bytes,size),JS_NewBool(l->ctx,final)};jsok(l,args[0]);
     JsonParser*p=host_call(l,"__auroraMediaFeedFragment",2,args);JS_FreeValue(l->ctx,args[0]);JS_FreeValue(l->ctx,args[1]);
     JsonObject*plan=json_node_get_object(json_parser_get_root(p));JsonArray*tracks=json_object_get_array_member(plan,"tracks");
@@ -130,14 +131,16 @@ void media_feed_append(MediaHost*host,const uint8_t*bytes,size_t size,gboolean f
         decoder_feed(l,t,bytes,size,track);
         printf("MEDIA_FEED_TRACK fragment=%u handler=%s packets=%u decoded=%d\n",host->feed_count,t->video?"vide":"soun",t->packets,t->frames);
     }
+    if(host->progressive){check(fflush(l->rawrgb)==0&&fflush(l->rawv)==0&&fflush(l->rawa)==0,"flush incremental evidence");}
     printf("MEDIA_FEED_RECEIPT fragment=%u final=%d bytes=%zu retained_encoded=0 video_frames=%d pcm_ticks=%"PRId64" retained_rgb=%zu\n",host->feed_count++,final,size,l->count,l->decoded_audio_ticks,l->retained);fflush(stdout);
     g_object_unref(p);
+    if(host->progressive&&host->feed_count==1)media_owner_finish(host);
     if(final){
         for(unsigned i=0;i<2;i++)decoder_finish(l,&host->feed_tracks[i]);
         check(fclose(l->rawv)==0&&fclose(l->rawa)==0&&fclose(l->rawrgb)==0&&fclose(l->metadata)==0,"close incremental evidence");
         l->rawv=l->rawa=l->rawrgb=l->metadata=NULL;host->feeding=FALSE;
         printf("MEDIA_FEED_FINAL video_frames=%d pcm_ticks=%"PRId64" duration_us=%"PRId64"\n",l->count,l->decoded_audio_ticks,l->duration_us);fflush(stdout);
-        media_owner_finish(host);
+        if(!host->progressive)media_owner_finish(host);else step(l,"snapshot",0,FALSE);
     }
 }
 char *media_owner_command(MediaHost *host,const char *action,int64_t target){
@@ -160,7 +163,7 @@ char *media_owner_command(MediaHost *host,const char *action,int64_t target){
     if(l->drawn!=l->index){
         l->drawn=l->index;printf("MEDIA_DOM_FRAME index=%d pos=%"PRId64"\n",l->index,l->position_us);fflush(stdout);
     }
-    return g_strdup_printf("{\"state\":\"%s\",\"positionUs\":%"PRId64",\"durationUs\":%"PRId64",\"index\":%d}",l->state,l->position_us,l->duration_us,l->index);
+    return g_strdup_printf("{\"state\":\"%s\",\"positionUs\":%"PRId64",\"durationUs\":%"PRId64",\"index\":%d,\"waiting\":%s,\"final\":%s}",l->state,l->position_us,l->duration_us,l->index,l->waiting?"true":"false",host->feeding?"false":"true");
 }
 cairo_surface_t *media_owner_frame(MediaHost *host){
     if(!host||host->disposed||host->lab.index<0)return NULL;
