@@ -255,8 +255,10 @@ try:
         pixels(1,good=['ready'],bad=['module'],url=prefix+'rejected-module.html',action='navigate',offset=offset)
         regex(log,r'^JS1D_LINUX_SCRIPT_COUNTS enabled=1 native_classic=1 module_refusals=1 ',offset)
         report['checks']['moduleRefusedClassicPositive']=True
-        key('ctrl+Tab');regex(log,r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+prefix+'other.html'))
-        key('ctrl+w');regex(log,r'^TAB_ACTIVATED id=1 count=1 url='+re.escape(origin+prefix+'rejected-module.html'))
+        offset=len(log.read_text());key('ctrl+Tab');regex(log,r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+prefix+'other.html'),offset)
+        offset=len(log.read_text());key('ctrl+w')
+        activated=regex(log,r'^TAB_ACTIVATED id=1 count=2 url='+re.escape(origin+prefix+'rejected-module.html'),offset)
+        regex(log,r'^TAB_CLOSED id=2 count=1$',offset+activated.end())
         key('ctrl+q');assert proc.wait(timeout=10)==0
         actual=log.read_text(errors='replace');created=re.findall(r'^JS1D_LINUX_CREATE id=(\d+)',actual,re.M);destroyed=re.findall(r'^JS1D_LINUX_DESTROY id=(\d+)',actual,re.M)
         released=re.findall(r'^JS1D_LINUX_OWNER_RELEASE id=(\d+)',actual,re.M)
