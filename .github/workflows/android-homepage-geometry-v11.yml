@@ -1,0 +1,37 @@
+name: Android V11 shared mobile homepage geometry diagnostic
+on:
+  push:
+    branches: [diagnostic/android-homepage-geometry-v11]
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code d94a5a820694c4a92b7f176314f45f8746aef09a HEAD -- src android linux
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build
+          mkdir -p artifacts/homepage-geometry
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/homepage-geometry/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for attempt in $(seq 1 50); do if curl -fs http://127.0.0.1:3000/ >/dev/null; then break; fi; sleep 1; done
+          curl -fs http://127.0.0.1:3000/ >/dev/null
+          BASE_URL=http://127.0.0.1:3000 node tests/mobile-homepage-layout-diagnostic.mjs artifacts/homepage-geometry
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: original-homepage-geometry-fixtures
+          path: artifacts/homepage-geometry
