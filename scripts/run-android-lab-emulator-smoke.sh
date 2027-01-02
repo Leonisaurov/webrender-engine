@@ -47,6 +47,15 @@ cleanup() {
       timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1 || rm -f "$target"
     done
   fi
+  if [[ "$suite" == context-menu ]]; then
+    for name in context-link context-selection context-password; do
+      target="${artifact_prefix}-${name}.png"
+      [[ -s "$target" ]] && continue
+      if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then
+        python3 scripts/verify-android-theme-png.py "$target" || rm -f "$target"
+      else rm -f "$target"; fi
+    done
+  fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \

@@ -38,6 +38,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
     private float[] contextPoint(Activity owner,View surface,float x,float y){
         waitForUi("Context native surface and window focused",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown()&&surface.getWidth()>100&&surface.getHeight()>200);
+        onMainBounded(()->((android.view.inputmethod.InputMethodManager)owner.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+        waitForUi("Native IME fully dismissed",()->{android.view.WindowInsets i=surface.getRootWindowInsets();return i!=null&&!i.isVisible(android.view.WindowInsets.Type.ime())&&owner.getWindow().getDecorView().hasWindowFocus();});
+        SystemClock.sleep(300);
         final Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));
         float d=owner.getResources().getDisplayMetrics().density;
         require(x*d<b.width()&&y*d<b.height(),"Context fixture point inside viewport: "+b);
@@ -103,10 +106,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 longPressContext(link[0],link[1]);contextRow("Copiar enlace");
                 waitForUi("Actual clipboard link",()->(root+"/next").equals(contextClipboard(activity)));
                 require(next.get()==0,"Copy must not navigate");
+                phase("context-link-copy-dismiss-ok");
                 longPressContext(link[0],link[1]);contextRow("Abrir enlace en nueva pestaña");
                 waitForUi("New native tab",()->view(activity,"Native Android Canvas surface",View.class)!=surface);
                 View second=view(activity,"Native Android Canvas surface",View.class);waitForSurface(second,"Context destination",15);
                 require(next.get()==1,"Only explicit new-tab action navigates");
+                phase("context-new-tab-ok");
                 openTabs(activity);tapMeasuredTabAction(activity,"Select browser tab 1");
                 waitForUi("Original native tab reattached",()->view(activity,"Native Android Canvas surface",View.class)==surface);
                 float[] input=contextPoint(activity,surface,55,115);
@@ -119,20 +124,24 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 require(contextHas("Buscar texto seleccionado"),"Search should require explicit selected text");
                 contextScreenshot("context-selection");
                 contextRow("Copiar selección");waitForUi("Actual clipboard selection",()->"sample text".equals(contextClipboard(activity)));
+                phase("context-field-selection-copy-ok");
                 float[] password=contextPoint(activity,surface,70,170);
                 float px=password[0],py=password[1];
                 touchScreen(px,py);
-                waitForUi("Password genuinely focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                waitForUi("Password genuinely focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"inputType\":\"password\""));
                 onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
                 password=contextPoint(activity,surface,70,170);px=password[0];py=password[1];
                 longPressContext(px,py);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar selección")&&!contextHas("Buscar texto seleccionado")&&!contextHas("Seleccionar todo el campo"),"Sensitive control never exposes selection actions");
                 contextScreenshot("context-password");contextRow("Cancelar");
                 require("sample text".equals(contextClipboard(activity)),"No password clipboard mutation");
+                float[] blur=contextPoint(activity,surface,55,35);touchScreen(blur[0],blur[1]);
+                waitForUi("Actual password field blurred",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":false"));
+                phase("context-sensitive-password-no-copy-ok");
                 float[] unsafe=contextPoint(activity,surface,55,294);
                 longPressContext(unsafe[0],unsafe[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar enlace")&&!contextHas("Abrir enlace en nueva pestaña"),"Non HTTP link refused");
-                contextRow("Cancelar");
+                contextRow("Cancelar");phase("context-non-http-rejected");
                 float[] plain=contextPoint(activity,surface,55,244);
                 longPressContext(plain[0],plain[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar selección")&&!contextHas("Seleccionar todo el campo"),"No fictitious browser-wide selection");
