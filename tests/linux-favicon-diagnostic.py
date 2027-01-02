@@ -106,7 +106,8 @@ def icon_log(off,tab,timeout=2.2):
 def check_icon(tab,name,color,off):
  evidence=icon_log(off,tab)
  if evidence and evidence[1]=='loaded':
-  icon=Image.open(out/f'tab-icon-{evidence[0]}.png').convert('RGB')
+  iconDir=out if tab==1 else out/f'tab-{tab}'
+  icon=Image.open(iconDir/f'tab-icon-{evidence[0]}.png').convert('RGB')
   sample=icon.getpixel((16,16))
  else:sample=None
  off2=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 1$',off2)
@@ -127,7 +128,9 @@ try:
  wid=xd('search','--name','^Aurora — Declared PNG$').splitlines()[-1];xd('windowactivate','--sync',wid)
  check_icon(1,'declared',colors['png'],0)
  for path,name,color in [('/shortcut','shortcut',colors['ico']),('/svg','svg',colors['svg']),('/root-only','root',colors['default']),('/failed-explicit','failed',colors['default']),('/redirect','redirect',colors['png']),('/foreign','foreign',colors['default']),('/foreign-redirect','foreign-redirect',colors['default'])]:
-  off=go(path);check_icon(1,name,color,off)
+  beforeHits=len(hits);off=go(path);check_icon(1,name,color,off)
+  rootCount=hits[beforeHits:].count('/favicon.ico');report[name]['rootRequests']=rootCount
+  if rootCount!=(1 if name in ('root','failed','foreign','foreign-redirect') else 0):fail.append('root-budget-'+name)
  # A slow icon may complete only for its original document; navigate away.
  off=go('/slow');until=time.monotonic()+1.2
  while '/slow.png' not in hits and time.monotonic()<until:time.sleep(.05)
@@ -147,6 +150,7 @@ try:
  off=len(read());key('ctrl+l');xd('type','--clearmodifiers',other+'/no-icon');key('Return');frame(1,'navigate',off)
  check_icon(1,'404-root-fallback',None,off)
  if '/foreign.png' in foreignHits:fail.append('cross-origin-fetched')
+ if foreignHits.count('/favicon.ico')!=1:fail.append('404-root-request-count')
  off=go('/inline');time.sleep(.6);shot('inline-images');im=Image.open(out/'inline-images.png').convert('RGB')
  report['inline']=[{'asset':p,'center':im.getpixel((20+i*58+16,136)),'corner':im.getpixel((20+i*58+1,121))} for i,p in enumerate(inlinePaths)]
  for i,c in [(0,colors['png']),(1,colors['ico']),(2,colors['svg']),(3,colors['png'])]:
