@@ -528,6 +528,7 @@ export class RenderEngine {
   scriptRuntime: EngineScriptRuntime | null = null;
   private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
   private documentGeneration = 0;
+  private lastLayoutAttemptGeneration = -1;
   /** Classic script currently being evaluated, exposed to guest DOM bindings. */
   currentScript: Element | null = null;
   private reportingError = false;
@@ -550,7 +551,7 @@ export class RenderEngine {
   styleElementsComputed = 0;
   private memoryObservation: ((phase: string, stats: string) => void) | null = null;
   private memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
-  private memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0 };
+  private memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0 };
   private observeStyleMemory(phase: string) {
     if (!this.memoryObservation) return;
     this.memoryObservation(phase, JSON.stringify({ version: this.styleVersion, visited: this.styleElementsVisited, computed: this.styleElementsComputed,
@@ -937,7 +938,7 @@ export class RenderEngine {
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; memoryObservation?: (phase: string, stats: string) => void } = {}): Promise<void> {
     this.memoryObservation = options.memoryObservation ?? null;
     this.styleEngine.memoryProfile = this.memoryObservation ? { candidateArrays: 0, candidateEntries: 0, indexBuilds: 0 } : null;
-    this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0 };
+    this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0 };
     this.memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
     this.observeStyleMemory('before-parse');
     this.documentGeneration++;
@@ -1846,6 +1847,7 @@ export class RenderEngine {
 
   private layoutDocumentPass() {
     if (!this.document?.documentElement?._computedStyle) return;
+    this.lastLayoutAttemptGeneration = this.documentGeneration;
     const result = this.layoutEngine.layoutDocument(this.document);
     this.rootBox = result.root;
     (this.rootBox as any)._rootAbsoluteBoxes = this.layoutEngine.rootAbsoluteBoxes;
@@ -2006,6 +2008,7 @@ export class RenderEngine {
         for (const item of condition.of) recordCondition(item, target);
         return;
       }
+      if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) { if (this.memoryObservation) this.memoryContainers.prelayoutSignatureSkipped++; return; }
       for (const part of containerQueryParts(condition.query)) {
         const container = this.findContainerForQuery(condition, target, part);
         if (!container) continue;
@@ -2030,10 +2033,26 @@ export class RenderEngine {
     return states.join(',');
   }
 
+  /** A query without style/scroll leaves cannot resolve a container whose
+   * ancestors have no primary box. Before the first layout of this document
+   * the existing three-valued evaluator returns unknown for every leaf;
+   * boolean negation and combination still produce no applicable rule.
+   * Preserve the full path for mixed/style/scroll conditions, any layout
+   * attempt, and any ancestor carrying a box (e.g. an adopted old node). */
+  private sizeQueryCannotResolveBeforeLayout(condition: ContainerCondition, target: Element): boolean {
+    if (condition.kind !== 'query' || this.lastLayoutAttemptGeneration === this.documentGeneration ||
+        target.ownerDocument !== this.document || /(?:style|scroll-state)\s*\(/i.test(condition.query)) return false;
+    for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if ((ancestor as Element & { _primaryBox?: Box })._primaryBox) return false;
+    }
+    return true;
+  }
+
   private evaluateContainerCondition(condition: ContainerCondition | null, target: Element): boolean {
     if (!condition) return true;
     if (this.memoryObservation) this.memoryContainers.queries++;
     if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
+    if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) { if (this.memoryObservation) this.memoryContainers.prelayoutSkipped++; return false; }
     const parts = containerQueryParts(condition.query);
     const cacheContainer = parts.length === 1 ? this.findContainerForQuery(condition, target, parts[0]) : null;
     const styleQuery = removeContainerStyleFunctions(condition.query).found;
