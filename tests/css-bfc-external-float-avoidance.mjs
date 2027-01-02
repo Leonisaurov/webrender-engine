@@ -32,14 +32,17 @@ const css = `
 const cases = [
   { id:'right-flow', external:['right'], root:'flow', content:'inside' },
   { id:'right-flow-text', external:['right'], root:'flow', content:'inside-text' },
+  { id:'right-margin-flow', external:['right'], root:'flow;margin-left:6px;margin-right:6px', content:'inside-small' },
   { id:'left-flow', external:['left'], root:'flow', content:'inside' },
   { id:'both-flow', external:['left-small','right-small'], root:'flow', content:'inside-small' },
   { id:'right-hidden', external:['right'], root:'hidden', content:'inside' },
   { id:'right-auto', external:['right'], root:'auto', content:'inside' },
   { id:'right-normal', external:['right'], root:'normal', content:'text' },
   { id:'explicit-fit', external:['right'], root:'flow;width:120px', content:'inside-small' },
+  { id:'border-box-fit', external:['right'], root:'flow;width:120px;box-sizing:border-box', content:'inside-small' },
   { id:'explicit-too-wide', external:['right'], root:'flow;width:280px', content:'inside-small' },
   { id:'minimum-too-wide', external:['right'], root:'flow;min-width:280px', content:'inside-small' },
+  { id:'maximum-width', external:['right'], root:'flow;max-width:280px', content:'inside-small' },
   { id:'percentage-width', external:['right'], root:'flow;width:50%', content:'inside-small' },
   { id:'clear-progress', external:['right'], root:'flow;width:280px', content:'inside-small' },
 ];
@@ -137,6 +140,8 @@ try {
       for(const line of internalText.lineRects)if(line.y<internalText.inner.marginBox.y+internalText.inner.marginBox.height-.01&&line.y+line.height>internalText.inner.marginBox.y+.01){
         assert.ok(line.x+line.width<=internalText.inner.marginBox.x+.01||line.x>=internalText.inner.marginBox.x+internalText.inner.marginBox.width-.01,`BFC text wraps around its own float: line=${JSON.stringify(line)} float=${JSON.stringify(internalText.inner.marginBox)}`);
       }
+      assert.ok(Math.abs(aurora.cases['border-box-fit'].root.width-120)<1.1,`${viewport.name} border-box width includes padding and borders`);
+      assert.ok(aurora.cases['maximum-width'].root.width<=290.01,`${viewport.name} max-width remains effective beside an external float`);
     }
     if(outputRoot){const dir=path.join(outputRoot,viewport.name);await mkdir(dir,{recursive:true});const a=PNG.sync.read(await enginePage.screenshot({clip:{x:0,y:0,width:viewport.width,height:viewport.height}})),c=PNG.sync.read(await referencePage.screenshot());const diff=new PNG({width:viewport.width,height:viewport.height}),diffPixels=pixelmatch(a.data,c.data,diff.data,viewport.width,viewport.height,{threshold:.1});await writeFile(path.join(dir,'aurora.png'),PNG.sync.write(a));await writeFile(path.join(dir,'chromium.png'),PNG.sync.write(c));await writeFile(path.join(dir,'diff.png'),PNG.sync.write(diff));result.visual={sameOffsetDiffPixels:diffPixels,percent:Number((diffPixels*100/(viewport.width*viewport.height)).toFixed(3)),method:'same viewport and document offset; no crop or vertical alignment'};await writeFile(path.join(dir,'measurements.json'),JSON.stringify(result,null,2));}
     console.log(JSON.stringify(result));
