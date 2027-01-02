@@ -95,6 +95,7 @@ try:
     # Gear opens a distinct appearance panel, not a sidebar control.
     off=len(read());xd('mousemove','--window',wid,320,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
     m=wait(r'^TAB_SIDE_BOUNDS right (\d+) (\d+) (\d+) (\d+)$',off);time.sleep(.2);subprocess.run(['import','-window','root',str(out/'zen-appearance-settings.png')],check=True,timeout=10)
+    bounds=list(map(int,wait(r'^SETTINGS_POPUP_BOUNDS (-?\d+) (-?\d+) (\d+) (\d+) viewport=(\d+)x(\d+)$',off).groups()));px,py,pw,ph,vw,vh=bounds;assert px>=-2 and py>=-2 and px+pw<=vw+2 and py+ph<=vh+2,bounds
     x,y,w,h=map(int,m.groups());off=len(read());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR side=right$',off)
     assert (out/'config/aurora-linux/sidebar-position').read_text()=='right'
     off=len(read());key('Escape');wait(r'^CHROME_REVEALED 0$',off);time.sleep(.3);shot('vertical-tabs-right')
@@ -115,7 +116,13 @@ try:
     # Native new-tab button and keyboard close remain independent of page layout.
     off=len(read());key('ctrl+b');m=wait(r'^TAB_ADD_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_CREATED id=4 count=2$',off);assert title()=='Aurora — New tab'
     key('ctrl+w');wait(r'^TAB_CLOSED id=4 count=1$',off)
-    report={'physicalNewTab':True,'settingsSidebarPersisted':True,'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
+    # Compact settings viewport is constrained to the actual resized browser; close physically.
+    off=len(read());xd('windowsize','--sync',wid,420,320);wait(r'^TAB_FRAME id=3 .*action=resize',off);xd('mousemove','--window',wid,210,180);time.sleep(.6)
+    off=len(read());xd('mousemove','--window',wid,210,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
+    bounds=list(map(int,wait(r'^SETTINGS_POPUP_BOUNDS (-?\d+) (-?\d+) (\d+) (\d+) viewport=(\d+)x(\d+)$',off).groups()));px,py,pw,ph,vw,vh=bounds;assert px>=-2 and py>=-2 and px+pw<=vw+2 and py+ph<=vh+2,bounds
+    subprocess.run(['import','-window','root',str(out/'zen-small-settings.png')],check=True,timeout=10)
+    m=wait(r'^SETTINGS_CLOSE_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^SETTINGS_POPOVER_CLOSED$',off)
+    report={'compactSettingsBounds':bounds,'physicalSettingsClose':True,'physicalNewTab':True,'settingsSidebarPersisted':True,'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
     (out/'tabs-results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_TABS_IMMERSIVE_PASS',json.dumps(report),flush=True)
 finally:
     if proc.poll() is None:proc.terminate()

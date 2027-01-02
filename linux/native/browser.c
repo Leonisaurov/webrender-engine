@@ -756,11 +756,9 @@ static void search_mode(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;
     gtk_editable_set_text(GTK_EDITABLE(a->address),"? ");gtk_widget_grab_focus(a->address);gtk_editable_set_position(GTK_EDITABLE(a->address),-1);
     if(a->evidence){g_print("SEARCH_EDIT_READY %s\n",gtk_editable_get_text(GTK_EDITABLE(a->address)));fflush(stdout);}
 }
-/* Clicking the magnifier submits an already explicit draft; otherwise it
- * enters search mode without sending the displayed page URL anywhere. */
+/* The magnifier focuses the search draft; Enter is the sole submit action. */
 static void search_button(GtkButton*b,gpointer opaque){App*a=opaque;const char*value=gtk_editable_get_text(GTK_EDITABLE(a->address));
-    if(value[0]=='?'&&value[1]==' '){char*q=g_strdup(value+2);g_strstrip(q);gboolean has_query=*q!=0;g_free(q);
-        if(has_query){activate(GTK_ENTRY(a->address),a);return;}}
+    if(value[0]=='?'&&value[1]==' '){gtk_widget_grab_focus(a->address);gtk_editable_set_position(GTK_EDITABLE(a->address),-1);suggestions_queue(a);return;}
     search_mode(b,a);
 }
 static void home(GtkButton*b,gpointer opaque){(void)b;enqueue(opaque,NAV,AURORA_HOME,0,0,0,0);}
@@ -951,11 +949,14 @@ static void style_chrome(void){
       "#aurora-sidebar .aurora-tab { padding: 2px; border:1px solid transparent; border-radius:9px; }"
       "#aurora-sidebar .aurora-tab.selected { background:#254b45; color:#e2fff1; border-color:#497f71; }"
       "#aurora-sidebar .tab-favicon { color:#7ee5c5; background:#1b3542; border-radius:6px; font-size:12px; }"
-      "#aurora-settings { background:#172337; color:#e4edf9; padding:10px; border-radius:14px; }"
+      "popover#aurora-settings-popover > contents { background: transparent; border:0; padding:0; box-shadow:none; }"
+      "#aurora-settings { background:#172337; color:#e4edf9; padding:8px; border:1px solid #40536b; border-radius:12px; }"
+      "#aurora-settings .title-3 { font-size:16px; font-weight:600; }"
+      "#aurora-settings button { min-height:24px; padding:3px 8px; border-radius:7px; }"
       "#aurora-settings .settings-heading { font-weight:600; color:#e4edf9; }"
       "#aurora-settings .settings-description { font-size:11px; color:#a6bace; }"
       "#aurora-settings button:checked { background:#24584d; color:#e2fff1; }"
-      "#aurora-settings separator { background:#40536b; margin:4px 0; }"
+      "#aurora-settings separator { background:#40536b; margin:1px 0; }"
       "#aurora-navigation-toast { background:#172337; color:#e4edf9; padding:7px 12px; border:1px solid #40536b; border-radius:12px; font-size:12px; }"
       "#aurora-navigation-toast.error { color:#ffabaa; }"
       "#aurora-suggestions { background:#172337; color:#e4edf9; padding:5px; border-radius:12px; }"
@@ -1126,7 +1127,7 @@ static void shell_new_tab(Shell*s,const char*initial){
     a->address=gtk_entry_new();gtk_widget_set_hexpand(a->address,TRUE);gtk_editable_set_width_chars(GTK_EDITABLE(a->address),8);label_accessible(a->address,"Address or search");
     gtk_editable_set_text(GTK_EDITABLE(a->address),initial?initial:"");gtk_entry_set_placeholder_text(GTK_ENTRY(a->address),"Address or ? search");gtk_widget_set_tooltip_text(a->address,"HTTP(S) address, or ? followed by a search");
     g_signal_connect(a->address,"activate",G_CALLBACK(activate),a);gtk_box_append(GTK_BOX(bar),a->address);suggestions_init(a);
-    button(bar,ICON_SEARCH,"Search","Start search or submit ? query (Ctrl+K opens draft)",G_CALLBACK(search_button),a);
+    button(bar,ICON_SEARCH,"Search","Search (Ctrl+K) · Enter to open",G_CALLBACK(search_button),a);
     GtkWidget*minimize=gtk_button_new_with_label("−"),*maximize=gtk_button_new_with_label("□"),*close_window=gtk_button_new_with_label("×");
     label_accessible(minimize,"Minimize window");label_accessible(maximize,"Maximize or restore window");label_accessible(close_window,"Close window");
     gtk_widget_set_tooltip_text(minimize,"Minimize");gtk_widget_set_tooltip_text(maximize,"Maximize or restore (F11 fullscreen)");gtk_widget_set_tooltip_text(close_window,"Close Aurora (Ctrl+Q)");gtk_widget_add_css_class(close_window,"window-close");
@@ -1187,7 +1188,7 @@ static void theme_apply(Shell*s){
     if(s->theme_mode!=THEME_AUTO){dark=s->theme_mode==THEME_DARK;source="explicit";}
     else if(s->portal_scheme==1||s->portal_scheme==2){dark=s->portal_scheme==1;source="portal";}
     else if(s->desktop_settings){char*value=g_settings_get_string(s->desktop_settings,"color-scheme");dark=!strcmp(value,"prefer-dark");source="desktop";g_free(value);}
-    if(s->theme_status){char*detail=g_strdup_printf("%s · %s",dark?"Oscuro":"Claro",source);gtk_label_set_text(GTK_LABEL(s->theme_status),detail);g_free(detail);}
+    if(s->theme_status){char*detail=g_strdup_printf("%s · %s",dark?"Oscuro":"Claro",s->theme_mode==THEME_AUTO?"sistema":"manual");gtk_label_set_text(GTK_LABEL(s->theme_status),detail);g_free(detail);}
     if(s->evidence){g_print("GUEST_THEME mode=%s effective=%s source=%s\n",theme_values[s->theme_mode],dark?"dark":"light",source);fflush(stdout);}
     if(s->effective_dark==dark)return;s->effective_dark=dark;
     /* Coalesce global preference changes per tab, independent of page input.
@@ -1238,16 +1239,16 @@ static void settings_probe(gpointer opaque){
     for(int i=0;i<2;i++)if(gtk_widget_get_mapped(s->side_options[i]))update_widget_bounds(u,s->side_options[i],i?"TAB_SIDE_BOUNDS right":"TAB_SIDE_BOUNDS left");
 }
 static void settings_heading(GtkWidget*box,const char*label,const char*desc){
-    GtkWidget*h=gtk_label_new(label),*d=gtk_label_new(desc);gtk_widget_add_css_class(h,"settings-heading");gtk_label_set_xalign(GTK_LABEL(h),0);gtk_label_set_xalign(GTK_LABEL(d),0);gtk_label_set_wrap(GTK_LABEL(d),TRUE);gtk_widget_add_css_class(d,"settings-description");gtk_box_append(GTK_BOX(box),h);gtk_box_append(GTK_BOX(box),d);
+    GtkWidget*h=gtk_label_new(label),*d=gtk_label_new(desc);gtk_widget_add_css_class(h,"settings-heading");gtk_label_set_xalign(GTK_LABEL(h),0);gtk_label_set_xalign(GTK_LABEL(d),0);gtk_label_set_wrap(GTK_LABEL(d),TRUE);gtk_label_set_max_width_chars(GTK_LABEL(d),34);gtk_widget_add_css_class(d,"settings-description");gtk_box_append(GTK_BOX(box),h);gtk_box_append(GTK_BOX(box),d);
 }
 static void shell_setup_preferences(Shell*s){
     GtkWidget*box=s->updater.preferences;
-    settings_heading(box,"Tema de páginas","El esquema CSS de los sitios, no el aspecto de Aurora.");
+    settings_heading(box,"Tema de páginas","Solo afecta al esquema CSS del sitio.");
     GtkWidget*theme_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);const char*theme_labels[]={"Auto","Claro","Oscuro"};
     for(int i=0;i<3;i++){GtkWidget*b=s->theme_options[i]=gtk_check_button_new_with_label(theme_labels[i]);if(i)gtk_check_button_set_group(GTK_CHECK_BUTTON(b),GTK_CHECK_BUTTON(s->theme_options[0]));gtk_box_append(GTK_BOX(theme_row),b);gtk_check_button_set_active(GTK_CHECK_BUTTON(b),i==s->theme_mode);g_signal_connect(b,"toggled",G_CALLBACK(theme_changed),s);}
     gtk_box_append(GTK_BOX(box),theme_row);s->theme_status=gtk_label_new("");gtk_label_set_xalign(GTK_LABEL(s->theme_status),0);gtk_widget_add_css_class(s->theme_status,"settings-description");gtk_box_append(GTK_BOX(box),s->theme_status);theme_apply(s);
     gtk_box_append(GTK_BOX(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-    settings_heading(box,"Posición de pestañas","La barra flotante aparece al acercarte al borde.");
+    settings_heading(box,"Posición de pestañas","Barra flotante al acercarte al borde.");
     GtkWidget*side_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12);const char*side_labels[]={"Izquierda","Derecha"};
     for(int i=0;i<2;i++){GtkWidget*b=s->side_options[i]=gtk_check_button_new_with_label(side_labels[i]);if(i)gtk_check_button_set_group(GTK_CHECK_BUTTON(b),GTK_CHECK_BUTTON(s->side_options[0]));gtk_box_append(GTK_BOX(side_row),b);gtk_check_button_set_active(GTK_CHECK_BUTTON(b),i==s->sidebar_right);g_signal_connect(b,"toggled",G_CALLBACK(shell_side),s);}
     gtk_box_append(GTK_BOX(box),side_row);

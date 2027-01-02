@@ -14,7 +14,7 @@ typedef struct {
 typedef struct DesktopIntegration DesktopIntegration;
 typedef enum { OP_CHECK, OP_BOOTSTRAP, OP_INSTALL, OP_ROLLBACK } UpdateOperation;
 typedef struct {
-    GtkWidget *button,*popover,*summary,*details,*digest,*link,*check,*cancel,*manage,*install,*restart,*rollback,*progress,*managed_label,*desktop_button,*close,*settings_stack,*preferences,*appearance_tab,*updates_tab;
+    GtkWidget *button,*popover,*summary,*details,*digest,*link,*check,*cancel,*manage,*install,*restart,*rollback,*progress,*managed_label,*desktop_button,*close,*settings_stack,*preferences,*appearance_tab,*updates_tab,*outer,*appearance_scroll,*updates_scroll;
     DesktopIntegration*desktop;
     GThread *worker;
     guint auto_source,popup_source,progress_source,reveal_source;
@@ -246,10 +246,27 @@ static void update_render(LinuxUpdater*u){
     g_free(detail);g_free(caption);
     if(u->evidence&&gtk_widget_get_mapped(u->popover)){if(u->popup_source)g_source_remove(u->popup_source);u->popup_source=g_timeout_add(100,update_popup_bounds,u);}
 }
-static gboolean update_reveal_popup(gpointer opaque){LinuxUpdater*u=opaque;u->reveal_source=0;if(!u->closing)gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));return G_SOURCE_REMOVE;}
+/* GTK constrains native popups to the screen, not the browser window.
+ * Keep the panel aligned inside the browser when practical and scroll the
+ * content for smaller client surfaces rather than requesting a tall popup. */
+static void update_fit_popup(LinuxUpdater*u){
+    GtkRoot*root=gtk_widget_get_root(u->button);if(!GTK_IS_WIDGET(root))return;
+    GtkWidget*window=GTK_WIDGET(root);graphene_rect_t anchor;
+    if(!gtk_widget_compute_bounds(u->button,window,&anchor))return;
+    int width=gtk_widget_get_width(window),height=gtk_widget_get_height(window);if(width<1||height<1)return;
+    int content_width=CLAMP(width-36,220,308),limit=MAX(82,height-(int)(anchor.origin.y+anchor.size.height)-116);
+    gtk_widget_set_size_request(u->appearance_scroll,content_width,-1);gtk_widget_set_size_request(u->updates_scroll,content_width,-1);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(u->appearance_scroll),limit);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(u->updates_scroll),limit);
+    int natural=0;gtk_widget_measure(u->outer,GTK_ORIENTATION_HORIZONTAL,-1,NULL,&natural,NULL,NULL);
+    double half=MAX(natural,content_width+18)/2.0,center=anchor.origin.x+anchor.size.width/2.0;
+    double target=width>2*half+12?CLAMP(center,half+6,width-half-6):width/2.0;
+    gtk_popover_set_offset(GTK_POPOVER(u->popover),(int)(target-center),0);
+}
+static gboolean update_reveal_popup(gpointer opaque){LinuxUpdater*u=opaque;u->reveal_source=0;if(!u->closing){update_fit_popup(u);gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));}return G_SOURCE_REMOVE;}
 static void update_show_popup(LinuxUpdater*u){
     if(u->closing)return;gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(u->updates_tab),TRUE);if(u->reveal){u->reveal(u->reveal_data);if(u->reveal_source)g_source_remove(u->reveal_source);u->reveal_source=g_timeout_add(220,update_reveal_popup,u);}
-    else gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));
+    else {update_fit_popup(u);gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));}
 }
 static gboolean update_publish(gpointer opaque){
     UpdateResult*r=opaque;LinuxUpdater*u=r->updater;
@@ -357,6 +374,8 @@ static void update_widget_bounds(LinuxUpdater*u,GtkWidget*widget,const char*tag)
 static gboolean update_popup_bounds(gpointer opaque){
     LinuxUpdater*u=opaque;u->popup_source=0;
     if(u->closing||!u->evidence||!gtk_widget_get_mapped(u->popover))return G_SOURCE_REMOVE;
+    GtkNative*native=gtk_widget_get_native(u->popover);GdkSurface*surface=native?gtk_native_get_surface(native):NULL;
+    GtkRoot*root=gtk_widget_get_root(u->button);if(GDK_IS_POPUP(surface)&&GTK_IS_WIDGET(root))g_print("SETTINGS_POPUP_BOUNDS %d %d %d %d viewport=%dx%d\n",gdk_popup_get_position_x(GDK_POPUP(surface)),gdk_popup_get_position_y(GDK_POPUP(surface)),gdk_surface_get_width(surface),gdk_surface_get_height(surface),gtk_widget_get_width(GTK_WIDGET(root)),gtk_widget_get_height(GTK_WIDGET(root)));
     update_widget_bounds(u,u->appearance_tab,"SETTINGS_APPEARANCE_BOUNDS");update_widget_bounds(u,u->updates_tab,"SETTINGS_UPDATES_BOUNDS");
     if(u->settings_probe)u->settings_probe(u->settings_data);
     if(gtk_widget_get_mapped(u->check))update_widget_bounds(u,u->check,"UPDATE_CHECK_BOUNDS");
@@ -369,7 +388,8 @@ static gboolean update_popup_bounds(gpointer opaque){
     if(gtk_widget_get_mapped(u->desktop_button))update_widget_bounds(u,u->desktop_button,"UPDATE_DESKTOP_BOUNDS");
     fflush(stdout);return G_SOURCE_REMOVE;
 }
-static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;if(u->evidence){
+static void update_popup_unmapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;if(u->evidence){g_print("SETTINGS_POPOVER_CLOSED\n");fflush(stdout);}}
+static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;update_fit_popup(u);if(u->evidence){
     g_print("UPDATE_POPOVER_MAPPED\n");fflush(stdout);
     if(u->popup_source)g_source_remove(u->popup_source);
     u->popup_source=g_timeout_add(80,update_popup_bounds,u);
@@ -380,22 +400,24 @@ static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdate
 static void settings_tab_changed(GtkToggleButton*b,gpointer opaque){
     LinuxUpdater*u=opaque;if(!gtk_toggle_button_get_active(b)||u->closing)return;
     const char*page=b==GTK_TOGGLE_BUTTON(u->updates_tab)?"updates":"appearance";
-    gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),page);update_render(u);
+    gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),page);update_fit_popup(u);update_render(u);
     if(u->evidence){g_print("SETTINGS_PAGE %s\n",page);fflush(stdout);}
 }
 static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gboolean evidence,const char*origin,const char*feed,const char*ca,const char*bundle,const char*initial,const char*evidence_path){
     u->automatic=automatic;u->evidence=evidence;u->origin=g_strdup(origin);u->feed=g_strdup(feed);u->ca=g_strdup(ca);u->bundle=g_strdup(bundle);u->initial=g_strdup(initial);u->evidence_path=g_strdup(evidence_path);u->root=g_build_filename(g_get_user_data_dir(),"aurora-linux",NULL);
     u->button=gtk_menu_button_new();gtk_widget_set_name(u->button,"aurora-updates");gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(u->button),FALSE);gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(u->button),"emblem-system-symbolic");
-    u->popover=gtk_popover_new();gtk_popover_set_position(GTK_POPOVER(u->popover),GTK_POS_BOTTOM);gtk_popover_set_autohide(GTK_POPOVER(u->popover),FALSE);gtk_popover_set_has_arrow(GTK_POPOVER(u->popover),FALSE);
+    u->popover=gtk_popover_new();gtk_widget_set_name(u->popover,"aurora-settings-popover");gtk_popover_set_position(GTK_POPOVER(u->popover),GTK_POS_BOTTOM);gtk_popover_set_autohide(GTK_POPOVER(u->popover),FALSE);gtk_popover_set_has_arrow(GTK_POPOVER(u->popover),FALSE);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(u->button),u->popover);
-    GtkWidget*outer=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);gtk_widget_set_name(outer,"aurora-settings");
+    GtkWidget*outer=u->outer=gtk_box_new(GTK_ORIENTATION_VERTICAL,5);gtk_widget_set_name(outer,"aurora-settings");
     GtkWidget*settings=gtk_label_new("Configuración");gtk_widget_add_css_class(settings,"title-3");gtk_label_set_xalign(GTK_LABEL(settings),0);gtk_box_append(GTK_BOX(outer),settings);
     GtkWidget*categories=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,5);u->appearance_tab=gtk_toggle_button_new_with_label("Apariencia");u->updates_tab=gtk_toggle_button_new_with_label("Actualizaciones");gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(u->updates_tab),GTK_TOGGLE_BUTTON(u->appearance_tab));gtk_widget_set_hexpand(u->appearance_tab,TRUE);gtk_widget_set_hexpand(u->updates_tab,TRUE);gtk_box_append(GTK_BOX(categories),u->appearance_tab);gtk_box_append(GTK_BOX(categories),u->updates_tab);gtk_box_append(GTK_BOX(outer),categories);
     u->settings_stack=gtk_stack_new();gtk_stack_set_transition_type(GTK_STACK(u->settings_stack),GTK_STACK_TRANSITION_TYPE_NONE);gtk_stack_set_vhomogeneous(GTK_STACK(u->settings_stack),FALSE);gtk_stack_set_hhomogeneous(GTK_STACK(u->settings_stack),TRUE);gtk_box_append(GTK_BOX(outer),u->settings_stack);
-    u->preferences=gtk_box_new(GTK_ORIENTATION_VERTICAL,7);gtk_widget_set_size_request(u->preferences,316,-1);gtk_stack_add_named(GTK_STACK(u->settings_stack),u->preferences,"appearance");
-    GtkWidget*scroll=gtk_scrolled_window_new();gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);gtk_widget_set_size_request(scroll,316,240);gtk_stack_add_named(GTK_STACK(u->settings_stack),scroll,"updates");
-    GtkWidget*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,7);gtk_widget_set_size_request(box,280,-1);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),box);
-    gtk_widget_set_margin_top(box,8);gtk_widget_set_margin_bottom(box,8);gtk_widget_set_margin_start(box,10);gtk_widget_set_margin_end(box,10);
+    u->appearance_scroll=gtk_scrolled_window_new();u->updates_scroll=gtk_scrolled_window_new();GtkWidget*scrollers[]={u->appearance_scroll,u->updates_scroll};
+    for(gsize i=0;i<G_N_ELEMENTS(scrollers);i++){gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrollers[i]),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scrollers[i]),TRUE);gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scrollers[i]),230);gtk_widget_set_size_request(scrollers[i],308,-1);}
+    u->preferences=gtk_box_new(GTK_ORIENTATION_VERTICAL,5);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(u->appearance_scroll),u->preferences);gtk_stack_add_named(GTK_STACK(u->settings_stack),u->appearance_scroll,"appearance");
+    GtkWidget*scroll=u->updates_scroll;gtk_stack_add_named(GTK_STACK(u->settings_stack),scroll,"updates");
+    GtkWidget*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,5);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),box);
+    gtk_widget_set_margin_top(box,4);gtk_widget_set_margin_bottom(box,4);gtk_widget_set_margin_start(box,4);gtk_widget_set_margin_end(box,4);
     char*installed=g_strdup_printf("Aurora Linux %s · código %d",AURORA_LINUX_VERSION_NAME,AURORA_LINUX_VERSION_CODE);
     GtkWidget*heading=gtk_label_new(installed);g_free(installed);gtk_label_set_xalign(GTK_LABEL(heading),0);gtk_box_append(GTK_BOX(box),heading);
     u->summary=gtk_label_new("");u->details=gtk_label_new("");u->digest=gtk_label_new("");
@@ -416,11 +438,11 @@ static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gbool
     u->progress=gtk_progress_bar_new();gtk_box_append(GTK_BOX(box),u->progress);
     u->desktop_button=gtk_button_new_with_label("Integración de escritorio");gtk_box_append(GTK_BOX(box),u->desktop_button);
     GtkWidget*actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
-    u->check=gtk_button_new_with_label("Buscar actualizaciones");u->cancel=gtk_button_new_with_label("Cancelar");u->close=gtk_button_new_with_label("Cerrar");gtk_widget_set_hexpand(u->check,TRUE);
+    u->check=gtk_button_new_with_label("Buscar actualizaciones");u->cancel=gtk_button_new_with_label("Cancelar");u->close=gtk_button_new_with_label("Cerrar");gtk_widget_set_hexpand(u->check,TRUE);gtk_widget_set_hexpand(u->close,TRUE);gtk_widget_set_halign(u->close,GTK_ALIGN_END);
     g_signal_connect(u->check,"clicked",G_CALLBACK(update_check_clicked),u);g_signal_connect(u->cancel,"clicked",G_CALLBACK(update_cancel_clicked),u);g_signal_connect(u->close,"clicked",G_CALLBACK(update_close_clicked),u);
     gtk_box_append(GTK_BOX(actions),u->check);gtk_box_append(GTK_BOX(actions),u->cancel);gtk_box_append(GTK_BOX(actions),u->close);gtk_box_append(GTK_BOX(outer),actions);
     gtk_box_reorder_child_after(GTK_BOX(box),u->managed_label,u->summary);GtkWidget*prior=u->managed_label;for(gsize i=0;i<G_N_ELEMENTS(managed_controls);i++){gtk_box_reorder_child_after(GTK_BOX(box),managed_controls[i],prior);prior=managed_controls[i];}gtk_box_reorder_child_after(GTK_BOX(box),u->desktop_button,prior);gtk_box_reorder_child_after(GTK_BOX(box),u->progress,u->desktop_button);
-    gtk_popover_set_child(GTK_POPOVER(u->popover),outer);g_signal_connect(u->popover,"map",G_CALLBACK(update_popup_mapped),u);gtk_box_append(GTK_BOX(footer),u->button);
+    gtk_popover_set_child(GTK_POPOVER(u->popover),outer);g_signal_connect(u->popover,"map",G_CALLBACK(update_popup_mapped),u);g_signal_connect(u->popover,"unmap",G_CALLBACK(update_popup_unmapped),u);gtk_box_append(GTK_BOX(footer),u->button);
     u->desktop=g_new0(DesktopIntegration,1);desktop_init(u->desktop,u->button,u->desktop_button,u->root,u->bundle,u->evidence);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(u->appearance_tab),TRUE);gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),"appearance");
     g_signal_connect(u->appearance_tab,"toggled",G_CALLBACK(settings_tab_changed),u);g_signal_connect(u->updates_tab,"toggled",G_CALLBACK(settings_tab_changed),u);

@@ -75,17 +75,6 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_SHA"
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
-      - name: Qualify native DevTools and failed-page console
-        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')
-        run: |
-          set -euxo pipefail
-          out=artifacts/aurora-linux
-          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-devtools.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/devtools"
-          test -s "$out/devtools/report.json"
-          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-github-errors.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/github-errors"
-          grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/fixture.log"
-          grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/renderer.log"
-          ! grep -q DO_NOT_LEAK_TEST_TOKEN "$out/github-errors/renderer.log"
       - name: Qualify real native GDK cursor hover states
         if: (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')
         run: |
@@ -373,6 +362,17 @@ jobs:
           (p/'qualification.json').write_text(json.dumps(report,indent=2)+'\n')
           print('GOOGLE_CHARSET_OBSERVATION',json.dumps(report))
           PY
+      - name: Qualify native DevTools and failed-page console
+        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || github.ref_name == 'diagnostic/linux-zen-polish')
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-devtools.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/devtools"
+          test -s "$out/devtools/report.json"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-github-errors.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/github-errors"
+          grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/fixture.log"
+          grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/renderer.log"
+          ! grep -q DO_NOT_LEAK_TEST_TOKEN "$out/github-errors/renderer.log"
       - name: Prepare immutable exact Linux release archive and update feed (no publication)
         if: github.ref_name != 'diagnostic/linux-zen-polish'
         run: |

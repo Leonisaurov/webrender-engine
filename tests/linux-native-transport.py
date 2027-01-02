@@ -131,8 +131,12 @@ try:
     xd('mousemove','--window',wid,320,1)
     icon=wait(lambda:re.search(r'^CHROME_ICON Search (\d+) (\d+) (\d+) (\d+)$',logs(),re.M),'native search icon')
     ix,iy,iw,ih=map(int,icon.groups());click(ix+iw//2,iy+ih//2)
-    wait(lambda:'SEARCH_EDIT_READY ? ' in logs(),'search icon opens explicit draft');xd('key','Escape')
-    assert len([f for f in frames() if f[1]=='navigate'])==navs_before,'search icon submitted page URL without a query'
+    wait(lambda:'SEARCH_EDIT_READY ? ' in logs(),'search icon opens explicit draft');xd('type','not submitted')
+    submit_before=logs().count('ADDRESS_SUBMIT_SHA256');click(ix+iw//2,iy+ih//2);xd('key','ctrl+a','ctrl+c');time.sleep(.15)
+    assert subprocess.check_output(['xclip','-selection','clipboard','-o'],timeout=5).decode()=='? not submitted'
+    assert logs().count('ADDRESS_SUBMIT_SHA256')==submit_before,'magnifier submitted instead of focusing the draft'
+    xd('key','Escape')
+    assert len([f for f in frames() if f[1]=='navigate'])==navs_before,'search icon submitted without Enter'
     for path,title in [('/enc/header','Header Café €'),('/enc/bom','BOM café'),('/enc/meta','Meta Résumé €'),('/enc/pragma','Pragma Café €'),('/enc/utf16','UTF16 café'),('/enc/utf8','UTF8 naïve 日本')]:
         visit(path);assert xd('getwindowname',wid)=='Aurora — '+title,(path,xd('getwindowname',wid))
     screenshot('decoded-utf8-window.png')
