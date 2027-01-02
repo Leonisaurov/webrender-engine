@@ -71,10 +71,11 @@ static int media_worker_main(void){
 static void mw_reap(MediaWorker*w){
     if(w->fd>=0){close(w->fd);w->fd=-1;}
     if(w->pid>0){
-        int status=0;pid_t r=waitpid(w->pid,&status,WNOHANG);
-        if(r==0){kill(w->pid,SIGTERM);gint64 deadline=g_get_monotonic_time()+100000;do{g_usleep(5000);r=waitpid(w->pid,&status,WNOHANG);}while(r==0&&g_get_monotonic_time()<deadline);}
+        int status=0;pid_t r;gint64 deadline=g_get_monotonic_time()+100000;
+        do{r=waitpid(w->pid,&status,WNOHANG);if(r==0)g_usleep(5000);}while((r==0||r<0&&errno==EINTR)&&g_get_monotonic_time()<deadline);
+        if(r==0){kill(w->pid,SIGTERM);deadline=g_get_monotonic_time()+100000;do{g_usleep(5000);r=waitpid(w->pid,&status,WNOHANG);}while((r==0||r<0&&errno==EINTR)&&g_get_monotonic_time()<deadline);}
         if(r==0){kill(w->pid,SIGKILL);do{r=waitpid(w->pid,&status,0);}while(r<0&&errno==EINTR);}
-        g_print("MEDIA_DECODER_REAP exit=%d signal=%d\n",WIFEXITED(status)?WEXITSTATUS(status):-1,WIFSIGNALED(status)?WTERMSIG(status):0);fflush(stdout);
+        g_print("MEDIA_DECODER_REAP exit=%d signal=%d\n",r==w->pid&&WIFEXITED(status)?WEXITSTATUS(status):-1,r==w->pid&&WIFSIGNALED(status)?WTERMSIG(status):0);fflush(stdout);
         w->pid=-1;g_atomic_int_add(&mw_count,-1);
     }
     w->playing=FALSE;if(w->frame){cairo_surface_destroy(w->frame);w->frame=NULL;}

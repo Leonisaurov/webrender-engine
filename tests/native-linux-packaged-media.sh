@@ -23,6 +23,8 @@ package="$(find "$out/extracted" -mindepth 1 -maxdepth 1 -type d)"
 test -n "$package"
 (cd "$package" && sha256sum -c SHA256SUMS && ./run.sh --version && test "$(find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | paste -sd, -)" = 'README.txt,SHA256SUMS,SOURCE_SHA,aurora-browser,aurora-engine.js,run.sh')
 ! test -e "$package/media-bundle.js"
+if "$package/run.sh" --experimental-media-spec nonexistent.json > "$out/legacy-spec-refusal.txt" 2>&1; then exit 1; fi
+grep -Fx "Unknown option" "$out/legacy-spec-refusal.txt"
 grep -F 'Experimental native media is disabled by default' "$package/README.txt"
 # Actual package, not a lab executable. Only CI selects virtual sink; no old
 # diagnostic environment, permission file or external media bundle used.
@@ -38,8 +40,9 @@ python3 tests/split-native-media-fixture.py "$out/audio-source"
 export AURORA_MEDIA_PACKAGE="$package"
 cd "$out"
 for kind in video audio; do
-  for mode in play close navigate disable default default-noenv wrong-document redirect corrupt cross-spec bad-manifest decoder-invalid; do
-    if [ "$kind" = audio ] && [[ "$mode" != play && "$mode" != disable ]]; then continue; fi
+  for mode in play close navigate disable default default-noenv wrong-document redirect corrupt cross-spec bad-manifest decoder-invalid system-alsa; do
+    if [ "$kind" = audio ] && [[ "$mode" != play && "$mode" != disable && "$mode" != system-alsa ]]; then continue; fi
+    if [ "$kind" = video ] && [ "$mode" = system-alsa ]; then continue; fi
     dir="$kind-$mode";mkdir "$dir"
     (cd "$dir" && timeout --foreground 45s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-normal-media.py" "$out/$kind-source" "$kind" "$mode")
   done

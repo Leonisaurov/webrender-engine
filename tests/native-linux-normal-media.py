@@ -5,7 +5,7 @@ import hashlib,json,os,re,subprocess,sys,threading,time
 from PIL import Image
 root=Path(sys.argv[1]).resolve()
 kind=sys.argv[2];mode=sys.argv[3]
-assert kind in ("audio","video") and mode in ("play","close","navigate","default","wrong-document","wrong-source","redirect","corrupt","cross-spec","disable","bad-manifest","decoder-invalid","default-noenv")
+assert kind in ("audio","video") and mode in ("play","close","navigate","default","wrong-document","wrong-source","redirect","corrupt","cross-spec","disable","bad-manifest","decoder-invalid","default-noenv","system-alsa")
 log=Path("normal-media.log");requests=[]
 source="/media/clip.mp4"
 package=os.getenv("AURORA_MEDIA_PACKAGE")
@@ -55,8 +55,14 @@ if mode!="default" and not ui:cmd+=["--experimental-media-spec","permission.json
 env={**os.environ,"XDG_CONFIG_HOME":str(Path("config").resolve()),"XDG_DATA_HOME":str(Path("data").resolve())}
 if package:
     env.pop("AURORA_LINUX_MEDIA_LAB",None)
-    if mode!="default-noenv":env["AURORA_LINUX_MEDIA_TEST_SINK"]="1"
+    if mode not in ("default-noenv","system-alsa"):env["AURORA_LINUX_MEDIA_TEST_SINK"]="1"
     else:env.pop("AURORA_LINUX_MEDIA_TEST_SINK",None)
+    if mode=="system-alsa":
+        # Standard ALSA system default path, CI-only null/file configuration.
+        # No test sink environment in the browser; this exercises actual default branch.
+        config=Path("system-alsa.conf").resolve();accepted=Path("system-accepted.f32").resolve()
+        config.write_text(f'pcm.!default {{ type file slave.pcm {{ type null }} file "{accepted}" format "raw" }}\n')
+        env["ALSA_CONFIG_PATH"]=str(config)
 else:env["AURORA_LINUX_MEDIA_LAB"]="1"
 assert not package or not Path("permission.json").exists()
 if mode=="cross-spec" and not ui:
@@ -126,7 +132,7 @@ with log.open("w") as output:
                 elif mode in ("bad-manifest","decoder-invalid"):
                     wait(r"^MEDIA_FRAGMENT_REFUSED$",off)
             if mode=="decoder-invalid":
-                assert package and "MEDIA_DECODER_ERROR_CONTAINED" in lines() and "MEDIA_DECODER_CHILD" in lines()
+                assert package and "MEDIA_DECODER_ERROR_CONTAINED" in lines() and "MEDIA_DECODER_CHILD" in lines() and "MEDIA_DECODER_REAP exit=1 signal=0" in lines()
                 assert requests.count("/media/fragment-init.mp4")==1 and "/media/fragment-0.m4s" not in requests
                 assert p.poll() is None
                 # Browser remains usable after its child rejects plain non-media bytes.
@@ -177,7 +183,19 @@ with log.open("w") as output:
             pixels=screenshot("initial",0)
             playx,controly=ax+vx+14,ay+vy+vh-18;start=len(lines());click(playx,controly);wait(r"^MEDIA_DOM_EVENT play$",start);wait(r"^AUDIO_WRITE ",start)
             assert "MEDIA_PART_AUTH index=2" not in lines()
-            if mode in ("close","navigate","redirect","corrupt","disable"):
+            if mode=="system-alsa":
+                assert kind=="audio" and package
+                wait(r"^AUDIO_DEVICE_OPEN backend=alsa-default physical=unmeasured rate=44100 channels=1 format=FLOAT_LE$")
+                wait(r"^MEDIA_CLOCK_WAIT ",start);wait(r"^MEDIA_CLOCK_RESUME ",start);wait(r"^MEDIA_FEED_FINAL ")
+                end=wait(r"^STATE action=snapshot state=ended pos=(\d+) virtual_audio_tick=(\d+) index=-1$")
+                etick=int(end.group(2));wait(r"^MEDIA_DOM_EVENT ended$")
+                pixels+=screenshot("system-default-ended")
+                xdo("key","ctrl+w");wait(r"^MEDIA_DECODER_REAP exit=0 signal=0$")
+                xdo("key","ctrl+q");assert p.wait(timeout=6)==0
+                assert not Path("decoded.f32").exists() and not Path("audio-consumed.f32").exists()
+                assert Path("system-accepted.f32").read_bytes()==(root/"ref.f32").read_bytes()[:etick*4]
+                print("PACKAGED_MEDIA_SYSTEM_DEFAULT_ALSA_OK",etick,pixels)
+            elif mode in ("close","navigate","redirect","corrupt","disable"):
                 t=time.monotonic();start=len(lines())
                 if mode=="close":xdo("key","ctrl+w");wait(r"^TAB_CLOSED id=1 count=1",start)
                 elif mode=="disable":
@@ -197,7 +215,7 @@ with log.open("w") as output:
                     assert elapsed<2.5 and re.search(r"^MEDIA_PART_JOIN cancelled=1 response=0 live_jobs=0$",lines(),re.M)
                 assert "/forbidden-target" not in requests
                 xdo("key","ctrl+q");assert p.wait(timeout=6)==0
-                if package:assert "MEDIA_DECODER_CHILD" in lines() and "MEDIA_DECODER_REAP" in lines()
+                if package:assert "MEDIA_DECODER_CHILD" in lines() and "MEDIA_DECODER_REAP exit=0 signal=0" in lines()
                 print("NORMAL_MEDIA_CANCEL_OK",mode,elapsed)
             else:
                 time.sleep(.14);start=len(lines());click(playx,controly)
@@ -224,7 +242,7 @@ with log.open("w") as output:
                 xdo("key","ctrl+w");wait(r"^AUDIO_DEVICE_CLOSED accepted_frames=\d+ pcm_owner=0 retained_pcm_bytes=0$");wait(r"^CLOSED cancelled=0 timer=0 retained=0 runtime_freed=1$")
                 xdo("key","ctrl+q");assert p.wait(timeout=6)==0
                 ref=(root/"ref.f32").read_bytes();assert Path("decoded.f32").read_bytes()==ref
-                if package:assert "MEDIA_DECODER_CHILD" in lines() and "MEDIA_DECODER_REAP" in lines()
+                if package:assert "MEDIA_DECODER_CHILD" in lines() and "MEDIA_DECODER_REAP exit=0 signal=0" in lines()
                 if kind=="audio":assert Path("decoded.yuv").stat().st_size==0 and Path("decoded.bgra").stat().st_size==0
                 else:assert Path("decoded.yuv").read_bytes()==(root/"ref.yuv").read_bytes()
                 assert Path("audio-consumed.f32").read_bytes()==ref[:ptick*4]+ref[stick*4:etick*4]

@@ -1914,7 +1914,7 @@ int main(int argc,char**argv){
     for(int i=2;i<argc;i++){
         if(!strcmp(argv[i],"--smoke"))smoke=TRUE;
         else if(!strcmp(argv[i],"--no-update-check"))no_update=TRUE;
-#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+#if defined(AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT) && !defined(AURORA_MEDIA_PACKAGED)
         else if(!strcmp(argv[i],"--experimental-media-spec")&&i+1<argc&&!media_spec)media_spec=argv[++i];
 #endif
 #ifdef AURORA_UPDATE_TESTING
