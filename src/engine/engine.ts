@@ -269,11 +269,30 @@ function recordContainerEval(profile: ContainerEvalProfile | undefined, kind: 'n
   const key = kind + ':' + source;
   if (!profile.keys.has(key)) { profile.keys.add(key); profile.unique++; }
 }
+type ContainerBooleanSyntax =
+  | { kind: 'empty' }
+  | { kind: 'leaf'; query: string }
+  | { kind: 'not'; child: ContainerBooleanSyntax }
+  | { kind: 'and' | 'or'; children: ContainerBooleanSyntax[] };
+function parseContainerBooleanSyntax(raw: string, profile?: ContainerEvalProfile): ContainerBooleanSyntax {
+  const query = raw.trim();
+  recordContainerEval(profile, 'nodes', query);
+  if (!query) return { kind: 'empty' };
+  if (/^not\s+/i.test(query)) return { kind: 'not', child: parseContainerBooleanSyntax(query.replace(/^not\s+/i, ''), profile) };
+  const orParts = splitContainerOperator(query, 'or');
+  if (orParts) return { kind: 'or', children: orParts.map(part => parseContainerBooleanSyntax(part, profile)) };
+  const andParts = splitContainerOperator(query, 'and');
+  if (andParts) return { kind: 'and', children: andParts.map(part => parseContainerBooleanSyntax(part, profile)) };
+  const inner = stripContainerParens(query);
+  if (inner !== null) return parseContainerBooleanSyntax(inner, profile);
+  return { kind: 'leaf', query };
+}
 function evaluateContainerSizeQuery(
   source: string,
   resolveContainer: (query: string) => Element | null,
   viewport: { width: number; height: number },
   profile?: ContainerEvalProfile,
+  syntax?: ContainerBooleanSyntax,
 ): boolean {
   const evaluate = (raw: string): boolean | null => {
     const query = raw.trim();
@@ -298,7 +317,9 @@ function evaluateContainerSizeQuery(
     const inner = stripContainerParens(query);
     if (inner !== null) return evaluate(inner);
 
-    const condition = query.trim();
+    return evaluateLeaf(query.trim());
+  };
+  const evaluateLeaf = (condition: string): boolean | null => {
     recordContainerEval(profile, 'leaves', condition);
     const container = resolveContainer(condition);
     if (!container) return null;
@@ -362,7 +383,17 @@ function evaluateContainerSizeQuery(
   }
     return false;
   };
-  return evaluate(source) ?? false;
+  const evaluateSyntax = (node: ContainerBooleanSyntax): boolean | null => {
+    if (node.kind === 'empty') return null;
+    if (node.kind === 'leaf') return evaluateLeaf(node.query);
+    if (node.kind === 'not') { const nested = evaluateSyntax(node.child); return nested === null ? null : !nested; }
+    // Preserve eager evaluation of every child, left to right, including
+    // missing/unknown leaves. The immutable tree contains no live results.
+    const results = node.children.map(evaluateSyntax);
+    if (node.kind === 'or') return results.includes(true) ? true : results.includes(null) ? null : false;
+    return results.includes(false) ? false : results.includes(null) ? null : true;
+  };
+  return (syntax ? evaluateSyntax(syntax) : evaluate(source)) ?? false;
 }
 
 function containerQueryParts(source: string): string[] {
@@ -582,6 +613,7 @@ export class RenderEngine {
     parts?: string[];
     classification?: { stripped: { source: string; found: boolean }; scroll: boolean };
     horizontal?: Set<'x' | 'y'>; vertical?: Set<'x' | 'y'>;
+    evaluation?: ContainerBooleanSyntax;
   }>();
   /** Admit only bounded immutable query syntax. No style, element, box,
    * viewport or evaluation result is retained here. */
@@ -2085,6 +2117,12 @@ export class RenderEngine {
     return axes;
   }
 
+  private readQueryEvaluation(query: string, profile?: ContainerEvalProfile): ContainerBooleanSyntax | undefined {
+    const cached = this.memoContainerSyntax(query);
+    if (!cached) return undefined;
+    return cached.evaluation ??= parseContainerBooleanSyntax(query, profile);
+  }
+
   private containerQuerySignature(): string {
     if (!this.document?.documentElement) return '';
     const rules = this.containerQueryRules();
@@ -2163,7 +2201,9 @@ export class RenderEngine {
       return prior.result;
     }
     const result = evaluateContainerSizeQuery(condition.query,
-      query => this.findContainerForQuery(condition, target, query), this.viewport, this.memoryObservation ? this.memoryEvaluation : undefined);
+      query => this.findContainerForQuery(condition, target, query), this.viewport,
+      this.memoryObservation ? this.memoryEvaluation : undefined,
+      this.readQueryEvaluation(condition.query, this.memoryObservation ? this.memoryEvaluation : undefined));
     if (canCache && cacheContainer && style) {
       if (this.memoryObservation) this.memoryContainers.cacheWrites++;
       byContainer.set(cacheContainer, {
