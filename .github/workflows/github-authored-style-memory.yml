@@ -1,7 +1,7 @@
-name: Matched authored pseudo precheck memory attribution
+name: Matched authored signature fingerprint and memory attribution
 on:
   push:
-    branches: [diagnostic/github-pseudo-memory-pairs]
+    branches: [diagnostic/github-signature-memory-pairs]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,7 @@ jobs:
           bun install --frozen-lockfile
           npm run typecheck
           AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          baseline=d93364c6f38da6609eb89f1280d9ff5d64eee43e
+          baseline=ff8c6591974e3c9cfe9ab2bee62298ff1e2fec19
           oldtree="$RUNNER_TEMP/authored-memory-baseline"
           git worktree add --detach "$oldtree" "$baseline"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
