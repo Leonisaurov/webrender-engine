@@ -22,6 +22,8 @@ export function classify(delta,receipt){
   if(delta.some(d=>d.path==='public/android/index.html'))allowed.set('public/android/index.html','M');
   if(!hex(receipt.migrationHeadSha,40)||!Number.isSafeInteger(receipt.migrationRunId)||receipt.signerSha256!==ANDROID_TEST_SIGNER_SHA256)fail('missing reviewed signed Android migration evidence');
  }
+ const receiptPath='qualification/release/receipts/'+p+'-'+n+'.json';
+ if(delta.some(d=>d.path===receiptPath))allowed.set(receiptPath,'A');
  if(delta.length!==allowed.size||delta.some(d=>allowed.get(d.path)!==d.status))fail('not a release-only append: full Pages qualification required');
  return {packageName,feed:p==='linux'?'update.json':'update-v2.json'};
 }
