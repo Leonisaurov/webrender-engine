@@ -109,10 +109,17 @@ try:
     # The previously failed medium/heavy/limit fixtures remain in the report;
     # never relabel their timeout as a rendered success.
     balanced=report['container-balanced'];assert balanced['baseline']['frame'] and balanced['candidate']['frame'] and balanced['differingPixels']==0
-    for key in ('map-heavy','pseudo-sparse','container-balanced'):
+    # Class/type-indexed workloads are negative controls: this optimization
+    # intentionally only changes the generic bucket and must not affect them.
+    for key in ('map-heavy','pseudo-sparse'):
         row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
-        assert row['candidate']['last']['stats']['candidates']['candidateEntries']<row['baseline']['last']['stats']['candidates']['candidateEntries']/2
+        assert row['candidate']['last']['stats']['candidates']['candidateEntries']==row['baseline']['last']['stats']['candidates']['candidateEntries']
+    assert balanced['candidate']['last']['stats']['candidates']['candidateEntries']<balanced['baseline']['last']['stats']['candidates']['candidateEntries']/2
     assert balanced['candidate']['last']['stats']['containers']['lookups']<balanced['baseline']['last']['stats']['containers']['lookups']/2
+    medium=report['container-medium'];assert medium['candidate']['frame']
+    if medium['baseline']['frame']:
+        assert medium['differingPixels']==0
+        assert medium['candidate']['last']['stats']['candidates']['candidateEntries']<medium['baseline']['last']['stats']['candidates']['candidateEntries']/2
     print('PASS generic data index measurement and exact matched frames; pressure outcomes remain separately reported',flush=True)
 finally:
     server.shutdown();server.server_close()
