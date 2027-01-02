@@ -1,0 +1,147 @@
+name: Signed experimental Android 0.1.9 to 0.1.10 update qualification
+on:
+  push:
+    branches: [test/android-signed-v11-update]
+    paths:
+      - .github/workflows/android-signed-v11-update.yml
+      - qualification/android/aurora-11.apk
+      - qualification/android/update-v2-v11.json
+      - qualification/android/source-v11.json
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact signed evidence inputs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify immutable evidence provenance and actual combined source qualification
+        id: provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p qualification-evidence "$RUNNER_TEMP/source-evidence"
+          read -r source tree <<< "$(python3 qualification/android/verify-v11-source.py)"
+          printf 'source_sha=%s\nsource_tree=%s\n' "$source" "$tree" >> "$GITHUB_OUTPUT"
+          evidence="$RUNNER_TEMP/source-evidence"
+          api=https://api.github.com/repos/Leonisaurov/webrender-engine/actions
+          get() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$api/$1" -o "$2"; }
+          # The exact verified source manifest and verifier are supplied with
+          # the signed payload. Their listed evidence must all exist, no
+          # placeholder IDs or skipped checks. No secret signing material.
+          python3 qualification/android/verify-v11-source.py --list > "$evidence/request-list.txt"
+          test -s "$evidence/request-list.txt"
+          while read -r item id; do
+            case "$item" in
+              run) get "runs/$id" "$evidence/run-$id.json" ;;
+              job) get "jobs/$id" "$evidence/job-$id.json"; get "jobs/$id/logs" "$evidence/job-$id.log" ;;
+              artifact) get "artifacts/$id" "$evidence/artifact-$id.json"; get "artifacts/$id/zip" "$evidence/artifact-$id.zip" ;;
+              *) exit 1 ;;
+            esac
+          done < "$evidence/request-list.txt"
+          python3 qualification/android/verify-v11-source.py "$evidence" | tee qualification-evidence/source-verification.txt
+          cp qualification/android/source-v11.json qualification-evidence/
+      - name: Checkout exact qualified source read-only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.provenance.outputs.source_sha }}
+          path: qualified-source
+          persist-credentials: false
+      - name: Verify candidate commit/tree and manifest version
+        env:
+          SOURCE: ${{ steps.provenance.outputs.source_sha }}
+          TREE: ${{ steps.provenance.outputs.source_tree }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C qualified-source rev-parse HEAD)" = "$SOURCE"
+          test "$(git -C qualified-source rev-parse HEAD^{tree})" = "$TREE"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          m=ET.parse('qualified-source/android/browser/AndroidManifest.xml').getroot()
+          a='{http://schemas.android.com/apk/res/android}'
+          assert m.attrib['package']=='dev.aurora.browser' and m.attrib[a+'versionCode']=='11' and m.attrib[a+'versionName']=='0.1.10'
+          PY
+      - name: Select isolated Android SDK
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+      - name: Setup official Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 system-images;android-35;google_apis;x86_64"
+      - name: Verify both signed archives and exact current/proposed feeds
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=qualification-evidence
+          tools="$ANDROID_SDK_ROOT/build-tools/36.1.0"
+          expected=58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df
+          base=https://leonisaurov.github.io/webrender-engine/android
+          cp qualification/android/aurora-10.apk "$RUNNER_TEMP/aurora-10.apk"
+          echo "68ea6f292172c73aa6131856c4a2bdc6481266f72bbb69d93e8bae8f3a85845b  $RUNNER_TEMP/aurora-10.apk" | sha256sum --check
+          test "$(wc -c < "$RUNNER_TEMP/aurora-10.apk")" = 4811004
+          cp qualification/android/update-v2-v10.json "$out/live-v10-feed.json"
+          curl --fail --silent --show-error --proto '=https' "$base/update.json" -o "$out/legacy-v3-feed.json"
+          cp qualification/android/update-v2-v11.json "$out/candidate-v11-feed.json"
+          for code in 10 11; do
+            apk="$RUNNER_TEMP/aurora-10.apk"
+            if [ "$code" = 11 ]; then apk=qualification/android/aurora-11.apk; fi
+            "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/v$code-certificate.txt"
+            test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$out/v$code-certificate.txt"|tr '[:upper:]' '[:lower:]')" = "$expected"
+            test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$out/v$code-certificate.txt")" = 1
+            for scheme in 1 2 3; do grep -Eq "^Verified using v${scheme} scheme.*: true$" "$out/v$code-certificate.txt"; done
+            "$tools/aapt2" dump badging "$apk" > "$out/v$code-badging.txt"
+            name="0.1.$((code-1))"
+            grep -Fq "package: name='dev.aurora.browser' versionCode='$code' versionName='$name'" "$out/v$code-badging.txt"
+            unzip -t "$apk"
+            unzip -Z1 "$apk" > "$out/v$code-entries.txt"
+            grep -Fxq lib/arm64-v8a/libaurora_qjs_jni.so "$out/v$code-entries.txt"
+            grep -Fxq lib/x86_64/libaurora_qjs_jni.so "$out/v$code-entries.txt"
+          done
+          python3 qualification/android/validate-signed-v11-feed.py "$out/live-v10-feed.json" "$out/candidate-v11-feed.json" "$out/legacy-v3-feed.json" "$RUNNER_TEMP/aurora-10.apk" qualification/android/aurora-11.apk | tee "$out/verified-feed.txt"
+      - name: Enable hosted KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Actual same-signer update, preserved preferences, downgrade and native sample
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-signed-update-v11
+          emulator-port: 5554
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 600s bash -o pipefail -c 'bash qualification/android/signed-v11-update.sh qualification-evidence "$RUNNER_TEMP/aurora-10.apk" qualification/android/aurora-11.apk 2>&1 | tee qualification-evidence/physical-update.log'
+      - name: Require complete actual signed migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          for marker in SIGNED_V10_TO_V11_IN_PLACE_STATE_RETAINED SIGNED_V11_REJECTS_SAME_SIGNER_DOWNGRADE SIGNED_V11_COLD_BUBBLE_RESTORATION_OK SIGNED_V11_ZEN_TABS_OK SIGNED_V11_DARK_CHROME_OK SIGNED_V11_NATIVE_HORIZONTES_PHYSICAL_PALETTES_OK; do
+            grep -Fq "$marker" qualification-evidence/physical-update.log
+          done
+          test "$(cat qualification-evidence/first-install-v10.txt)" = "$(cat qualification-evidence/first-install-v11.txt)"
+      - name: Upload actual proof (no APK or key)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aurora-signed-v11-update-evidence
+          path: qualification-evidence/
+          if-no-files-found: warn
+          retention-days: 30
