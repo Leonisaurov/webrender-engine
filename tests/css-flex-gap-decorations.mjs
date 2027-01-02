@@ -28,6 +28,8 @@ try {
   const doc = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
   await page.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
   await page.waitForFunction(() => window.__ENGINE__?.ready === true);
+  // The owned test explicitly admits its lazy guest runtime before CSSOM/geometry evaluation.
+  await page.evaluate(async () => { if (!await window.__ENGINE__.ensureScriptRuntime()) throw new Error('Owned test JS runtime unavailable'); });
 
   const { image, cssom } = await page.evaluate(() => {
     const engine = window.__ENGINE__;

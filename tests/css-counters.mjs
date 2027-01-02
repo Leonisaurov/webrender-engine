@@ -6,6 +6,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   await page.goto(`${base}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  // The owned test explicitly admits its lazy guest runtime before CSSOM/geometry evaluation.
+  await page.evaluate(async () => { if (!await window.__ENGINE__.ensureScriptRuntime()) throw new Error('Owned test JS runtime unavailable'); });
   const actual = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
     const root = d.createElement('div');

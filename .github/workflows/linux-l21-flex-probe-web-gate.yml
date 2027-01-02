@@ -1,0 +1,67 @@
+name: Linux timer flex probe shared Web regression qualification
+on:
+  push:
+    branches: [diagnostics/linux-l21-flex-probe-web-gate]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          out="$PWD/artifacts/flex-probe-web"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/CANDIDATE_SHA"
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build
+          baseline=5a9b8d6dd0de875894300e343280ef9e3d7bb732
+          if ! git cat-file -e "$baseline^{commit}"; then git fetch --no-tags --depth=1 origin "$baseline"; fi
+          reference="$RUNNER_TEMP/flex-web-reference"
+          git worktree add --detach "$reference" "$baseline"
+          test "$(git -C "$reference" rev-parse HEAD)" = "$baseline"
+          (cd "$reference" && bun install --frozen-lockfile && bun run build)
+          node scripts/serve.mjs --port 3000 --dir dist > "$out/candidate-server.log" 2>&1 &
+          candidatepid=$!
+          (cd "$reference" && exec node scripts/serve.mjs --port 3001 --dir dist) > "$out/reference-server.log" 2>&1 &
+          referencepid=$!
+          trap 'kill "$candidatepid" "$referencepid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do if curl -fsS http://127.0.0.1:3000/ >/dev/null && curl -fsS http://127.0.0.1:3001/ >/dev/null; then break; fi; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          curl -fsS http://127.0.0.1:3001/ >/dev/null
+          set +e
+          BASE_URL=http://127.0.0.1:3001 node "$reference/tests/css-flex-wrap-gaps.mjs" > "$out/raw-reference-wrap.log" 2>&1
+          raw_reference=$?
+          BASE_URL=http://127.0.0.1:3000 node "$reference/tests/css-flex-wrap-gaps.mjs" > "$out/raw-candidate-wrap.log" 2>&1
+          raw_candidate=$?
+          set -e
+          echo "RAW_REFERENCE_EXIT=$raw_reference RAW_CANDIDATE_EXIT=$raw_candidate" | tee "$out/raw-classification.log"
+          if [ "$raw_reference" = 0 ] && [ "$raw_candidate" = 0 ]; then
+            echo "Raw legacy test passed both exact applications" | tee -a "$out/raw-classification.log"
+          else
+            test "$raw_reference" != 0 && test "$raw_candidate" != 0
+            grep -Fq "Cannot read properties of null (reading 'evalScript')" "$out/raw-reference-wrap.log"
+            grep -Fq "Cannot read properties of null (reading 'evalScript')" "$out/raw-candidate-wrap.log"
+            echo "Raw legacy lazy-runtime failure reproduced on both untouched tests" | tee -a "$out/raw-classification.log"
+          fi
+          for test in flex-auto-min-size css-flex-aspect-ratio css-flex-vertical-writing intrinsic-inline-size css-flex-safe-alignment css-flex-wrap-gaps css-flex-gap-decorations css-counters css-float-layout; do
+            BASE_URL=http://127.0.0.1:3000 node "tests/$test.mjs" | tee "$out/$test.log"
+          done
+          echo FLEX_PROBE_SHARED_WEB_GATE_OK
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: flex-probe-web-qualification
+          path: artifacts/flex-probe-web
