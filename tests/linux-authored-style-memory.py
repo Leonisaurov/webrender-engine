@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Original text-free local pages; compare matched native heap sample vs GC trial."""
+"""Original local authored pages; matched baseline/candidate with no GC threshold change."""
 import hashlib,http.server,json,os,pathlib,re,subprocess,sys,tempfile,threading
 from PIL import Image,ImageChops
 binary,bundle,out=map(pathlib.Path,sys.argv[1:4])
 binary=binary.resolve();bundle=bundle.resolve();out=out.resolve();out.mkdir(parents=True,exist_ok=True)
+old_binary,old_bundle=map(lambda p:pathlib.Path(p).resolve(),sys.argv[4:6])
+variants={'baseline':(old_binary,old_bundle),'candidate':(binary,bundle)}
 def fixture(name,nodes,rules,kind):
     html=['<!doctype html><title>Authored memory control</title><style>html,body{margin:0}main{width:640px;display:block}.group{container-type:inline-size;width:600px}.cell{display:block;width:90px;height:10px;background:#8899aa;margin:1px}</style><link rel="stylesheet" href="/'+name+'.css"><main>']
     for group in range((nodes+11)//12):
@@ -33,6 +35,7 @@ fixtures={
  'small':fixture('small',48,70,'index'),
  'index-heavy':fixture('index-heavy',240,1600,'index'),
  'map-heavy':fixture('map-heavy',180,420,'maps'),
+ 'container-medium':fixture('container-medium',96,180,'container'),
  'container-heavy':fixture('container-heavy',240,1100,'container'),
  'container-limit':fixture('container-limit',360,2100,'container'),
 }
@@ -57,10 +60,11 @@ report={}
 try:
     for key,(doc,css) in fixtures.items():
         row={'htmlBytes':len(doc),'cssBytes':len(css)}
-        for mode in ('sample','collect'):
+        for mode in ('baseline','candidate'):
             target=out/key/mode;target.mkdir(parents=True,exist_ok=True)
-            env=dict(os.environ,AURORA_NATIVE_BUNDLE_MODE='auto',AURORA_STYLE_MEMORY_MODE=mode)
-            proc=subprocess.run([str(binary),str(bundle),origin+'/'+key,'--no-update-check','--smoke','--evidence-dir',str(target)],capture_output=True,text=True,timeout=35,env=env)
+            env=dict(os.environ,AURORA_NATIVE_BUNDLE_MODE='auto',AURORA_STYLE_MEMORY_MODE='sample')
+            exe,code=variants[mode]
+            proc=subprocess.run([str(exe),str(code),origin+'/'+key,'--no-update-check','--smoke','--evidence-dir',str(target)],capture_output=True,text=True,timeout=35,env=env)
             log=proc.stdout+proc.stderr
             (target/'run.log').write_text(log)
             samples=[dict(phase=m[1],mode=m[2],**dict(zip(fields,map(int,m.groups()[2:14]))),stats=json.loads(m[15])) for m in pattern.finditer(log)]
@@ -80,15 +84,17 @@ try:
             (target/'samples.json').write_text(json.dumps(samples,indent=2))
             row[mode]=result
             print('AUTHORED_STYLE_MEMORY',key,mode,json.dumps(result,sort_keys=True),flush=True)
-        if row['sample']['frame'] and row['collect']['frame']:
-            a=Image.open(out/key/'sample/frame-001.png').convert('RGBA');b=Image.open(out/key/'collect/frame-001.png').convert('RGBA')
+        if row['baseline']['frame'] and row['candidate']['frame']:
+            a=Image.open(out/key/'baseline/frame-001.png').convert('RGBA');b=Image.open(out/key/'candidate/frame-001.png').convert('RGBA')
             assert a.size==b.size
             differences=sum(p!=q for p,q in zip(a.getdata(),b.getdata()))
             row['differingPixels']=differences;assert differences==0,(key,differences)
-        assert row['sample']['collections']==0
+        assert row['baseline']['collections']==0 and row['candidate']['collections']==0
         report[key]=row
         (out/'report.json').write_text(json.dumps(report,indent=2))
-    assert report['small']['sample']['frame'] and report['small']['collect']['frame'] and report['small']['differingPixels']==0
-    print('PASS controlled authored memory instrumentation (no performance conclusion implied)',flush=True)
+    assert report['small']['baseline']['frame'] and report['small']['candidate']['frame'] and report['small']['differingPixels']==0
+    medium=report['container-medium'];assert medium['baseline']['frame'] and medium['candidate']['frame'] and medium['differingPixels']==0
+    assert medium['candidate']['last']['stats']['containers']['prelayoutSkipped']>0
+    print('PASS authored baseline/candidate memory attribution and exact matched frames',flush=True)
 finally:
     server.shutdown();server.server_close()
