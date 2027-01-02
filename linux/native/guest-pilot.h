@@ -22,7 +22,7 @@ typedef struct {
     const char *document_url;
     char *document_origin;
     GHashTable *external_scripts; /* approved source URL -> exact bytes SHA256 */
-    gboolean ordinary_local;
+    gboolean ordinary_local,remote_mode;
     gint64 deadline;
     guint serial, evaluations, inline_evaluations, module_refusals, rpc_calls;
     guint64 request_bytes, response_bytes, eval_us;
