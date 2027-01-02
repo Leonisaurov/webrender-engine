@@ -30,7 +30,21 @@ const before=make(Before),after=make(After),rows=[];
 function inspect(x:any){
  const se=x.engine.styleEngine,original=se.sheetId.bind(se);let fingerprints=0;
  se.sheetId=(...args:any[])=>{fingerprints++;return original(...args)};
- try{return {signature:x.engine.containerQuerySignature(),fingerprints}}finally{se.sheetId=original}
+ try{
+  const raw=x.engine.containerQuerySignature();
+  // DOM uids are process-global and the two actual test documents were
+  // created sequentially. Compare the same container identity by exact
+  // document-tree ordinal rather than unrelated numeric allocation IDs.
+  const ordinals=new Map<number,number>();let ordinal=1;
+  const walk=(node:any)=>{ordinals.set(node.uid,ordinal++);for(const child of node.children)walk(child)};
+  walk(x.engine.document.documentElement);
+  const signature=raw?raw.split(',').map((entry:string)=>{
+   const [condition,uid,active]=entry.split(':');const number=Number(uid);
+   assert(number===0||ordinals.has(number),entry);
+   return condition+':'+(number===0?0:ordinals.get(number))+':'+active;
+  }).join(','):'';
+  return {signature,fingerprints};
+ }finally{se.sheetId=original}
 }
 function compare(name:string){
  const a=inspect(before),b=inspect(after);assert.equal(b.signature,a.signature,name);
