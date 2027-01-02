@@ -967,7 +967,12 @@ host.AuroraAndroid = Object.freeze({
       const styleGc = styleGcCollections > 0
         ? `; Android style GC collections=${styleGcCollections}, reclaimed=${styleGcReclaimedBytes}, last before/after/limit=${styleGcLastDiagnostic}`
         : '';
-      throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
+      const wrapped = new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
+      // Keep only the original object on a private diagnostic property. The
+      // Linux host extracts allowlisted phases/types/known reasons and numeric
+      // trusted-bundle stack offsets; it never emits the raw message.
+      Object.defineProperty(wrapped, 'cause', { value: error, enumerable: false });
+      throw wrapped;
     }
   },
   getPageErrors(): string[] {
