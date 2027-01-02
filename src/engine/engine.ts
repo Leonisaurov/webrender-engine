@@ -553,6 +553,22 @@ export class RenderEngine {
   private memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
   private memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0, partsCalls: 0, partsBuilds: 0, classifyCalls: 0, classifyBuilds: 0, axesCalls: 0, axesBuilds: 0, uniqueSyntax: 0, overflowSyntax: 0 };
   private memorySyntaxKeys = new Set<string>();
+  private containerSyntaxMemo = new Map<string, {
+    parts?: string[];
+    classification?: { stripped: { source: string; found: boolean }; scroll: boolean };
+    horizontal?: Set<'x' | 'y'>; vertical?: Set<'x' | 'y'>;
+  }>();
+  /** Admit only bounded immutable query syntax. No style, element, box,
+   * viewport or evaluation result is retained here. */
+  private memoContainerSyntax(query: string) {
+    if (query.length > 1024) return undefined;
+    let cached = this.containerSyntaxMemo.get(query);
+    if (!cached && this.containerSyntaxMemo.size < 256) {
+      cached = {};
+      this.containerSyntaxMemo.set(query, cached);
+    }
+    return cached;
+  }
   private observeStyleMemory(phase: string) {
     if (!this.memoryObservation) return;
     this.memoryObservation(phase, JSON.stringify({ version: this.styleVersion, visited: this.styleElementsVisited, computed: this.styleElementsComputed,
@@ -940,6 +956,7 @@ export class RenderEngine {
     this.memoryObservation = options.memoryObservation ?? null;
     this.styleEngine.memoryProfile = this.memoryObservation ? { candidateArrays: 0, candidateEntries: 0, indexBuilds: 0, fingerprintCalls: 0, fingerprintChars: 0 } : null;
     this.memorySyntaxKeys.clear();
+    this.containerSyntaxMemo.clear();
     this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0, partsCalls: 0, partsBuilds: 0, classifyCalls: 0, classifyBuilds: 0, axesCalls: 0, axesBuilds: 0, uniqueSyntax: 0, overflowSyntax: 0 };
     this.memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
     this.observeStyleMemory('before-parse');
@@ -2011,18 +2028,34 @@ export class RenderEngine {
   }
 
   private readQueryParts(query: string): string[] {
-    if (this.memoryObservation) { this.memoryContainers.partsCalls++; this.memoryContainers.partsBuilds++; this.recordSyntaxKey('parts', query); }
-    return containerQueryParts(query);
+    if (this.memoryObservation) { this.memoryContainers.partsCalls++; this.recordSyntaxKey('parts', query); }
+    const cached = this.memoContainerSyntax(query);
+    if (cached?.parts) return cached.parts;
+    if (this.memoryObservation) this.memoryContainers.partsBuilds++;
+    const parts = containerQueryParts(query);
+    if (cached) cached.parts = parts;
+    return parts;
   }
 
   private readQueryClassification(query: string): { stripped: { source: string; found: boolean }; scroll: boolean } {
-    if (this.memoryObservation) { this.memoryContainers.classifyCalls++; this.memoryContainers.classifyBuilds++; this.recordSyntaxKey('classification', query); }
-    return { stripped: removeContainerStyleFunctions(query), scroll: hasScrollStateQuery(query) };
+    if (this.memoryObservation) { this.memoryContainers.classifyCalls++; this.recordSyntaxKey('classification', query); }
+    const cached = this.memoContainerSyntax(query);
+    if (cached?.classification) return cached.classification;
+    if (this.memoryObservation) this.memoryContainers.classifyBuilds++;
+    const classification = { stripped: removeContainerStyleFunctions(query), scroll: hasScrollStateQuery(query) };
+    if (cached) cached.classification = classification;
+    return classification;
   }
 
   private readQueryAxes(query: string, stripped: string, vertical: boolean): Set<'x' | 'y'> {
-    if (this.memoryObservation) { this.memoryContainers.axesCalls++; this.memoryContainers.axesBuilds++; this.recordSyntaxKey(vertical ? 'vertical' : 'horizontal', query); }
-    return containerQueryAxes(stripped, vertical);
+    if (this.memoryObservation) { this.memoryContainers.axesCalls++; this.recordSyntaxKey(vertical ? 'vertical' : 'horizontal', query); }
+    const cached = this.memoContainerSyntax(query);
+    const key = vertical ? 'vertical' : 'horizontal';
+    if (cached?.[key]) return cached[key]!;
+    if (this.memoryObservation) this.memoryContainers.axesBuilds++;
+    const axes = containerQueryAxes(stripped, vertical);
+    if (cached) cached[key] = axes;
+    return axes;
   }
 
   private containerQuerySignature(): string {
@@ -3440,6 +3473,7 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.containerSyntaxMemo.clear();
     this.stopCaretBlink();
     this.documentGeneration++;
     this.scriptRuntimeInitialization = null;
