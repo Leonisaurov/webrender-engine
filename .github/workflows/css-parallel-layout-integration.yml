@@ -100,26 +100,38 @@ jobs:
           set -euo pipefail
           logdir=css-fidelity/parallel-layout-integration/baseline-css-controls
           mkdir -p "$logdir"
-          node tests/css-text-decoration-fidelity.mjs > "$logdir/text-decoration.log" 2>&1
-          node tests/css-selector-specificity.mjs > "$logdir/selector-specificity.log" 2>&1
-          node tests/css-layout-shorthand-fidelity.mjs > "$logdir/layout-shorthands.log" 2>&1
-          node tests/css-text-align-fidelity.mjs > "$logdir/text-align.log" 2>&1
-          GRADIENT_MODE=candidate node tests/pages-repeating-gradient-boundary.mjs > "$logdir/repeating-gradient.log" 2>&1
-          node tests/css-font-shorthand.mjs > "$logdir/font-shorthand.log" 2>&1
-          node tests/css-font-computed-values.mjs > "$logdir/font-computed-values.log" 2>&1
-          node tests/css-font-stretch-calculations.mjs > "$logdir/font-stretch.log" 2>&1
-          bun tests/css-supports-font-vars.ts > "$logdir/font-supports-vars.log" 2>&1
-          node tests/css-text-indent-values.mjs > "$logdir/text-indent-values.log" 2>&1
+          run_logged() {
+            local log="$1"
+            shift
+            if "$@" > "$log" 2>&1; then
+              return 0
+            else
+              local status=$?
+              echo "FAILED: $* (exit $status)"
+              cat "$log"
+              return "$status"
+            fi
+          }
+          run_logged "$logdir/text-decoration.log" node tests/css-text-decoration-fidelity.mjs
+          run_logged "$logdir/selector-specificity.log" node tests/css-selector-specificity.mjs
+          run_logged "$logdir/layout-shorthands.log" node tests/css-layout-shorthand-fidelity.mjs
+          run_logged "$logdir/text-align.log" node tests/css-text-align-fidelity.mjs
+          run_logged "$logdir/repeating-gradient.log" env GRADIENT_MODE=candidate node tests/pages-repeating-gradient-boundary.mjs
+          run_logged "$logdir/font-shorthand.log" node tests/css-font-shorthand.mjs
+          run_logged "$logdir/font-computed-values.log" node tests/css-font-computed-values.mjs
+          run_logged "$logdir/font-stretch.log" node tests/css-font-stretch-calculations.mjs
+          run_logged "$logdir/font-supports-vars.log" bun tests/css-supports-font-vars.ts
+          run_logged "$logdir/text-indent-values.log" node tests/css-text-indent-values.mjs
           for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-box-shorthands.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs tests/css-text-indent.mjs tests/css-text-align-values.mjs; do
-            node "$test_file" > "$logdir/$(basename "$test_file").log" 2>&1
+            run_logged "$logdir/$(basename "$test_file").log" node "$test_file"
           done
-          node tests/css-border-shorthands.mjs > "$logdir/border-shorthands.log" 2>&1
-          node tests/css-background-shorthand.mjs > "$logdir/background-shorthand.log" 2>&1
-          node tests/css-background-token-boundaries.mjs > "$logdir/background-token-boundaries.log" 2>&1
-          node tests/css-custom-properties.mjs > "$logdir/custom-properties.log" 2>&1
-          node tests/css-registered-custom-properties.mjs --assert > "$logdir/registered-custom-properties.log" 2>&1
-          node tests/css-registered-lengths.mjs --assert > "$logdir/registered-lengths.log" 2>&1
-          npm run css:differential > "$logdir/differential-lab.log" 2>&1
+          run_logged "$logdir/border-shorthands.log" node tests/css-border-shorthands.mjs
+          run_logged "$logdir/background-shorthand.log" node tests/css-background-shorthand.mjs
+          run_logged "$logdir/background-token-boundaries.log" node tests/css-background-token-boundaries.mjs
+          run_logged "$logdir/custom-properties.log" node tests/css-custom-properties.mjs
+          run_logged "$logdir/registered-custom-properties.log" node tests/css-registered-custom-properties.mjs --assert
+          run_logged "$logdir/registered-lengths.log" node tests/css-registered-lengths.mjs --assert
+          run_logged "$logdir/differential-lab.log" npm run css:differential
           echo 'PASS canonical CSS fidelity controls on pinned baseline a3f59611e0d62d4d26c481dd7d4ab3c251eccce0'
       - name: Build pinned pre-fix residual renderer
         run: |
