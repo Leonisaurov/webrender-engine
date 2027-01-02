@@ -1,7 +1,7 @@
 name: Linux finite native GTK media lab
 on:
   push:
-    branches: [diagnostic/linux-native-media-lab]
+    branches: [diagnostic/linux-native-media-lab-audio]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,13 +27,13 @@ jobs:
           test "$(git hash-object src/engine/media/fragmented-iso-bmff.ts)" = 6d8eaa99668a0ceb1cb4b928d83b1d596f37cf99
           test "$(git hash-object src/engine/media/portable-playback-clock.ts)" = 619e2844f8b104a700f8a02ae65977422790ef83
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-4-dev libjson-glib-dev libavcodec-dev libavutil-dev libswscale-dev ffmpeg xvfb xauth xdotool imagemagick python3-pil
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-4-dev libjson-glib-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev ffmpeg xvfb xauth xdotool imagemagick python3-pil
           git clone --no-checkout https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
           git -C "$RUNNER_TEMP/quickjs" checkout 6ec23107805f2bec02cd06d70eceee037c6095b9
           test "$(git -C "$RUNNER_TEMP/quickjs" rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
           python3 -c 'import ast;ast.parse(open("tests/native-linux-media-lab.py").read())'
           bun run typecheck
-      - name: Actual QuickJS portable demux, native decoder and physical GTK lifecycle
+      - name: Actual portable demux, native GTK lifecycle and ALSA test device
         env:
           QUICKJS_NG_SOURCE_DIR: ${{ runner.temp }}/quickjs
         run: bash tests/native-linux-media-lab.sh
@@ -50,3 +50,8 @@ jobs:
             artifacts/linux-native-media-lab/*.yuv
             artifacts/linux-native-media-lab/*.f32
             artifacts/linux-native-media-lab/*.bgra
+            artifacts/linux-native-media-lab/audio-device/*.json
+            artifacts/linux-native-media-lab/audio-device/*.txt
+            artifacts/linux-native-media-lab/audio-device/*.log
+            artifacts/linux-native-media-lab/audio-device/*.png
+            artifacts/linux-native-media-lab/audio-device/*.f32

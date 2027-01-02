@@ -33,3 +33,30 @@ QuickJS runtime are destroyed.
 
 See the exact CI run's report.json and raw artifacts for results, not
 this design note. Heavy builds/test generation execute only in hosted CI.
+
+## Isolated ALSA file/null test device
+
+The optional CMake flag `AURORA_MEDIA_TEST_AUDIO=ON` and explicit
+runtime `AURORA_LINUX_MEDIA_AUDIO_TEST=1`, **in addition to** the
+existing lab admission, exercise a native ALSA device API with an
+embedded file PCM / null slave configuration. No ambient default
+device or user ALSA config is used. The default compilation refuses
+the optional runtime flag. Authenticated fixture admission precedes
+opening the device. Exact negotiated format is F32_LE mono 44100 Hz;
+the PCM decoder retains only the existing finite bounded window.
+The shared portable clock paces which decoded sample ranges are
+submitted; accepted frame counts, ALSA delay/availability, and
+monotonic host timestamps are captured. Pause submits no additional
+frames; seek changes the sample cursor and replay begins at zero.
+The ALSA file PCM itself records the actual accepted audio bytes,
+which CI independently compares to the corresponding slices of the
+FFmpeg reference. The finite window and local device are drained and
+closed on cancellation. The original compile-off GTK and visual
+tests also run unchanged, before the opt-in variant.
+
+This is actual native ALSA API/device-layer consumption and recorded
+PCM, **not a hardware device, physical audio output, measured
+hardware audio latency or A/V hardware-clock synchronization**.
+The null slave consumes immediately; the portable monotonic clock
+still supplies pacing. No browser, released package or external
+media support is enabled.

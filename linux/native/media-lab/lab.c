@@ -11,6 +11,9 @@
 #include <stdlib.h>
 #include <inttypes.h>
 #include <math.h>
+#ifdef AURORA_MEDIA_TEST_AUDIO
+#include <alsa/asoundlib.h>
+#endif
 
 #define WIDTH 96
 #define HEIGHT 64
@@ -38,6 +41,12 @@ typedef struct {
     guint timer;
     gboolean cancelled,closed;
     char state[16];
+#ifdef AURORA_MEDIA_TEST_AUDIO
+    gboolean test_audio;
+    snd_pcm_t *pcm;
+    float *pcm_window;
+    int64_t audio_cursor,device_frames;
+#endif
 } Lab;
 
 static void die(const char *message) {
@@ -53,6 +62,62 @@ static void ffcheck(int code,const char *operation) {
 static void exact_write(FILE *f,const void *bytes,size_t n){
     check(f&&fwrite(bytes,1,n,f)==n,"write evidence");
 }
+#ifdef AURORA_MEDIA_TEST_AUDIO
+/* Explicit test-only ALSA file PCM with null slave. No config from the
+ * environment, no hardware device, no real speaker. The ALSA plugin records
+ * accepted frames independently of the decoder's evidence output. */
+static void alsacheck(int rc,const char *op){
+    if(rc>=0)return;
+    fprintf(stderr,"LAB_FAILURE ALSA %s: %s\n",op,snd_strerror(rc));exit(1);
+}
+static void open_test_audio(Lab *l){
+    const char config[]="pcm.aurora_test { type file slave.pcm { type null } file \"audio-consumed.f32\" format \"raw\" }";
+    snd_config_t *conf=NULL;snd_input_t *input=NULL;
+    alsacheck(snd_config_top(&conf),"local config root");
+    alsacheck(snd_input_buffer_open(&input,config,sizeof(config)-1),"local config input");
+    alsacheck(snd_config_load(conf,input),"local file/null config");
+    alsacheck(snd_input_close(input),"local config close");
+    int rc=snd_pcm_open_lconf(&l->pcm,"aurora_test",SND_PCM_STREAM_PLAYBACK,SND_PCM_NONBLOCK,conf);
+    snd_config_delete(conf);alsacheck(rc,"open explicit test PCM");
+    check(snd_pcm_type(l->pcm)==SND_PCM_TYPE_FILE,"only ALSA file PCM admitted");
+    alsacheck(snd_pcm_set_params(l->pcm,SND_PCM_FORMAT_FLOAT_LE,SND_PCM_ACCESS_RW_INTERLEAVED,1,44100,0,20000),"exact mono float PCM");
+    snd_pcm_hw_params_t *hw;snd_pcm_hw_params_alloca(&hw);
+    alsacheck(snd_pcm_hw_params_current(l->pcm,hw),"inspect PCM negotiated parameters");
+    unsigned rate=0,channels=0;int dir=0;snd_pcm_format_t format;
+    alsacheck(snd_pcm_hw_params_get_rate(hw,&rate,&dir),"PCM negotiated rate");
+    alsacheck(snd_pcm_hw_params_get_channels(hw,&channels),"PCM negotiated channels");
+    alsacheck(snd_pcm_hw_params_get_format(hw,&format),"PCM negotiated format");
+    check(rate==44100&&channels==1&&format==SND_PCM_FORMAT_FLOAT_LE,"no sample rate/channel/format conversion");
+    printf("AUDIO_DEVICE_OPEN backend=alsa-file-null physical=0 rate=%u channels=%u format=FLOAT_LE\n",rate,channels);fflush(stdout);
+}
+/* Null PCM accepts frames immediately; the shared portable monotonic clock,
+ * not this virtual device, determines which media samples become due. */
+static void test_audio_due(Lab *l,int64_t due){
+    check(l->pcm&&l->audio_cursor>=0&&due>=l->audio_cursor&&due<=l->decoded_audio_ticks,"bounded audio device interval");
+    if(due==l->audio_cursor)return;
+    const int64_t start=l->audio_cursor;
+    while(l->audio_cursor<due){
+        snd_pcm_uframes_t n=(snd_pcm_uframes_t)MIN(due-l->audio_cursor,512);
+        snd_pcm_sframes_t got=snd_pcm_writei(l->pcm,l->pcm_window+l->audio_cursor,n);
+        if(got<0)alsacheck((int)got,"write test PCM");
+        check(got>0&&(snd_pcm_uframes_t)got<=n,"progress of test PCM write");
+        l->audio_cursor+=got;l->device_frames+=got;
+    }
+    snd_pcm_sframes_t delay=0,available=snd_pcm_avail_update(l->pcm);
+    if(available<0)alsacheck((int)available,"available PCM frames");
+    alsacheck(snd_pcm_delay(l->pcm,&delay),"observe virtual PCM delay");
+    printf("AUDIO_WRITE from=%"PRId64" to=%"PRId64" accepted=%"PRId64" device_total=%"PRId64" delay=%ld available=%ld host_us=%"PRId64"\n",
+           start,due,due-start,l->device_frames,(long)delay,(long)available,(int64_t)g_get_monotonic_time());
+    fflush(stdout);
+}
+static void close_test_audio(Lab *l){
+    check(l->pcm!=NULL,"test PCM owner");
+    alsacheck(snd_pcm_drain(l->pcm),"drain test PCM");
+    alsacheck(snd_pcm_close(l->pcm),"close test PCM");
+    l->pcm=NULL;g_free(l->pcm_window);l->pcm_window=NULL;
+    printf("AUDIO_DEVICE_CLOSED accepted_frames=%"PRId64" pcm_owner=0 retained_pcm_bytes=0\n",l->device_frames);fflush(stdout);
+}
+#endif
 /* Fixed relative path, max byte read and compile-time SHA. No arbitrary URI. */
 static uint8_t *authenticated_file(const char *path,size_t limit,const char *expected,size_t *size) {
     FILE *f=fopen(path,"rb");check(f!=NULL,"open authenticated file");
@@ -134,6 +199,9 @@ static void audio_frame(Lab *l,AVFrame *src,JsonArray *samples,int *frames){
     const float *pcm=(const float*)src->extended_data[0];
     for(int i=0;i<src->nb_samples;i++)check(isfinite(pcm[i]),"nonfinite audio");
     exact_write(l->rawa,pcm,(size_t)src->nb_samples*sizeof(float));
+#ifdef AURORA_MEDIA_TEST_AUDIO
+    if(l->test_audio)memcpy(l->pcm_window+l->decoded_audio_ticks,pcm,(size_t)src->nb_samples*sizeof(float));
+#endif
     l->decoded_audio_ticks+=src->nb_samples;(*frames)++;
 }
 static void drain(Lab *l,AVCodecContext *codec,AVFrame *frame,gboolean video,JsonArray *samples,
@@ -209,6 +277,12 @@ static void prepare(Lab *l) {
         l->count,l->decoded_audio_ticks,l->retained,l->duration_us,size);fflush(stdout);
 }
 static void step(Lab *l,const char *action,int64_t target,gboolean force){
+#ifdef AURORA_MEDIA_TEST_AUDIO
+    const gboolean was_playing=strcmp(l->state,"playing")==0;
+    const gboolean seek=strcmp(action,"seek")==0;
+    const gboolean replay=strcmp(action,"play")==0&&strcmp(l->state,"ended")==0;
+    if(l->test_audio&&seek&&was_playing)step(l,"snapshot",0,FALSE);
+#endif
     JSValue argv[2]={JS_NewString(l->ctx,action),JS_NewInt64(l->ctx,target)};
     JsonParser *p=host_call(l,"__auroraMediaClock",2,argv);
     JS_FreeValue(l->ctx,argv[0]);JS_FreeValue(l->ctx,argv[1]);
@@ -217,13 +291,26 @@ static void step(Lab *l,const char *action,int64_t target,gboolean force){
     int64_t pos=json_object_get_int_member(o,"positionUs"),ticks=json_object_get_int_member(o,"audioTick");
     check(idx>=0&&idx<l->count&&pos>=0&&pos<=l->duration_us&&ticks>=0&&ticks<=l->decoded_audio_ticks,"clock window");
     l->position_us=pos;l->audio_tick=ticks;
+#ifdef AURORA_MEDIA_TEST_AUDIO
+    if(l->test_audio){
+        if(seek||replay){
+            l->audio_cursor=replay?0:ticks;
+            printf("AUDIO_CURSOR action=%s start=%"PRId64" device_total=%"PRId64"\n",action,l->audio_cursor,l->device_frames);fflush(stdout);
+        }
+        if((was_playing&&!seek)||strcmp(state,"playing")==0)test_audio_due(l,ticks);
+    }
+#endif
     if(l->index!=idx){l->index=idx;if(l->drawing)gtk_widget_queue_draw(l->drawing);}
     if(strcmp(l->state,state)!=0||force){
         g_strlcpy(l->state,state,sizeof l->state);
         printf("STATE action=%s state=%s pos=%"PRId64" virtual_audio_tick=%"PRId64" index=%d\n",action,state,pos,ticks,idx);fflush(stdout);
     }
     if(l->label){
-        char *label=g_strdup_printf("%s  %0.2fs / %0.2fs  •  PCM decoded; no audio sink",state,pos/1e6,l->duration_us/1e6);
+        const char *sink="PCM decoded; no audio sink";
+#ifdef AURORA_MEDIA_TEST_AUDIO
+        if(l->test_audio)sink="PCM via ALSA test file/null";
+#endif
+        char *label=g_strdup_printf("%s  %0.2fs / %0.2fs  •  %s",state,pos/1e6,l->duration_us/1e6,sink);
         gtk_label_set_text(GTK_LABEL(l->label),label);g_free(label);
     }
     g_object_unref(p);
@@ -252,6 +339,9 @@ static void close_lab(Lab *l){
     l->closed=TRUE;
     if(l->timer){check(g_source_remove(l->timer),"remove clock tick");l->timer=0;}
     step(l,"dispose",0,TRUE);
+#ifdef AURORA_MEDIA_TEST_AUDIO
+    if(l->test_audio)close_test_audio(l);
+#endif
     gtk_window_destroy(GTK_WINDOW(l->window));g_main_loop_quit(l->loop);
 }
 static void cancel(GtkButton *b,gpointer data){(void)b;Lab *l=data;l->cancelled=TRUE;close_lab(l);}
@@ -263,7 +353,17 @@ static void button(GtkFixed *box,const char *name,int x,GCallback callback,Lab *
 int main(int argc,char **argv){
     (void)argv;
     check(argc==1&&g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")==0,"explicit local media lab disabled");
-    Lab l={.index=-1,.drawn=-1};prepare(&l);
+    Lab l={.index=-1,.drawn=-1};
+#ifdef AURORA_MEDIA_TEST_AUDIO
+    l.test_audio=g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_AUDIO_TEST"),"1")==0;
+    if(l.test_audio)l.pcm_window=g_malloc0((size_t)MAX_AUDIO_TICKS*sizeof(float));
+#else
+    check(g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_AUDIO_TEST"),"1")!=0,"ALSA test PCM not compiled");
+#endif
+    prepare(&l);
+#ifdef AURORA_MEDIA_TEST_AUDIO
+    if(l.test_audio)open_test_audio(&l);
+#endif
     gtk_init();l.loop=g_main_loop_new(NULL,FALSE);
     l.window=gtk_window_new();gtk_window_set_title(GTK_WINDOW(l.window),"Aurora Native Media Lab");
     gtk_window_set_default_size(GTK_WINDOW(l.window),384,280);

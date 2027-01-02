@@ -26,3 +26,10 @@ target_include_directories(aurora-native-media-lab PRIVATE "${QUICKJS_NG_SOURCE_
 target_compile_definitions(aurora-native-media-lab PRIVATE AURORA_MEDIA_FIXTURE_SHA="${AURORA_MEDIA_FIXTURE_SHA}" AURORA_MEDIA_BUNDLE_SHA="${AURORA_MEDIA_BUNDLE_SHA}")
 target_compile_options(aurora-native-media-lab PRIVATE -Wall -Wextra -Werror=return-type)
 target_link_libraries(aurora-native-media-lab PRIVATE qjs PkgConfig::HOST m)
+
+option(AURORA_MEDIA_TEST_AUDIO "Enable isolated ALSA file/null test PCM only" OFF)
+if(AURORA_MEDIA_TEST_AUDIO)
+  pkg_check_modules(TEST_AUDIO REQUIRED IMPORTED_TARGET alsa)
+  target_compile_definitions(aurora-native-media-lab PRIVATE AURORA_MEDIA_TEST_AUDIO=1)
+  target_link_libraries(aurora-native-media-lab PRIVATE PkgConfig::TEST_AUDIO)
+endif()

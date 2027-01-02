@@ -4,11 +4,13 @@ from pathlib import Path
 from PIL import Image
 
 root = Path.cwd()
+audio_test = os.environ.get("AURORA_MEDIA_AUDIO_TEST_MODE") == "1"
 log = root / "native-gtk.log"
 with log.open("w") as output:
     proc = subprocess.Popen(
         ["./build/aurora-native-media-lab"], stdout=output,
-        stderr=subprocess.STDOUT, env={**os.environ, "AURORA_LINUX_MEDIA_LAB": "1"}
+        stderr=subprocess.STDOUT, env={**os.environ, "AURORA_LINUX_MEDIA_LAB": "1",
+            "AURORA_LINUX_MEDIA_AUDIO_TEST": "1" if audio_test else "0"}
     )
     def lines():
         return log.read_text(errors="replace")
@@ -34,6 +36,10 @@ with log.open("w") as output:
         return int(re.search(r"^Pss:\s+(\d+)\s+kB", text, re.MULTILINE)[1])
     try:
         wait(r"^READY native_gtk=1 physical_audio_sink=0 finite_window=1$")
+        if audio_test:
+            wait(r"^AUDIO_DEVICE_OPEN backend=alsa-file-null physical=0 rate=44100 channels=1 format=FLOAT_LE$")
+        else:
+            assert not Path("audio-consumed.f32").exists()
         wait(r"^DRAW index=0 ")
         wid=xdo("search","--onlyvisible","--name","^Aurora Native Media Lab$").splitlines()[0]
         m=wait(r"^DECODED video_frames=(\d+) pcm_ticks=(\d+) retained_rgb_bytes=(\d+) duration_us=(\d+) encoded_bytes=(\d+)$")
@@ -88,10 +94,13 @@ with log.open("w") as output:
         pixels+=screenshot("gtk-paused.png",paused_idx)
         time.sleep(.30)
         assert not re.search(r"^DRAW ",lines()[pause_start:],re.M),"draw advanced while physically paused"
+        assert not re.search(r"^AUDIO_WRITE ",lines()[pause_start:],re.M),"PCM advanced while physically paused"
         start=len(lines()); click(234,220)
         seek=wait(r"^STATE action=seek state=paused pos=1250000 virtual_audio_tick=55125 index=(\d+)",start)
         seek_idx=int(seek[1]);wait(rf"^DRAW index={seek_idx} ",start)
         pixels+=screenshot("gtk-seek.png",seek_idx)
+        if audio_test:
+            assert not re.search(r"^AUDIO_WRITE ",lines()[start:],re.M),"paused seek submitted audio"
         start=len(lines());click(42,220)
         resumed=wait(r"^STATE action=play state=playing pos=(\d+) ",start)
         assert 1250000 <= int(resumed[1]) < 1260000
@@ -122,6 +131,64 @@ with log.open("w") as output:
           "nativePlayPauseSeekEosReplayCancel":True,"timerSourcesAfterClose":0,
           "disabledAndAlteredRefused":True,
         }
+        if audio_test:
+            pcm=Path("ref.f32").read_bytes()
+            accepted=bytearray()
+            cursor=0;total=0;last_host=0
+            receipts=[];resets=[];segments=[];segment_start=0
+            paused_observed=False;ended_observed=False;disposed_observed=False
+            write_re=re.compile(r"^AUDIO_WRITE from=(\d+) to=(\d+) accepted=(\d+) device_total=(\d+) delay=(-?\d+) available=(\d+) host_us=(\d+)$")
+            reset_re=re.compile(r"^AUDIO_CURSOR action=(seek|play) start=(\d+) device_total=(\d+)$")
+            state_re=re.compile(r"^STATE action=(\w+) state=(\w+) pos=(\d+) virtual_audio_tick=(\d+) index=(\d+)$")
+            for line in lines().splitlines():
+                m=write_re.fullmatch(line)
+                if m:
+                    lo,hi,n,cumulative,delay,avail,host=map(int,m.groups())
+                    assert lo==cursor and 0<=lo<hi<=pcm_ticks
+                    assert n==hi-lo and cumulative==total+n and host>=last_host
+                    accepted+=pcm[4*lo:4*hi];cursor=hi;total=cumulative;last_host=host
+                    receipts.append({"from":lo,"to":hi,"accepted":n,"delay":delay,"available":avail,"hostUs":host})
+                m=reset_re.fullmatch(line)
+                if m:
+                    action,start,cumulative=m.groups();start=int(start);cumulative=int(cumulative)
+                    assert cumulative==total
+                    segments.append([segment_start,cursor]);segment_start=cursor=start
+                    resets.append([action,start])
+                m=state_re.fullmatch(line)
+                if m:
+                    action,state,pos,tick,index=m.groups();tick=int(tick)
+                    if action=="pause" and state=="paused":
+                        assert cursor==tick==paused_tick;paused_observed=True
+                    if action=="seek" and state=="paused":
+                        assert cursor==tick==55125
+                    if state=="ended":
+                        assert cursor==tick==end_tick;ended_observed=True
+                    if state=="disposed":
+                        assert cursor==tick;disposed_observed=True
+            segments.append([segment_start,cursor])
+            assert paused_observed and ended_observed and disposed_observed
+            assert resets==[["seek",55125],["play",0]],resets
+            assert segments[:2]==[[0,paused_tick],[55125,end_tick]],segments
+            assert segments[2][0]==0 and segments[2][1]>0,segments
+            assert receipts and total==sum(hi-lo for lo,hi in segments)
+            closed=re.search(r"^AUDIO_DEVICE_CLOSED accepted_frames=(\d+) pcm_owner=0 retained_pcm_bytes=0$",lines(),re.M)
+            assert closed and int(closed[1])==total
+            actual=Path("audio-consumed.f32").read_bytes()
+            assert len(actual)==4*total and actual==accepted,("ALSA file PCM differs",len(actual),4*total)
+            assert total>55000
+            Path("audio-expected.f32").write_bytes(accepted)
+            Path("audio-receipts.json").write_text(json.dumps(receipts,indent=2)+"\n")
+            report.update({
+                "scope":"isolated native GTK lab with actual ALSA file PCM / null slave; no speaker or hardware audio clock",
+                "audioDevice":"ALSA file PCM with null slave, exact F32_LE mono 44100 Hz",
+                "audioPacingClock":"same portable monotonic playback clock; null device has no hardware clock",
+                "audioDeviceFramesAccepted":total,"audioDeviceWriteBatches":len(receipts),
+                "audioDeviceDelayFramesRange":[min(x["delay"] for x in receipts),max(x["delay"] for x in receipts)],
+                "audioDeviceAvailableFramesRange":[min(x["available"] for x in receipts),max(x["available"] for x in receipts)],
+                "audioSegmentsFromReferenceTicks":segments,"audioDevicePCMExact":True,
+                "audioDeviceSha256":sha("audio-consumed.f32"),"expectedDeviceSha256":sha("audio-expected.f32"),
+                "audioNoWritesWhilePaused":True,"audioDeviceClosed":True,
+            })
         Path("report.json").write_text(json.dumps(report,indent=2)+"\n")
         print("AURORA_NATIVE_MEDIA_LAB_OK "+json.dumps(report))
     finally:
