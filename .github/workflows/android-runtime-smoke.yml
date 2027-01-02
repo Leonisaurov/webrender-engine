@@ -318,17 +318,15 @@ jobs:
       - name: Launch smoke app and run Android instrumentation
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          AURORA_SKIP_JS1D_PAIRED_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_js1d_paired_benchmark && 'true' || 'false' }}
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            if [[ "${{ github.event_name == 'workflow_dispatch' && inputs.skip_js1d_paired_benchmark }}" == "true" ]]; then
-              export AURORA_SKIP_JS1D_PAIRED_BENCHMARK=true
-            fi
-            timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
+          script: timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
 
       - name: Upload APKs and emulator results
         if: always()
