@@ -1,7 +1,7 @@
 name: JS-1C web document generation isolation
 on:
   push:
-    branches: [preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging]
+    branches: [preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging, preview/web-rule-index-broad-qualification]
   workflow_dispatch:
 permissions:
   contents: read

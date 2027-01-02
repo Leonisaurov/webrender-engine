@@ -1,7 +1,7 @@
 name: Raw guest HTTP socket admission qualification
 on:
   push:
-    branches: [preview/css-compatibility-http-timing-probe, preview/linux-release-feed-qualification, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging]
+    branches: [preview/css-compatibility-http-timing-probe, preview/linux-release-feed-qualification, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging, preview/web-rule-index-broad-qualification]
 permissions:
   contents: read
 jobs:

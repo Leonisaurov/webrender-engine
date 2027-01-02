@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, preview/web-rule-index-broad-qualification]
   workflow_dispatch:
 permissions:
   contents: read

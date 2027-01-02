@@ -1,7 +1,7 @@
 name: Web authored focus-outline qualification
 on:
   push:
-    branches: [preview/web-focus-outline-qualification, preview/guest-theme-focus-probe, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging]
+    branches: [preview/web-focus-outline-qualification, preview/guest-theme-focus-probe, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging, preview/web-rule-index-broad-qualification]
 permissions:
   contents: read
 jobs:
