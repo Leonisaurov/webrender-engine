@@ -1,0 +1,74 @@
+name: Web parser, inherited-token and grid parity
+on:
+  push:
+    branches: [preview/web-parser-token-grid-qualification]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Exact source and same Web baseline
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object src/engine/html/parser.ts)" = d10978e667616e6babdee64993f2297df9ec75b1
+          test "$(git hash-object src/engine/layout/grid.ts)" = e8cd49d7ae4e245b97ac3892f5c41e8f8f7eb299
+          git diff --exit-code cff20b1b4322d150702d7938e0afec2afc3cc899 -- public bun.lock package.json
+          bun install --frozen-lockfile
+          mkdir -p artifacts/web-parser-token-grid
+          git show cff20b1b4322d150702d7938e0afec2afc3cc899:src/engine/html/parser.ts > src/engine/html/parser-baseline-ci.ts
+          git show cff20b1b4322d150702d7938e0afec2afc3cc899:src/engine/css/cascade.ts > src/engine/css/cascade-baseline-ci.ts
+          git show 7c1004c6e748f11f4ec5891a3ec4def0f7ce9864:src/engine/css/cascade.ts > src/engine/css/cascade-legacy.ts
+          trap 'rm -f src/engine/html/parser-baseline-ci.ts src/engine/css/cascade-baseline-ci.ts src/engine/css/cascade-legacy.ts' EXIT
+          bun tests/linux-fresh-parser-parity.ts | tee artifacts/web-parser-token-grid/parser-tree.log
+          bun tests/linux-custom-property-snapshot.ts | tee artifacts/web-parser-token-grid/custom-property-snapshot.log
+          bun tests/rule-index-pass.ts | tee artifacts/web-parser-token-grid/rule-index.log
+      - name: Production bundles with identical dependency lock
+        run: |
+          set -euxo pipefail
+          git worktree add --detach "$RUNNER_TEMP/web-current" cff20b1b4322d150702d7938e0afec2afc3cc899
+          cmp bun.lock "$RUNNER_TEMP/web-current/bun.lock"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/web-current/node_modules"
+          (cd "$RUNNER_TEMP/web-current" && npm run build)
+          npm run typecheck
+          npm run build
+      - name: Actual Web and Chromium parity, timing and grid regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROMIUM_PATH"
+          mkdir -p artifacts/web-parser-token-grid
+          "$CHROMIUM_PATH" --version | tee artifacts/web-parser-token-grid/chromium.txt
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/web-parser-token-grid/candidate-server.log 2>&1 &
+          c=$!
+          (cd "$RUNNER_TEMP/web-current" && exec node scripts/serve.mjs --port 3001 --dir dist) > artifacts/web-parser-token-grid/baseline-server.log 2>&1 &
+          b=$!
+          trap 'kill "$c" "$b" 2>/dev/null || true' EXIT
+          for n in $(seq 1 60); do if curl -fsS http://127.0.0.1:3000/ >/dev/null && curl -fsS http://127.0.0.1:3001/ >/dev/null; then break; fi; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          curl -fsS http://127.0.0.1:3001/ >/dev/null
+          BASE_URL=http://127.0.0.1:3000 PARITY_BASE_URL=http://127.0.0.1:3001 node tests/web-parser-token-paired.mjs
+          GRID_SCOPE=all node tests/grid-width-constraints-matched.mjs | tee artifacts/web-parser-token-grid/grid-constraints.log
+          for suite in grid-fit-content grid-complex css-grid-rtl css-grid-vertical-writing css-grid-gap-decorations grid-intrinsic-spans grid-intrinsic-rows grid-nested-subgrid; do
+            npm run "test:$suite" 2>&1 | tee "artifacts/web-parser-token-grid/$suite.log"
+          done
+          git diff --exit-code cff20b1b4322d150702d7938e0afec2afc3cc899 -- public bun.lock package.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: web-parser-token-grid-evidence
+          path: artifacts/web-parser-token-grid
+          if-no-files-found: warn

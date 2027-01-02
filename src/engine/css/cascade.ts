@@ -1068,6 +1068,26 @@ class DefaultingLonghands extends Map<string, string> {
   }
 }
 
+interface ComputedCustomPropertySnapshot {
+  values: Map<string, string>;
+  shared: boolean;
+  stable: boolean;
+}
+// The backing map never escapes via a read-only facade. Only the cascade can
+// obtain it; public mutable Map access materializes an independent map first.
+const computedCustomProperties = new WeakMap<ComputedStyle, ComputedCustomPropertySnapshot>();
+
+function customPropertySnapshot(style: ComputedStyle): ComputedCustomPropertySnapshot {
+  return computedCustomProperties.get(style)!;
+}
+
+function shareComputedCustomProperties(style: ComputedStyle): Map<string, string> | null {
+  const snapshot = customPropertySnapshot(style);
+  if (!snapshot.stable) return null;
+  snapshot.shared = true;
+  return snapshot.values;
+}
+
 export class ComputedStyle {
   private _longhands!: DefaultingLonghands;
   get longhands(): Map<string, string> { return this._longhands; }
@@ -1075,7 +1095,28 @@ export class ComputedStyle {
     this._longhands = values instanceof DefaultingLonghands
       ? values : new DefaultingLonghands(values, INITIAL_VALUES);
   }
-  customProps: Map<string, string>;
+  /** Public mutable Map access retains independent per-style behavior. Once
+   * externally exposed it must not be used as a shareable inherited snapshot. */
+  get customProps(): Map<string, string> {
+    const snapshot = customPropertySnapshot(this);
+    if (snapshot.shared) snapshot.values = new Map(snapshot.values);
+    snapshot.shared = snapshot.stable = false;
+    return snapshot.values;
+  }
+  set customProps(values: Map<string, string>) {
+    computedCustomProperties.set(this, { values, shared: false, stable: false });
+  }
+  /** Scalar read / equality do not expose or materialize the shared snapshot. */
+  customPropertyValue(name: string): string | undefined {
+    return customPropertySnapshot(this).values.get(name);
+  }
+  sameCustomProperties(other: ComputedStyle): boolean {
+    const left = customPropertySnapshot(this).values, right = customPropertySnapshot(other).values;
+    if (left === right) return true;
+    if (left.size !== right.size) return false;
+    for (const [name, value] of left) if (right.get(name) !== value) return false;
+    return true;
+  }
   element: Element;
   containerType: string;
   queryContainerSizes: QueryContainerSizes | null = null;
@@ -1614,7 +1655,8 @@ export class StyleEngine {
     // 1. Recopilar declaraciones
     const decls = this.collectDeclarations(el, pseudo, false, !!inspector);
     // 2. Separar custom properties
-    const customProps = this.computeCustomProperties(decls, parentStyle?.customProps ?? new Map(), inspector);
+    const customSnapshot = this.computeCustomProperties(decls, parentStyle, inspector);
+    const customProps = customSnapshot.values;
     const normalDecls: CollectedDecl[] = [];
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
@@ -1668,6 +1710,7 @@ export class StyleEngine {
     }
     // 4b. Resolver el resto
     const selfCs = new ComputedStyle(el, computed, customProps);
+    computedCustomProperties.set(selfCs, customSnapshot);
     selfCs._declaredProperties = new Set(decls.map(declaration => declaration.prop));
     selfCs.parentFontSize = parentFontSize;
     selfCs.parentWeight = parentWeight;
@@ -1748,7 +1791,7 @@ export class StyleEngine {
     if (!this.hasStartingStyleRules || !this.candidatesFor(el).some(candidate => candidate.rule.startingStyle)) return new Map();
     const declarations = this.collectDeclarations(el, null, true);
     if (declarations.length === 0) return new Map();
-    const customProps = this.computeCustomProperties(declarations, parentStyle?.customProps ?? new Map());
+    const customProps = this.computeCustomProperties(declarations, parentStyle).values;
     const normal = declarations.filter(declaration => !declaration.prop.startsWith('--'));
     const flow = this.logicalFlow(normal, parentStyle, customProps);
     const candidates = new Map<string, CascadeCandidate[]>();
@@ -2306,7 +2349,17 @@ export class StyleEngine {
     return out;
   }
 
-  private computeCustomProperties(decls: CollectedDecl[], inherited: Map<string, string>, inspector?: InspectorCascadeTrace): Map<string, string> {
+  private computeCustomProperties(decls: CollectedDecl[], parentStyle: ComputedStyle | null, inspector?: InspectorCascadeTrace): ComputedCustomPropertySnapshot {
+    // A child with no custom-property declarations and no registered property
+    // resets inherits the already resolved values exactly. Share only snapshots
+    // that contain no remaining var()/env() syntax and were never exposed as a
+    // mutable public Map; any exposed style retains the original copy path.
+    if (!inspector && parentStyle && this.registeredProperties.size === 0 &&
+        !decls.some(d => d.prop.startsWith('--'))) {
+      const shared = shareComputedCustomProperties(parentStyle);
+      if (shared) return { values: shared, shared: true, stable: true };
+    }
+    const inherited = parentStyle ? customPropertySnapshot(parentStyle).values : new Map<string, string>();
     const customProps = new Map(inherited);
     for (const registration of this.registeredProperties.values()) {
       if (!registration.inherits) customProps.delete(registration.name);
@@ -2358,7 +2411,11 @@ export class StyleEngine {
       if (result == null) customProps.delete(name);
       else customProps.set(name, result);
     }
-    return customProps;
+    let stable = true;
+    for (const value of customProps.values()) {
+      if (value.includes('var(') || /env\(/i.test(value)) { stable = false; break; }
+    }
+    return { values: customProps, shared: false, stable };
   }
 
   private matchRule(
@@ -2405,7 +2462,8 @@ export class StyleEngine {
     const decls = this.collectDeclarations(el, kind);
     if (decls.length === 0) return null;
     // cascada igual que computeStyle
-    const customProps = this.computeCustomProperties(decls, parentCs?.customProps ?? new Map());
+    const customSnapshot = this.computeCustomProperties(decls, parentCs);
+    const customProps = customSnapshot.values;
     const normalDecls: CollectedDecl[] = [];
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
@@ -2448,6 +2506,7 @@ export class StyleEngine {
     }
     computed.set('color', parentCs?.get('color') ?? '#000000');
     const selfCs = new ComputedStyle(pseudoEl as Element, computed, customProps);
+    computedCustomProperties.set(selfCs, customSnapshot);
     selfCs.parentFontSize = parentFontSize;
     selfCs.parentWeight = parentCs?.fontWeight ?? 400;
     selfCs.viewportRef = viewport;

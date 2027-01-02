@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, preview/web-parser-token-grid-qualification]
   workflow_dispatch:
 permissions:
   contents: read
