@@ -1,7 +1,7 @@
 name: Native DevTools polish qualification
 on:
   push:
-    branches: [diagnostic/linux-devtools-polish]
+    branches: [diagnostic/linux-context-menu]
   workflow_dispatch:
 permissions:
   contents: read

@@ -107,6 +107,24 @@ const hostAction=(action:string,payload=''):string=>{
       if(!engine)return 'null';
       try{
         const q=JSON.parse(payload);
+        if(q.op==='context'){
+          const x=Number(q.x),y=Number(q.y);
+          if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=engine.viewport.width||y>=engine.viewport.height)return 'null';
+          const hit=engine.input?.hit({clientX:x,clientY:y,docX:x+engine.rootScroll.x,docY:y+engine.rootScroll.y});
+          let el=hit?.element??null,href='';
+          for(let i=0;el&&i<64;i++,el=el.parentElement){
+            if(el.tagName==='a'){href=el.getAttribute('href')??'';break;}
+          }
+          const target=engine.focusedElement;
+          const same=!!target&&hit?.element===target&&!target.disabled;
+          const editable=same&&(target!.tagName==='textarea'||target!.tagName==='input'&&['text','search','url','tel','email','number','password'].includes(target!.type));
+          let selected=false;
+          if(editable&&target!.type!=='password'){
+            const a=(target as any)._selectionStart,z=(target as any)._selectionEnd;
+            selected=Number.isFinite(a)&&Number.isFinite(z)&&a!==z&&Math.abs(a-z)<=4096;
+          }
+          return JSON.stringify({context:true,href:href.length<=4096?href:'',base:pageIconBase??'',editable,selected});
+        }
         if(q.op==='at')return JSON.stringify(inspector.at(q.x,q.y));
         if(q.op==='highlight')return JSON.stringify(inspector.highlight(q.generation,q.id));
         if(q.op==='edit')return JSON.stringify(inspector.edit(q.generation,q.id,q.name,q.value,q.important));

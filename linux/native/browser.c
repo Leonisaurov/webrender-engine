@@ -475,6 +475,7 @@ static gboolean publish_main(gpointer opaque){
     if(r->action==CURSOR_QUERY){cursor_publish(a,r);free_result(r);return G_SOURCE_REMOVE;}
     if(a->closing||r->epoch!=g_atomic_int_get(&a->epoch)){if(a->evidence&&!a->closing){g_print("STALE_RESULT_DISCARDED action=%s\n",kind_name(r->action));fflush(stdout);}free_result(r);return G_SOURCE_REMOVE;}
     if(r->action==DEVTOOLS){
+        if(context_publish(a,r)){free_result(r);return G_SOURCE_REMOVE;}
         if(r->surface&&r->document_id==a->document_id&&r->focus_serial==a->devtools_serial&&devtools_opened(a)){
             if(a->surface)cairo_surface_destroy(a->surface);a->surface=cairo_surface_reference(r->surface);gtk_widget_queue_draw(a->area);
             if(a->evidence){g_print("DEVTOOLS_EDIT_FRAME\n");char*path=g_strdup_printf("%s/devtools-edit.png",a->evidence);cairo_surface_write_to_png(r->surface,path);g_free(path);fflush(stdout);}
@@ -1127,7 +1128,7 @@ static void shell_new_tab(Shell*s,const char*initial){
     GtkEventController*focus=gtk_event_controller_focus_new();g_signal_connect(focus,"enter",G_CALLBACK(page_focus_enter),a);g_signal_connect(focus,"leave",G_CALLBACK(page_focus_leave),a);gtk_widget_add_controller(a->area,focus);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a->area),draw_browser,a,NULL);g_signal_connect(a->area,"resize",G_CALLBACK(resize),a);
     GtkGesture*gesture=gtk_gesture_click_new();g_signal_connect(gesture,"released",G_CALLBACK(click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(gesture));
-    a->context_menu=gtk_popover_new();gtk_widget_set_parent(a->context_menu,a->area);GtkWidget*inspect=a->context_inspect=gtk_button_new_with_label("Inspect Element");gtk_popover_set_child(GTK_POPOVER(a->context_menu),inspect);g_signal_connect(inspect,"clicked",G_CALLBACK(context_inspect),a);
+    a->context_menu=gtk_popover_new();gtk_widget_set_parent(a->context_menu,a->area);context_build(a,FALSE,FALSE,NULL);
     GtkGesture*right=gtk_gesture_click_new();gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(right),3);g_signal_connect(right,"released",G_CALLBACK(context_click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(right));
     GtkEventController*m=gtk_event_controller_motion_new();g_signal_connect(m,"motion",G_CALLBACK(motion),a);g_signal_connect(m,"enter",G_CALLBACK(motion),a);g_signal_connect(m,"leave",G_CALLBACK(cursor_leave),a);gtk_widget_add_controller(a->area,m);
     GtkEventController*scroll_event=gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES|GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);g_signal_connect(scroll_event,"scroll",G_CALLBACK(scroll),a);gtk_widget_add_controller(a->area,scroll_event);
