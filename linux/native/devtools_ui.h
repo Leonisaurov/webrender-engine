@@ -231,7 +231,7 @@ static const char*dt_string(JsonObject*o,const char*k){JsonNode*n=json_object_ge
 static guint dt_uint(JsonObject*o,const char*k){double v=num(o,k,0);return v>=0&&v<=G_MAXUINT&&floor(v)==v?(guint)v:0;}
 static gboolean context_publish(App*a,Result*r){
     if(!r->devtools||!g_str_has_prefix(r->devtools,"{\"context\":true"))return FALSE;
-    if(a->closing||a->shell->active!=a||r->document_id!=a->document_id||r->focus_serial!=a->devtools_serial||r->focus_serial!=a->focus_serial||!gtk_widget_get_mapped(a->context_menu))return TRUE;
+    if(a->closing||a->shell->active!=a||r->document_id!=a->document_id||r->focus_serial!=a->devtools_serial||!gtk_widget_get_mapped(a->context_menu))return TRUE;
     JsonParser*p=json_parser_new();
     if(json_parser_load_from_data(p,r->devtools,-1,NULL)&&JSON_NODE_HOLDS_OBJECT(json_parser_get_root(p))){
         JsonObject*o=json_node_get_object(json_parser_get_root(p));const char*href=dt_string(o,"href"),*base=dt_string(o,"base");
