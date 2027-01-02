@@ -1107,6 +1107,7 @@ host.AuroraAndroid = Object.freeze({
     activeEngine.setMediaFeatures({colorScheme:scheme});
     return repaintActivePage('page color scheme');
   },
+  inspectAttributeDetails(generation:number,id:number,index:number,offset:number){return inspector.attributeDetails(generation,id,index,offset);},
   inspectClear() { return inspector.clear(); },
   inspectConsole() { return inspector.console(); },
   inspectEdit(generation: number, nodeId: number, ruleId: number, name: string, value: string, important: boolean, original?: {index:number;name:string;value:string;important:boolean}) {
@@ -1114,6 +1115,12 @@ host.AuroraAndroid = Object.freeze({
     const selection = inspector.edit(generation, nodeId, ruleId, name, value, important, original);
     activeRecorder.resetCommands();
     return { selection, display: repaintActivePage('DevTools style edit') };
+  },
+  inspectEditDom(generation:number,id:number,operation:string,tag:string,originalName:string,originalValue:string,name:string,value:string) {
+    if (!activeRecorder) throw new Error('No Aurora page is loaded');
+    const selection=inspector.editDom(generation,id,operation,tag,originalName,originalValue,name,value);
+    activeRecorder.resetCommands();
+    return {selection,display:repaintActivePage('DevTools DOM edit')};
   },
   async inspectEvaluate(language: string, source: string) {
     const engine = activeEngine, generation = nativeDocumentGeneration;

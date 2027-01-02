@@ -467,6 +467,17 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 + JSONObject.quote(name) + "," + JSONObject.quote(value) + "," + important + ","
                 + (original == null ? "null" : "JSON.parse(" + JSONObject.quote(original.toString()) + ")") + ")",callback);
     }
+    void inspectAttributeDetails(long generation,long id,int index,int offset,InspectorCallback callback) {
+        if(!inspectorNumber(generation)||!inspectorNumber(id)||index<0||offset<0||index>100000||offset>10000000){callback.onError("Atributo fuera del límite");return;}
+        queryInspector("AuroraAndroid.inspectAttributeDetails("+generation+","+id+","+index+","+offset+")",callback);
+    }
+    void editInspectorDom(long generation,long id,String operation,String tag,String originalName,String originalValue,String name,String value,InspectorCallback callback) {
+        if (!inspectorNumber(generation)||!inspectorNumber(id)||!java.util.Arrays.asList("attribute","removeAttribute","rename","delete").contains(operation)
+                || tag==null||tag.length()>64||originalName==null||originalName.length()>96||originalValue==null||originalValue.length()>2048
+                ||name==null||name.length()>96||value==null||value.length()>2048) {callback.onError("DOM edit inválida");return;}
+        mutateInspector("AuroraAndroid.inspectEditDom("+generation+","+id+","+JSONObject.quote(operation)+","+JSONObject.quote(tag)+","
+                +JSONObject.quote(originalName)+","+JSONObject.quote(originalValue)+","+JSONObject.quote(name)+","+JSONObject.quote(value)+")",callback);
+    }
     void evaluateInspector(String language, String source, InspectorCallback callback) {
         if ((! "js".equals(language) && ! "lua".equals(language)) || source == null ||
                 source.trim().isEmpty() || source.length() > 16384) {

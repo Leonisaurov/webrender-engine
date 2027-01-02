@@ -146,15 +146,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
           if(clip!=null&&clip.getItemCount()>0)value[0]=String.valueOf(clip.getItemAt(0).getText());
         });return value[0];
     }
-    private void runContextMenuSuite(){
+    private void runContextMenuSuite(boolean domOnly){
         Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
         java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
         try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
             String root="http://127.0.0.1:"+server.getLocalPort();
             java.util.concurrent.atomic.AtomicInteger next=new java.util.concurrent.atomic.AtomicInteger();
-            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px;background:#123456}p[data-state='changed']{background:#ff0000}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p id='context-target' style='width:220px'>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
+            final String fixture=domOnly?page+"<div style='position:absolute;left:240px;top:230px;width:24px;height:35px;background:#123456'></div><div style='position:absolute;left:270px;top:230px;width:24px;height:35px;background:#ff0000'></div><img id='fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9' class='fixture image' style='position:absolute;left:20px;top:310px' width='20' height='20' src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n1cAAAAASUVORK5CYII=' title='A full final attribute'>":page;
             Thread host=localFixtureHost(server,stopped,path->{
-                if("/page".equals(path))return new LocalReply("text/html",page);
+                if("/page".equals(path))return new LocalReply("text/html",fixture);
                 if("/next".equals(path)){next.incrementAndGet();return new LocalReply("text/html","<h1>Context destination</h1>");}
                 return null;
             });
@@ -165,6 +166,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 navigateNative(owner,root+"/page","Context fixture");
                 Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
                 onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+                if(domOnly){
+                    float[] plain=contextPoint(activity,surface,55,244);
+                    longPressContext(plain[0],plain[1]);contextRow("Inspeccionar elemento");
+                    waitElementTree(activity);
+                    waitForUi("Actual selected DOM fixture paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+                    verifyNativeDomEdit(activity,surface,root+"/page");
+                    phase("AURORA_ANDROID_NATIVE_DOM_EDIT_OK");
+                    result.putString("result","AURORA_ANDROID_NATIVE_DOM_EDIT_OK");code=Activity.RESULT_OK;
+                } else {
                 float[] link=contextPoint(activity,surface,55,64);
                 longPressContext(link[0],link[1]);awaitDialogNode(getUiAutomation(),"Copiar enlace",true);
                 require(contextHas("Abrir enlace en nueva pestaña"),"Real link actions");contextScreenshot("context-link");
@@ -216,9 +226,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 longPressContext(plain[0],plain[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar selección")&&!contextHas("Seleccionar todo el campo"),"No fictitious browser-wide selection");
                 contextRow("Inspeccionar elemento");
-                waitDevTools(activity);waitForUi("Actual selected element",()->{TextView t=view(activity,"Inspector selection",TextView.class);return t!=null&&t.getText().toString().contains("p");});
+                waitDevTools(activity);waitForUi("Actual selected element",()->{
+                    org.json.JSONObject node=selectedStyle(activity);return node!=null&&"p".equals(node.optJSONObject("selected").optString("tag"));});
+                waitElementTree(activity);
                 phase("AURORA_NATIVE_CONTEXT_MENU_OK link copy/open, dismiss, focused select/copy, explicit search row, inspect");
                 result.putString("result","AURORA_NATIVE_CONTEXT_MENU_OK");code=Activity.RESULT_OK;
+                }
             }finally{stopped.set(true);server.close();host.join(1000);}
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
@@ -456,7 +469,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("page-theme".equals(suite)){runPageThemeSuite();return;}
         if("devtools-chrome".equals(suite)){runDevToolsChromeSuite();return;}
-        if("context-menu".equals(suite)){runContextMenuSuite();return;}
+        if("context-menu".equals(suite)||"dom-inspector".equals(suite)){runContextMenuSuite("dom-inspector".equals(suite));return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
         if("focused-search".equals(suite)||"focused-search-baseline".equals(suite)){runFocusedSearchSuite("focused-search-baseline".equals(suite));return;}
@@ -556,14 +569,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 tapRenderedText(surface,"Invocar");
                 try {
                     waitForUi("Visual pick selected actual rune button", () ->
-                            selection.isShown() && selection.getText().toString().contains("summon"));
+                            selectedStyle(labActivity)!=null && selection.getText().toString().contains("summon"));
                     selectedRune=true;
                 }catch(AssertionError error){pickFailure=error;phase("devtools-pick-retry:"+attempt);}
             }
             if(!selectedRune)throw pickFailure;
             require(selection.getText().toString().endsWith("Invocar runa</button>"),"Compact text-only button closing markup missing");
             View tree=view(lab,"Element tree",ListView.class);
-            waitForUi("Selected rune row revealed in element tree",() -> tree!=null&&tree.isShown()&&uiTextContains(tree,"summon"));
+            try {waitForUi("Selected rune row revealed in element tree",() -> tree!=null&&tree.isShown()&&uiTextContains(tree,"summon"));}
+            catch(AssertionError error){ contextScreenshot("devtools-rune-tree-failure");throw error; }
+            contextScreenshot("devtools-rune-tree-visible");
             waitForUi("Native inspector highlight box",()->hasInspectorHighlight(surface));
             waitForUi("Native compact heading and mixed closing node rows",
                     ()->nativeTreeHas((ListView)tree,"<h1>Grimorio de runas</h1>")&&nativeTreeHas((ListView)tree,"</main>"));
@@ -3188,10 +3203,23 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private View waitDevTools(Activity owner) {
         waitForUi("Native DevTools panel opened",()->{
             View panel=view(owner,"Aurora native DevTools",View.class);
+            if(panel==null||!panel.isShown()||panel.getHeight()<=0)return false;
             View tree=view(owner,"Element tree",ListView.class);
-            return panel!=null&&panel.isShown()&&tree!=null&&uiTextContains(tree,"html");
+            View styles=view(owner,"Element styles",View.class);
+            View editor=view(owner,"Console command",EditText.class);
+            return tree!=null&&tree.isShown()&&tree.getHeight()>0
+                ||styles!=null&&styles.isShown()&&styles.getHeight()>0
+                ||editor!=null&&editor.isShown()&&editor.getHeight()>0;
         });
         return view(owner,"Aurora native DevTools",View.class);
+    }
+    private View waitElementTree(Activity owner) {
+        View panel=waitDevTools(owner);
+        waitForUi("Native Elements tree ready",()->{
+            ListView tree=view(owner,"Element tree",ListView.class);
+            return tree!=null&&tree.isShown()&&tree.getHeight()>0&&nativeTreeHas(tree,"<html");
+        });
+        return panel;
     }
 
     private void checkDarkAppearance(Activity owner,View panel,String name) {
@@ -3273,6 +3301,181 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     /** Exercise the actual native authored-rule edit button, dialog value
      * field and Apply button. Assertion reads the returned computed cascade;
      * no engine mutation or callback is invoked directly by the test. */
+    private android.view.accessibility.AccessibilityNodeInfo strictDomNode(android.view.accessibility.AccessibilityNodeInfo node,String label){
+        if(node==null)return null;
+        if(node.isVisibleToUser()&&node.isClickable()&&label.equalsIgnoreCase(node.getText()==null?"":node.getText().toString()))return node;
+        for(int i=0;i<node.getChildCount();i++){android.view.accessibility.AccessibilityNodeInfo found=strictDomNode(node.getChild(i),label);if(found!=null)return found;}
+        return null;
+    }
+    private void domRow(String label){
+        long until=SystemClock.uptimeMillis()+10000;
+        while(SystemClock.uptimeMillis()<until){
+            android.view.accessibility.AccessibilityNodeInfo node=strictDomNode(getUiAutomation().getRootInActiveWindow(),label);
+            if(node!=null){Rect b=new Rect();node.getBoundsInScreen(b);node.recycle();require(!b.isEmpty(),"DOM action has screen bounds");touchScreen(b.centerX(),b.centerY());return;}
+            SystemClock.sleep(100);
+        }
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-menu-failure");SystemClock.sleep(1200);
+        try{contextScreenshot("devtools-dom-menu-failure");}catch(Exception ignored){}
+        throw new AssertionError("DOM action missing: "+label);
+    }
+    private void domField(String description,String value){
+        android.view.accessibility.AccessibilityNodeInfo field=awaitDialogNode(getUiAutomation(),description,false);
+        Bundle input=new Bundle();input.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);
+        require(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,input),"DOM field input failed");field.recycle();
+    }
+    private void contextDomPixelAndReselect(Activity activity,View surface,int expected,String screenshot)throws Exception{
+        View panel=waitElementTree(activity);
+        waitForUi("DOM edit dialog has returned the browser window",()->activity.getWindow().getDecorView().hasWindowFocus());
+        onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(panel.getWindowToken(),0));
+        waitForUi("DOM edit IME fully dismissed",()->{android.view.WindowInsets i=panel.getRootWindowInsets();return i!=null&&!i.isVisible(android.view.WindowInsets.Type.ime())&&activity.getWindow().getDecorView().hasWindowFocus();});
+        Button close=view(activity,"Close Aurora DevTools",Button.class);
+        waitForUi("Physical inspector close target laid out",()->close!=null&&close.isShown()&&close.isEnabled()&&close.getHeight()>0);
+        tapView(close);
+        try{waitForUi("DOM pixel probe with inspector closed",()->!panel.isShown());}
+        catch(AssertionError failure){phase("DOM_INSPECTOR_SCREEN devtools-dom-close-failure");SystemClock.sleep(1200);contextScreenshot("devtools-dom-close-failure");throw failure;}
+        float[] point=contextPoint(activity,surface,180,244);
+        float[] blue=contextPoint(activity,surface,250,244),red=contextPoint(activity,surface,280,244);
+        long deadline=SystemClock.uptimeMillis()+10000;int rgb=-1,blueScreen=-1,redScreen=-1;
+        final int[] actualRaw={-1,-1,-1};boolean matched=false;
+        while(SystemClock.uptimeMillis()<deadline){
+            onMainBounded(()->{
+                float density=surface.getResources().getDisplayMetrics().density;
+                android.graphics.Bitmap raw=android.graphics.Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
+                try {
+                    surface.draw(new android.graphics.Canvas(raw));
+                    actualRaw[0]=raw.getPixel(Math.round(180*density),Math.round(244*density))&0xffffff;
+                    actualRaw[1]=raw.getPixel(Math.round(250*density),Math.round(244*density))&0xffffff;
+                    actualRaw[2]=raw.getPixel(Math.round(280*density),Math.round(244*density))&0xffffff;
+                }finally{raw.recycle();}
+            });
+            android.graphics.Bitmap bitmap=getUiAutomation().takeScreenshot();
+            if(bitmap!=null){
+                rgb=bitmap.getPixel(Math.round(point[0]),Math.round(point[1]))&0xffffff;
+                blueScreen=bitmap.getPixel(Math.round(blue[0]),Math.round(blue[1]))&0xffffff;
+                redScreen=bitmap.getPixel(Math.round(red[0]),Math.round(red[1]))&0xffffff;
+                bitmap.recycle();
+                // Raw native View paint must have exact authored RGBs. The
+                // composed physical screen must show exactly the same RGB as
+                // an independently rendered, immutable authored reference.
+                matched=actualRaw[0]==expected&&actualRaw[1]==0x123456&&actualRaw[2]==0xff0000
+                    &&blueScreen!=redScreen&&rgb==(expected==0x123456?blueScreen:redScreen);
+                if(matched)break;
+            }
+            SystemClock.sleep(150);
+        }
+        phase("DOM_NATIVE_PIXEL "+screenshot+" raw="+Integer.toHexString(actualRaw[0])+"/"+Integer.toHexString(actualRaw[1])+"/"+Integer.toHexString(actualRaw[2])
+            +" screen="+Integer.toHexString(rgb)+"/"+Integer.toHexString(blueScreen)+"/"+Integer.toHexString(redScreen));
+        phase("DOM_INSPECTOR_SCREEN "+screenshot);SystemClock.sleep(1200);contextScreenshot(screenshot);
+        require(matched,"Actual DOM raw and physical reference pixels expected "+Integer.toHexString(expected)+" received raw "+Integer.toHexString(actualRaw[0])+" screen "+Integer.toHexString(rgb));
+        float[] p=contextPoint(activity,surface,55,244);
+        longPressContext(p[0],p[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
+        waitForUi("Reselected actual paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+    }
+    private void openDomMenu(Activity activity,Button edit)throws Exception {
+        waitForUi("DOM edit dialog fully returned focus",()->activity.getWindow().getDecorView().hasWindowFocus());
+        onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(edit.getWindowToken(),0));
+        waitForUi("DOM edit IME cleared before opening menu",()->{android.view.WindowInsets i=edit.getRootWindowInsets();return i!=null&&!i.isVisible(android.view.WindowInsets.Type.ime())&&activity.getWindow().getDecorView().hasWindowFocus()&&edit.isShown()&&edit.isEnabled();});
+        tapView(edit);
+    }
+    private void verifyNativeDomEdit(Activity activity,View surface,String page)throws Exception{
+        Button edit=view(activity,"Edit selected DOM node",Button.class);
+        require(edit!=null&&edit.isShown()&&edit.isEnabled(),"DOM editor unavailable");
+        require(!view(activity,"Inspector selection",TextView.class).isShown(),"Duplicated selection markup visible");
+        View tree=view(activity,"Element tree",ListView.class);
+        waitForUi("Tree shows real selected markup",()->nativeTreeHas((ListView)tree,"id=\"context-target\""));
+        Button ancestor=view(activity,"Inspect ancestor body",Button.class);
+        require(ancestor!=null,"Clickable ancestor missing");
+        // The physical context menu selected a real paragraph. Edit a safe
+        // local data attribute and require a computed style change.
+        String before=computedStyle(activity,"background-color");require(before!=null,"Original background absent");
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-before");
+        openDomMenu(activity,edit);domRow("Añadir atributo");domField("DOM edit name","data-state");domField("DOM edit value","changed");domRow("Aplicar");
+        waitForUi("Real attribute selector updated style",()->!before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-state=\"changed\""));
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-edited");SystemClock.sleep(1200);contextScreenshot("devtools-dom-edited");
+        contextDomPixelAndReselect(activity,surface,0xff0000,"devtools-dom-pixel-edited");
+        openDomMenu(activity,edit);domRow("data-state = changed");domField("DOM edit name","data-note");domRow("Aplicar");
+        waitForUi("Attribute rename restored selector state",()->before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-note=\"changed\""));
+        openDomMenu(activity,edit);domRow("data-note = changed");domRow("Eliminar atributo");
+        waitForUi("Actual attribute deletion restored style",()->before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"data-state=\"changed\""));
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-pixel-restored");
+        openDomMenu(activity,edit);domRow("Añadir atributo");domField("DOM edit name","onclick");domField("DOM edit value","alert(1)");domRow("Aplicar");
+        SystemClock.sleep(300);
+        require(awaitDialogNode(getUiAutomation(),"DOM edit name",false)!=null,"Protected edit should remain rejected");
+        onMainBounded(()->require(before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"onclick="),"Protected event attribute was not added"));
+        domRow("Cancelar");
+        openDomMenu(activity,edit);domRow("id = context-target");domField("DOM edit value","context-updated");domRow("Aplicar");
+        waitForUi("Direct ID edit updated actual tree",()->nativeTreeHas((ListView)tree,"id=\"context-updated\""));
+        openDomMenu(activity,edit);domRow("id = context-updated");domField("DOM edit value","context-target");domRow("Aplicar");
+        waitForUi("ID restored",()->nativeTreeHas((ListView)tree,"id=\"context-target\""));
+        openDomMenu(activity,edit);domRow("Cambiar etiqueta");domField("DOM edit name","span");domRow("Aplicar");
+        waitForUi("Actual passive tag changed",()->selectedStyle(activity)!=null&&"span".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+        openDomMenu(activity,edit);domRow("Cambiar etiqueta");domField("DOM edit name","p");domRow("Aplicar");
+        waitForUi("Actual passive tag restored",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+        openDomMenu(activity,edit);domRow("style = width:220px");domField("DOM edit value","width:200px;background-color:#ff0000");domRow("Aplicar");
+        waitForUi("Actual inline style geometry changed",()->selectedStyle(activity)!=null&&Math.abs(selectedStyle(activity).optJSONObject("bounds").optDouble("width")-200)<0.1&&!before.equals(computedStyle(activity,"background-color")));
+        contextDomPixelAndReselect(activity,surface,0xff0000,"devtools-dom-inline-style-edited");
+        openDomMenu(activity,edit);domRow("style = width:200px;background-color:#ff0000");domField("DOM edit value","width:220px");domRow("Aplicar");
+        waitForUi("Actual inline style geometry restored",()->selectedStyle(activity)!=null&&Math.abs(selectedStyle(activity).optJSONObject("bounds").optDouble("width")-220)<0.1&&before.equals(computedStyle(activity,"background-color")));
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-inline-style-restored");
+        org.json.JSONObject prior=selectedStyle(activity);long staleGeneration=prior.getLong("generation"),staleId=prior.getJSONObject("selected").getLong("id");
+        tapView(view(activity,"Close Aurora DevTools",Button.class));
+        navigateNative(activity,page,"Context fixture");
+        float[] point=contextPoint(activity,surface,55,244);longPressContext(point[0],point[1]);contextRow("Inspeccionar elemento");
+        waitElementTree(activity);waitForUi("New document paragraph selected",()->selectedStyle(activity)!=null&&selectedStyle(activity).optLong("generation")!=staleGeneration);
+        final Object[] loader={null};onMainBounded(()->loader[0]=reflectedField(reflectedField(activity,"activeTab"),"pageLoader"));
+        java.util.concurrent.Executor thread=(java.util.concurrent.Executor)reflectedField(loader[0],"runtimeThread");
+        java.util.concurrent.FutureTask<String> stale=new java.util.concurrent.FutureTask<>(()->{
+            Object runtime=reflectedField(loader[0],"runtime");
+            String query="(()=>{try{AuroraAndroid.inspectEditDom("+staleGeneration+","+staleId+",'attribute','p','','','data-state','changed');return 'accepted'}catch(e){return String(e)}})()";
+            return (String)runtime.getClass().getMethod("evaluate",String.class,String.class,long.class).invoke(runtime,query,"native-stale-inspector-probe.js",4000L);
+        });thread.execute(stale);
+        require(stale.get(7,java.util.concurrent.TimeUnit.SECONDS).contains("changed; refresh"),"Actual old document edit must be refused");
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-stale-refused");
+        tapView(view(activity,"Close Aurora DevTools",Button.class));
+        waitForUi("Page visible for image inspection",()->!view(activity,"Aurora native DevTools",View.class).isShown());
+        float[] image=contextPoint(activity,surface,28,318);longPressContext(image[0],image[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
+        final String imageId="fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9",imageSrc="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n1cAAAAASUVORK5CYII=";
+        try{
+            waitForUi("Actual authored image host projection",()->{
+                org.json.JSONObject selected=selectedStyle(activity)==null?null:selectedStyle(activity).optJSONObject("selected");
+                if(selected==null||!"img".equals(selected.optString("tag")))return false;
+                org.json.JSONArray attributes=selected.optJSONArray("attributes");
+                if(attributes==null||attributes.length()!=7)return false;
+                java.util.Map<String,String> values=new java.util.HashMap<>();
+                for(int i=0;i<attributes.length();i++){org.json.JSONObject item=attributes.optJSONObject(i);if(item==null||item.optBoolean("truncated"))return false;values.put(item.optString("name"),item.optString("value"));}
+                return imageId.equals(values.get("id"))&&"fixture image".equals(values.get("class"))&&"position:absolute;left:20px;top:310px".equals(values.get("style"))
+                    &&"20".equals(values.get("width"))&&"20".equals(values.get("height"))&&imageSrc.equals(values.get("src"))&&"A full final attribute".equals(values.get("title"));
+            });
+            waitForUi("Actual authored image row wrapping and complete closing bracket",()->{
+                TextView label=findMarkupView(tree,imageId);
+                if(label==null||label.getLayout()==null)return false;
+                String markup=label.getText().toString();int lines=label.getLayout().getLineCount();
+                String exact="<img id=\""+imageId+"\" class=\"fixture image\" style=\"position:absolute;left:20px;top:310px\" width=\"20\" height=\"20\" src=\""+imageSrc+"\" title=\"A full final attribute\">";
+                return exact.equals(markup)&&!markup.contains("</img>")&&lines>2&&label.getLayout().getLineEnd(lines-1)==markup.length();
+            });
+        }catch(AssertionError error){
+            final String[] diagnostic={""};
+            onMainBounded(()->{
+                org.json.JSONObject selected=selectedStyle(activity)==null?null:selectedStyle(activity).optJSONObject("selected");
+                TextView label=findMarkupView(tree,imageId);
+                ListView list=(ListView)tree;
+                diagnostic[0]="selected="+selected+" first="+list.getFirstVisiblePosition()+" last="+list.getLastVisiblePosition()+" treeHeight="+tree.getHeight()
+                    +" label="+(label==null?"missing":label.getText()+" measured="+label.getMeasuredHeight()+" lines="+(label.getLayout()==null?-1:label.getLayout().getLineCount())+" final="+(label.getLayout()==null?-1:label.getLayout().getLineEnd(label.getLayout().getLineCount()-1)))
+                    +" adapterHasImage="+nativeTreeHas(list,imageId);
+            });
+            phase("DOM_IMAGE_DIAGNOSTIC "+diagnostic[0]);
+            phase("DOM_INSPECTOR_SCREEN devtools-dom-long-markup-failure");SystemClock.sleep(1200);contextScreenshot("devtools-dom-long-markup-failure");throw error;
+        }
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-long-markup");SystemClock.sleep(1200);contextScreenshot("devtools-dom-long-markup");
+        TextView[] imageRow={null};onMainBounded(()->imageRow[0]=findMarkupView(tree,"fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9"));
+        Rect visible=new Rect();onMainBounded(()->{require(imageRow[0]!=null,"Real image markup row");setScreenBounds(imageRow[0],visible);Rect viewport=new Rect();setScreenBounds(tree,viewport);require(visible.intersect(viewport)&&!visible.isEmpty(),"Real visible image node row");});
+        longPressContext(visible.centerX(),visible.centerY());domRow("Ver atributos completos");
+        awaitDialogNode(getUiAutomation(),"Cerrar",true);
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-node-context");SystemClock.sleep(1200);contextScreenshot("devtools-dom-node-context");
+        domRow("Cerrar");
+
+    }
+
     private void verifyNativeStyleEdit(Activity lab,View surface) throws Exception {
         String authorSelector="button", original="#17162a", replacement="#123456";
         final String[] before={null},uaSelector={null},uaDisplay={null};
@@ -3319,6 +3522,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         applyNativeStyleDialog(lab,automation,"display in "+uaSelector[0],uaDisplay[0]);
         waitForUi("UA rule and computed display restored",()->uaDisplay[0].equals(authoredStyle(lab,uaSelector[0],"display"))
                 &&uaDisplay[0].equals(computedStyle(lab,"display")));
+    }
+
+    private static TextView findMarkupView(View current,String marker){
+        if(current instanceof TextView&&((TextView)current).getText().toString().contains(marker))return (TextView)current;
+        if(current instanceof ViewGroup){ViewGroup group=(ViewGroup)current;for(int i=0;i<group.getChildCount();i++){TextView found=findMarkupView(group.getChildAt(i),marker);if(found!=null)return found;}}
+        return null;
     }
 
     private static boolean nativeTreeHas(ListView tree,String marker){

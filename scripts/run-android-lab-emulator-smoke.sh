@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  page-theme|devtools-chrome|context-menu|favicon-root|nested-scroll-culling|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  page-theme|devtools-chrome|context-menu|dom-inspector|favicon-root|nested-scroll-culling|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -74,6 +74,13 @@ cleanup() {
     for label in before keyboard reload after; do
       target="${artifact_prefix}-probe-$label.png"
       timeout 10s adb pull "/data/local/tmp/aurora-paint-probe-$label.png" "$target" >/dev/null 2>&1 || rm -f "$target"
+    done
+  fi
+  if [[ "$suite" == dom-inspector ]]; then
+    for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-close-failure devtools-dom-menu-failure devtools-dom-inline-style-edited devtools-dom-inline-style-restored devtools-dom-long-markup devtools-dom-node-context devtools-dom-long-markup-failure; do
+      target="${artifact_prefix}-${name}.png"
+      [[ -s "$target" ]] && continue
+      timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1 || rm -f "$target"
     done
   fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
@@ -156,6 +163,14 @@ echo "Aurora native lab: invoking native entry-point instrumentation"
         timeout 4s adb exec-out screencap -p > "$image" 2>/dev/null || true
       fi
     fi
+    if [[ "$suite" == dom-inspector ]]; then
+      for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-close-failure devtools-dom-menu-failure devtools-dom-inline-style-edited devtools-dom-inline-style-restored devtools-dom-long-markup devtools-dom-node-context devtools-dom-long-markup-failure; do
+        image="${artifact_prefix}-${name}.png"
+        if [[ ! -s "$image" ]] && grep -Fq "AURORA_ANDROID_LAB_PHASE DOM_INSPECTOR_SCREEN $name" "${artifact_prefix}-instrumentation.log" "${artifact_prefix}-logcat-live.txt"; then
+          timeout 4s adb exec-out screencap -p > "$image" 2>/dev/null || rm -f "$image"
+        fi
+      done
+    fi
     if [[ "$suite" == sunny || "$suite" == sunny-software || "$suite" == sunny-alt-hardware ]]; then
       for phase in sunny-title-ready sunny-playing sunny-failed; do
         image="${artifact_prefix}-${phase}.png"
@@ -202,6 +217,11 @@ elif [[ "$suite" == context-menu ]]; then
     target="${artifact_prefix}-${name}.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == dom-inspector ]]; then
+  grep -Fq AURORA_ANDROID_NATIVE_DOM_EDIT_OK "${artifact_prefix}-instrumentation.log"
+  for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-inline-style-edited devtools-dom-inline-style-restored devtools-dom-long-markup devtools-dom-node-context; do
+    [[ -s "${artifact_prefix}-${name}.png" ]] || timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
   done
 elif [[ "$suite" == focused-search-live ]]; then
   grep -Fq AURORA_FOCUSED_SEARCH_LIVE_OK "${artifact_prefix}-instrumentation.log"
