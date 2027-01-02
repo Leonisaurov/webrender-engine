@@ -93,9 +93,11 @@ try:
     off=len(read());named(dt,'apply');wait(r'^DEVTOOLS_EDIT_FRAME$',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off)
     assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(30,90,150)
     shot(dt,'inline-edit')
-    network=copied(dt,'Network','network-text');assert 'GET  document  200' in network and 'stylesheet' in network,network
+    named(dt,'Network');time.sleep(.3);shot(dt,'network-overview');assert re.search(r'^DEVTOOLS_NETWORK_ROWS [2-9]\d*$',read(),re.M)
+    network=copied(dt,'network-text-switch','network-text');assert 'GET  document  200' in network and 'stylesheet' in network,network
     shot(dt,'network')
-    performance=copied(dt,'Performance','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
+    named(dt,'Performance');time.sleep(.3);shot(dt,'performance-overview');assert 'DEVTOOLS_PERFORMANCE_METRICS 5' in read()
+    performance=copied(dt,'performance-text-switch','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
     shot(dt,'performance')
     off=len(read());named(dt,'dock');wait(r'^DEVTOOLS_DOCKED 1$',off);time.sleep(.3);shot(wid,'docked');shot('root','docked-screen')
     named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')
