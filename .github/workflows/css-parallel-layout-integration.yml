@@ -188,6 +188,15 @@ jobs:
         run: |
           set -euo pipefail
           node tests/css-bfc-external-float-avoidance.mjs > css-fidelity/parallel-layout-integration/bfc-avoid-current.log 2>&1
+      - name: Run assertion-enabled BFC external-float avoidance regression
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          BFC_FLOAT_AVOID_ASSERT: '1'
+          BFC_FLOAT_AVOID_OUT: css-fidelity/parallel-layout-integration/bfc-avoid-candidate
+        run: |
+          set -euo pipefail
+          node tests/css-bfc-external-float-avoidance.mjs > css-fidelity/parallel-layout-integration/bfc-avoid-candidate-assertions.log 2>&1
+          grep -F 'css-bfc-external-float-avoidance-v1' css-fidelity/parallel-layout-integration/bfc-avoid-candidate-assertions.log
       - name: Measure residual float placement before correction
         env:
           BASE_URL: http://127.0.0.1:3002
