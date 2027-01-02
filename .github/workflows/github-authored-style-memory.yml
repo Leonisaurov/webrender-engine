@@ -1,7 +1,7 @@
-name: Matched authored bounded container syntax experiment
+name: Authored compound evaluator cost attribution
 on:
   push:
-    branches: [diagnostic/github-container-syntax-pairs]
+    branches: [diagnostic/github-container-leaf-cost]
 permissions:
   contents: read
 jobs:
@@ -32,13 +32,8 @@ jobs:
           bun install --frozen-lockfile
           npm run typecheck
           AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          baseline=626d46e1700fd3b89996b96de3511171d8f80cf6
-          oldtree="$RUNNER_TEMP/authored-memory-baseline"
-          git worktree add --detach "$oldtree" "$baseline"
-          ln -s "$PWD/node_modules" "$oldtree/node_modules"
-          AURORA_LINUX_OUT="$PWD/artifacts/authored-memory-baseline" AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
           python3 -m py_compile tests/linux-authored-style-memory.py
-          AURORA_NATIVE_BUNDLE_MODE=auto GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a /usr/bin/python3 tests/linux-authored-style-memory.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/authored-style-memory artifacts/authored-memory-baseline/aurora-browser artifacts/authored-memory-baseline/aurora-engine.js
+          AURORA_NATIVE_BUNDLE_MODE=auto GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a /usr/bin/python3 tests/linux-authored-style-memory.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/authored-style-memory
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
