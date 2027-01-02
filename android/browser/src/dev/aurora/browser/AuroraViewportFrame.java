@@ -73,6 +73,8 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
         refreshBubble();
         refreshFloatingPanel();
     }
+    private Runnable pageThemeAction;
+    void setPageThemeAction(Runnable action){pageThemeAction=action;}
     void showBubbleMenu(View anchor) {
         if(bubbleMenu!=null)bubbleMenu.dismiss();
         ListPopupWindow menu=new ListPopupWindow(getContext());
@@ -80,10 +82,10 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
         menu.setAnchorView(anchor);menu.setDropDownGravity(Gravity.END);menu.setWidth(dp(244));
         menu.setModal(true);menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(getContext(),android.R.layout.simple_list_item_1,
-                new String[]{bubbleOption()}));
+                pageThemeAction==null?new String[]{bubbleOption()}:new String[]{bubbleOption(),AuroraPageTheme.MENU}));
         menu.setOnDismissListener(()->{if(bubbleMenu==menu)bubbleMenu=null;});
         menu.setOnItemClickListener((parent,row,position,id)->{
-            menu.dismiss();toggleBubbleEnabled();
+            menu.dismiss();if(position==0)toggleBubbleEnabled();else if(position==1&&pageThemeAction!=null)pageThemeAction.run();
         });
         menu.show();
     }

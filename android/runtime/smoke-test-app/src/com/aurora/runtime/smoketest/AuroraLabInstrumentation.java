@@ -223,6 +223,183 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
     }
+    private void pickPageTheme(Activity owner,boolean main,String label)throws Exception{
+        if(main)tapOverflow(owner,"Tema de página",PACKAGE+".PageTheme");
+        else tapAnchoredMenu(owner,viewport(owner),"bubbleMenu","Aurora floating menu","Tema de página",PACKAGE+".PageTheme");
+        android.view.accessibility.AccessibilityNodeInfo n=awaitDialogNode(getUiAutomation(),label,true);
+        Rect bounds=new Rect();n.getBoundsInScreen(bounds);require(bounds.width()>0&&bounds.height()>0,"Measured actual theme choice");
+        touchScreen(bounds.centerX(),bounds.centerY());n.recycle();
+        waitForUi("Theme chooser dismissed",()->owner.getWindow().getDecorView().hasWindowFocus());
+    }
+    private void runPageThemeSuite(){
+        Bundle result=new Bundle();Activity main=null,comparison=null,lab=null;int code=Activity.RESULT_CANCELED;
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
+            final java.util.concurrent.atomic.AtomicInteger loads=new java.util.concurrent.atomic.AtomicInteger();
+            String root="http://127.0.0.1:"+server.getLocalPort();
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>#probe{position:fixed;left:0;top:0;width:12px;height:12px;background:#123456;z-index:9999}@media(prefers-color-scheme:dark){#probe{background:#abcdef}}body{margin:20px}button{height:40px}</style><div id='probe'></div><h1 id='state'>State 0</h1><button id='inc'>Increment</button><p id='scheme'>Scheme pending</p><script>let count=0;let mq=matchMedia('(prefers-color-scheme:dark)');let report=()=>document.getElementById('scheme').textContent=mq.matches?'Scheme dark':'Scheme light';report();mq.addEventListener('change',report);document.getElementById('inc').addEventListener('click',()=>document.getElementById('state').textContent='State '+(++count));</script>";
+            Thread host=localFixtureHost(server,stopped,path->{if("/page".equals(path)){loads.incrementAndGet();return new LocalReply("text/html",page);}return null;});
+            try{
+                main=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final Activity owner=main;
+                View surface=view(main,"Native Android Canvas surface",View.class);waitForSurface(surface,"Local HTML fixture",15);
+                int night=owner.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                boolean systemDark=night==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                phase("PAGE_THEME_SYSTEM_MODE="+night);
+                navigateNative(main,root+"/page","State 0");
+                Button close=view(main,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                assertActualSchemePixel(surface,systemDark?0xabcdef:0x123456);
+                waitForSurface(surface,systemDark?"Scheme dark":"Scheme light",10);
+                tapRenderedText(surface,"Increment");waitForSurface(surface,"State 1",10);
+                int initialLoads=loads.get();
+                pickPageTheme(main,true,systemDark?"Claro":"Oscuro");
+                assertActualSchemePixel(surface,systemDark?0x123456:0xabcdef);
+                waitForSurface(surface,systemDark?"Scheme light":"Scheme dark",10);
+                waitForSurface(surface,"State 1",10);require(loads.get()==initialLoads,"Live theme must not reload native document");
+                checkDarkAppearance(main,null,"theme-native-override");
+                pickPageTheme(main,true,systemDark?"Oscuro":"Claro");
+                assertActualSchemePixel(surface,systemDark?0xabcdef:0x123456);
+                waitForSurface(surface,systemDark?"Scheme dark":"Scheme light",10);
+                waitForSurface(surface,"State 1",10);require(loads.get()==initialLoads,"Native state retained on second switch");
+                pickPageTheme(main,true,"Sistema");
+                assertActualSchemePixel(surface,systemDark?0xabcdef:0x123456);require(loads.get()==initialLoads,"System preference restores without reload");
+                phase("AURORA_NATIVE_PAGE_THEME_LIVE_OK");
+                comparison=openMenu(main,"Comparison",PACKAGE+".ComparisonActivity");
+                final Activity compare=comparison;
+                View canvas=view(compare,"Aurora native renderer",View.class);waitForSurface(canvas,"Aurora vs WebView",25);
+                tapView(view(compare,"Comparison mode Side",Button.class));
+                waitForUi("Actual reference in side mode",()->view(compare,"Android WebView reference",WebView.class)!=null&&view(compare,"Android WebView reference",WebView.class).isShown()&&canvas.isShown());
+                WebView reference=view(compare,"Android WebView reference",WebView.class);
+                assertActualSchemePixel(canvas,systemDark?0xabcdef:0x123456);assertActualSchemePixel(reference,systemDark?0xabcdef:0x123456);
+                pickPageTheme(compare,false,systemDark?"Claro":"Oscuro");
+                waitForUi("Actual reference replaced to match selected context theme",()->view(compare,"Android WebView reference",WebView.class)!=null&&view(compare,"Android WebView reference",WebView.class)!=reference&&view(compare,"Android WebView reference",WebView.class).isShown());
+                WebView newReference=view(compare,"Android WebView reference",WebView.class);
+                assertActualSchemePixel(canvas,systemDark?0x123456:0xabcdef);assertActualSchemePixel(newReference,systemDark?0x123456:0xabcdef);
+                checkDarkAppearance(compare,null,"theme-comparison-override");
+                onMainBounded(compare::finish);
+                waitForUi("Native browser resumed with original document",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown());
+                assertActualSchemePixel(surface,systemDark?0x123456:0xabcdef);
+                waitForSurface(surface,systemDark?"Scheme light":"Scheme dark",10);waitForSurface(surface,"State 1",10);
+                require(loads.get()==initialLoads,"Native tab retained after comparison preference");
+                phase("AURORA_NATIVE_PAGE_THEME_COMPARISON_AND_RESUME_OK");
+                lab=openMenu(main,"Lua Playground",PACKAGE+".LabActivity");
+                final Activity labOwner=lab;
+                View labSurface=view(lab,"Aurora native renderer",View.class);
+                Spinner examples=view(lab,"Lua examples",Spinner.class);choose(examples,"Mi código");
+                Button show=view(lab,"Show editor",Button.class);if(show!=null&&show.isShown())tapView(show);
+                EditText html=view(lab,"HTML editor",EditText.class),css=view(lab,"CSS editor",EditText.class),lua=view(lab,"Lua editor",EditText.class);
+                Button execute=view(lab,"Run Lua example",Button.class);
+                require(html!=null&&css!=null&&lua!=null&&execute!=null,"Actual custom Lua editors");
+                onMainBounded(()->{html.setText("<div id=\"probe\"></div><h1 id=\"state\">Waiting</h1>");css.setText("#probe{position:fixed;left:0;top:0;width:12px;height:12px;background:#123456;z-index:9999}@media(prefers-color-scheme:dark){#probe{background:#abcdef}}body{margin:20px}");lua.setText("document:getElementById(\"state\").textContent=\"LUA_THEME_STATE\"");execute.performClick();});
+                waitForSurface(labSurface,"LUA_THEME_STATE",25);
+                Button expand=view(lab,"Expand preview",Button.class);if(expand!=null&&expand.isShown())tapView(expand);
+                assertActualSchemePixel(labSurface,systemDark?0x123456:0xabcdef);
+                pickPageTheme(lab,false,"Sistema");assertActualSchemePixel(labSurface,systemDark?0xabcdef:0x123456);
+                waitForSurface(labSurface,"LUA_THEME_STATE",10);
+                pickPageTheme(lab,false,systemDark?"Claro":"Oscuro");assertActualSchemePixel(labSurface,systemDark?0x123456:0xabcdef);
+                waitForSurface(labSurface,"LUA_THEME_STATE",10);
+                checkDarkAppearance(labOwner,null,"theme-lab-override");
+                phase("AURORA_NATIVE_PAGE_THEME_LUA_LAB_OK");
+                result.putString("result","AURORA_NATIVE_PAGE_THEME_OK");code=Activity.RESULT_OK;
+            }finally{stopped.set(true);server.close();host.join(1000);}
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(lab!=null){Activity owner=lab;onMainBounded(owner::finish);}if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}if(main!=null){Activity owner=main;onMainBounded(owner::finish);}finish(code,result);}
+    }
+    private void verifyChromeText(Activity owner,java.util.function.Supplier<TextView> target,String expected,int color,String phaseName){
+        final Rect bounds=new Rect();
+        try{waitForUi("Measured visible "+phaseName,()->{TextView text=target.get();return text!=null&&text.isAttachedToWindow()&&text.isShown()&&text.getWidth()>0&&text.getHeight()>0&&text.getLayout()!=null&&expected.contentEquals(text.getText())&&owner.getWindow().getDecorView().hasWindowFocus();});}
+        catch(AssertionError failure){onMainBounded(()->{TextView t=target.get();phase("DEVTOOLS_CHROME_TEXT_DIAGNOSTIC "+phaseName+" "+(t==null?"null":("text="+t.getText()+" attached="+t.isAttachedToWindow()+" shown="+t.isShown()+" width="+t.getWidth()+" height="+t.getHeight()+" layout="+(t.getLayout()==null?"null":t.getLayout().getText())+" focus="+owner.getWindow().getDecorView().hasWindowFocus())));});throw failure;}
+        onMainBounded(()->{
+            TextView text=target.get();
+            require(text!=null&&text.isAttachedToWindow()&&text.isShown(),"Actual current text view "+phaseName);
+            require(expected.contentEquals(text.getText()),"Actual label "+phaseName);
+            require(text.getCurrentTextColor()==color,"Explicit palette "+phaseName);
+            android.text.Layout layout=text.getLayout();
+            phase("DEVTOOLS_CHROME_LAYOUT "+phaseName+" width="+text.getWidth()+" compoundPadding="+(text.getCompoundPaddingLeft()+text.getCompoundPaddingRight())+" paintWidth="+text.getPaint().measureText(expected)+" lines="+layout.getLineCount()+" ellipsis="+layout.getEllipsisCount(0));
+            require(layout.getLineCount()==1&&layout.getEllipsisCount(0)==0,"No wrapped or truncated label "+phaseName);
+            require(text.getPaint().measureText(expected)<=text.getWidth()-text.getCompoundPaddingLeft()-text.getCompoundPaddingRight()+1,"Text fits actual measured width "+phaseName);
+            setScreenBounds(text,bounds);require(!bounds.isEmpty(),"Actual visible bounds "+phaseName);
+        });
+        SystemClock.sleep(150);
+        android.graphics.Bitmap pixels=getUiAutomation().takeScreenshot();require(pixels!=null,"Native text screenshot "+phaseName);
+        int hits=0;
+        int expectedRgb=color&0xffffff;
+        for(int y=Math.max(0,bounds.top+2);y<Math.min(pixels.getHeight(),bounds.bottom-2);y++)
+            for(int x=Math.max(0,bounds.left+2);x<Math.min(pixels.getWidth(),bounds.right-2);x++){
+                int rgb=pixels.getPixel(x,y)&0xffffff;
+                if(Math.abs((rgb>>16)-(expectedRgb>>16))<=12&&Math.abs((rgb>>8&255)-(expectedRgb>>8&255))<=12&&Math.abs((rgb&255)-(expectedRgb&255))<=12)hits++;
+            }
+        require(hits>=8,"Actual visible label ink pixels "+phaseName+": "+hits);
+        phase("DEVTOOLS_CHROME_TEXT_OK "+phaseName+" bounds="+bounds+" inkPixels="+hits);
+    }
+    private void physicalConsoleLanguage(Activity owner,Spinner spinner,String label,int position){
+        tapView(spinner);
+        android.view.accessibility.AccessibilityNodeInfo row=awaitDialogNode(getUiAutomation(),label,true);
+        Rect b=new Rect();row.getBoundsInScreen(b);require(b.width()>0&&b.height()>0,"Actual console language option");
+        touchScreen(b.centerX(),b.centerY());row.recycle();
+        waitForUi("Language physically selected "+label,()->spinner.getSelectedItemPosition()==position&&spinner.getSelectedView() instanceof TextView&&label.contentEquals(((TextView)spinner.getSelectedView()).getText())&&owner.getWindow().getDecorView().hasWindowFocus());
+    }
+    private void verifyDevToolsChrome(Activity owner,String name)throws Exception{
+        View panel=waitDevTools(owner);
+        Button pick=view(owner,"Inspect element visually",Button.class);
+        verifyChromeText(owner,()->pick,"Elegir",0xffe4e4e7,name+"-picker-inactive");
+        tapView(pick);
+        waitForUi("Actual picker enabled",pick::isSelected);
+        verifyChromeText(owner,()->pick,"✓ Activo",0xff03110e,name+"-picker-active");
+        onMainBounded(()->require(android.os.Build.VERSION.SDK_INT<30||"Selector activado".contentEquals(pick.getStateDescription()),"Accessible active picker state"));
+        checkDarkAppearance(owner,panel,name+"-pick-active");
+        tapView(pick);waitForUi("Actual picker disabled",()->!pick.isSelected());
+        verifyChromeText(owner,()->pick,"Elegir",0xffe4e4e7,name+"-picker-disabled");
+        Button expand=view(owner,"Expand DevTools details",Button.class);
+        if(expand!=null&&expand.isShown())tapView(expand);
+        tapView(view(owner,"DevTools Console",Button.class));
+        Spinner spinner=view(owner,"Console language",Spinner.class);
+        waitForUi("Actual console spinner visible",()->spinner!=null&&spinner.isShown()&&spinner.getSelectedView() instanceof TextView);
+        physicalConsoleLanguage(owner,spinner,"JS",0);
+        verifyChromeText(owner,()->(TextView)spinner.getSelectedView(),"JS",0xffe4e4e7,name+"-js-selected");
+        checkDarkAppearance(owner,panel,name+"-js");
+        EditText command=view(owner,"Console command",EditText.class);
+        Button run=view(owner,"Execute console command",Button.class);
+        View entries=view(owner,"Console entries",View.class);
+        String js=name.contains("floating")?"83 + 1":"41 + 1";
+        String jsAnswer=name.contains("floating")?"84":"42";
+        onMainBounded(()->command.setText(js));tapView(run);
+        waitForUi("Actual JS execution",()->uiTextContains(entries,"JS ← "+jsAnswer));
+        physicalConsoleLanguage(owner,spinner,"Lua",1);
+        verifyChromeText(owner,()->(TextView)spinner.getSelectedView(),"Lua",0xffe4e4e7,name+"-lua-selected");
+        checkDarkAppearance(owner,panel,name+"-lua");
+        String lua=name.contains("floating")?"print(12*8+1)":"print(6*8+1)";
+        String luaAnswer=name.contains("floating")?"97":"49";
+        onMainBounded(()->command.setText(lua));tapView(run);
+        waitForUi("Actual Lua execution",()->uiTextContains(entries,luaAnswer));
+        phase("DEVTOOLS_CHROME_NATIVE_LANGUAGE_OK "+name);
+    }
+    private void runDevToolsChromeSuite(){
+        Bundle result=new Bundle();Activity main=null,lab=null;int code=Activity.RESULT_CANCELED;
+        try{
+            main=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            lab=openMenu(main,"Lua Playground",PACKAGE+".LabActivity");
+            final Activity owner=lab;
+            phase("DEVTOOLS_OS_NIGHT_MODE="+(lab.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK));
+            View nativeSurface=view(lab,"Aurora native renderer",View.class);
+            tapView(view(lab,"Expand preview",Button.class));
+            Spinner examples=view(lab,"Lua examples",Spinner.class);
+            choose(examples,"Grimorio de runas");waitForSurface(nativeSurface,"El grimorio est",25);
+            tapView(view(lab,"Open Aurora DevTools",Button.class));
+            verifyDevToolsChrome(lab,"chrome-docked");
+            tapView(view(lab,"Close Aurora DevTools",Button.class));
+            View panel=view(lab,"Aurora native DevTools",View.class);
+            waitForUi("Docked tools closed",()->!panel.isShown());
+            Button bubble=view(lab,"Floating Aurora DevTools",Button.class);
+            if(!bubble.isShown()){toggleBubbleMenu(lab,"Mostrar burbuja DevTools","BubbleChrome");waitForUi("Actual bubble shown",bubble::isShown);}
+            bubbleAction(lab,"Abrir DevTools","BubbleChrome");
+            View frame=viewport(owner);
+            waitForUi("Floating panel actual viewport",()->panel.isShown()&&panel.getParent()==frame);
+            verifyDevToolsChrome(lab,"chrome-floating");
+            result.putString("result","AURORA_NATIVE_DEVTOOLS_CHROME_OK");code=Activity.RESULT_OK;
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(lab!=null){Activity owner=lab;onMainBounded(owner::finish);}if(main!=null){Activity owner=main;onMainBounded(owner::finish);}finish(code,result);}
+    }
     private void runNavigationHintUiOnly(){
         Bundle result=new Bundle();Activity comparison=null;int code=Activity.RESULT_CANCELED;
         try{
@@ -262,7 +439,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         if("paint-recovery-ui".equals(suite)){runPaintRecoveryUiSuite();return;}
+        if("ordinary-form-ownership".equals(suite)){runOrdinaryFormOwnershipSuite();return;}
+        if("ordinary-preference-hit".equals(suite)){runOrdinaryPreferenceHitSuite();return;}
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
+        if("page-theme".equals(suite)){runPageThemeSuite();return;}
+        if("devtools-chrome".equals(suite)){runDevToolsChromeSuite();return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
@@ -1527,6 +1708,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     }else html=ordinary+"</body></html>";
                     extra="Cache-Control: no-store\r\n";
                 }
+                else if("/ordinary-preferences".equals(path)){html="<!doctype html><html><head><style> html,body{margin:0;padding:0;background:white;font:16px Arial,sans-serif} .row{position:relative;height:54px;width:290px;margin:5px 0 0 10px} .choice{display:block;width:240px;height:42px;background:rgb(238,238,238);line-height:42px;padding-left:10px} input:checked + .choice{background:rgb(32,140,80)} .hidden{display:none} .visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden} .implicit{position:relative;display:block;width:240px;height:42px;background:rgb(238,238,238)} .implicit .choice{position:absolute;top:0;left:0} .opacity{position:absolute;opacity:0;left:0;top:0;width:18px;height:18px} #under{position:absolute;left:10px;top:0;width:240px;height:42px;background:rgb(90,130,200);border:0} #decoration{position:absolute;left:10px;top:0;width:240px;height:42px;z-index:3;pointer-events:none;line-height:42px;background:transparent} #active-decoration{position:absolute;left:170px;top:0;width:55px;height:32px;pointer-events:auto} #save{display:block;margin:8px 10px;width:160px;height:36px} </style></head><body><form action=\"/preferences-result\"> <div class=\"row\"><input id=\"news\" class=\"hidden\" type=\"checkbox\" name=\"news\" value=\"yes\"><label class=\"choice\" id=\"news-label\" for=\"news\">Weekly newsletter</label></div> <div class=\"row\"><input id=\"reminders\" class=\"visually-hidden\" type=\"checkbox\" name=\"reminders\" value=\"yes\"><label class=\"choice\" id=\"rem-label\" for=\"reminders\"><span>Appointment reminders</span></label></div> <div class=\"row\"><label class=\"implicit\"><input id=\"sounds\" class=\"opacity\" type=\"checkbox\" name=\"sounds\" value=\"yes\"><span class=\"choice\" id=\"sounds-label\">Notification sounds</span></label></div> <div class=\"row\"><input id=\"digest\" type=\"checkbox\" name=\"digest\" value=\"yes\"><label for=\"digest\">Daily digest</label></div> <div class='row'><span>Additional settings</span></div> <button id=\"save\" type=\"submit\">Save</button></form></body></html>";}
+                else if("/preferences-result?news=yes&reminders=yes&sounds=yes&digest=yes".equals(path)){html="<!doctype html><h1>Preferences saved</h1>";}
+                else if("/ordinary-overlay".equals(path)){html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;font:16px sans-serif}#under{position:absolute;left:10px;top:60px;width:240px;height:42px;line-height:42px;background:#5a82c8}#decor{position:absolute;left:10px;top:60px;width:240px;height:42px;z-index:3;pointer-events:none;line-height:42px;color:#18283f}#help{position:absolute;left:170px;top:0;width:55px;height:32px;pointer-events:auto;background:#eee}</style></head><body><h1 style=\"font:16px sans-serif;margin:0\">Preview preferences</h1><a id=\"under\" href=\"/ordinary-preview\">Preview</a><div id=\"decor\">Decorative watermark<a id=\"help\" href=\"/ordinary-help\">Help</a></div></body></html>";}
+                else if("/ordinary-preview".equals(path)){html="<!doctype html><h1>Local preview opened</h1>";}
+                else if("/ordinary-help".equals(path)){html="<!doctype html><h1>Local help opened</h1>";}
+                else if("/ordinary-order".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338;font:16px sans-serif}h1{font:16px sans-serif;margin:0;height:28px}button{position:absolute;left:8px;width:145px;height:34px;display:block;font:16px sans-serif}#orphan{top:70px}#restore{top:110px}#apply{top:150px}#note{position:absolute;top:200px;left:8px;width:180px;height:34px}#matte{position:absolute;left:8px;top:35px}label{position:absolute;left:30px;top:35px;width:90px;height:30px}#gloss{position:absolute;left:8px;top:58px;opacity:0;width:1px;height:1px}#apply img{width:16px;height:16px}</style></head><body><h1>Desk order</h1><form id='first' action='/ordinary-wrong'><input type='hidden' name='source' value='first'><input id='matte' type='radio' name='material' value='matte'><label for='matte'>Matte</label><input id='gloss' form='second' type='radio' name='material' value='gloss' checked><button id='orphan' form='missing'>Orphan</button><button id='restore' form='second' type='reset'>Restore</button><button id='apply' form='second' type='SUBMIT' name='operation' value='apply'><img src='/html/green.png' alt=''><span>Apply</span></button></form><form id='second' action='/ordinary-receipt' method='post'><input type='hidden' name='source' value='desk'><input disabled name='excluded' value='disabled'><input type='checkbox' name='extra' value='yes' style='display:none'></form><input id='note' form='second' name='note' value='original'></body></html>";
+                }else if("/ordinary-receipt".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Order saved</h1>";}
+                else if("/ordinary-single".equals(path)){html="<!doctype html><html><head><style>body{margin:8px}input{display:block;width:180px;height:38px;font:16px sans-serif}</style></head><body><h1>Single note</h1><form method='post' action='/ordinary-single-result'><input name='note' value='seed' type='text'></form></body></html>";}
+                else if("/ordinary-single-result".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Single note saved</h1>";}
                 else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit' "+("/finish-options?scroll=1".equals(path)?"":"style='position:absolute;left:0;top:110px;width:140px;height:38px;display:block;border:0;padding:0;background:#492e8f;color:white;font:16px sans-serif'")+">Save finishes</button></form></body></html>";
                 }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
@@ -1784,6 +1975,98 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
             resultCode=Activity.RESULT_OK;
         }catch(Throwable error){phase("finish-choice-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
+    }
+    private void runOrdinaryPreferenceHitSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/ordinary-preferences"),"Weekly newsletter");
+            require(fixture.count("/ordinary-preferences")==1,"Exact ordinary preference HTTP route");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            expectFinishPixel(surface,240,25,0xffeeeeee,"newsletter default");
+            expectFinishPixel(surface,240,84,0xffeeeeee,"reminder default");
+            expectFinishPixel(surface,240,143,0xffeeeeee,"sound default");
+            tapFinishPoint(surface,105,24);
+            expectFinishPixel(surface,240,25,0xff208c50,"explicit newsletter label selected");
+            tapFinishPoint(surface,105,83);
+            expectFinishPixel(surface,240,84,0xff208c50,"nested reminder label selected");
+            waitForUi("Surface keyboard focus after reminder label tap",surface::hasFocus);
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_SPACE);
+            expectFinishPixel(surface,240,84,0xffeeeeee,"keyboard toggles reminder off");
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_SPACE);
+            expectFinishPixel(surface,240,84,0xff208c50,"keyboard toggles reminder on");
+            tapFinishPoint(surface,105,142);
+            expectFinishPixel(surface,240,143,0xff208c50,"implicit sound label selected");
+            tapFinishPoint(surface,17,194);
+            checkDarkAppearance(owner,null,"ordinary-preferences-selected");
+            tapFinishPoint(surface,85,317);
+            waitForSurface(surface,"Preferences saved",15);
+            require(fixture.count("/preferences-result?news=yes&reminders=yes&sounds=yes&digest=yes")==1,"Exact ordinary preferences GET");
+            navigateNative(owner,fixture.url("/ordinary-overlay"),"Preview preferences");
+            require(fixture.count("/ordinary-overlay")==1,"Exact independent overlay route");
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapFinishPoint(surface,65,80);
+            waitForSurface(surface,"Local preview opened",15);
+            require(fixture.count("/ordinary-preview")==1&&fixture.count("/ordinary-help")==0,"Transparent decoration did not block ordinary link");
+            navigateNative(owner,fixture.url("/ordinary-overlay"),"Preview preferences");
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapFinishPoint(surface,196,74);
+            waitForSurface(surface,"Local help opened",15);
+            require(fixture.count("/ordinary-help")==1,"Explicit interactive descendant remains hittable");
+            phase("NATIVE_ORDINARY_PREFERENCE_HIT_OK textual preferences, checked pixels, physical Space, exact local GET, decorative text pass-through and explicit child");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("ordinary-preference-hit-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
+    }
+    private void runOrdinaryFormOwnershipSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/ordinary-order"),"Desk order");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapRenderedText(surface,"Orphan");
+            SystemClock.sleep(600);
+            require(fixture.paths.keySet().stream().noneMatch(path->path.startsWith("/ordinary-wrong")),"Disassociated control cannot submit ancestor form");
+            waitForSurface(surface,"Desk order",4);
+            tapRenderedText(surface,"original");
+            waitForUi("External note focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+            onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null&&input.setSelection(0,8)&&input.commitText("edited",1),"Native external note edit");
+            });
+            waitForSurface(surface,"edited",8);
+            tapRenderedText(surface,"Restore");
+            waitForSurface(surface,"original",8);
+            tapRenderedText(surface,"Matte");
+            tapRenderedText(surface,"Apply");
+            waitForSurface(surface,"Order saved",15);
+            require("POST application/x-www-form-urlencoded material=gloss&operation=apply&source=desk&note=original".equals(fixture.posts.get("/ordinary-receipt")),"Exact owner POST excludes other-form, disabled and unchecked fields: "+fixture.posts);
+            require(fixture.count("/ordinary-receipt")==1,"Exactly one intended order request");
+            navigateNative(owner,fixture.url("/ordinary-single"),"Single note");
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapRenderedText(surface,"seed");
+            waitForUi("Single note focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+            onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null&&input.setSelection(0,4)&&input.commitText("A note",1),"Native single note edit");
+            });
+            waitForSurface(surface,"A note",8);
+            String enterPath=tapNativeImeDone()?"physical-ime-key":"native-editor-action";
+            if("native-editor-action".equals(enterPath))onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null&&input.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE),"Actual native editor action");
+            });
+            waitForSurface(surface,"Single note saved",15);
+            require("POST application/x-www-form-urlencoded note=A+note".equals(fixture.posts.get("/ordinary-single-result"))&&fixture.count("/ordinary-single-result")==1,"Exact implicit POST");
+            phase("NATIVE_ORDINARY_FORM_OWNERSHIP_OK disassociated control, external reset, separate radio owner, intended POST, single-input implicit POST "+enterPath);
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("ordinary-form-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
         finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void runSvgImageSuite(boolean baseline){
@@ -2129,6 +2412,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
     private void evalBrowserState(Activity owner,String commandText,String expected)throws Exception{
         tapOverflow(owner,"DevTools",PACKAGE+".DevTools");
+        // Reopening intentionally remembers the prior Console tab. Wait for
+        // the real panel/control and select Elements before checking its tree.
+        Button elements=view(owner,"DevTools Elements",Button.class);
+        waitForUi("Actual reopened DevTools and Elements control",()->elements!=null&&elements.isShown()&&elements.getWidth()>0&&owner.getWindow().getDecorView().hasWindowFocus());
+        tapView(elements);
         View panel=waitDevTools(owner);
         Button consoleButton=view(owner,"DevTools Console",Button.class);
         waitForUi("Native browser console laid out",()->consoleButton!=null&&consoleButton.isShown()&&consoleButton.getWidth()>0);

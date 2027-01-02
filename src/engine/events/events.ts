@@ -603,7 +603,12 @@ function hitWalk(
     if (isFixed && !box._topLayerModal) { fx += ctx.rootScrollX; fyTop += ctx.rootScrollY; }
     const fyBottom = fyTop + box.style.fontSizePx * 1.4;
     if (px >= fx && px <= fx + frag.width && py >= fyTop && py <= fyBottom) {
-      const result = emit(mkResult(frag.element));
+      const target = mkResult(frag.element);
+      // Text fragments bypass the box-self check below. Respect the
+      // actual text owner's inherited pointer-events, while allowing
+      // a descendant's explicit auto to remain hittable.
+      if ((target.element?._computedStyle ?? box.style)?.get('pointer-events') === 'none') continue;
+      const result = emit(target);
       if (result) return result;
     }
   }

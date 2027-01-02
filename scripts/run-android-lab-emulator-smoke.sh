@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  context-menu|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  page-theme|devtools-chrome|context-menu|ordinary-form-ownership|ordinary-preference-hit|paint-recovery-ui|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -45,6 +45,20 @@ cleanup() {
       target="${artifact_prefix}-${name}.png"
       [[ -s "$target" ]] && continue
       timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1 || rm -f "$target"
+    done
+  fi
+  if [[ "$suite" == page-theme ]]; then
+    for name in theme-native-override theme-comparison-override theme-lab-override; do
+      target="${artifact_prefix}-${name}.png"
+      [[ -s "$target" ]] && continue
+      if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then python3 scripts/verify-android-theme-png.py "$target" || rm -f "$target"; fi
+    done
+  fi
+  if [[ "$suite" == devtools-chrome ]]; then
+    for name in chrome-docked-pick-active chrome-docked-js chrome-docked-lua chrome-floating-pick-active chrome-floating-js chrome-floating-lua; do
+      target="${artifact_prefix}-${name}.png"
+      [[ -s "$target" ]] && continue
+      if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then python3 scripts/verify-android-theme-png.py "$target" || rm -f "$target"; fi
     done
   fi
   if [[ "$suite" == context-menu ]]; then
@@ -162,7 +176,21 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == context-menu ]]; then
+if [[ "$suite" == page-theme ]]; then
+  for marker in AURORA_NATIVE_PAGE_THEME_OK AURORA_NATIVE_PAGE_THEME_LIVE_OK AURORA_NATIVE_PAGE_THEME_COMPARISON_AND_RESUME_OK AURORA_NATIVE_PAGE_THEME_LUA_LAB_OK; do grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"; done
+  for name in theme-native-override theme-comparison-override theme-lab-override; do
+    target="${artifact_prefix}-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == devtools-chrome ]]; then
+  grep -Fq AURORA_NATIVE_DEVTOOLS_CHROME_OK "${artifact_prefix}-instrumentation.log"
+  for name in chrome-docked-pick-active chrome-docked-js chrome-docked-lua chrome-floating-pick-active chrome-floating-js chrome-floating-lua; do
+    target="${artifact_prefix}-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == context-menu ]]; then
   grep -Fq AURORA_NATIVE_CONTEXT_MENU_OK "${artifact_prefix}-instrumentation.log"
   for name in context-link context-selection context-password; do
     target="${artifact_prefix}-${name}.png"
@@ -223,6 +251,13 @@ elif [[ "$suite" == paint-recovery-ui ]]; then
     timeout 15s adb pull "/data/local/tmp/aurora-dark-paint-recovery-$name.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"
   done
+elif [[ "$suite" == ordinary-preference-hit ]]; then
+  grep -Fq NATIVE_ORDINARY_PREFERENCE_HIT_OK "${artifact_prefix}-instrumentation.log"
+  target="${artifact_prefix}-selected.png"
+  timeout 15s adb pull /data/local/tmp/aurora-dark-ordinary-preferences-selected.png "$target"
+  python3 scripts/verify-android-theme-png.py "$target"
+elif [[ "$suite" == ordinary-form-ownership ]]; then
+  grep -Fq NATIVE_ORDINARY_FORM_OWNERSHIP_OK "${artifact_prefix}-instrumentation.log"
 elif [[ "$suite" == finish-choice || "$suite" == finish-choice-scroll ]]; then
   grep -Fq NATIVE_FINISH_CHOICE_OK "${artifact_prefix}-instrumentation.log"
   target="${artifact_prefix}-selected.png"

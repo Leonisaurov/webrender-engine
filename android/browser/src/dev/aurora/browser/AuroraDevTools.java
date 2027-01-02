@@ -124,9 +124,12 @@ final class AuroraDevTools {
         title.setContentDescription("DevTools heading");
         title.setTypeface(null, Typeface.BOLD);
         toolbar.addView(title, new LinearLayout.LayoutParams(0,-2,1));
-        pick = button("Seleccionar", "Inspect element visually");
+        pick = button("Elegir", "Inspect element visually");
         pick.setOnClickListener(v -> setPicking(!picking));
         pick.setSingleLine(true);pick.setTextSize(12);pick.setPadding(dp(4),0,dp(4),0);
+        if(android.os.Build.VERSION.SDK_INT>=26){pick.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);pick.setTooltipText("Seleccionar elemento");}
+        if(android.os.Build.VERSION.SDK_INT>=30)pick.setStateDescription("Selector desactivado");
+        pick.setTextColor(INK);pick.setBackgroundTintList(ColorStateList.valueOf(AuroraTheme.PANEL_2));
         toolbar.addView(pick, size(dp(88),dp(42)));
         collapse = button("▾", "Collapse DevTools details");
         collapse.setOnClickListener(v -> setCompact(!compact));
@@ -151,7 +154,7 @@ final class AuroraDevTools {
             tabRow.addView(tabs[i], new LinearLayout.LayoutParams(0,dp(40),1));
         }
         view.addView(tabRow, size(-1,-2));
-        status = text("Toca Seleccionar para inspeccionar.", 11, MUTED);
+        status = text("Toca Elegir para inspeccionar.", 11, MUTED);
         status.setContentDescription("DevTools status");
         status.setMaxLines(3);
         view.addView(status, size(-1,-2));
@@ -178,10 +181,7 @@ final class AuroraDevTools {
         consolePane = column();
         severity = new Spinner(activity);
         severity.setContentDescription("Console severity filter");
-        ArrayAdapter<String> filters = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item,
-                new String[]{"Todos los mensajes","Errores","Avisos","Información / log","Depuración"});
-        filters.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        severity.setAdapter(filters);
+        configureConsoleSpinner(severity,new String[]{"Todos los mensajes","Errores","Avisos","Información / log","Depuración"});
         consolePane.addView(severity,size(-1,dp(38)));
         consoleScroll = new ScrollView(activity);
         consoleScroll.setContentDescription("Console entries");
@@ -197,11 +197,10 @@ final class AuroraDevTools {
         LinearLayout consoleToolbar=row();
         language=new Spinner(activity);
         language.setContentDescription("Console language");
-        ArrayAdapter<String> languages=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,new String[]{"JS","Lua"});
-        languages.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        language.setAdapter(languages);
+        configureConsoleSpinner(language,new String[]{"JS","Lua"});
         language.setSelection(activity instanceof LabActivity?1:0);
-        consoleToolbar.addView(language,size(dp(70),dp(42)));
+        // Keep enough measured content width for Lua plus native arrow/padding.
+        consoleToolbar.addView(language,size(dp(82),dp(42)));
         Button previous=button("↑","Previous console command");
         previous.setOnClickListener(v->navigateHistory(-1));
         consoleToolbar.addView(previous,size(dp(34),dp(42)));
@@ -309,7 +308,8 @@ final class AuroraDevTools {
     private void setPicking(boolean next) {
         picking = next && visible && !disposed;
         pick.setSelected(picking);
-        pick.setText(picking ? "Seleccionando ✓" : "Seleccionar");
+        pick.setText(picking ? "✓ Activo" : "Elegir");
+        if(android.os.Build.VERSION.SDK_INT>=30)pick.setStateDescription(picking?"Selector activado":"Selector desactivado");
         pick.setBackgroundTintList(ColorStateList.valueOf(picking ? ACCENT : AuroraTheme.PANEL_2));
         pick.setTextColor(picking ? AuroraTheme.ON_ACCENT : INK);
         surface.setInspectorTapListener(picking ? (x,y) -> inspectAt(x,y) : null);
@@ -889,6 +889,34 @@ final class AuroraDevTools {
     private TextView text(String value,int sp,int color) {
         TextView t=new TextView(activity);t.setText(value);t.setTextSize(sp);t.setTextColor(color);return t;
     }
+    /** Explicit selected and popup text palette. The platform spinner's
+     * default selected item can inherit an unreadably dark text color. */
+    private void configureConsoleSpinner(Spinner spinner,String[] items) {
+        spinner.setBackgroundTintList(ColorStateList.valueOf(MUTED));
+        spinner.setPopupBackgroundDrawable(new android.graphics.drawable.ColorDrawable(AuroraTheme.PANEL_2));
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_item,items){
+            private View style(View row,boolean dropdown){
+                if(row instanceof TextView){
+                    TextView label=(TextView)row;
+                    label.setTextColor(INK);label.setTextSize(13);
+                    label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    label.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+                    label.setPadding(dp(dropdown?12:3),0,dp(3),0);
+                    if(dropdown)label.setMinHeight(dp(48));
+                }
+                return row;
+            }
+            @Override public View getView(int position,View convertView,ViewGroup parent){
+                return style(super.getView(position,convertView,parent),false);
+            }
+            @Override public View getDropDownView(int position,View convertView,ViewGroup parent){
+                return style(super.getDropDownView(position,convertView,parent),true);
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+    }
+
     private Button button(String value,String description) {
         Button b=new Button(activity);b.setText(value);b.setTextSize(12);b.setAllCaps(false);
         b.setContentDescription(description);b.setMinWidth(0);b.setMinimumWidth(0);

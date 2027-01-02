@@ -217,6 +217,7 @@ public final class MainActivity extends Activity {
         surfaceCaption.setText(tab.caption);
         tab.pageLoader.setFrameSchedulingEnabled(resumed);
         tab.devTools.setHostActive(resumed);
+        if(resumed)applyActivePageTheme();
         refreshHistoryControls();
     }
     private void closeTab(BrowserTab tab){
@@ -275,7 +276,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
+                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones", AuroraPageTheme.MENU}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -294,7 +295,7 @@ public final class MainActivity extends Activity {
                 new android.app.AlertDialog.Builder(this).setTitle("Versiones").setMessage(version)
                     .setPositiveButton("Buscar actualizaciones",(dialog,which)->updates.check(true))
                     .setNegativeButton("Cerrar",null).show();
-            }
+            }else if(position==5){setChromeVisible(false);AuroraPageTheme.show(this,this::applyActivePageTheme);}
         });
         menu.show();
         if (menu.getListView() != null) {
@@ -369,6 +370,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();resumed=true;
+        applyActivePageTheme();
         if(updates!=null)updates.onResume();
         if (devTools != null) devTools.setHostActive(true);
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(true);
@@ -396,6 +398,7 @@ public final class MainActivity extends Activity {
         for(BrowserTab tab:tabs)tab.dispose();tabs.clear();iconExecutor.shutdownNow();
         super.onDestroy();
     }
+    private void applyActivePageTheme(){BrowserTab tab=activeTab;if(tab!=null&&!tab.closed)tab.pageLoader.applyPageColorScheme(tab.inputCallback());}
     private final class BrowserTab {
         final long id;
         final LinearLayout root;

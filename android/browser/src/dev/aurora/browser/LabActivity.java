@@ -164,6 +164,7 @@ public final class LabActivity extends Activity {
             }
         });
         viewportFrame=new AuroraViewportFrame(this,preview.view);
+        viewportFrame.setPageThemeAction(()->AuroraPageTheme.show(this,preview::updatePageTheme));
         root.addView(viewportFrame, new LinearLayout.LayoutParams(-1, 0, 1.1f));
         devTools = new AuroraDevTools(this, preview.view, preview.getLoader());
         devTools.attachBubble(viewportFrame);
