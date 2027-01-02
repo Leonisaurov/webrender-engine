@@ -390,15 +390,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 public void cancelTimer(int id){timers.remove(id);}
             });
             runtime.evaluate(readAsset(getTargetContext(),"aurora-engine.js"),"engine-file-api-budget.js",20_000);
-            int smallPass=0,aggregatePass=0;
-            for(int i=0;i<3;i++){
-                JSONObject small=measureFileApiPage(runtime,frames,timers,"small-file-reader",i,fileReaderSmallFixture(),"AURORA_SMALL_FILE_READER_OK",new String[]{"AURORA_SMALL_FILE_READER_OK"});
-                rows.put(small);if(small.getBoolean("completed")&&small.getJSONArray("missing").length()==0)smallPass++;
-                JSONObject aggregate=measureFileApiPage(runtime,frames,timers,"file-reader",i,fileApiAggregateFixture(),"AURORA_IMAGE_BITMAP_OK",BUDGET_AGGREGATE_MARKERS);
-                rows.put(aggregate);if(aggregate.getBoolean("completed")&&aggregate.getJSONArray("missing").length()==0)aggregatePass++;
-            }
-            result.putString("fileApiMeasurements",rows.toString());result.putString("fileApiSummary","small="+smallPass+"/3 aggregate="+aggregatePass+"/3 guestCapMs="+NativeQuickJsRuntime.DEFAULT_GUEST_TIME_BUDGET_MS);
-            if(smallPass!=3||aggregatePass!=3)throw new AssertionError("Normal FileReader/aggregate regression");
             String ordinaryHtml="<!doctype html><body><p id=o>ordinary pending</p><script>throw new TypeError('ordinary exception')</script><script>document.getElementById('o').textContent='ORDINARY_SCRIPT_RECOVERED'</script></body>";
             String ordinaryPage=runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(ordinaryHtml)+",320,600,'http://127.0.0.1:4174/ordinary-exception.html')","ordinary-exception-load.js",20_000);
             if(!ordinaryPage.contains("ORDINARY_SCRIPT_RECOVERED"))throw new AssertionError("Ordinary guest exception incorrectly retired owner");
@@ -442,10 +433,21 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if(!consoleRecoveryPage.getBoolean("completed")||consoleRecoveryPage.getJSONArray("missing").length()!=0)throw new AssertionError("Fresh navigation after console termination failed");
             lifecycle.put("consoleOrdinaryRecovered",true).put("consoleTimersAfterTermination",consoleTimers).put("consoleFramesAfterTermination",consoleFrames)
                 .put("consoleErrors",new JSONArray(consoleErrors)).put("consoleAfterErrors",new JSONArray(consoleAfterErrors)).put("consoleFreshNavigation",consoleRecoveryPage);
+            result.putString("fileApiLifecycle",lifecycle.toString());
+            phase("AURORA_OWNED_SCRIPT_CONSOLE_RETIREMENT_OK ordinary exceptions recover, fresh navigation, zero stale callbacks");
+            int smallPass=0,aggregatePass=0;
+            for(int i=0;i<3;i++){
+                JSONObject small=measureFileApiPage(runtime,frames,timers,"small-file-reader",i,fileReaderSmallFixture(),"AURORA_SMALL_FILE_READER_OK",new String[]{"AURORA_SMALL_FILE_READER_OK"});
+                rows.put(small);if(small.getBoolean("completed")&&small.getJSONArray("missing").length()==0)smallPass++;
+                JSONObject aggregate=measureFileApiPage(runtime,frames,timers,"file-reader",i,fileApiAggregateFixture(),"AURORA_IMAGE_BITMAP_OK",BUDGET_AGGREGATE_MARKERS);
+                rows.put(aggregate);if(aggregate.getBoolean("completed")&&aggregate.getJSONArray("missing").length()==0)aggregatePass++;
+            }
+            result.putString("fileApiMeasurements",rows.toString());result.putString("fileApiSummary","small="+smallPass+"/3 aggregate="+aggregatePass+"/3 guestCapMs="+NativeQuickJsRuntime.DEFAULT_GUEST_TIME_BUDGET_MS);
             runtime.evaluate("AuroraAndroid.close()","owned-budget-close.js",2_000);
             lifecycle.put("closedTimers",timers.size()).put("closedFrames",frames.size());
             result.putString("fileApiLifecycle",lifecycle.toString());
             if(smallPass!=3||recovery.getJSONArray("missing").length()!=0||!recovery.getBoolean("completed")||!timers.isEmpty()||!frames.isEmpty())throw new AssertionError("Small FileReader or later navigation/close failed");
+            if(aggregatePass!=3)throw new AssertionError("Normal FileReader/aggregate regression");
             result.putString("result","AURORA_GUEST_TERMINATION_LIFECYCLE_OK small="+smallPass+"/3 aggregate="+aggregatePass+"/3 ordinary exceptions recover, script and console owners retire, fresh navigation, zero stale callbacks");
             outcome=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("failure",Log.getStackTraceString(error));result.putString("fileApiMeasurements",rows.toString());}
