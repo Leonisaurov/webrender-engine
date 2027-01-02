@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import pw from './cdp.mjs';
+import { PNG } from 'pngjs';
 
 const plugin={name:'ordinary-preferences-no-guest',setup(b){
  b.onResolve({filter:/^\.\/js\/runtime$/},()=>({path:'disabled',namespace:'ordinary-preferences'}));
@@ -64,7 +65,12 @@ try{
      await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x:at,y,button:'left',buttons:1,clickCount:1});
      await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:at,y,button:'left',buttons:0,clickCount:1});
    }await page.waitForTimeout(120);
-   const result=await state();rows.push({name,...result});console.log(name,JSON.stringify(result));
+   const result=await state();
+   const png=PNG.sync.read(await page.screenshot({path:'evidence/preference-'+rows.length+'.png'}));
+   const pix=(x,y)=>Array.from(png.data.subarray((y*png.width+x)*4,(y*png.width+x)*4+4));
+   const points=[[240,25],[240,84],[240,143]];
+   result.enginePixels=points.map(([x,y])=>pix(x,y));result.referencePixels=points.map(([x,y])=>pix(x+380,y));
+   rows.push({name,...result});console.log(name,JSON.stringify(result));
  };
  await click(105,24,'newsletter label');
  await click(105,83,'reminder nested label');
@@ -74,7 +80,7 @@ try{
  await click(196,255,'interactive descendant of decorative overlay');
  await click(85,317,'submit preference form');
  const norm=c=>c?.replace(/\s/g,'');
- const fails=rows.filter(r=>JSON.stringify(r.engine)!==JSON.stringify(r.reference)||JSON.stringify(r.engineColor.map(norm))!==JSON.stringify(r.referenceColor.map(norm))||JSON.stringify(r.events.engine)!==JSON.stringify(r.events.reference));
+ const fails=rows.filter(r=>JSON.stringify(r.engine)!==JSON.stringify(r.reference)||JSON.stringify(r.engineColor.map(norm))!==JSON.stringify(r.referenceColor.map(norm))||JSON.stringify(r.events.engine)!==JSON.stringify(r.events.reference)||JSON.stringify(r.enginePixels)!==JSON.stringify(r.referencePixels));
  console.log('ORDINARY_PREFERENCES_RESULTS',JSON.stringify(rows));
  assert.equal(fails.length,0,JSON.stringify(fails.map(r=>r.name)));
  const end=rows.at(-1);assert.deepEqual(end.reference,[true,true,true,true]);assert.deepEqual(end.events.reference,['under','active-decoration']);

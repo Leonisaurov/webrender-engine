@@ -262,6 +262,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         if("ordinary-form-ownership".equals(suite)){runOrdinaryFormOwnershipSuite();return;}
+        if("ordinary-preference-hit".equals(suite)){runOrdinaryPreferenceHitSuite();return;}
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
@@ -1516,6 +1517,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
                 }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
                 else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
+                else if("/ordinary-preferences".equals(path)){html="<!doctype html><html><head><style> html,body{margin:0;padding:0;background:white;font:16px Arial,sans-serif} .row{position:relative;height:54px;width:290px;margin:5px 0 0 10px} .choice{display:block;width:240px;height:42px;background:rgb(238,238,238);line-height:42px;padding-left:10px} input:checked + .choice{background:rgb(32,140,80)} .hidden{display:none} .visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden} .implicit{position:relative;display:block;width:240px;height:42px;background:rgb(238,238,238)} .implicit .choice{position:absolute;top:0;left:0} .opacity{position:absolute;opacity:0;left:0;top:0;width:18px;height:18px} #under{position:absolute;left:10px;top:0;width:240px;height:42px;background:rgb(90,130,200);border:0} #decoration{position:absolute;left:10px;top:0;width:240px;height:42px;z-index:3;pointer-events:none;line-height:42px;background:transparent} #active-decoration{position:absolute;left:170px;top:0;width:55px;height:32px;pointer-events:auto} #save{display:block;margin:8px 10px;width:160px;height:36px} </style></head><body><form action=\"/preferences-result\"> <div class=\"row\"><input id=\"news\" class=\"hidden\" type=\"checkbox\" name=\"news\" value=\"yes\"><label class=\"choice\" id=\"news-label\" for=\"news\">Weekly newsletter</label></div> <div class=\"row\"><input id=\"reminders\" class=\"visually-hidden\" type=\"checkbox\" name=\"reminders\" value=\"yes\"><label class=\"choice\" id=\"rem-label\" for=\"reminders\"><span>Appointment reminders</span></label></div> <div class=\"row\"><label class=\"implicit\"><input id=\"sounds\" class=\"opacity\" type=\"checkbox\" name=\"sounds\" value=\"yes\"><span class=\"choice\" id=\"sounds-label\">Notification sounds</span></label></div> <div class=\"row\"><input id=\"digest\" type=\"checkbox\" name=\"digest\" value=\"yes\"><label for=\"digest\">Daily digest</label></div> <div class='row'><span>Additional settings</span></div> <button id=\"save\" type=\"submit\">Save</button></form></body></html>";}
+                else if("/preferences-result?news=yes&reminders=yes&sounds=yes&digest=yes".equals(path)){html="<!doctype html><h1>Preferences saved</h1>";}
+                else if("/ordinary-overlay".equals(path)){html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;font:16px sans-serif}#under{position:absolute;left:10px;top:60px;width:240px;height:42px;line-height:42px;background:#5a82c8}#decor{position:absolute;left:10px;top:60px;width:240px;height:42px;z-index:3;pointer-events:none;line-height:42px;color:#18283f}#help{position:absolute;left:170px;top:0;width:55px;height:32px;pointer-events:auto;background:#eee}</style></head><body><h1 style=\"font:16px sans-serif;margin:0\">Preview preferences</h1><a id=\"under\" href=\"/ordinary-preview\">Preview</a><div id=\"decor\">Decorative watermark<a id=\"help\" href=\"/ordinary-help\">Help</a></div></body></html>";}
+                else if("/ordinary-preview".equals(path)){html="<!doctype html><h1>Local preview opened</h1>";}
+                else if("/ordinary-help".equals(path)){html="<!doctype html><h1>Local help opened</h1>";}
                 else if("/ordinary-order".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338;font:16px sans-serif}h1{font:16px sans-serif;margin:0;height:28px}button{position:absolute;left:8px;width:145px;height:34px;display:block;font:16px sans-serif}#orphan{top:70px}#restore{top:110px}#apply{top:150px}#note{position:absolute;top:200px;left:8px;width:180px;height:34px}#matte{position:absolute;left:8px;top:35px}label{position:absolute;left:30px;top:35px;width:90px;height:30px}#gloss{position:absolute;left:8px;top:58px;opacity:0;width:1px;height:1px}#apply img{width:16px;height:16px}</style></head><body><h1>Desk order</h1><form id='first' action='/ordinary-wrong'><input type='hidden' name='source' value='first'><input id='matte' type='radio' name='material' value='matte'><label for='matte'>Matte</label><input id='gloss' form='second' type='radio' name='material' value='gloss' checked><button id='orphan' form='missing'>Orphan</button><button id='restore' form='second' type='reset'>Restore</button><button id='apply' form='second' type='SUBMIT' name='operation' value='apply'><img src='/html/green.png' alt=''><span>Apply</span></button></form><form id='second' action='/ordinary-receipt' method='post'><input type='hidden' name='source' value='desk'><input disabled name='excluded' value='disabled'><input type='checkbox' name='extra' value='yes' style='display:none'></form><input id='note' form='second' name='note' value='original'></body></html>";
                 }else if("/ordinary-receipt".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Order saved</h1>";}
@@ -1724,6 +1730,50 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
             resultCode=Activity.RESULT_OK;
         }catch(Throwable error){phase("finish-choice-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
+    }
+    private void runOrdinaryPreferenceHitSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/ordinary-preferences"),"Weekly newsletter");
+            require(fixture.count("/ordinary-preferences")==1,"Exact ordinary preference HTTP route");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            expectFinishPixel(surface,240,25,0xffeeeeee,"newsletter default");
+            expectFinishPixel(surface,240,84,0xffeeeeee,"reminder default");
+            expectFinishPixel(surface,240,143,0xffeeeeee,"sound default");
+            tapFinishPoint(surface,105,24);
+            expectFinishPixel(surface,240,25,0xff208c50,"explicit newsletter label selected");
+            tapFinishPoint(surface,105,83);
+            expectFinishPixel(surface,240,84,0xff208c50,"nested reminder label selected");
+            waitForUi("Surface keyboard focus after reminder label tap",surface::hasFocus);
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_SPACE);
+            expectFinishPixel(surface,240,84,0xffeeeeee,"keyboard toggles reminder off");
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_SPACE);
+            expectFinishPixel(surface,240,84,0xff208c50,"keyboard toggles reminder on");
+            tapFinishPoint(surface,105,142);
+            expectFinishPixel(surface,240,143,0xff208c50,"implicit sound label selected");
+            tapFinishPoint(surface,17,194);
+            checkDarkAppearance(owner,null,"ordinary-preferences-selected");
+            tapFinishPoint(surface,85,317);
+            waitForSurface(surface,"Preferences saved",15);
+            require(fixture.count("/preferences-result?news=yes&reminders=yes&sounds=yes&digest=yes")==1,"Exact ordinary preferences GET");
+            navigateNative(owner,fixture.url("/ordinary-overlay"),"Preview preferences");
+            require(fixture.count("/ordinary-overlay")==1,"Exact independent overlay route");
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapFinishPoint(surface,65,80);
+            waitForSurface(surface,"Local preview opened",15);
+            require(fixture.count("/ordinary-preview")==1&&fixture.count("/ordinary-help")==0,"Transparent decoration did not block ordinary link");
+            navigateNative(owner,fixture.url("/ordinary-overlay"),"Preview preferences");
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapFinishPoint(surface,196,74);
+            waitForSurface(surface,"Local help opened",15);
+            require(fixture.count("/ordinary-help")==1,"Explicit interactive descendant remains hittable");
+            phase("NATIVE_ORDINARY_PREFERENCE_HIT_OK textual preferences, checked pixels, physical Space, exact local GET, decorative text pass-through and explicit child");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("ordinary-preference-hit-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
         finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void runOrdinaryFormOwnershipSuite(){
