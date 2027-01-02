@@ -4,7 +4,8 @@ import hashlib,http.server,json,os,pathlib,re,subprocess,sys,tempfile,threading
 from PIL import Image,ImageChops
 binary,bundle,out=map(pathlib.Path,sys.argv[1:4])
 binary=binary.resolve();bundle=bundle.resolve();out=out.resolve();out.mkdir(parents=True,exist_ok=True)
-variants={'profile':(binary,bundle)}
+old_binary,old_bundle=map(lambda p:pathlib.Path(p).resolve(),sys.argv[4:6])
+variants={'baseline':(old_binary,old_bundle),'candidate':(binary,bundle)}
 def fixture(name,nodes,rules,kind):
     html=['<!doctype html><title>Authored memory control</title><style>html,body{margin:0}main{width:640px;display:block}.group{container-type:inline-size;width:600px}.cell{display:block;width:90px;height:10px;background:#8899aa;margin:1px}</style><link rel="stylesheet" href="/'+name+'.css"><main>']
     for group in range((nodes+11)//12):
@@ -63,7 +64,7 @@ try:
     for key in ('small','container-balanced','container-medium','container-heavy','container-limit'):
         doc,css=fixtures[key]
         row={'htmlBytes':len(doc),'cssBytes':len(css)}
-        for mode in ('profile',):
+        for mode in ('baseline','candidate'):
             target=out/key/mode;target.mkdir(parents=True,exist_ok=True)
             env=dict(os.environ,AURORA_NATIVE_BUNDLE_MODE='auto',AURORA_STYLE_MEMORY_MODE='sample')
             exe,code=variants[mode]
@@ -96,17 +97,29 @@ try:
             (target/'samples.json').write_text(json.dumps(samples,indent=2))
             row[mode]=result
             print('AUTHORED_STYLE_MEMORY',key,mode,json.dumps(result,sort_keys=True),flush=True)
-        assert row['profile']['collections']==0
+        if row['baseline']['frame'] and row['candidate']['frame']:
+            a=Image.open(out/key/'baseline/frame-001.png').convert('RGBA');b=Image.open(out/key/'candidate/frame-001.png').convert('RGBA')
+            assert a.size==b.size
+            differences=sum(p!=q for p,q in zip(a.getdata(),b.getdata()))
+            row['differingPixels']=differences;assert differences==0,(key,differences)
+        assert row['baseline']['collections']==0 and row['candidate']['collections']==0
         report[key]=row
         (out/'report.json').write_text(json.dumps(report,indent=2))
-    small=report['small']['profile'];assert small['frame'] and small['last']['stats']['evaluation']['nodes']==0
+    assert report['small']['baseline']['frame'] and report['small']['candidate']['frame'] and report['small']['differingPixels']==0
+    small=report['small'];assert small['baseline']['frame'] and small['candidate']['frame'] and small['differingPixels']==0
+    for variant in ('baseline','candidate'):
+        assert small[variant]['last']['stats']['evaluation']['nodes']==0
     for key in ('container-balanced','container-medium'):
-        row=report[key]['profile'];assert row['frame']
-        counts=row['last']['stats']['evaluation']
-        assert counts['nodes']>=counts['leaves']>=counts['resolved']>=counts['colon']>0
-        assert counts['lengths']>0 and counts['lengthSamples']>0 and counts['overflow']==0
-        assert counts['unique']<counts['nodes']
-    print('PASS actual authored compound evaluator attribution, severe pressure outcome retained',flush=True)
+        row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
+        a=row['baseline']['last']['stats'];b=row['candidate']['last']['stats']
+        x=a['evaluation'];y=b['evaluation']
+        assert x['overflow']==y['overflow']==0
+        for kind in ('leaves','resolved','colon','lengths'):
+            assert x[kind]==y[kind],(key,kind,x,y)
+        assert 0<y['nodes']<x['nodes']/2,(key,x,y)
+        assert a['containers']==b['containers'],(key,a['containers'],b['containers'])
+        assert a['candidates']['candidateEntries']==b['candidates']['candidateEntries']
+    print('PASS exact immutable boolean syntax node reuse, live leaf/resolver and pixels unchanged; pressure outcomes separately reported',flush=True)
 
 finally:
     server.shutdown();server.server_close()
