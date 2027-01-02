@@ -18,7 +18,8 @@ curl -fsS http://127.0.0.1:4174/pixel.png >/dev/null
 timeout 30s adb reverse tcp:4174 tcp:4174
 timeout 90s adb install -r "$out/aurora-browser-smoke.apk"
 timeout 90s adb install -r "$out/aurora-runtime-smoke-test.apk"
-adb shell pm list instrumentation | grep -F 'com.aurora.runtime.smoketest.QuickJsInstrumentation'
+adb shell pm list instrumentation | tee "$out/file-budget-instrumentation-components.txt"
+grep -Eq '^instrumentation:com\.aurora\.runtime\.smoketest/(com\.aurora\.runtime\.smoketest)?\.QuickJsInstrumentation \(target=dev\.aurora\.browser\)$' "$out/file-budget-instrumentation-components.txt"
 timeout --foreground 300s adb shell am instrument -w -r -e suite file-api-budget \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$out/file-budget-instrumentation.log"
