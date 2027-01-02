@@ -1,0 +1,64 @@
+name: Runtime-only JS versus Lua benchmark
+on:
+  push:
+    branches: [bench/js-lua-runtime-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-native-runtime-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: benchmark
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: Leonisaurov/webrender-engine
+          ref: 421cb988099f9521c30535f30f1a660659ad98b0
+          path: linux-v17-source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build matched native runtimes
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential
+          work="$RUNNER_TEMP/aurora-runtime-bench"
+          mkdir -p "$work"
+          curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz --output "$work/lua.tar.gz"
+          printf '%s  %s\n' '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6' "$work/lua.tar.gz" | sha256sum --check --status
+          tar -xzf "$work/lua.tar.gz" -C "$work"
+          lua_src="$work/lua-5.4.9/src"
+          node linux-v17-source/scripts/patch-lua-string-budget.mjs "$lua_src/lstrlib.c" "$work/lstrlib-budgeted.c"
+          cmake -S benchmark/benchmarks -B "$work/build" \
+            -DQUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" \
+            -DLUA_SOURCE_DIR="$lua_src" \
+            -DLUA_PATCHED_STRING_SOURCE="$work/lstrlib-budgeted.c" \
+            -DREPOSITORY_SOURCE_DIR="$PWD/linux-v17-source" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$work/build" --parallel 2
+          mkdir -p benchmark/artifacts/runtime-only
+          QUICKJS_BENCH="$work/build/aurora-bench-quickjs" \
+          LUA_BENCH="$work/build/aurora-bench-lua" \
+          BENCH_OUT="$PWD/benchmark/artifacts/runtime-only" \
+            python3 benchmark/benchmarks/run-linux-runtime-only.py | tee benchmark/artifacts/runtime-only/summary.log
+          printf '%s\n' "$GITHUB_SHA" > benchmark/artifacts/runtime-only/benchmark-branch-source.txt
+          printf '%s\n' '421cb988099f9521c30535f30f1a660659ad98b0' > benchmark/artifacts/runtime-only/linux-source.txt
+          printf '%s\n' '6ec23107805f2bec02cd06d70eceee037c6095b9' > benchmark/artifacts/runtime-only/quickjs-source.txt
+          sha256sum benchmark/artifacts/runtime-only/raw-samples.json > benchmark/artifacts/runtime-only/raw-samples.sha256
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-native-runtime-only-${{ github.sha }}
+          path: benchmark/artifacts/runtime-only
