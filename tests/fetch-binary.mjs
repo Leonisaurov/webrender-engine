@@ -90,14 +90,14 @@ try {
   check('host SourceBuffer bridge receives exact first media bytes', hostAppends.length >= 2 && sourceSegment.equals(Buffer.from(hostAppends[1])), { expected: sourceSegment.length, received: hostAppends[1]?.length });
   const replacement = await page.evaluate(async () => {
     const engine = window.__ENGINE__, oldRuntime = engine.scriptRuntime;
-    const backend = engine.networkBackend, originalRequest = backend.request;
+    const backend = engine.networkBackend;
     let started = 0, abortObserved = 0, rejectLate = null, lateRejectIssued = false;
-    backend.request = request => {
+    engine.networkBackend = { ...backend, request: request => {
       started++;
       window.__pendingFetchStarted = started;
       request.signal?.addEventListener('abort', () => { abortObserved++; }, { once: true });
       return new Promise((_resolve, reject) => { rejectLate = reject; });
-    };
+    } };
     let disposal, controllersAfterDispose, pendingAfterDispose, replacementText, repeatedDisposalStable;
     try {
       window.__pendingFetchStarted = 0;
@@ -124,7 +124,7 @@ try {
       oldRuntime.dispose();
       repeatedDisposalStable = oldRuntime.qualificationDisposal === firstDisposal;
     } finally {
-      backend.request = originalRequest;
+      engine.networkBackend = backend;
       delete window.__pendingFetchStarted;
     }
     return { started, abortObserved, disposal, controllersAfterDispose, pendingAfterDispose, lateRejectIssued, replacementText, repeatedDisposalStable };
