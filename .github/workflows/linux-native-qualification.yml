@@ -257,6 +257,7 @@ jobs:
             grep -q "TAB_SIDE_BOUNDS right" "$out/wayland-settings-results.log"
             test -s "$out/wayland-settings/gtk-settings.png"
             grep -q "SETTINGS_COMPOSITION mode=rounded composited=1 rgba=1" "$out/wayland-settings-results.log"
+            grep -q "WAYLAND_SETTINGS_CAPTURE passive-no-input-seat modal-user-input=unverified" "$out/wayland-settings-results.log"
             /usr/bin/python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGBA"); assert im.getpixel((0,0))[3]<32 and im.getpixel((im.width//2,im.height//2))[3]>240, (im.getpixel((0,0)),im.size)' "$out/wayland-settings/gtk-settings.png"
           fi
           /usr/bin/python3 - "$out" <<'PY'
