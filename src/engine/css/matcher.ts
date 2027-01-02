@@ -31,7 +31,13 @@ export function createSelectorMatchBudget(maxWork: number, parent?: SelectorMatc
   return { maxWork: limit, remaining: limit, parent, exceeded: false };
 }
 
+const matchWorkProfile = { chargeCalls: 0, defaultUnit: 0, hasParent: 0, deepParent: 0, normalizedOther: 0, matchForStyle: 0, rightmostSimples: 0, multiRightmost: 0, pseudoRightmost: 0, compounds: 0, simpleChecks: 0 };
+(globalThis as any).__auroraMatcherProfile = matchWorkProfile;
+
 export function chargeSelectorMatchBudget(budget?: SelectorMatchBudget, work = 1): void {
+  matchWorkProfile.chargeCalls++;
+  if (work === 1) matchWorkProfile.defaultUnit++; else matchWorkProfile.normalizedOther++;
+  if (budget?.parent) { matchWorkProfile.hasParent++; if (budget.parent.parent) matchWorkProfile.deepParent++; }
   if (!budget) return;
   const cost = Math.max(0, Math.ceil(work));
   if (budget.parent) chargeSelectorMatchBudget(budget.parent, cost);
@@ -336,6 +342,7 @@ export function matchesSimple(
   namespaces?: NamespaceBindings,
   budget?: SelectorMatchBudget,
 ): boolean {
+  matchWorkProfile.simpleChecks++;
   chargeSelectorMatchBudget(budget);
   switch (s.kind) {
     case 'universal': return namespaceMatches(el, s.namespacePrefix, namespaces);
@@ -572,6 +579,7 @@ export function matchesCompound(
   namespaces?: NamespaceBindings,
   budget?: SelectorMatchBudget,
 ): boolean {
+  matchWorkProfile.compounds++;
   chargeSelectorMatchBudget(budget);
   for (const s of compound.simples) {
     if (s.kind === 'pseudoElement') continue;
@@ -609,7 +617,10 @@ export function matchForStyle(
 ): string | null | false {
   const matchBudget = budget ?? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK);
   // false = no coincide; null = coincide sin pseudoelemento; 'before'/'after' = pseudoelemento
+  matchWorkProfile.matchForStyle++;
   const last = complex.compounds[complex.compounds.length - 1];
+  matchWorkProfile.rightmostSimples += last.simples.length;
+  if (last.simples.length > 1) matchWorkProfile.multiRightmost++;
   let peSimple: Extract<SimpleSelector, { kind: 'pseudoElement' }> | undefined;
   let nonPseudoCount = 0;
   for (const simple of last.simples) {
@@ -617,6 +628,7 @@ export function matchForStyle(
     if (simple.kind === 'pseudoElement') peSimple = simple;
     else nonPseudoCount++;
   }
+  if (nonPseudoCount !== last.simples.length) matchWorkProfile.pseudoRightmost++;
   const compoundWithoutPe = nonPseudoCount === last.simples.length
     ? last : { simples: last.simples.filter(simple => simple.kind !== 'pseudoElement') };
   if (compoundWithoutPe.simples.length === 0 && complex.compounds.length === 1) {
