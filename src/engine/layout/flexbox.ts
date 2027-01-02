@@ -285,6 +285,23 @@ export function createFlexLayout(engine: LayoutEngine) {
       const basisRaw = st.get('flex-basis');
       const mainLenRaw = mainIsX ? st.get('width') : st.get('height');
       let base: number | null = null;
+      // The horizontal column intrinsic base and content-derived min/max
+      // use the same child, computed style and simple probe context. Reuse
+      // only the scalar height of an identical immediately preceding probe
+      // within this item's sizing pass, never a Box or a cross-pass cache.
+      // Distinct widths (including the parent/item box-sizing difference)
+      // still perform the original layout. Vertical writing stays separate.
+      let lastProbeWidth: number | undefined;
+      let lastProbeHeight: number | undefined;
+      const columnHeightProbe = (width: number) => {
+        if (lastProbeHeight !== undefined && Object.is(lastProbeWidth, width)) return lastProbeHeight;
+        const height = engine.layoutElement(item.element, st, {
+          width, height: null, x: 0, y: 0, box: null, isInitial: false,
+        }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+        lastProbeWidth = width;
+        lastProbeHeight = Number.isFinite(height) ? height : undefined;
+        return height;
+      };
       if (basisRaw !== 'auto' && basisRaw !== 'content') {
         const resolved = mainIsX
           ? engine.resolveInlineSize(item.element, st, basisRaw, mainBasis)
@@ -324,9 +341,7 @@ export function createFlexLayout(engine: LayoutEngine) {
               ? Math.max(0, engine.measureIntrinsicWidth(item.element) -
                 (automaticBlockMain ? item.margins.left + item.margins.right : 0))
               : verticalWriting ? measureMainHeight(item, false)
-                : engine.layoutElement(item.element, st, {
-                  width: Math.max(0, cb.width - padW - borderW), height: null, x: 0, y: 0, box: null, isInitial: false,
-                }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+                : columnHeightProbe(Math.max(0, cb.width - padW - borderW));
           }
         } else {
           // contenido
@@ -341,11 +356,8 @@ export function createFlexLayout(engine: LayoutEngine) {
             const crossAvail = explicitCross !== null
               ? Math.max(0, (cs.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross))
               : (cb.width >= INTRINSIC_SENTINEL - 1 ? engine.measureIntrinsicWidth(item.element) : cb.width - padW - borderW);
-            const probe = engine.layoutElement(item.element, st, {
-              width: Math.max(0, crossAvail), height: null, x: 0, y: 0, box: null, isInitial: false,
-            }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true });
             // base border-box
-            base = probe.height;
+            base = columnHeightProbe(Math.max(0, crossAvail));
           }
         }
       }
@@ -367,9 +379,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         const cross = explicitCross !== null
           ? Math.max(0, st.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
           : Math.max(0, cb.width - padW - borderW);
-        return engine.layoutElement(item.element, st, {
-          width: cross, height: null, x: 0, y: 0, box: null, isInitial: false,
-        }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+        return columnHeightProbe(cross);
       };
       const measureContentMax = () => {
         if (mainIsX) return Math.max(0, engine.measureIntrinsicWidth(item.element) - item.margins.left - item.margins.right);
@@ -377,9 +387,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         const cross = explicitCross !== null
           ? Math.max(0, st.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
           : Math.max(0, cb.width - padW - borderW);
-        return engine.layoutElement(item.element, st, {
-          width: cross, height: null, x: 0, y: 0, box: null, isInitial: false,
-        }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+        return columnHeightProbe(cross);
       };
       if (minLen === null && minRaw === 'min-content') minLen = measureContentMin();
       if (minLen === null && minRaw === 'max-content') minLen = measureContentMax();

@@ -1,0 +1,63 @@
+name: L22-base cumulative owned timer flex probe qualification
+on:
+  push:
+    branches: [qualification/linux-l22-next-flex-timer]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev libwebp-dev ffmpeg xdotool openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
+          bun install --frozen-lockfile
+          bun run typecheck
+          curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz -o lua-5.4.9.tar.gz
+          echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum --check
+          tar -xzf lua-5.4.9.tar.gz
+          node scripts/patch-lua-string-budget.mjs lua-5.4.9/src/lstrlib.c "$PWD/lstrlib-patched.c"
+          out="$PWD/artifacts/aurora-linux"
+          AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0 AURORA_LINUX_NATIVE_MEDIA_BETA=1 AURORA_LINUX_EMBED_BUNDLE=1 LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          evidence="$out/owned-flex-timer"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/SOURCE_SHA"
+          test "$(git hash-object src/engine/layout/flexbox.ts)" = 01b8aa6da75c653bce8490936486edd689ac7418
+          "$out/aurora-browser" --version | tee "$evidence/version.log"
+          grep "versionCode=22.*source=$GITHUB_SHA" "$evidence/version.log"
+          "$out/aurora-browser" --media-capability | grep -Fx 'AURORA-NATIVE-MEDIA-V1|contained-local-beta|END'
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-owned-flex-timer-cumulative.py "$out/aurora-browser" "$out/aurora-engine.js" "$evidence/timer"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-ordinary-script-optin.py "$out/aurora-browser" "$out/aurora-engine.js" "$evidence/ordinary"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-script-consent.py "$out/aurora-browser" "$out/aurora-engine.js" "$evidence/consent"
+          certdir="$RUNNER_TEMP/aurora-owned-tls"
+          mkdir -p "$certdir"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Aurora-CI-Root -keyout "$certdir/ca.key" -out "$certdir/ca.crt"
+          openssl req -newkey rsa:2048 -nodes -subj /CN=aurora-owned.test -keyout "$certdir/owned.key" -out "$certdir/owned.csr"
+          printf '%s\n' 'subjectAltName=DNS:aurora-owned.test,DNS:aurora-second.test' 'extendedKeyUsage=serverAuth' > "$certdir/owned.ext"
+          openssl x509 -req -days 1 -in "$certdir/owned.csr" -CA "$certdir/ca.crt" -CAkey "$certdir/ca.key" -CAcreateserial -extfile "$certdir/owned.ext" -out "$certdir/owned.crt"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=aurora-untrusted.test -addext subjectAltName=DNS:aurora-untrusted.test -keyout "$certdir/untrusted.key" -out "$certdir/untrusted.crt"
+          sudo cp "$certdir/ca.crt" /usr/local/share/ca-certificates/aurora-owned-ci.crt
+          sudo update-ca-certificates
+          printf '%s\n' '127.0.0.1 aurora-owned.test aurora-second.test aurora-untrusted.test' | sudo tee -a /etc/hosts
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-ordinary-https-optin.py "$out/aurora-browser" "$out/aurora-engine.js" "$evidence/owned-https" "$certdir/owned.crt" "$certdir/owned.key" "$certdir/untrusted.crt" "$certdir/untrusted.key"
+          echo L22_BASE_FLEX_TIMER_ORDINARY_QUALIFICATION_OK
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: l22-base-owned-timer-qualification
+          path: artifacts/aurora-linux/owned-flex-timer
