@@ -48,15 +48,16 @@ const inspector = new LinuxInspector(() => activeLinuxEngine);
 let nativeColorScheme: 'light'|'dark'='light';
 let pendingCut:{token:string,target:Element,value:string,start:number,end:number}|null=null;
 let cutSequence=0;
+let lastAudioClock=-1;
 const loadDocument = RenderEngine.prototype.loadDocument;
 RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
-  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;inspector.reset();pageIconHrefs=[];pageIconBase=null;
+  pendingNativePost = null;pendingCut=null;lastAudioClock=-1;activeLinuxEngine=null;inspector.reset();pageIconHrefs=[];pageIconBase=null;
   this.setMediaFeatures({colorScheme:nativeColorScheme});
   await loadDocument.apply(this, args);
   activeLinuxEngine=this;
   if(nativeMediaHost){
     const video=this.document?.getElementById('media-fixture');
-    if(video?.tagName==='video')for(const event of ['play','playing','pause','seeking','seeked','ended','volumechange'])
+    if(video&&(video.tagName==='video'||video.tagName==='audio'))for(const event of ['play','playing','pause','seeking','seeked','ended','volumechange'])
       video.addEventListener(event,()=>nativeMediaHost('event',event));
   }
   // The carrier exists only in this script-disabled Linux host. It is drained
@@ -148,7 +149,13 @@ const hostAction=(action:string,payload=''):string=>{
     return JSON.stringify(inspector.snapshot(generation || inspector.currentGeneration(), Number(request[2]), Number(request[3]), request[4]==='1'));
   }
   if(!engine)return JSON.stringify({ok:false});
-  if(action==='media-pulse'&&nativeMediaHost){engine.media.tick(performance.now());return '1';}
+  if(action==='media-pulse'&&nativeMediaHost){
+    engine.media.tick(performance.now());
+    const audio=engine.document?.getElementById('media-fixture');
+    if(audio?.tagName==='audio'){const session=engine.media.get(audio);const t=session?.media.currentTime;
+      if(t!==undefined&&t!==lastAudioClock){lastAudioClock=t;engine.requestPaint();}}
+    return '1';
+  }
   if(action==='cursor') {
     const point = /^([0-9]{1,4}),([0-9]{1,4})$/.exec(payload);
     if (!point) return 'default';

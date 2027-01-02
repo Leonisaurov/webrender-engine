@@ -102,3 +102,15 @@ including real volumechange DOM events. CI reconstructs exact mixed PCM from
 independent FFmpeg PCM slices and native gain/write receipts. This does not
 qualify audio-only HTML, physical hardware audio, playback rate, arbitrary input
 or remote streaming; compile/runtime opt-in and authenticated fixture remain.
+
+## Actual HTML audio-only local fixture
+
+The explicit audio fixture target uses a separately authenticated generated
+AAC-only file and the same parser, playback clock, decoder and device mixer.
+The parser accepts one AAC plus optional AVC; native admission checks exact
+expected track count. The shared MediaController handles the actual HTML audio
+element with no video allocation or display-list image. Native controls and
+sample bounds are tested as for video, including mute, half gain, paused
+full gain, seek, EOS, replay, DOM events and tab teardown. The test additionally
+requires empty decoded video buffers and real GTK controls matching native
+Cairo output. No general media source or hardware audio support is claimed.

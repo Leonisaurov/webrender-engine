@@ -39,7 +39,7 @@ typedef struct {
     GMainLoop *loop;
     GtkWidget *window,*drawing,*label;
     guint timer;
-    gboolean cancelled,closed;
+    gboolean cancelled,closed,audio_only;
     char state[16];
 #ifdef AURORA_MEDIA_TEST_AUDIO
     gboolean test_audio;
@@ -276,11 +276,11 @@ static void prepare(Lab *l) {
     l->duration_us=json_object_get_int_member(plan,"durationUs");
     check(l->duration_us>0&&l->duration_us<=4000000,"clip duration budget");
     JsonArray *tracks=json_object_get_array_member(plan,"tracks");
-    check(json_array_get_length(tracks)==2,"two-track plan");
+    check(json_array_get_length(tracks)==(l->audio_only?1:2),"exact admitted track count");
     l->rawv=fopen("decoded.yuv","wb");l->rawa=fopen("decoded.f32","wb");l->rawrgb=fopen("decoded.bgra","wb");l->metadata=fopen("frames.txt","w");
     check(l->rawv&&l->rawa&&l->rawrgb&&l->metadata,"evidence files");
-    for(guint i=0;i<2;i++)decode_track(l,bytes,size,json_array_get_object_element(tracks,i));
-    check(l->count>0&&l->decoded_audio_ticks>0&&l->retained<=MAX_FRAMES*RGB_BYTES,"decoded window");
+    for(guint i=0;i<json_array_get_length(tracks);i++)decode_track(l,bytes,size,json_array_get_object_element(tracks,i));
+    check((l->audio_only?l->count==0:l->count>0)&&l->decoded_audio_ticks>0&&l->retained<=MAX_FRAMES*RGB_BYTES,"decoded window");
     check(fclose(l->rawv)==0&&fclose(l->rawa)==0&&fclose(l->rawrgb)==0&&fclose(l->metadata)==0,"close evidence");
     g_object_unref(p);g_free(bytes);
     printf("DECODED video_frames=%d pcm_ticks=%"PRId64" retained_rgb_bytes=%zu duration_us=%"PRId64" encoded_bytes=%zu\n",
@@ -299,7 +299,7 @@ static void step(Lab *l,const char *action,int64_t target,gboolean force){
     JsonObject *o=json_node_get_object(json_parser_get_root(p));
     const char *state=json_object_get_string_member(o,"state");int idx=(int)json_object_get_int_member(o,"index");
     int64_t pos=json_object_get_int_member(o,"positionUs"),ticks=json_object_get_int_member(o,"audioTick");
-    check(idx>=0&&idx<l->count&&pos>=0&&pos<=l->duration_us&&ticks>=0&&ticks<=l->decoded_audio_ticks,"clock window");
+    check((l->audio_only?idx==-1:idx>=0&&idx<l->count)&&pos>=0&&pos<=l->duration_us&&ticks>=0&&ticks<=l->decoded_audio_ticks,"clock window");
     l->position_us=pos;l->audio_tick=ticks;
 #ifdef AURORA_MEDIA_TEST_AUDIO
     if(l->test_audio){

@@ -74,10 +74,10 @@ void media_host_destroy(MediaHost **owner){
     MediaHost *host=*owner;*owner=NULL;host_dispose(host);g_free(host);
 }
 
-MediaHost *media_owner_open(void){
+MediaHost *media_owner_open(gboolean audio_only){
     check(g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")==0,"explicit local media lab disabled");
     MediaHost *host=g_new0(MediaHost,1);
-    Lab *l=&host->lab;l->index=-1;l->drawn=-1;l->test_audio=TRUE;
+    Lab *l=&host->lab;l->index=-1;l->drawn=-1;l->test_audio=TRUE;l->audio_only=audio_only;
     l->pcm_window=g_malloc0((size_t)MAX_AUDIO_TICKS*sizeof(float));
     prepare(l);open_test_audio(l);step(l,"snapshot",0,TRUE);
     puts("MEDIA_DOM_NATIVE_OWNER_OPEN");fflush(stdout);return host;

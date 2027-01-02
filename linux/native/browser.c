@@ -14,6 +14,7 @@
 #define MEDIA_DOM_URL "https://aurora-media.invalid/fixture.html"
 #define MEDIA_SOURCE_URL "https://aurora-media.invalid/fixture.mp4"
 #define MEDIA_IMAGE_ID "aurora-native-media-fixture"
+static const char MEDIA_AUDIO_HTML[]="<!doctype html><html><head><title>Native HTML audio fixture</title><style>html,body{margin:0;padding:0;background:white}audio{display:block;margin:64px 0 0 120px;width:288px;height:40px}</style></head><body><audio id='media-fixture' src='fixture.mp4' width='288' height='40' controls preload='auto'></audio></body></html>";
 static const char MEDIA_DOM_HTML[]="<!doctype html><html><head><title>Native HTML video fixture</title><style>html,body{margin:0;padding:0;background:white}video{display:block;margin:64px 0 0 120px;width:288px;height:192px;object-fit:fill}</style></head><body><video id='media-fixture' src='fixture.mp4' width='288' height='192' controls preload='auto'></video></body></html>";
 #endif
 #define AURORA_HOME "https://html.duckduckgo.com/html"
@@ -22,7 +23,7 @@ typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
 typedef struct { Host host;
 #ifdef AURORA_BROWSER_MEDIA_HOST
-    MediaHost *media_owner; gboolean media_dom,media_closed; unsigned media_pulses;
+    MediaHost *media_owner; gboolean media_dom,media_closed,media_audio; unsigned media_pulses;
 #endif
     JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
@@ -57,7 +58,7 @@ struct App {
 };
 struct Shell {
 #ifdef AURORA_BROWSER_MEDIA_HOST
-    gboolean media_fixture,media_dom_fixture;
+    gboolean media_fixture,media_dom_fixture,media_audio_fixture;
 #endif
     GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*tab_add,*tab_hide,*tab_hide_icon,*side_options[2];
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater; GThreadPool*icon_pool; GdkTexture*brand_icon; GPtrArray*local_history;
@@ -233,7 +234,7 @@ static JSValue media_dom_command(JSContext*c,JSValueConst self,int argc,JSValueC
     char *reply=NULL;gboolean ok=FALSE;
     if(!strcmp(op,"load")&&argc==2&&!p->media_owner&&!p->media_closed){
         const char *url=JS_ToCString(c,argv[1]);
-        if(url&&!strcmp(url,MEDIA_SOURCE_URL)){p->media_owner=media_owner_open();reply=media_owner_command(p->media_owner,"snapshot",0);}
+        if(url&&!strcmp(url,MEDIA_SOURCE_URL)){p->media_owner=media_owner_open(p->media_audio);reply=media_owner_command(p->media_owner,"snapshot",0);}
         if(url)JS_FreeCString(c,url);
     }else if(!strcmp(op,"dispose")){media_dom_close(p);ok=TRUE;}
     else if((!strcmp(op,"event")||!strcmp(op,"unsupported"))&&argc==2){
@@ -273,8 +274,9 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
 #ifdef AURORA_BROWSER_MEDIA_HOST
     if(a->shell->media_fixture){
         if(!a->shell->media_dom_fixture||a->tab_id!=1||strcmp(url,MEDIA_DOM_URL)||post_body){*error=g_strdup("Local media fixture refused navigation");goto fail;}
-        p->media_dom=TRUE;r=g_new0(NetResponse,1);r->body=g_byte_array_new();
-        g_byte_array_append(r->body,(const guint8*)MEDIA_DOM_HTML,strlen(MEDIA_DOM_HTML));r->url=g_strdup(MEDIA_DOM_URL);r->mime=g_strdup("text/html; charset=utf-8");r->status=200;
+        p->media_dom=TRUE;p->media_audio=a->shell->media_audio_fixture;r=g_new0(NetResponse,1);r->body=g_byte_array_new();
+        const char*fixture=p->media_audio?MEDIA_AUDIO_HTML:MEDIA_DOM_HTML;
+        g_byte_array_append(r->body,(const guint8*)fixture,strlen(fixture));r->url=g_strdup(MEDIA_DOM_URL);r->mime=g_strdup("text/html; charset=utf-8");r->status=200;
         g_print("MEDIA_DOM_STATIC_DOCUMENT no_network=1 bytes=%u\n",r->body->len);fflush(stdout);
     }else
 #endif
@@ -1525,7 +1527,7 @@ int main(int argc,char**argv){
     const char*initial=AURORA_HOME,*evidence=NULL,*update_feed=AURORA_LINUX_UPDATE_ORIGIN AURORA_LINUX_UPDATE_PATH,*update_origin=AURORA_LINUX_UPDATE_ORIGIN,*test_ca=NULL;
     gboolean smoke=FALSE,explicit_url=FALSE,no_update=FALSE;
 #ifdef AURORA_BROWSER_MEDIA_HOST
-    gboolean media_fixture=FALSE,media_dom_fixture=FALSE;
+    gboolean media_fixture=FALSE,media_dom_fixture=FALSE,media_audio_fixture=FALSE;
 #endif
 #ifdef AURORA_UPDATE_TESTING
     char*owned_origin=NULL;gboolean test_feed=FALSE,test_chrome=FALSE,test_icon=FALSE,test_settings=FALSE,test_resize=FALSE;
@@ -1536,6 +1538,7 @@ int main(int argc,char**argv){
 #ifdef AURORA_BROWSER_MEDIA_HOST
         else if(!strcmp(argv[i],"--media-fixture"))media_fixture=TRUE;
         else if(!strcmp(argv[i],"--media-dom-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;}
+        else if(!strcmp(argv[i],"--media-audio-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_audio_fixture=TRUE;}
 #endif
 #ifdef AURORA_UPDATE_TESTING
         else if(!strcmp(argv[i],"--smoke-resize")){smoke=TRUE;test_resize=TRUE;}
@@ -1558,7 +1561,7 @@ int main(int argc,char**argv){
 #ifdef AURORA_BROWSER_MEDIA_HOST
     if(media_fixture){
         if(explicit_url||smoke||g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")!=0){fprintf(stderr,"Explicit authenticated local media fixture required; no URL or smoke mode\n");g_free(bundle);return 2;}
-        s.media_fixture=TRUE;s.media_dom_fixture=media_dom_fixture;initial=media_dom_fixture?MEDIA_DOM_URL:NULL;no_update=TRUE;
+        s.media_fixture=TRUE;s.media_dom_fixture=media_dom_fixture;s.media_audio_fixture=media_audio_fixture;initial=media_dom_fixture?MEDIA_DOM_URL:NULL;no_update=TRUE;
     }
 #endif
     if(s.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);

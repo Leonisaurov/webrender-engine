@@ -1,7 +1,7 @@
-name: Actual Linux browser HTML video gain controls
+name: Actual Linux browser HTML audio-only controls
 on:
   push:
-    branches: [diagnostic/linux-browser-html-video-gain]
+    branches: [diagnostic/linux-browser-html-audio]
   workflow_dispatch:
 permissions:
   contents: read
@@ -73,3 +73,10 @@ jobs:
             artifacts/linux-browser-media-host/html-video-gain/*.log
             artifacts/linux-browser-media-host/html-video-gain/*.png
             artifacts/linux-browser-media-host/html-video-gain/*.f32
+
+            artifacts/linux-browser-media-host/html-audio/*.json
+            artifacts/linux-browser-media-host/html-audio/*.log
+            artifacts/linux-browser-media-host/html-audio/*.txt
+            artifacts/linux-browser-media-host/html-audio/*.png
+            artifacts/linux-browser-media-host/html-audio/*.f32
+            artifacts/linux-browser-media-host/html-audio/*.mp4

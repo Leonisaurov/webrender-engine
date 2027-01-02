@@ -15,9 +15,9 @@ Object.defineProperty(globalThis,'__auroraMediaPlan',{value:(input:ArrayBuffer)=
  const bytes=new Uint8Array(input);
  requireLab(bytes.length>0&&bytes.length<=1048576,'encoded limit');
  const init=parseFragmentedInit(bytes),samples=parseFragmentedMedia(bytes,init);
- requireLab(init.tracks.size===2&&samples.length<=512,'track/sample limit');
+ requireLab((init.tracks.size===1||init.tracks.size===2)&&samples.length<=512,'track/sample limit');
  const tracks=Array.from(init.tracks.values());
- requireLab(tracks.filter(t=>t.handler==='vide').length===1&&tracks.filter(t=>t.handler==='soun').length===1,'exact AVC/AAC pair');
+ requireLab(tracks.filter(t=>t.handler==='vide').length===tracks.length-1&&tracks.filter(t=>t.handler==='soun').length===1,'one AAC track and optional AVC track');
  const ends:number[]=[];
  const planned=tracks.map(t=>{
    requireLab(!!t.configuration&&t.configuration.length>0&&t.configuration.length<=4096,'codec config');
@@ -52,5 +52,5 @@ Object.defineProperty(globalThis,'__auroraMediaClock',{value:(op:string,target=0
  else if(op==='dispose')clock!.dispose();
  else requireLab(op==='snapshot','unknown operation');
  const snap=clock!.snapshot();
- return JSON.stringify({...snap,index:presentationIndex(pts,snap.positionUs),audioTick:Math.floor(snap.positionUs*rate/1_000_000)});
+ return JSON.stringify({...snap,index:pts.length?presentationIndex(pts,snap.positionUs):-1,audioTick:Math.floor(snap.positionUs*rate/1_000_000)});
 }});

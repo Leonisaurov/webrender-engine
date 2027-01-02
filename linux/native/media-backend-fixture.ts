@@ -31,7 +31,7 @@ class FixtureBackend implements MediaBackend {
       get buffered(){return self.ranges()},get seekable(){return self.ranges()},get played(){return self.ranges(false)},
       async play(){if(!self.snap||self.dead)throw new Error('Native fixture not ready');const old=self.snap.state;self.apply('play');if(old!=='playing'){self.emit('play');self.emit('playing');}},
       pause(){if(self.snap?.state==='playing'){self.apply('pause');self.emit('pause');}},
-      canPlayType(type:string){return self.kind==='video'&&/^video\/mp4(?:;|$)/i.test(type)?'probably':''},
+      canPlayType(type:string){return (self.kind==='video'?/^video\/mp4(?:;|$)/i:/^audio\/mp4(?:;|$)/i).test(type)?'probably':''},
       addEventListener(name:string,listener:EventListener){let group=self.listeners.get(name);if(!group)self.listeners.set(name,group=new Set());group.add(listener)},
       removeEventListener(name:string,listener:EventListener){self.listeners.get(name)?.delete(listener)}
     };
@@ -52,21 +52,21 @@ class FixtureBackend implements MediaBackend {
     if(this.dead)throw new Error('Native fixture disposed');
     const old=this.snap;
     const next=JSON.parse(this.native(op,target)) as Snapshot;
-    if(!next||!Number.isSafeInteger(next.positionUs)||!Number.isSafeInteger(next.durationUs)||next.durationUs<=0||next.index<0)throw new Error('Invalid native fixture state');
+    if(!next||!Number.isSafeInteger(next.positionUs)||!Number.isSafeInteger(next.durationUs)||next.durationUs<=0||(this.kind==='audio'?next.index!==-1:next.index<0))throw new Error('Invalid native fixture state');
     this.snap=next;
     if(old?.state==='playing'&&next.state==='ended')this.emit('ended');
   }
   sync(){if(this.snap?.state==='playing')this.apply('snapshot')}
   async load(url:string,signal:AbortSignal){
-    if(this.dead||signal.aborted||this.kind!=='video'||url!==URL_FIXTURE)throw new Error('Native fixture source refused');
+    if(this.dead||signal.aborted||url!==URL_FIXTURE)throw new Error('Native fixture source refused');
     if(!this.snap){this.emit('loadstart');this.snap=JSON.parse(this.native('load',url));this.media.src=url;
       if(this.volumePpm!==1000000)this.apply('volume',this.volumePpm);
       if(this.mutedState)this.apply('muted',1);
       for(const event of ['loadedmetadata','durationchange','loadeddata','canplay','canplaythrough'])this.emit(event);}
   }
-  get width(){return this.snap?96:0}get height(){return this.snap?64:0}
+  get width(){return this.snap&&this.kind==='video'?96:0}get height(){return this.snap&&this.kind==='video'?64:0}
   get frame():MediaFrame|null{
-    if(!this.snap)return null;
+    if(!this.snap||this.kind==='audio')return null;
     this.sync();
     return {width:96,height:64,paint:(ctx,x,y,w,h)=>{ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage({__auroraAndroidImageId:IMAGE_ID,width:96,height:64} as unknown as CanvasImageSource,x,y,w,h);ctx.restore();}};
   }
@@ -74,7 +74,7 @@ class FixtureBackend implements MediaBackend {
 }
 export const nativeFixtureFactory=(native:NativeHost):MediaBackendFactory=>{
   let used=false;
-  return kind=>{if(used||kind!=='video')throw new Error('Only one bounded video fixture admitted');used=true;return new FixtureBackend(native,kind)};
+  return kind=>{if(used)throw new Error('Only one bounded media fixture admitted');used=true;return new FixtureBackend(native,kind)};
 };
 
 // The native QuickJS renderer is not a browser global realm. Supply just the
