@@ -66,7 +66,8 @@ try:
  # Opening a new tab intentionally reveals the Zen sidebar. The later link
  # lies under it; physically move away and wait for the real overlay to hide.
  xd('mousemove','--window',wid,500,300)
- wait(lambda:re.findall(r'^TAB_SIDEBAR_VISIBLE ([01]) during a pressed link must cancel before the release.
+ wait(lambda:re.findall(r'^TAB_SIDEBAR_VISIBLE ([01])$',read(),re.M)[-1:] == ['0'],'Zen sidebar actually hidden');time.sleep(.35)
+ # A physical resize during a pressed link must cancel before the release.
  time.sleep(.65);off=len(read());xd('mousemove','--window',wid,90,255,'mousedown',1)
  wait(lambda:any(s[0]==1 and s[2]=='mouse-down' for s in states(off)),'actual pressed link before resize');xd('windowsize',wid,680,400)
  wait(lambda:'RESIZE_ALLOCATION' in read()[off:],'actual resize during pointer press');xd('mouseup',1);wait(lambda:'GTK_VIEWPORT_DRAW size=680x400 surface=680x400 preview=0' in read()[off:],'new exact viewport');time.sleep(.3);assert '/next' not in hits,'stale resize press activated link'
@@ -77,21 +78,6 @@ try:
  # Dragging over a link is not a click (even if release stays in link).
  time.sleep(.65);off=len(read());xd('mousemove','--window',wid,70,255,'mousedown',1,'sleep',.15,'mousemove','--window',wid,200,255,'sleep',.15,'mouseup',1)
  wait(lambda:any(s[0]==1 and s[2]=='mouse-move' for s in states(off)),'actual link drag motion');wait(lambda:any(s[0]==1 and s[2]=='tap' for s in states(off)),'actual link release');time.sleep(.4);assert '/next' not in hits,'drag activated link';report['dragNoLinkActivation']=True
- time.sleep(.65);off=len(read());click(100,255);wait(lambda:'/next' in hits and 'PAGE_TITLE Selection next' in read()[off:],'ordinary link works');report['ordinaryLink']=True
- report['hits']=hits;(out/'report.json').write_text(json.dumps(report));print('NATIVE_SELECTION_PHYSICAL_OK',json.dumps(report))
-finally:
- proc.terminate()
- try:proc.wait(timeout=8)
- except subprocess.TimeoutExpired:proc.kill();proc.wait()
- server.shutdown()
-,read(),re.M)[-1:] == ['0'],'Zen sidebar actually hidden');time.sleep(.35)
- # A physical resize during a pressed link must cancel before the release.
- time.sleep(.65);off=len(read());xd('mousemove','--window',wid,90,255,'mousedown',1,'sleep',.15,'windowsize',wid,680,400)
- wait(lambda:'RESIZE_ALLOCATION' in read()[off:],'actual resize during pointer press');xd('mouseup',1);wait(lambda:'size=680x400' in read()[off:],'new viewport');time.sleep(.3);assert '/next' not in hits,'stale resize press activated link'
- off=len(read());xd('windowsize',wid,640,400);wait(lambda:'size=640x400' in read()[off:],'restore viewport');report['resizeCancelsPress']=True
- # Dragging over a link is not a click (even if release stays in link).
- time.sleep(.65);off=len(read());xd('mousemove','--window',wid,70,255,'mousedown',1,'sleep',.15,'mousemove','--window',wid,200,255,'sleep',.15,'mouseup',1)
- time.sleep(.4);assert '/next' not in hits,'drag activated link';report['dragNoLinkActivation']=True
  time.sleep(.65);off=len(read());click(100,255);wait(lambda:'/next' in hits and 'PAGE_TITLE Selection next' in read()[off:],'ordinary link works');report['ordinaryLink']=True
  report['hits']=hits;(out/'report.json').write_text(json.dumps(report));print('NATIVE_SELECTION_PHYSICAL_OK',json.dumps(report))
 finally:
