@@ -153,8 +153,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             String root="http://127.0.0.1:"+server.getLocalPort();
             java.util.concurrent.atomic.AtomicInteger next=new java.util.concurrent.atomic.AtomicInteger();
             String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px;background:#123456}p[data-state='changed']{background:#ff0000}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p id='context-target'>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
+            final String fixture=domOnly?page+"<div style='position:absolute;left:240px;top:230px;width:24px;height:35px;background:#123456'></div><div style='position:absolute;left:270px;top:230px;width:24px;height:35px;background:#ff0000'></div>":page;
             Thread host=localFixtureHost(server,stopped,path->{
-                if("/page".equals(path))return new LocalReply("text/html",page);
+                if("/page".equals(path))return new LocalReply("text/html",fixture);
                 if("/next".equals(path)){next.incrementAndGet();return new LocalReply("text/html","<h1>Context destination</h1>");}
                 return null;
             });
@@ -2730,14 +2731,39 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(activity,"Close Aurora DevTools",Button.class));
         waitForUi("DOM pixel probe with inspector closed",()->!panel.isShown());
         float[] point=contextPoint(activity,surface,180,244);
-        long deadline=SystemClock.uptimeMillis()+10000;int rgb=-1;
+        float[] blue=contextPoint(activity,surface,250,244),red=contextPoint(activity,surface,280,244);
+        long deadline=SystemClock.uptimeMillis()+10000;int rgb=-1,blueScreen=-1,redScreen=-1;
+        final int[] actualRaw={-1,-1,-1};boolean matched=false;
         while(SystemClock.uptimeMillis()<deadline){
+            onMainBounded(()->{
+                float density=surface.getResources().getDisplayMetrics().density;
+                android.graphics.Bitmap raw=android.graphics.Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
+                try {
+                    surface.draw(new android.graphics.Canvas(raw));
+                    actualRaw[0]=raw.getPixel(Math.round(180*density),Math.round(244*density))&0xffffff;
+                    actualRaw[1]=raw.getPixel(Math.round(250*density),Math.round(244*density))&0xffffff;
+                    actualRaw[2]=raw.getPixel(Math.round(280*density),Math.round(244*density))&0xffffff;
+                }finally{raw.recycle();}
+            });
             android.graphics.Bitmap bitmap=getUiAutomation().takeScreenshot();
-            if(bitmap!=null){rgb=bitmap.getPixel(Math.round(point[0]),Math.round(point[1]))&0xffffff;bitmap.recycle();if(rgb==expected)break;}
+            if(bitmap!=null){
+                rgb=bitmap.getPixel(Math.round(point[0]),Math.round(point[1]))&0xffffff;
+                blueScreen=bitmap.getPixel(Math.round(blue[0]),Math.round(blue[1]))&0xffffff;
+                redScreen=bitmap.getPixel(Math.round(red[0]),Math.round(red[1]))&0xffffff;
+                bitmap.recycle();
+                // Raw native View paint must have exact authored RGBs. The
+                // composed physical screen must show exactly the same RGB as
+                // an independently rendered, immutable authored reference.
+                matched=actualRaw[0]==expected&&actualRaw[1]==0x123456&&actualRaw[2]==0xff0000
+                    &&blueScreen!=redScreen&&rgb==(expected==0x123456?blueScreen:redScreen);
+                if(matched)break;
+            }
             SystemClock.sleep(150);
         }
-        require(rgb==expected,"Actual native DOM pixel expected "+Integer.toHexString(expected)+" received "+Integer.toHexString(rgb));
-        phase("DOM_NATIVE_PIXEL "+screenshot+"="+Integer.toHexString(rgb));contextScreenshot(screenshot);
+        phase("DOM_NATIVE_PIXEL "+screenshot+" raw="+Integer.toHexString(actualRaw[0])+"/"+Integer.toHexString(actualRaw[1])+"/"+Integer.toHexString(actualRaw[2])
+            +" screen="+Integer.toHexString(rgb)+"/"+Integer.toHexString(blueScreen)+"/"+Integer.toHexString(redScreen));
+        contextScreenshot(screenshot);
+        require(matched,"Actual DOM raw and physical reference pixels expected "+Integer.toHexString(expected)+" received raw "+Integer.toHexString(actualRaw[0])+" screen "+Integer.toHexString(rgb));
         float[] p=contextPoint(activity,surface,55,244);
         longPressContext(p[0],p[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
         waitForUi("Reselected actual paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
