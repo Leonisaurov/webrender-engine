@@ -122,7 +122,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(zenSurface.getWidth()==zenWidth&&zenSurface.getHeight()==zenHeight,"Chrome overlay changed browser viewport");
             checkDarkAppearance(main,null,"main-navigation");
             require(view(main, "Web address", EditText.class) != null, "Missing existing address input");
-            require(view(main, "Load the HTTP or HTTPS address with Aurora", Button.class) != null, "Missing existing Load");
+            require(view(main, "Load the HTTP or HTTPS address with Aurora", Button.class) == null, "Redundant address Go button must be removed");
             tapView(view(main,"Close browser controls",Button.class));
             require(zenSurface.getWidth()==zenWidth&&zenSurface.getHeight()==zenHeight,"Closing chrome changed browser viewport");
             phase("devtools-main-open");
@@ -1555,8 +1555,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void submitNativeAddress(Activity owner,String url){
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
+        tapView(address);
         onMainBounded(()->address.setText(url));
-        tapView(view(owner,"Load the HTTP or HTTPS address with Aurora",Button.class));
+        boolean physicalIme=tapNativeImeDone();
+        if(!physicalIme)sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+        phase("native-address-submit:"+(physicalIme?"physical-ime-go":"physical-enter-key"));
     }
     private void requireNativeHttpError(Activity owner,int status){
         waitForUi("Native visible HTTP "+status,()->{
@@ -1718,8 +1721,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void navigateNative(Activity owner,String url,String expected)throws Exception{
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
+        tapView(address);
         onMainBounded(()->address.setText(url));
-        tapView(view(owner,"Load the HTTP or HTTPS address with Aurora",Button.class));
+        boolean physicalIme=tapNativeImeDone();
+        if(!physicalIme)sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+        phase("native-address-submit:"+(physicalIme?"physical-ime-go":"physical-enter-key"));
         waitForSurface(view(owner,"Native Android Canvas surface",View.class),expected,15);
     }
     private void openTabs(Activity owner){

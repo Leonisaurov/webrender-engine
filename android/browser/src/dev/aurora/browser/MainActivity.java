@@ -97,13 +97,6 @@ public final class MainActivity extends Activity {
         addressField.setContentDescription("Web address");
         addressRow.addView(addressField, new LinearLayout.LayoutParams(0, dp(52), 1));
 
-        Button loadButton = new Button(this);
-        loadButton.setText("Load");
-        loadButton.setAllCaps(false);
-        loadButton.setTextColor(AuroraTheme.ON_ACCENT);
-        loadButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-        loadButton.setContentDescription("Load the HTTP or HTTPS address with Aurora");
-        addressRow.addView(loadButton, new LinearLayout.LayoutParams(dp(88), dp(48)));
         Button overflow = new Button(this);
         overflow.setText("⋮");
         overflow.setTextSize(25);
@@ -160,10 +153,14 @@ public final class MainActivity extends Activity {
         setChromeVisible(false);
         AuroraTheme.installSafeInsets(this,shell);
         setContentView(shell);
-        loadButton.setOnClickListener(view -> requestNavigation());
         addressField.setOnEditorActionListener((textView, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_GO) {
+            if (actionId == EditorInfo.IME_ACTION_GO && event == null) {
                 requestNavigation();
+                return true;
+            }
+            if(event!=null&&(event.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER||
+                    event.getKeyCode()==android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)){
+                if(event.getAction()==android.view.KeyEvent.ACTION_UP)requestNavigation();
                 return true;
             }
             return false;
