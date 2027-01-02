@@ -291,6 +291,16 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
         g_free(raw);g_object_unref(parser);
     }else{JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);}
     JS_FreeValue(c,iconValue);JS_FreeValue(c,iconFn);JS_FreeValue(c,metaGlobal);
+    /* The browser chrome may try the conventional favicon path after the
+     * at-most-two declared same-origin candidates. Resolve against the
+     * committed document, never its possibly foreign HTML <base>. This
+     * uses the existing bounded worker, origin check, redirect and epoch
+     * lifecycle; no page request budget or guest permission changes. */
+    char*root_icon=g_uri_resolve_relative(p->url,"/favicon.ico",G_URI_FLAGS_ENCODED,NULL);
+    if(network_url(root_icon)&&same_origin(p->url,root_icon)&&
+       !g_ptr_array_find_with_equal_func(p->icon_urls,root_icon,g_str_equal,NULL))
+        g_ptr_array_add(p->icon_urls,root_icon);
+    else g_free(root_icon);
     if(ev||me){*error=g_strdup("Page scripting is not disabled");g_clear_pointer(display,g_free);goto fail;}
     *stage=NULL;return p;
 fail:g_free(html);page_free(p);return NULL;
