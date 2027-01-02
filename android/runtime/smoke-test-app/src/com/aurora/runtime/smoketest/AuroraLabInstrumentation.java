@@ -1670,6 +1670,26 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi(label,()->finishPixel(surface,x,y)==expected);
         phase("finish-pixel:"+label+":"+Integer.toHexString(finishPixel(surface,x,y)));
     }
+    /** Preserve the actual same screenshot and sampled coordinates before any
+     * exact probe assertion or Activity cleanup. */
+    private void capturePaintRecoveryProbe(Activity owner,View surface,String label)throws Exception{
+        waitForUi("Actual native probe window focused",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown());
+        Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+        float density=surface.getResources().getDisplayMetrics().density;
+        android.graphics.Bitmap image=getUiAutomation().takeScreenshot();require(image!=null,"Actual native paint probe screenshot");
+        StringBuilder observed=new StringBuilder();
+        for(int y:new int[]{15,35,50,70,90})for(int x:new int[]{15,70,100,130,170,200}){
+            int px=bounds.left+Math.round(x*density),py=bounds.top+Math.round(y*density);
+            if(px>=0&&py>=0&&px<image.getWidth()&&py<image.getHeight())observed.append(x).append(',').append(y).append('=').append(Integer.toHexString(image.getPixel(px,py))).append(' ');
+        }
+        phase("paint-recovery-probe "+label+" bounds="+bounds+" density="+density+" pixels="+observed+" text="+surfaceText(surface));
+        java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream();
+        require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,png),"Encode actual native probe");
+        android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw("dd of=/data/local/tmp/aurora-paint-probe-"+label+".png");
+        try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){out.write(png.toByteArray());}
+        try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){while(in.read()!=-1){}}
+        image.recycle();
+    }
     private void runPaintRecoveryUiSuite(){
         Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
@@ -1679,6 +1699,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface,"Local HTML fixture",20);
             navigateNative(owner,fixture.url("/paint-recovery"),"Paint recovery ready");
             Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            capturePaintRecoveryProbe(owner,surface,"before");
             expectFinishPixel(surface,100,50,0xffcc2040,"ordinary transformed and clipped pixel");
             checkDarkAppearance(owner,null,"paint-recovery-before");
             int fullHeight=surface.getHeight();
@@ -1687,6 +1708,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 android.view.WindowInsets insets=surface.getRootWindowInsets();
                 return insets!=null&&insets.isVisible(android.view.WindowInsets.Type.ime())&&surface.getHeight()<fullHeight;
             });
+            capturePaintRecoveryProbe(owner,surface,"keyboard");
             expectFinishPixel(surface,100,50,0xffcc2040,"focused resized frame pixel");
             checkDarkAppearance(owner,null,"paint-recovery-keyboard");
             sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
@@ -1702,6 +1724,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Ordinary physical reload requested",()->fixture.count("/paint-recovery")==2);
             waitForSurface(surface,"Paint recovery ready",15);
             close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            capturePaintRecoveryProbe(owner,surface,"reload");
             expectFinishPixel(surface,100,50,0xffcc2040,"ordinary reload pixel");
             submitNativeAddress(owner,fixture.url("/paint-error-reload"));
             waitForUi("Visible exact paint refusal before explicit reload",()->{
@@ -1716,6 +1739,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Actual recovered page status replaces original failure",()->{Object tab=reflectedField(activity,"activeTab");return tab!=null&&String.valueOf(reflectedField(tab,"status")).startsWith("Aurora rendered ");});
             waitForSurface(surface,"Paint recovery ready",15);
             close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            capturePaintRecoveryProbe(owner,surface,"after");
             expectFinishPixel(surface,100,50,0xffcc2040,"native successful recovered pixel");
             require(!owner.isDestroyed()&&!owner.isFinishing(),"Same Activity survives error and reload");
             checkDarkAppearance(owner,null,"paint-recovery-after");
