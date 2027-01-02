@@ -484,6 +484,9 @@ static gboolean suggestions_rebuild(gpointer opaque){
     if(a->evidence){g_print("LOCAL_SUGGESTIONS id=%u count=%u\n",a->tab_id,a->suggestion_urls->len);fflush(stdout);}return G_SOURCE_REMOVE;
 }
 static void suggestions_queue(App*a){
+#ifdef AURORA_BROWSER_MEDIA_HOST
+    if(a->shell->media_fixture){suggestions_hide(a);return;}
+#endif
     if(!a->suggestion_popup||a->suppress_suggestions)return;suggestions_hide(a);
     if(!a->closing&&a->shell->active==a&&a->shell->chrome_revealed&&shell_address_focused(a))a->suggestion_source=g_timeout_add(120,suggestions_rebuild,a);
 }
