@@ -31,9 +31,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
           bun install --frozen-lockfile
           mkdir -p artifacts/signature-native
-          git show fde19bc431baf5122585798df0d5f66928c0f531:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
+          original=96147c81ecc407d27ff199f5c7c0fa69743d478d
+          if ! git cat-file -e "$original^{commit}"; then git fetch --no-tags --depth=1 origin "$original"; fi
+          git show "$original:src/engine/engine.ts" > src/engine/engine-baseline-ci.ts
           cp src/engine/engine.ts src/engine/engine-candidate-ci.ts
           bun tests/linux-prelayout-container-parity.ts | tee artifacts/signature-native/prelayout-semantics.log
+          git show fde19bc431baf5122585798df0d5f66928c0f531:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
           bun tests/linux-container-signature-snapshot.ts | tee artifacts/signature-native/signature-semantics.log
           rm src/engine/engine-baseline-ci.ts src/engine/engine-candidate-ci.ts
           npm run typecheck
