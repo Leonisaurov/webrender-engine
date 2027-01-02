@@ -151,6 +151,10 @@ try {
     await page.goto(`${base}/?doc=${encodeURIComponent(url)}&vw=${viewport.width}&vh=${viewport.height}`,
       { timeout: 15000 });
     await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 15000 });
+    // Static pages initialize their isolated guest only for explicit tooling.
+    await page.evaluate(async () => {
+      if (!await window.__ENGINE__.ensureScriptRuntime()) throw new Error('guest runtime unavailable in test fixture');
+    });
     const engine = await page.evaluate(({ source, test }) => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(
       `JSON.stringify((${source})(${JSON.stringify(test)}))`
     )), { source: evaluate.toString(), test });

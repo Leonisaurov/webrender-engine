@@ -176,6 +176,7 @@ const hostAction=(action:string,payload=''):string=>{
         if(q.op==='highlight')return JSON.stringify(inspector.highlight(q.generation,q.id));
         if(q.op==='treeToggle')return JSON.stringify(inspector.toggle(q.generation,q.id));
         if(q.op==='treePage')return JSON.stringify(inspector.pageChildren(q.generation,q.id,q.offset));
+        if(q.op==='editDom')return JSON.stringify(inspector.editDom(q.generation,q.id,q.operation,q.originalTag,q.originalName,q.originalValue,q.name,q.value));
         if(q.op==='editRule')return JSON.stringify(inspector.editRule(q.generation,q.id,q.ruleId,q.index,q.originalName,q.originalValue,q.originalImportant,q.name,q.value,q.important,q.operation));
         if(q.op==='edit')return JSON.stringify(inspector.edit(q.generation,q.id,q.name,q.value,q.important));
       }catch{return JSON.stringify({editError:'Inspector operation rejected'});}

@@ -65,7 +65,7 @@ def main():
     launcher=b'#!/bin/sh\nset -eu\nhere=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nif [ "$#" -eq 1 ] && [ "$1" = --version ]; then exec "$here/aurora-browser" --version; fi\nexec "$here/aurora-browser" "$here/aurora-engine.js" "$@"\n'
     readme=(f'Aurora Linux {NAME} (versionCode={CODE})\nSource: {source}\nArchitecture: x86_64, glibc Linux\n'
         'Extract this archive, verify sha256sum -c SHA256SUMS inside the directory, then run ./run.sh.\n'
-        'Requires system GTK4, Cairo/Pango, JSON-GLib, libcurl, libarchive, util-linux and glibc; no Chromium/WebView/JVM.\n'
+        'Requires system GTK4, Cairo/Pango, JSON-GLib, libcurl, libarchive, util-linux and glibc; static WebP requires libwebp when built with the codec. No Chromium/WebView/JVM.\n'
         'Use ./run.sh --no-update-check to disable the automatic version check for this launch.\n'
         'Open Versiones and explicitly activate the managed installation once, then restart. Use ~/.local/share/aurora-linux/run.sh (or XDG_DATA_HOME) for subsequent launches. Updates require explicit Download/install and Restart. Use managed run.sh --rollback to restore the previous verified version. Optional desktop menu and terminal integration are offered after starting the managed version.\n'
         'The public feed includes the archive SHA-256. No separate release signature is claimed.\n').encode()

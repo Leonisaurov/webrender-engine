@@ -1,0 +1,142 @@
+name: Cumulative Linux next beta qualification
+on:
+  push:
+    branches: [diagnostic/linux-next-cumulative-core]
+permissions:
+  contents: read
+jobs:
+  normal-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Install pinned dependencies and verify exact source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          test "$(git hash-object src/engine/media/fragmented-iso-bmff.ts)" = 6d8eaa99668a0ceb1cb4b928d83b1d596f37cf99
+          test "$(git hash-object src/engine/media/portable-playback-clock.ts)" = 619e2844f8b104a700f8a02ae65977422790ef83
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libpango1.0-dev libcurl4-openssl-dev libjson-glib-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev libwebp-dev ffmpeg xvfb xauth xdotool imagemagick python3-pil openbox xclip
+          git clone --no-checkout https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
+          git -C "$RUNNER_TEMP/quickjs" checkout 6ec23107805f2bec02cd06d70eceee037c6095b9
+          test "$(git -C "$RUNNER_TEMP/quickjs" rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
+          (cd "$RUNNER_TEMP" && curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz -o lua-5.4.9.tar.gz && echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum --check && tar -xzf lua-5.4.9.tar.gz)
+          node scripts/patch-lua-string-budget.mjs "$RUNNER_TEMP/lua-5.4.9/src/lstrlib.c" "$RUNNER_TEMP/lstrlib-patched.c"
+          pkg-config --exists libwebp
+          bun run typecheck
+      - name: Real normal browser build, finite decoder, media tab and script gate
+        env:
+          QUICKJS_NG_SOURCE_DIR: ${{ runner.temp }}/quickjs
+          LUA_SOURCE_DIR: ${{ runner.temp }}/lua-5.4.9/src
+          LUA_PATCHED_STRING_SOURCE: ${{ runner.temp }}/lstrlib-patched.c
+        run: bash tests/native-linux-packaged-media.sh
+      - name: Actual extracted native browser forms, favicon, raster and inspector
+        shell: bash
+        run: |
+          set -euxo pipefail
+          root="$PWD/artifacts/linux-packaged-media"
+          package="$(find "$root/extracted" -mindepth 1 -maxdepth 1 -type d)"
+          ldd "$package/aurora-browser" | grep -F libwebp
+          export GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none
+          for suite in linux-native-transport linux-favicon-diagnostic linux-inline-raster-qualification linux-native-devtools; do
+            timeout --foreground 180s xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 "tests/$suite.py" "$package/aurora-browser" "$package/aurora-engine.js" "$root/$suite"
+          done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-next-core-qualified-${{ github.sha }}
+          path: |
+            artifacts/linux-packaged-media/distribution/*
+            artifacts/linux-packaged-media/linux-native-transport/**
+            artifacts/linux-packaged-media/linux-favicon-diagnostic/**
+            artifacts/linux-packaged-media/linux-inline-raster-qualification/**
+            artifacts/linux-packaged-media/linux-native-devtools/**
+            artifacts/linux-packaged-media/*.txt
+            artifacts/linux-packaged-media/*/*.log
+            artifacts/linux-packaged-media/*/*.json
+            artifacts/linux-packaged-media/*/*.png
+            artifacts/linux-packaged-media/*/*.f32
+            artifacts/linux-packaged-media/*/*.yuv
+            artifacts/linux-packaged-media/*/*.bgra
+            artifacts/linux-packaged-media/*/*.txt
+            artifacts/linux-packaged-media/*/evidence/*.png
+            artifacts/linux-packaged-media/*/evidence/*.json
+            artifacts/linux-native-media-lab/*.json
+            artifacts/linux-native-media-lab/*.log
+            artifacts/linux-native-media-lab/audio-device/*.json
+          if-no-files-found: warn
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Exact shared source and differential semantics
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          npm run typecheck
+          mkdir -p test-results
+          trap 'rm -f src/engine/engine-baseline-ci.ts src/engine/engine-candidate-ci.ts src/engine/css/cascade-legacy.ts' EXIT
+          git show e072468266a28c3335f599732e3e13ec616655bb:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
+          cp src/engine/engine.ts src/engine/engine-candidate-ci.ts
+          git show e072468266a28c3335f599732e3e13ec616655bb:src/engine/css/cascade.ts > src/engine/css/cascade-legacy.ts
+          bun tests/linux-prelayout-container-parity.ts | tee test-results/prelayout.log
+          # Build prior-signature engine solely by reversing the qualified signature hunk.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/engine/engine-baseline-ci.ts')
+          x=Path('src/engine/engine.ts').read_text()
+          old="""    // The signature walk is synchronous and read-only with respect to CSSOM.
+              // Reuse the same trusted index snapshot as a style pass; otherwise each
+              // element re-fingerprints every stylesheet before reading candidates.
+              const root = this.document.documentElement;
+              this.styleEngine.withRuleIndexPass(() => walk(root));"""
+          assert x.count(old)==1
+          p.write_text(x.replace(old,'    walk(this.document.documentElement);'))
+          PY
+          bun tests/linux-container-signature-snapshot.ts | tee test-results/signature.log
+          bun tests/linux-pseudo-candidate-precheck.ts | tee test-results/pseudo.log
+          bun tests/rule-index-pass.ts | tee test-results/index.log
+          bun tests/linux-generic-data-attribute-index.ts | tee test-results/data-attribute.log
+          bun tests/linux-native-dom-edits.ts | tee test-results/dom-edit.log
+      - name: Actual local browser ordinary forms, paint and CSS gates
+        shell: bash
+        run: |
+          set -euxo pipefail
+          npm run build
+          mkdir -p test-results/scroll test-results/pseudo-layout
+          node scripts/serve.mjs --port 3000 --dir dist > test-results/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do curl --fail --silent http://127.0.0.1:3000/ >/dev/null && break; sleep .1; done
+          export BASE_URL=http://127.0.0.1:3000
+          for suite in form-submission ordinary-preference-hit-testing android-engine-input css-container-prelayout container-scroll-state geometry-matrix css-flex-vertical-writing css-grid-vertical-writing css-scope-complex css-position-validation css-solid-box-pixels css-flex-wrap-gaps css-scroll-anchoring; do
+            timeout 120s node "tests/$suite.mjs" | tee "test-results/$suite.log"
+          done
+          timeout 180s node tests/web-nested-scroll-culling.mjs test-results/scroll
+          timeout 120s node tests/mobile-homepage-layout-diagnostic.mjs test-results/pseudo-layout
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-next-shared-qualified-${{ github.sha }}
+          path: test-results

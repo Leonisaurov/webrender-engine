@@ -95,6 +95,22 @@ if(AURORA_EMBEDDED_ENGINE)
   endforeach()
 endif()
 
+# The common distribution libwebp codec is optional for builds that do not
+# offer it. Static WebP is admitted only when this bounded decoder is linked;
+# JPEG/GIF reuse the existing GdkPixbuf dependency.
+pkg_check_modules(WEBP QUIET IMPORTED_TARGET libwebp)
+if(WEBP_FOUND)
+  foreach(raster_target aurora-linux aurora-browser aurora-browser-update-test aurora-browser-update-test-next)
+    if(TARGET ${raster_target})
+      target_link_libraries(${raster_target} PRIVATE PkgConfig::WEBP)
+      target_compile_definitions(${raster_target} PRIVATE AURORA_HAS_WEBP=1)
+    endif()
+  endforeach()
+  message(STATUS "Bounded static WebP decoder enabled")
+else()
+  message(STATUS "Static WebP unavailable: libwebp development package not found")
+endif()
+
 # Qualification-only normal browser media prerequisite, deliberately not a
 # distributable feature flag. Same portable decoder and virtual PCM adapter
 # as the isolated host experiment; the normal native browser parses the page.

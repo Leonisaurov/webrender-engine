@@ -38,6 +38,13 @@ export interface StyleContext {
   selectorMatchBudget?: SelectorMatchBudget;
 }
 
+type IndexedStyleCandidate = { rule: StyleRule; sel: number; origin: 'ua' | 'author' };
+interface OrdinalStyleCandidate { ordinal: number; entry: IndexedStyleCandidate }
+interface GenericDataAttributeIndex {
+  fallback: OrdinalStyleCandidate[];
+  byName: Map<string, Map<string, OrdinalStyleCandidate[]>>;
+}
+
 interface CollectedDecl {
   prop: string;
   value: string;
@@ -1980,15 +1987,15 @@ export class StyleEngine {
   } | null = null;
   // The index is stable only inside one synchronous engine style pass.
   // Outside that trusted boundary, keep the full existing fingerprint.
-  private ruleIndexPass: { byKey: NonNullable<StyleEngine['ruleIndexCache']>['byKey'] | null } | null = null;
+  private ruleIndexPass: { byKey: NonNullable<StyleEngine['ruleIndexCache']>['byKey'] | null; pseudoKeys: Map<string, Set<string>> | null; genericAttrs: GenericDataAttributeIndex | null } | null = null;
 
   withRuleIndexPass<T>(run: () => T): T {
     const outer = this.ruleIndexPass;
-    this.ruleIndexPass = { byKey: null };
+    this.ruleIndexPass = { byKey: null, pseudoKeys: null, genericAttrs: null };
     try { return run(); } finally {
       this.ruleIndexPass = outer;
       // A nested pass may have changed sheet state; don't retain an outer snapshot.
-      if (outer) outer.byKey = null;
+      if (outer) { outer.byKey = null; outer.pseudoKeys = null; outer.genericAttrs = null; }
     }
   }
 
@@ -2005,7 +2012,7 @@ export class StyleEngine {
 
   invalidateRuleIndex(): void {
     this.ruleIndexCache = null;
-    if (this.ruleIndexPass) this.ruleIndexPass.byKey = null;
+    if (this.ruleIndexPass) { this.ruleIndexPass.byKey = null; this.ruleIndexPass.pseudoKeys = null; this.ruleIndexPass.genericAttrs = null; }
   }
 
   private hasStartingStyleRules = false;
@@ -2119,11 +2126,60 @@ export class StyleEngine {
     return byKey;
   }
 
+  /** Optional narrow index of the otherwise generic bucket. A positive
+   * rightmost compound's exact, case-sensitive, unnamespaced data attribute
+   * is a necessary condition and matches the existing attr matcher lookup.
+   * Other selectors remain in the original fallback, including namespaced,
+   * insensitive, wildcard, non-equality, long and unsupported attributes.
+   * Limit distinct indexed names so lookup cost stays bounded. The index is
+   * synchronous-pass only; values are read live and ordinal merge preserves
+   * original generic order and duplicate selector entries. The real matcher
+   * and its work budget still decide every remaining candidate. */
+  private genericDataCandidates(generic: IndexedStyleCandidate[], el: Element): IndexedStyleCandidate[] {
+    const pass = this.ruleIndexPass;
+    if (!pass || generic.length < 32) return generic;
+    if (!pass.genericAttrs) {
+      const index: GenericDataAttributeIndex = { fallback: [], byName: new Map() };
+      for (let ordinal = 0; ordinal < generic.length; ordinal++) {
+        const entry = generic[ordinal];
+        const complex = entry.rule.selectors[entry.sel];
+        const last = complex.compounds[complex.compounds.length - 1];
+        const attr = last?.simples.find(s => s.kind === 'attr' &&
+          (s.namespacePrefix === undefined || s.namespacePrefix === null || s.namespacePrefix === '') &&
+          /^data-[a-z0-9_-]+$/.test(s.name) && s.op === '=' && typeof s.value === 'string' && s.value.length <= 128 &&
+          (s.flag === undefined || s.flag === null || s.flag === 's'));
+        const row = { ordinal, entry };
+        if (!attr || attr.kind !== 'attr' || attr.value === null ||
+            (!index.byName.has(attr.name) && index.byName.size >= 64)) {
+          index.fallback.push(row);
+          continue;
+        }
+        let values = index.byName.get(attr.name);
+        if (!values) { values = new Map(); index.byName.set(attr.name, values); }
+        let bucket = values.get(attr.value);
+        if (!bucket) { bucket = []; values.set(attr.value, bucket); }
+        bucket.push(row);
+      }
+      pass.genericAttrs = index;
+    }
+    const index = pass.genericAttrs;
+    if (!index.byName.size) return generic;
+    const selected = index.fallback.slice();
+    for (const [name, values] of index.byName) {
+      const actual = el.getAttributeNS(null, name);
+      if (actual === null) continue;
+      for (const row of values.get(actual) ?? []) selected.push(row);
+    }
+    if (selected.length === generic.length) return generic;
+    selected.sort((a, b) => a.ordinal - b.ordinal);
+    return selected.map(row => row.entry);
+  }
+
   /** Candidatos (regla + índice de selector) para un elemento, por prefiltro. */  private candidatesFor(el: Element) {
     const byKey = this.ruleIndex();
     const out: Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }> = [];
     const generic = byKey.get('*');
-    if (generic) out.push(...generic);
+    if (generic) for (const entry of this.genericDataCandidates(generic, el)) out.push(entry);
     const id = el.id;
     if (id) { const b = byKey.get('#' + id); if (b) out.push(...b); }
     const cls = el.className;
@@ -2172,6 +2228,34 @@ export class StyleEngine {
    */
   hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection' | 'backdrop'): boolean {
     const passBudget = this.ctx.selectorMatchBudget;
+    const pass = this.ruleIndexPass;
+    // The exact current synchronous index already determines which keys can
+    // produce candidate selectors. Build its pseudo-kind/key presence map
+    // once per pass, then avoid materializing unrelated candidate arrays.
+    // It is only a proof of absence; all possible matches use the old path.
+    // Never retain it across CSSOM invalidation or a reentrant callback.
+    if (pass) {
+      if (passBudget?.exceeded) return false;
+      const byKey = this.ruleIndex();
+      if (!pass.pseudoKeys) {
+        const kinds = new Map<string, Set<string>>();
+        for (const [key, bucket] of byKey) for (const { rule, sel } of bucket) {
+          if (rule.startingStyle) continue;
+          const complex = rule.selectors[sel];
+          const last = complex.compounds[complex.compounds.length - 1];
+          const pseudo = last?.simples.find(s => s.kind === 'pseudoElement');
+          if (!pseudo) continue;
+          let keys = kinds.get(pseudo.name);
+          if (!keys) { keys = new Set(); kinds.set(pseudo.name, keys); }
+          keys.add(key);
+        }
+        pass.pseudoKeys = kinds;
+      }
+      const keys = pass.pseudoKeys.get(kind);
+      if (!keys || !(keys.has('*') || (el.id && keys.has('#' + el.id)) ||
+          (el.className && el.className.split(/\s+/).some(c => !!c && keys.has('.' + c))) ||
+          (el.tagName && keys.has(el.tagName.toLowerCase())))) return false;
+    }
     for (const { rule, sel } of this.candidatesFor(el)) {
       if (passBudget?.exceeded) return false;
       if (rule.startingStyle) continue;

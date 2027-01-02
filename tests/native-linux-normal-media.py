@@ -101,7 +101,7 @@ with log.open("w") as output:
             while True:
                 try:wid=xdo("search","--onlyvisible","--name","^Aurora.*Owned "+kind+" player").splitlines()[0];break
                 except subprocess.CalledProcessError:assert time.monotonic()<deadline;time.sleep(.05)
-            time.sleep(.4);assert requests==["/player.html"] and "MEDIA_DECODER_CHILD" not in lines(),requests
+            time.sleep(.4);assert requests.count("/player.html")==1 and requests.count("/favicon.ico")<=1 and set(requests)<={"/player.html","/favicon.ico"} and "MEDIA_DECODER_CHILD" not in lines(),requests
             xdo("windowfocus",wid);xdo("key","ctrl+q");assert p.wait(timeout=6)==0
             print("PACKAGED_MEDIA_DEFAULT_NOENV_OK");sys.exit(0)
         wait(r"^DOCUMENT_RESPONSE status=200 ")

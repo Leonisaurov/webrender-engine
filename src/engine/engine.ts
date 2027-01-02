@@ -538,6 +538,8 @@ export class RenderEngine {
   scriptRuntime: EngineScriptRuntime | null = null;
   private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
   private documentGeneration = 0;
+  // Only this document's actual layout can establish size-query boxes.
+  private lastLayoutAttemptGeneration = -1;
   /** Classic script currently being evaluated, exposed to guest DOM bindings. */
   currentScript: Element | null = null;
   private reportingError = false;
@@ -1846,6 +1848,8 @@ export class RenderEngine {
 
   private layoutDocumentPass() {
     if (!this.document?.documentElement?._computedStyle) return;
+    // Mark before entering layout: even a partial attempt can create boxes.
+    this.lastLayoutAttemptGeneration = this.documentGeneration;
     const result = this.layoutEngine.layoutDocument(this.document);
     this.rootBox = result.root;
     (this.rootBox as any)._rootAbsoluteBoxes = this.layoutEngine.rootAbsoluteBoxes;
@@ -2006,6 +2010,7 @@ export class RenderEngine {
         for (const item of condition.of) recordCondition(item, target);
         return;
       }
+      if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) return;
       for (const part of containerQueryParts(condition.query)) {
         const container = this.findContainerForQuery(condition, target, part);
         if (!container) continue;
@@ -2020,7 +2025,11 @@ export class RenderEngine {
       }
       for (const child of el.children) walk(child);
     };
-    walk(this.document.documentElement);
+    // The signature walk is synchronous and read-only with respect to CSSOM.
+    // Reuse the same trusted index snapshot as a style pass; otherwise each
+    // element re-fingerprints every stylesheet before reading candidates.
+    const root = this.document.documentElement;
+    this.styleEngine.withRuleIndexPass(() => walk(root));
     const states: string[] = [];
     for (const [condition, containers] of groupedStates) {
       let id = this.containerConditionIds.get(condition);
@@ -2030,9 +2039,25 @@ export class RenderEngine {
     return states.join(',');
   }
 
+  /** A query without style/scroll leaves cannot resolve a container whose
+   * ancestors have no primary box. Before the first layout of this document
+   * the existing three-valued evaluator returns unknown for every leaf;
+   * boolean negation and combination still produce no applicable rule.
+   * Preserve the full path for mixed/style/scroll conditions, any layout
+   * attempt, and any ancestor carrying a box (e.g. an adopted old node). */
+  private sizeQueryCannotResolveBeforeLayout(condition: ContainerCondition, target: Element): boolean {
+    if (condition.kind !== 'query' || this.lastLayoutAttemptGeneration === this.documentGeneration ||
+        target.ownerDocument !== this.document || /(?:style|scroll-state)\s*\(/i.test(condition.query)) return false;
+    for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if ((ancestor as Element & { _primaryBox?: Box })._primaryBox) return false;
+    }
+    return true;
+  }
+
   private evaluateContainerCondition(condition: ContainerCondition | null, target: Element): boolean {
     if (!condition) return true;
     if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
+    if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) return false;
     const parts = containerQueryParts(condition.query);
     const cacheContainer = parts.length === 1 ? this.findContainerForQuery(condition, target, parts[0]) : null;
     const styleQuery = removeContainerStyleFunctions(condition.query).found;

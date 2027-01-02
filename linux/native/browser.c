@@ -554,6 +554,18 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
         g_free(raw);g_object_unref(parser);
     }else if(JS_IsException(iconValue)){JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);}
     JS_FreeValue(c,iconValue);JS_FreeValue(c,iconFn);JS_FreeValue(c,metaGlobal);
+    if(!p->pilot.enabled&&!p->lua_pilot_id){
+        /* The browser chrome may try the conventional favicon path after the
+         * at-most-two declared same-origin candidates. Resolve against the
+         * committed document, never its possibly foreign HTML <base>. This
+         * uses the existing bounded worker, origin check, redirect and epoch
+         * lifecycle; no page request budget or guest permission changes. */
+        char*root_icon=g_uri_resolve_relative(p->url,"/favicon.ico",G_URI_FLAGS_ENCODED,NULL);
+        if(network_url(root_icon)&&same_origin(p->url,root_icon)&&
+           !g_ptr_array_find_with_equal_func(p->icon_urls,root_icon,g_str_equal,NULL))
+            g_ptr_array_add(p->icon_urls,root_icon);
+        else g_free(root_icon);
+    }
     if((!p->pilot.enabled&&(ev||me))||(p->pilot.enabled&&(ev<0||me!=0))){
         *error=g_strdup("Page scripting policy was violated");g_clear_pointer(display,g_free);goto fail;
     }
@@ -1004,7 +1016,7 @@ static gpointer worker(gpointer data){
                 r->devtools=linux_action(p,"devtools",c->text,NULL);
                 if(r->devtools&&strstr(r->devtools,"\"edited\":true")){
                     char*display=native_frame(p,&r->error);if(display){r->surface=raster(p,display,&r->commands);g_free(display);}
-                    if(!r->surface){g_free(r->devtools);r->devtools=g_strdup("{\"editError\":\"CSS applied, but repaint unavailable\"}");}
+                    if(!r->surface){gboolean dom_edit=r->devtools&&strstr(r->devtools,"\"domEdited\":true");g_free(r->devtools);r->devtools=g_strdup(dom_edit?"{\"editError\":\"Local DOM changed, but repaint unavailable; reload to restore\",\"domEditError\":true}":"{\"editError\":\"CSS applied, but repaint unavailable\"}");}
                 }
                 if(!r->devtools||!strstr(r->devtools,"\"highlightOnly\":true")){
                     JSMemoryUsage mem;JS_ComputeMemoryUsage(p->host.rt,&mem);
