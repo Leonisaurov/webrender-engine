@@ -586,7 +586,7 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "The paired browser run has not produced a validated artifact. The latest shared-route job exposed a workflow environment handoff defect: shell-local build hashes did not survive into the separate run step. The workflow now persists and reloads those identities and separates build from browser execution; the next exact-candidate Actions run must execute and validate all four blocks.",
+  "smallestRemainingBlocker": "The pinned same-source legacy/shared WASM bundles build successfully, with identical pinned runtime hashes. The production browser collector failed in its first block before any sample or ownership snapshot; the caught exception was not included in that artifact. Route preflight now initializes ScriptRuntime before checking route identity and emits caught exceptions into the collector log. A new exact-candidate Actions run must execute and validate the 168-sample pair.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -685,9 +685,10 @@
       "firstResult": "failed before build due stale inventory source references",
       "secondRun": "53223520941",
       "secondJob": "164819593064",
-      "secondResult": "shared-route step failed; found and corrected cross-step environment scope; step logging and artifact identity handoff were hardened",
-      "nextRun": "pending push after workflow correction",
-      "nextJob": "pending",
+      "secondResult": "legacy/shared builds passed; combined browser step failed after receiving route hashes; incomplete artifact not validated",
+      "secondArtifact": "18438840376",
+      "thirdRun": "pending push after collector route-preflight/logging fix",
+      "thirdJob": "pending",
       "artifact": "pending"
     },
     "remaining": [
@@ -738,6 +739,32 @@
       "sourceReviewFinding": "The workflow used shell-local build hashes in a later GitHub Actions step; shell variables do not persist between steps. The runner could therefore receive an empty shared route artifact identity. The step was split, identities are persisted in RUNNER_TEMP, and collector output will be uploaded with the artifact.",
       "logs": "The Actions log export endpoint returned HTTP 403 in this session; run/job/step status is independently available from the GitHub Actions API.",
       "pairedArtifact": "No independently downloadable/validated paired artifact is claimed."
+    },
+    {
+      "run": "53231366702",
+      "job": "164844993863",
+      "candidate": "ffe89e6942d078ddf1289c18ad88786dbc4e4624",
+      "status": "failed-in-browser-collector-before-measurement",
+      "completedSteps": [
+        "inventory validator",
+        "typecheck",
+        "DOMTokenList contract test",
+        "benchmark-validator regressions",
+        "Android paired collector",
+        "Android guest-runtime checks",
+        "same-source legacy WASM build",
+        "same-source shared WASM build"
+      ],
+      "buildIdentity": {
+        "quickJsWasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+        "legacyAppBundleSha256": "e3a67f3ef3ea5c7756f47af8a481d532856fcc038444ff5bd58c04defe1fc55b",
+        "sharedAppBundleSha256": "f89859df6b3acd33ee0e849056f78ce058366560eb8c23aa93b2473d6c567169"
+      },
+      "collectorResult": "verified=false complete=false blocks=1/4 samples=0/168; first block had no ownership snapshots or raw samples",
+      "artifact": "18438840376",
+      "artifactBytes": 4253,
+      "remainingFailure": "The caught collector exception was not printed in this attempt. Route preflight was updated to ensure the page ScriptRuntime exists before reading the compile-time route; caught exception details are now emitted to the collector log artifact.",
+      "portableAbiJob": "164844995513 skipped by default as unchanged"
     }
   ]
 }

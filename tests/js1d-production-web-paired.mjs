@@ -171,7 +171,11 @@ async function engineSnapshot(page) {
 }
 
 async function runtimeRoute(page) {
-  return page.evaluate(() => window.__ENGINE__?.scriptRuntime?.js1dQualificationSnapshot?.('route-check')?.route ?? null);
+  return page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const runtime = engine?.scriptRuntime ?? await engine?.ensureScriptRuntime?.();
+    return runtime?.js1dQualificationSnapshot?.('route-check')?.route ?? null;
+  });
 }
 
 async function initializeQualificationDocument(page) {
@@ -645,4 +649,5 @@ try {
 }
 
 console.log(`JS1D_WEB_PAIRED_RESOURCE_RESULT verified=${record.qualification.verified} complete=${record.qualification.complete} blocks=${record.blocks.length}/4 samples=${record.measurement.sampleCount}/168 artifact=${output}`);
+if (failure) console.error(`JS1D_WEB_PAIRED_FAILURE ${String(failure?.stack ?? failure).slice(0, 5000)}`);
 if (failure || !record.qualification.verified || !record.qualification.complete) process.exitCode = 1;
