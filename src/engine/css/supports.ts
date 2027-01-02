@@ -4,12 +4,18 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
-import { isCssPosition, isCssTransformOrigin, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { acceptsPhysicalBorderValue, acceptsSizingValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
+import { acceptsFontShorthand } from './font-shorthand';
 import { isValidDeclarationValue } from './styledecl';
+import { acceptsLayoutDeclaration, acceptsLayoutShorthand, isLayoutDeclarationProperty, layoutShorthandLonghands } from './layout-shorthands';
 import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
+import { acceptsBackgroundValue } from './background';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
+import { acceptsFontStretchValue } from './resolved-font-values';
+import { acceptsTextIndentValue } from './text-indent';
+import { acceptsTextAlignment } from './text-alignment';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -463,10 +469,6 @@ function isNonNegativeLengthOrPercentage(source: string): boolean {
   return parsed.type === 'calc' || parsed.type === 'number' && parsed.num === 0;
 }
 
-function acceptsIntrinsicSizeValue(value: string): boolean {
-  return /^(min-content|max-content|fit-content)$/.test(value);
-}
-
 function acceptsScrollMarginValue(source: string): boolean {
   const value = source.trim();
   if (value === '0' || /^[+-]?0+(?:\.0+)?(?:px)?$/i.test(value)) return true;
@@ -517,26 +519,6 @@ function acceptsFilter(value: string): boolean {
     }
   }
   return true;
-}
-
-function acceptsColumnsShorthand(source: string): boolean {
-  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
-  if (tokens.length < 1 || tokens.length > 2) return false;
-  if (tokens.length === 1 && tokens[0] === 'auto') return true;
-  let counts = 0, widths = 0, autos = 0;
-  for (const token of tokens) {
-    if (token === 'auto') { autos++; continue; }
-    if (/^[1-9]\d*$/.test(token)) { counts++; continue; }
-    const length = parseLengthValue(token);
-    if (length && (length.type === 'calc' || length.type === 'length' && length.num > 0)) {
-      widths++;
-      continue;
-    }
-    return false;
-  }
-  return counts <= 1 && widths <= 1 && autos <= 2 &&
-    (counts + widths + autos === tokens.length) &&
-    !(tokens.length === 2 && counts === 2) && !(tokens.length === 2 && widths === 2);
 }
 
 function acceptsAspectRatio(value: string): boolean {
@@ -598,17 +580,20 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
   if (!value || !balancedValue(value)) return false;
   if (/^(inherit|initial|unset)$/.test(value)) return true;
   if (/^(revert|revert-layer)$/.test(value)) return true;
+  if (isSizingProperty(property)) return acceptsSizingValue(property, value);
+  if (property === 'font') return /\bvar\(/i.test(rawValue)
+    ? isValidVarSubstitutionSyntax(rawValue)
+    : acceptsFontShorthand(rawValue);
 
   switch (property) {
-    case 'width': case 'height': case 'inline-size': case 'block-size':
-      return value === 'auto' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
-    case 'min-width': case 'min-height': case 'min-inline-size': case 'min-block-size':
-      return value === 'auto' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
-    case 'max-width': case 'max-height': case 'max-inline-size': case 'max-block-size':
-      return value === 'none' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
+    case 'overflow': case 'flex': case 'flex-flow': case 'columns':
+      return /\bvar\(/i.test(rawValue) ? isValidVarSubstitutionSyntax(rawValue) : acceptsLayoutShorthand(property, rawValue);
+    case 'overflow-x': case 'overflow-y': case 'flex-grow': case 'flex-shrink': case 'flex-basis':
+    case 'flex-direction': case 'flex-wrap': case 'column-count': case 'column-width': case 'column-height': case 'column-wrap':
+      return /\bvar\(/i.test(rawValue) ? isValidVarSubstitutionSyntax(rawValue) : acceptsLayoutDeclaration(property, rawValue);
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
-    case 'text-align': return /^(start|end|left|right|center|justify|match-parent|justify-all)$/.test(value);
+    case 'text-align': case 'text-align-last': return acceptsTextAlignment(property, value);
     case 'text-decoration-style': return /^(solid|double|dotted|dashed|wavy)$/.test(value);
     case 'text-decoration-skip-ink': return /^(auto|none|all)$/.test(value);
     case 'text-decoration-line': {
@@ -676,9 +661,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return /^(auto|smooth|high-quality|crisp-edges|pixelated)$/.test(value);
     case 'font-kerning': return /^(auto|normal|none)$/.test(value);
     case 'font-stretch': {
-      if (/^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded)$/.test(value)) return true;
-      const stretch = parseLengthValue(value);
-      return !!stretch && (stretch.type === 'calc' || stretch.type === 'percent' && stretch.num >= 50 && stretch.num <= 200);
+      return acceptsFontStretchValue(value);
     }
     case 'font-variant-caps':
       return /^(normal|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps)$/.test(value);
@@ -714,19 +697,6 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       return types.length <= 1 && positions.length <= 1 && imageTokens.length <= 1 &&
         types.length + positions.length + imageTokens.length === tokens.length;
     }
-    case 'column-count': return value === 'auto' || /^[1-9]\d*$/.test(value);
-    case 'column-width': {
-      if (value === 'auto') return true;
-      const length = parseLengthValue(value);
-      return !!length && (length.type === 'calc' || length.type === 'length' && length.num > 0);
-    }
-    case 'column-height': {
-      if (value === 'auto') return true;
-      const length = parseLengthValue(value);
-      return !!length && !value.includes('%') && (length.type === 'calc' ||
-        length.type === 'length' && length.num >= 0 || length.type === 'number' && length.num === 0);
-    }
-    case 'column-wrap': return /^(auto|nowrap|wrap)$/.test(value);
     case 'column-gap':
       return value === 'normal' || isNonNegativeLengthOrPercentage(value);
     case 'table-layout': return /^(auto|fixed)$/.test(value);
@@ -750,9 +720,6 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'column-span': return /^(none|all)$/.test(value);
     case 'column-fill': return /^(auto|balance)$/.test(value);
-    case 'columns': {
-      return acceptsColumnsShorthand(rawValue);
-    }
     case 'orphans': case 'widows': return /^[1-9]\d*$/.test(value);
     case 'break-before': case 'break-after':
       return /^(auto|avoid|always|all|column|page|left|right|recto|verso|avoid-column|avoid-page)$/.test(value);
@@ -828,10 +795,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'line-break': return /^(auto|loose|normal|strict|anywhere|keep-all)$/.test(value);
     case 'text-justify': return /^(auto|none|inter-word|inter-character)$/.test(value);
     case 'text-indent': {
-      const tokens = splitWhitespaceTopLevel(value);
-      const lengths = tokens.filter(token => isLengthOrPercentage(token));
-      const flags = tokens.filter(token => /^(hanging|each-line)$/.test(token));
-      return tokens.length > 0 && lengths.length === 1 && flags.length === tokens.length - 1 && new Set(flags).size === flags.length;
+      return acceptsTextIndentValue(rawValue);
     }
     case 'writing-mode': return /^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(value);
     case 'text-orientation': return /^(mixed|upright|sideways)$/.test(value);
@@ -1024,13 +988,36 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (isLayoutDeclarationProperty(name)) {
+    return /\bvar\(/i.test(value) ? isValidVarSubstitutionSyntax(value)
+      : layoutShorthandLonghands(name) ? acceptsLayoutShorthand(name, value) : acceptsLayoutDeclaration(name, value);
+  }
+  if (name === 'text-decoration' || name === 'text-decoration-line' || name === 'text-decoration-style' ||
+      name === 'text-decoration-color' || name === 'text-decoration-thickness') {
+    return isValidDeclarationValue(name, value);
+  }
+  if (name === 'background' || name.startsWith('background-') &&
+      ['background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
+        'background-attachment', 'background-origin', 'background-clip'].includes(name)) {
+    return acceptsBackgroundValue(name, value);
+  }
+  if (isPhysicalBorderProperty(name)) return balancedValue(value) && acceptsPhysicalBorderValue(name, value);
+  if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
+    return isValidDeclarationValue(name, value);
+  }
+  // A well-balanced var() value is deferred until computed-value time; do not
+  // send it through a concrete length parser or the host browser's grammar.
+  if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  if ((name === 'font-stretch' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last') && /\bvar\(/i.test(value)) {
+    return isValidVarSubstitutionSyntax(value);
+  }
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
   const scrollSnapValue = name.startsWith('scroll-snap-') || name.startsWith('scroll-padding') || name.startsWith('scroll-margin');
   if (!scrollSnapValue && name !== 'text-overflow' && name !== 'scrollbar-width' && name !== 'scrollbar-color' &&
       name !== 'image-rendering' && name !== 'font-stretch' && name !== 'font-variant-caps' &&
       name !== 'text-rendering' && name !== 'text-wrap-mode' && name !== 'text-wrap-style' && name !== 'text-wrap' &&
-      name !== 'text-align' && name !== 'text-justify' && name !== 'text-indent' &&
+      name !== 'text-align' && name !== 'text-align-last' && name !== 'text-justify' && name !== 'text-indent' &&
       name !== 'list-style-type' && name !== 'list-style-image' && name !== 'list-style' && name !== 'list-style-position' &&
       name !== 'border-image' && name !== 'border-image-source' && name !== 'border-image-slice' &&
       name !== 'border-image-width' && name !== 'border-image-outset' && name !== 'border-image-repeat' &&
@@ -1046,7 +1033,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'background-image' && name !== 'mask-image' &&
       name !== 'appearance' &&
       name !== 'resize' &&
-      !hostAcceptsDeclaration(name, value) &&
+      !isSizingProperty(name) && !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
   return engineAcceptsValue(name, value);
@@ -1062,6 +1049,27 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (isLayoutDeclarationProperty(name)) {
+    return /\bvar\(/i.test(value) ? isValidVarSubstitutionSyntax(value)
+      : layoutShorthandLonghands(name) ? acceptsLayoutShorthand(name, value) : acceptsLayoutDeclaration(name, value);
+  }
+  if (name === 'text-decoration' || name === 'text-decoration-line' || name === 'text-decoration-style' ||
+      name === 'text-decoration-color' || name === 'text-decoration-thickness') {
+    return isValidDeclarationValue(name, value);
+  }
+  if (name === 'background' || name.startsWith('background-') &&
+      ['background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
+        'background-attachment', 'background-origin', 'background-clip'].includes(name)) {
+    return acceptsBackgroundValue(name, value);
+  }
+  if (isPhysicalBorderProperty(name)) return balancedValue(value) && acceptsPhysicalBorderValue(name, value);
+  if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
+    return isValidDeclarationValue(name, value);
+  }
+  if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  if ((name === 'font-stretch' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last') && /\bvar\(/i.test(value)) {
+    return isValidVarSubstitutionSyntax(value);
+  }
   return engineAcceptsValue(name, value);
 }
 
@@ -1243,4 +1251,13 @@ export function supportsCondition(source: string, namespaces?: NamespaceBindings
   if (andParts) return andParts.every(part => supportsInParens(part, namespaces));
   if (orParts) return orParts.some(part => supportsInParens(part, namespaces));
   return supportsInParens(value, namespaces);
+}
+
+/** Implements the single-argument CSS.supports(conditionText) fallback. The
+ * stylesheet @supports parser uses supportsCondition() directly and therefore
+ * does not accept bare declaration text as a condition. */
+export function supportsApiCondition(source: string, namespaces?: NamespaceBindings): boolean {
+  const value = source.trim();
+  if (supportsCondition(value, namespaces)) return true;
+  return !!value && balancedValue(value) && supportsCondition(`(${value})`, namespaces);
 }

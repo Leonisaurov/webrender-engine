@@ -3097,7 +3097,7 @@ const check = (name, ok, info = '') => {
     return { support, computed, computedOffset, inheritedRedRows, waveBluePixels, doubleGreenRows, childTextColor: childFrag?.style.color };
   });
   check('text-decoration propaga color de origen y pinta overline wavy y underline double',
-    result.support === '[true,true,true,false,true]' && JSON.stringify(result.computed) ===
+    result.support === '[true,true,true,true,true]' && JSON.stringify(result.computed) ===
       JSON.stringify(['underline', 'rgb(255, 0, 0)', 'solid', '3px']) && result.computedOffset === '6px' &&
       result.inheritedRedRows > 0 && result.waveBluePixels > 0 && result.doubleGreenRows >= 2,
     JSON.stringify(result));
@@ -5296,11 +5296,13 @@ const check = (name, ok, info = '') => {
     engine.flushLayout(); engine.paint();
     return { support, widths, inherited, reset, diffPixels };
   });
+  // CSS Fonts 4 defines font-stretch percentages over [0, infinity); values
+  // above the historical 200% keyword mapping remain supported.
   check('font-stretch, font-variant-caps y text-rendering llegan a Canvas, heredan y se validan',
-    result.support === '[true,true,true,false,true,true,false,true,true,false]' &&
+    result.support === '[true,true,true,true,true,true,false,true,true,false]' &&
       Math.abs(result.widths[0] - result.widths[1]) > 1 && result.diffPixels > 0 &&
-      JSON.stringify(result.inherited) === JSON.stringify(['condensed', 'small-caps', 'geometricPrecision']) &&
-      JSON.stringify(result.reset) === JSON.stringify(['condensed', 'normal']),
+      JSON.stringify(result.inherited) === JSON.stringify(['75%', 'small-caps', 'geometricPrecision']) &&
+      JSON.stringify(result.reset) === JSON.stringify(['75%', 'normal']),
     JSON.stringify(result));
 }
 

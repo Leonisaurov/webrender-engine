@@ -585,6 +585,43 @@ runtime.evalScript(`
 assert.equal(vm.runInContext('computedStyleApiResult', context),
   'true|display|display|||rgb(1, 2, 3)|rgb(1, 2, 3)|true|[object CSSStyleDeclaration]|rgb(1, 2, 3)',
   'getComputedStyle exposes Aurora property enumeration, indexed names, priority reads and read-only computed values');
+card._computedStyle = {
+  get(property) {
+    if (property === 'width') return 'calc(40px + 60px)';
+    if (property === 'font-stretch') return 'calc(75% + 12.5%)';
+    return '';
+  },
+  boxSizing: 'content-box', fontSizePx: 16, rootFontSizeRef: 16,
+  viewportRef: { width: 320, height: 600 }, queryContainerSizes: null,
+};
+card._primaryBox = {
+  width: 100, height: 20, contentW: 100, contentH: 20,
+  display: 'block', positioned: 'static', isAtomicInline: false,
+};
+const originalComputedInfoForSizing = engine.getComputedStyleInfo;
+engine.getComputedStyleInfo = element => element === card
+  ? { computed: { width: element._computedStyle.get('width') } }
+  : originalComputedInfoForSizing(element);
+runtime.evalScript(`globalThis.androidResolvedSizingResult = [getComputedStyle(card).width,
+  getComputedStyle(card).getPropertyValue('width')].join('|');`);
+assert.equal(vm.runInContext('androidResolvedSizingResult', context), '100px|100px',
+  'Android guest computedStyle.get delegates sizing resolution to the CSS-owned boundary');
+runtime.evalScript(`globalThis.androidResolvedFontStretch = [getComputedStyle(card).fontStretch,
+  getComputedStyle(card).getPropertyValue('font-stretch')].join('|');`);
+assert.equal(vm.runInContext('androidResolvedFontStretch', context), '87.5%|87.5%',
+  'Android guest computedStyle delegates font-stretch calculation resolution to the shared CSS helper');
+engine.getComputedStyleInfo = originalComputedInfoForSizing;
+const originalStyleEngineForCustomProperty = engine.styleEngine;
+engine.styleEngine = {
+  getComputedCustomPropertyValue(style, property) {
+    return property === '--android-registered' ? style.customProps.get(property) ?? '' : '';
+  },
+};
+card._computedStyle.customProps = new Map([['--android-registered', '6px']]);
+runtime.evalScript(`globalThis.androidRegisteredCustomProperty = getComputedStyle(card).getPropertyValue('--android-registered');`);
+assert.equal(vm.runInContext('androidRegisteredCustomProperty', context), '6px',
+  'Android guest custom-property CSSOM delegates to the CSS-owned registration resolver');
+engine.styleEngine = originalStyleEngineForCustomProperty;
 runtime.evalScript(`
   const sheets = document.styleSheets;
   const sheet = sheets.item(0);

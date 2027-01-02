@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 1,
+  "sourceDigest": "64be6283f2db10e313204d10fa1502923e52d90e22ed10e1db6e4ce65a0f1b31",
+  "groups": [
+    {
+      "id": "property-registry",
+      "area": "Property declarations, defaults, shorthands, CSS.supports and gap aliases",
+      "auditStatus": "reviewed-source-paths",
+      "notes": "Name, shorthand, UA stylesheet and bidi support paths are fingerprinted. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts.",
+      "files": [
+        {
+          "path": "src/engine/css/background.ts",
+          "sha256": "319fb30cffa2384ec0a18371d284ae0f8f1c827214859650b3789f4da621f0d4",
+          "bytes": 12859
+        },
+        {
+          "path": "src/engine/css/cascade.ts",
+          "sha256": "1d0e16ab4f7342cde0e2bb8a8f3dca7381bee3a09df8ed1bf1bd935e407bb3de",
+          "bytes": 159937
+        },
+        {
+          "path": "src/engine/css/font-shorthand.ts",
+          "sha256": "99eb147e4d10e400cd1a9e6c2c8d5919cb4b368e605f364bec2d12d5074bb6f1",
+          "bytes": 6540
+        },
+        {
+          "path": "src/engine/css/gap-rules.ts",
+          "sha256": "41c48935e760e03cd15b2f87a0e7bf7ac01b899ebd67224a8007fc75e563899e",
+          "bytes": 9595
+        },
+        {
+          "path": "src/engine/css/layout-shorthands.ts",
+          "sha256": "c6a3204ed02f23ba9f601a3aa65b2f41bcb814794b66ce54c63ca2f2156d6581",
+          "bytes": 7419
+        },
+        {
+          "path": "src/engine/css/styledecl.ts",
+          "sha256": "0556e3bc1fc76b8f9baa0318df926ef1d972d768e8743a359cb408358ed9a6a0",
+          "bytes": 45566
+        },
+        {
+          "path": "src/engine/css/supports.ts",
+          "sha256": "b62efdfc51ef1869a62017130f112e2a1b7a12320af636564c1c27c502cf6844",
+          "bytes": 64184
+        },
+        {
+          "path": "src/engine/css/text-alignment.ts",
+          "sha256": "7852598fa12ed03112ad907169cab384fc793793521f060b487827d4d94aa5de",
+          "bytes": 1250
+        },
+        {
+          "path": "src/engine/css/text-decoration.ts",
+          "sha256": "0c5af1fbafcca9a54262973b6309c90c68775943667b4a3b1c7e83e283b34bfc",
+          "bytes": 3401
+        },
+        {
+          "path": "src/engine/css/text-indent.ts",
+          "sha256": "86e200153487c35fb1b1a377785998fcfdc3d656ab9af022c80bb04ac330b4b9",
+          "bytes": 2105
+        },
+        {
+          "path": "src/engine/css/uasheet.ts",
+          "sha256": "bf129870f8c35874572de70e6d81910e552c79fbae179f64074e8dac892a74c6",
+          "bytes": 8596
+        },
+        {
+          "path": "src/engine/css/unicode-bidi.ts",
+          "sha256": "053368b116fadaa8310c54560088f28b13732f0ef73a114453488ae9a1c8716c",
+          "bytes": 8281
+        }
+      ],
+      "fingerprint": "e010e56023d6d9e4f6b4c1064917c52faa42dc76913da019ec53f5eca16cc5a7"
+    },
+    {
+      "id": "tokenization-parsing-selectors",
+      "area": "Tokenization, stylesheet/declaration parsing, selector parsing and matching",
+      "auditStatus": "reviewed-primary-entry-points",
+      "notes": "Conditional/nested rule and language-range paths are fingerprinted. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here.",
+      "files": [
+        {
+          "path": "src/engine/css/counter-styles.ts",
+          "sha256": "22179de31a6b62aaf6531b405556608f37bd865343114a41c70a7f3b71b3ffb6",
+          "bytes": 16495
+        },
+        {
+          "path": "src/engine/css/language-registry.ts",
+          "sha256": "b705298e731ae91dcb5c97fecb6f648913fa69583b918c9370151e52333c8df1",
+          "bytes": 5628
+        },
+        {
+          "path": "src/engine/css/language.ts",
+          "sha256": "07230fa70f9b48efb16489558e4a8bcc4a85ccecf05fd49c6fbcee41d9b209bc",
+          "bytes": 8394
+        },
+        {
+          "path": "src/engine/css/matcher.ts",
+          "sha256": "7eeb7f94671fb00ec52dc60d8a3fdca282d2b1b3deb59c89df8c2650ebc566f1",
+          "bytes": 24779
+        },
+        {
+          "path": "src/engine/css/parser.ts",
+          "sha256": "7a8104d546f72ed68c44baf29a101ba08c3900d674ed3921c0ad898f62cb7965",
+          "bytes": 43291
+        },
+        {
+          "path": "src/engine/css/selector.ts",
+          "sha256": "f1ddcf312a90419d0dc83517d2f512ba3bdddc959fa11b1ae9b26fe234346cff",
+          "bytes": 16108
+        },
+        {
+          "path": "src/engine/css/supports.ts",
+          "sha256": "b62efdfc51ef1869a62017130f112e2a1b7a12320af636564c1c27c502cf6844",
+          "bytes": 64184
+        },
+        {
+          "path": "src/engine/css/tokenizer.ts",
+          "sha256": "d5ea0d14ceb2df02f31231dddac82bd9b3148b3542ef657ff28c5794eb5ca0a9",
+          "bytes": 5514
+        }
+      ],
+      "fingerprint": "9174d39139e40ad8d7f3393d6c0e06b6ee29d7227674f16ff111f89dfb949e0d"
+    },
+    {
+      "id": "value-grammars",
+      "area": "Value parsing, resolution, functions, units, colors, images and environment values",
+      "auditStatus": "reviewed-primary-entry-points",
+      "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing and supported font values delegate to CSS-owned helpers. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed.",
+      "files": [
+        {
+          "path": "src/engine/css/background.ts",
+          "sha256": "319fb30cffa2384ec0a18371d284ae0f8f1c827214859650b3789f4da621f0d4",
+          "bytes": 12859
+        },
+        {
+          "path": "src/engine/css/clip-path.ts",
+          "sha256": "35d705bd1ffc8310d6da4d0760cdfcb9b3c791446697944d2959eecfe0a4d0c6",
+          "bytes": 43262
+        },
+        {
+          "path": "src/engine/css/environment.ts",
+          "sha256": "e8f6c79d4e326211c7e0ae88d6f661046e8dc380cb7258398dba301d0895f9a2",
+          "bytes": 2486
+        },
+        {
+          "path": "src/engine/css/font-shorthand.ts",
+          "sha256": "99eb147e4d10e400cd1a9e6c2c8d5919cb4b368e605f364bec2d12d5074bb6f1",
+          "bytes": 6540
+        },
+        {
+          "path": "src/engine/css/image-functions.ts",
+          "sha256": "760044dac931ed5665d9b9e51231eb6555fe1e7d56c080d288ec2557624c893d",
+          "bytes": 3330
+        },
+        {
+          "path": "src/engine/css/image-set.ts",
+          "sha256": "6a1b9b65a32274ad5260dcbc8aebe4afa6809aa36c68e2c916a3a3f5b2a9c1f9",
+          "bytes": 4326
+        },
+        {
+          "path": "src/engine/css/preserve-3d.ts",
+          "sha256": "846aa4b7043b94b1010472592a479034e2dac3e3e271ce95b4c6c0a29aa24032",
+          "bytes": 1117
+        },
+        {
+          "path": "src/engine/css/resolved-font-values.ts",
+          "sha256": "e1d7d251faee663f5918a0ce38f73fa3d1acfad3cd70144fa683b1b280d4909f",
+          "bytes": 2178
+        },
+        {
+          "path": "src/engine/css/resolved-sizing.ts",
+          "sha256": "915a8c8a3066d1925c3cc098e028b6729bf0d5eecd073907b2f967a59dd85769",
+          "bytes": 3596
+        },
+        {
+          "path": "src/engine/css/shape-function.ts",
+          "sha256": "540aac8abced124d7d6ce7f862cdb5c663750e0a438f079580eee4c5b3d489ed",
+          "bytes": 10069
+        },
+        {
+          "path": "src/engine/css/text-alignment.ts",
+          "sha256": "7852598fa12ed03112ad907169cab384fc793793521f060b487827d4d94aa5de",
+          "bytes": 1250
+        },
+        {
+          "path": "src/engine/css/text-decoration.ts",
+          "sha256": "0c5af1fbafcca9a54262973b6309c90c68775943667b4a3b1c7e83e283b34bfc",
+          "bytes": 3401
+        },
+        {
+          "path": "src/engine/css/text-indent.ts",
+          "sha256": "86e200153487c35fb1b1a377785998fcfdc3d656ab9af022c80bb04ac330b4b9",
+          "bytes": 2105
+        },
+        {
+          "path": "src/engine/css/values.ts",
+          "sha256": "0dc388244a64f36b750e35c9a52843276efe11d1c4679921e8b08743ef3e8c5e",
+          "bytes": 132090
+        }
+      ],
+      "fingerprint": "092435d97294c031f9d8cbd4d0c7cb2b745810e0e7101f309f7cd0751fab5491"
+    },
+    {
+      "id": "cssom-registration-exposure",
+      "area": "CSSOM exposure, registered custom properties and engine style entry points",
+      "auditStatus": "reviewed-primary-entry-points",
+      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Web and Android computed-style adapters delegate sizing and supported font CSSOM resolution to CSS-owned helpers; descriptors, RPC request keys, and raw engine diagnostics remain unchanged. Runtime method wiring and invalidation have additional dynamic dispatch.",
+      "files": [
+        {
+          "path": "android/engine/guest-runtime.ts",
+          "sha256": "cbd69b7f516195f949338d8334889458aeabf8c95678873447592a20516195fc",
+          "bytes": 413371
+        },
+        {
+          "path": "src/engine/dom/nodes.ts",
+          "sha256": "b5124f872eded6a89bff7d89cbd97bd049355e8efec213e1c203088993d3d9aa",
+          "bytes": 94962
+        },
+        {
+          "path": "src/engine/engine.ts",
+          "sha256": "461997b03735fe4bf30215fc73d92efda84e7ef37f3d131c0fbb5144ab72a76f",
+          "bytes": 155507
+        },
+        {
+          "path": "src/engine/js/runtime.ts",
+          "sha256": "943bebc41dc351ebdcb0033a3a74de9dc82377b551a5c536a3f915e604fb8e96",
+          "bytes": 163170
+        },
+        {
+          "path": "src/engine/scripting/web-idl.ts",
+          "sha256": "817158e8ec67e278a502ce7d00ab58523705a3d20fc809be44e86d561df20929",
+          "bytes": 29550
+        }
+      ],
+      "fingerprint": "fdfc665435067cb74091b3ed897eb8ab997e877598303ee24dbc0abd67c81665"
+    },
+    {
+      "id": "layout-consumers",
+      "area": "Layout and geometry consumers",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "notes": "Consumer modules are identified and fingerprinted. A complete property-to-consumer call graph has not been built.",
+      "files": [
+        {
+          "path": "src/engine/css/containing-block.ts",
+          "sha256": "9423c1620c3ac33f785e0520ff3bd9940a269dcf2e4a16f2bacf83bba0e718e1",
+          "bytes": 607
+        },
+        {
+          "path": "src/engine/layout/box.ts",
+          "sha256": "872c9e192915ab9206dbb449f98326e5e16e58ff72596af38b7f5f5169dfe184",
+          "bytes": 18341
+        },
+        {
+          "path": "src/engine/layout/client-rects.ts",
+          "sha256": "7e91dfe34a55ea692a3d7c66371d9088e38a238f1ebca3fcfbd4a5b1fe5a6829",
+          "bytes": 15828
+        },
+        {
+          "path": "src/engine/layout/flexbox.ts",
+          "sha256": "8554a1da188e26c8368696258a42fbfa0e3a1f45ed7492dc13d92d460cf55bdd",
+          "bytes": 58781
+        },
+        {
+          "path": "src/engine/layout/grid.ts",
+          "sha256": "f1148d5bf7d405042f1ddf6019d83e1426c33998f25f9c59e186acc9cb6c78c2",
+          "bytes": 123029
+        },
+        {
+          "path": "src/engine/layout/inner-text.ts",
+          "sha256": "afa8fa11efcfa6bef5e4b76a1b87393bc5054d02c8e1efbb3fb13b5aa6e587f5",
+          "bytes": 7227
+        },
+        {
+          "path": "src/engine/layout/layout.ts",
+          "sha256": "15399c5c715ccdcafeabb37e78bc70fabe92fa4a0635ccffbae19ff951d03fdb",
+          "bytes": 217214
+        },
+        {
+          "path": "src/engine/layout/replaced.ts",
+          "sha256": "a47e2c1eef0dadd32baa5395cb09cca83563c12d9f6d70e2d433ff01a20ed206",
+          "bytes": 5635
+        },
+        {
+          "path": "src/engine/layout/scroll-anchoring.ts",
+          "sha256": "2f47ba426525e127789876d9dc23cacb2e2f56e1b606601f5a5fc258960efb8c",
+          "bytes": 3763
+        },
+        {
+          "path": "src/engine/layout/table.ts",
+          "sha256": "4b78c99d59cb14dfbd497d3134745704eb0d3e391b38ea3b862013a0519574ee",
+          "bytes": 42625
+        }
+      ],
+      "fingerprint": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+    },
+    {
+      "id": "painting-svg-consumers",
+      "area": "Painting and SVG style/geometry consumers",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "notes": "SVG CSS relationship paths and consumer modules are indexed; the property-to-consumer map is incomplete.",
+      "files": [
+        {
+          "path": "src/engine/css/svg-reference.ts",
+          "sha256": "301f5fe4a2f32c6348b84da3b19a5386be8c009f9144d9de5452ed020ca6b8e2",
+          "bytes": 3829
+        },
+        {
+          "path": "src/engine/paint/painter.ts",
+          "sha256": "ec3cfa0393dea64ee897a807c393b8ae32d25ccdf487177c0cdca27a12a304a8",
+          "bytes": 233782
+        },
+        {
+          "path": "src/engine/svg/geometry.ts",
+          "sha256": "9919afa0e6d8cdca70d85803d9259c839bd63eaf436b1e7bdf68acde1b1624ba",
+          "bytes": 12355
+        },
+        {
+          "path": "src/engine/svg/path-bounds.ts",
+          "sha256": "67e9c3eecf3ae66b471e944495f06e4c96f8de44a18493cb958f7774e53eadea",
+          "bytes": 10133
+        },
+        {
+          "path": "src/engine/svg/svgrender.ts",
+          "sha256": "b005f8eb8350833ca2223e16548f3d8c5e28ccfad658e6b21ffb9c2fd6cf0025",
+          "bytes": 287729
+        }
+      ],
+      "fingerprint": "f0fc472428c4c8d1e3034cfdedf4ac0ead37d9b7894c22258113414a8318104e"
+    },
+    {
+      "id": "dynamic-animation-consumers",
+      "area": "Dynamic invalidation, animation and scheduling",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "notes": "Module paths are fingerprinted. Per-property animation and invalidation participation is not yet fully indexed.",
+      "files": [
+        {
+          "path": "src/engine/animation/animation.ts",
+          "sha256": "1a8f419297854c40f6435b8745d4eb10bba27aa93472e89ce5b4a68f4efba927",
+          "bytes": 33416
+        },
+        {
+          "path": "src/engine/dom/mutation.ts",
+          "sha256": "1d32241ef89944d60029783677ea05388a3c07e0dbc41796615ba30d281a7f16",
+          "bytes": 7523
+        },
+        {
+          "path": "src/engine/engine.ts",
+          "sha256": "461997b03735fe4bf30215fc73d92efda84e7ef37f3d131c0fbb5144ab72a76f",
+          "bytes": 155507
+        },
+        {
+          "path": "src/engine/scheduler.ts",
+          "sha256": "f6214138b1d51479f20bc755350853a212757a069ccb54f0050f26bdae453d5b",
+          "bytes": 7372
+        }
+      ],
+      "fingerprint": "b08f65764be60871ada00c04e0582178f8427e7ca2a6c019ccf08177248e0079"
+    },
+    {
+      "id": "font-and-text-consumers",
+      "area": "Font descriptors, text shaping/metrics and text painting",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "notes": "@font-face descriptor acceptance and text consumers are indexed. Property-to-text-consumer coverage remains incomplete.",
+      "files": [
+        {
+          "path": "src/engine/css/parser.ts",
+          "sha256": "7a8104d546f72ed68c44baf29a101ba08c3900d674ed3921c0ad898f62cb7965",
+          "bytes": 43291
+        },
+        {
+          "path": "src/engine/paint/painter.ts",
+          "sha256": "ec3cfa0393dea64ee897a807c393b8ae32d25ccdf487177c0cdca27a12a304a8",
+          "bytes": 233782
+        },
+        {
+          "path": "src/engine/text/metrics.ts",
+          "sha256": "ff17e9021cb620e1e9a1f97fa3825e0eb5b2807863dd94880562d45cd88ee3cf",
+          "bytes": 60946
+        },
+        {
+          "path": "src/engine/text/text-transform.ts",
+          "sha256": "19784a0687431f8d7b247f294c3f93790cf370b509afd4bc7b610a71843fe11d",
+          "bytes": 5047
+        },
+        {
+          "path": "src/engine/text/white-space-trim.ts",
+          "sha256": "bbc754856571011769ab84bd5df23b618b4e8103772fd92b3dc72f5e7e31c75f",
+          "bytes": 7630
+        }
+      ],
+      "fingerprint": "95a9c4b1a6dd561ac4ab98918509886ff3085f84bbcb67dfc6c6be588274ff62"
+    }
+  ],
+  "coverageVerdict": "partial: primary parse, selector, property, value and API entry points are identified; per-property consumer paths and some nested grammar branches remain unaudited"
+}

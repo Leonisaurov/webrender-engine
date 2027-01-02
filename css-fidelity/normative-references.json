@@ -1,0 +1,1069 @@
+{
+  "schemaVersion": 1,
+  "policy": "All sources are pinned. References are not evidence of execution or conformance.",
+  "references": [
+    {
+      "id": "css-multicol-2",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-multicol-2/Overview.bs",
+      "anchors": [
+        "#ch",
+        "#cwr"
+      ],
+      "usedFor": "The columns shorthand sets column-width, column-height, and column-count; omitted shorthand constituents reset to initial, including column-wrap. Draft status and open issue 11754 remain explicit.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-overflow-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-overflow-3/Overview.bs",
+      "anchors": [
+        "#overflow-control"
+      ],
+      "usedFor": "Overflow shorthand grammar and computed cross-axis normalization of visible when the opposite axis is scrollable.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-gaps-1",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-gaps-1/Overview.bs",
+      "anchors": [
+        "#gap-legacy"
+      ],
+      "usedFor": "Gap decoration names and legacy aliases.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-properties-values-api",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/css-houdini-drafts",
+      "revision": "b3022548996f3f9d049f3823b38c2f4bf728437e",
+      "path": "css-properties-values-api/Overview.bs",
+      "anchors": [
+        "#registering-custom-properties"
+      ],
+      "usedFor": "CSS.registerProperty and @property context.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-register-property-syntax",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-properties-values-api/register-property-syntax-parsing.html",
+      "blob": "2bc8cd4f486fd6eae0051a028115b17ecb4785be",
+      "usedFor": "Adapted in register-property-wpt-adaptation: valid calc initial value and invalid unitless length through guest-visible APIs.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-multicol-gap-decoration",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-gaps/multicol/multicol-gap-decorations-035.html",
+      "blob": "25dec14748644375e79745829f908aeb79fef7ab",
+      "usedFor": "Related upstream reference noted by Aurora multicol fixture.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "cssom",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "cssom-1/Overview.bs",
+      "anchors": [
+        "#the-cssstyledeclaration-interface"
+      ],
+      "usedFor": "CSSStyleDeclaration shorthand reconstruction, serialization, getPropertyValue(), and removeProperty() return-before-removal requirements.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-values-4",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-values-4/Overview.bs",
+      "anchors": [
+        "#calc-syntax",
+        "#calc-computed-value",
+        "#calc-serialize"
+      ],
+      "usedFor": "Reference for mathematical dimensional analysis, invalid mixed dimensions, and the computed distinction between number-valued and length-valued line-height calculations.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-cascade-5",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-cascade-5/Overview.bs",
+      "anchors": [
+        "#cascade"
+      ],
+      "usedFor": "Cascade ordering and declaration invalidation.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-box-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-box-3/Overview.bs",
+      "anchors": [
+        "#box-model"
+      ],
+      "usedFor": "Content, padding, border and margin box geometry.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-position-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-position-3/Overview.bs",
+      "anchors": [
+        "#insets"
+      ],
+      "usedFor": "Physical inset longhand initial values and shorthand expansion.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-flexbox-1",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-flexbox-1/Overview.bs",
+      "anchors": [
+        "#flex-flow-property",
+        "#flex-property",
+        "#flex-grow-property",
+        "#flex-basis-property"
+      ],
+      "usedFor": "Flex shorthand grammar, omitted component defaults, and flex-basis semantics; the pinned draft specifies a zero length while Chromium serializes zero percentage in measured cases.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-backgrounds-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-backgrounds-3/Overview.bs",
+      "anchors": [
+        "#the-background-color"
+      ],
+      "usedFor": "Background color computed behavior and painting.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-text-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-text-3/Overview.bs",
+      "anchors": [
+        "#line-sizing",
+        "#text-align-last-property",
+        "#text-align-property",
+        "#text-indent-property"
+      ],
+      "usedFor": "Text line formatting and text-indent grammar, inheritance, computed length-percentage values, and supported flags. Text alignment shorthand and longhand grammar, match-parent computation, root behavior, and inheritance.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "svg-2",
+      "kind": "specification",
+      "repository": "https://www.w3.org/TR/SVG2/",
+      "revision": "2024-06-11",
+      "path": "painting.html",
+      "anchors": [
+        "#FillProperties"
+      ],
+      "usedFor": "SVG fill presentation and painting behavior.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-sizing-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-sizing-3/Overview.bs",
+      "anchors": [
+        "#propdef-width",
+        "#min-size-properties",
+        "#max-size-properties"
+      ],
+      "usedFor": "Existing preferred, minimum, and maximum physical/logical sizing value grammars and declaration validity.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-syntax-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-syntax-3/Overview.bs",
+      "anchors": [
+        "#consume-a-list-of-declarations",
+        "#consume-a-declaration"
+      ],
+      "usedFor": "Declaration-list parsing and discarding invalid declarations.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-css-sizing-width-invalid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-sizing/parsing/width-invalid.html",
+      "blob": "6c56d2816008c5d5c4c4071aaf3cfb172fd6ad93",
+      "usedFor": "Adapted in sizing-invalid-declaration-recovery: invalid width values including none, multiple intrinsic keywords, and negative lengths/percentages.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-margin-invalid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-box/parsing/margin-invalid.html",
+      "blob": "77009170938d9634497f73bc21501ced502c7008",
+      "usedFor": "Adapted in physical-box-shorthand-validation-cascade for invalid component count and declaration recovery; not executed as the upstream testharness file.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-padding-invalid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-box/parsing/padding-invalid.html",
+      "blob": "3e3a560c2f71877494577f9dbc5c2eecfbab8a62",
+      "usedFor": "Pinned reference for invalid padding values; consulted alongside the Aurora production-path adaptation, not executed directly.",
+      "execution": "not-executed",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-inset-invalid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-position/parsing/inset-invalid.html",
+      "blob": "a96d6253826a4d3a94a4f5f5257e252b06d8db5d",
+      "usedFor": "Pinned reference for invalid inset values and CSS-wide handling; consulted alongside the Aurora production-path adaptation, not executed directly.",
+      "execution": "not-executed",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "cssom-resolved-values",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "cssom-1/Overview.bs",
+      "anchors": [
+        "#resolved-values"
+      ],
+      "usedFor": "Resolved CSSOM values for width, height, inline-size, block-size, and line-height; line-height is normal when computed normal and otherwise its used value, including without a rendered box.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-getcomputedstyle-calc-mixed-units",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-values/getComputedStyle-calc-mixed-units-001.html",
+      "blob": "a44b70ab472e52c464a8a624c811841480c73fe3",
+      "usedFor": "Adapted in resolved-sizing-box-model: CSSOM used height for a percentage/em calculation in a definite containing block.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-variables-1",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-variables-1/Overview.bs",
+      "anchors": [
+        "#syntax",
+        "#guaranteed-invalid",
+        "#using-variables",
+        "#apis",
+        "#serializing-custom-props"
+      ],
+      "usedFor": "Case-sensitive custom-property identifiers, guaranteed-invalid values, var() substitution and fallback, cycle identification, and CSSOM custom-property exposure.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-custom-property-case-sensitive",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-variables/css-vars-custom-property-case-sensitive-001.html",
+      "blob": "df2b352702311f0a2ae55160cb9fbc2bde576dd0",
+      "usedFor": "Upstream reference for case-sensitive custom-property identity; Aurora has an independent production-path regression, not direct or adapted WPT execution.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "wpt-empty-custom-property-serialization",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-variables/empty-custom-property-serialization.html",
+      "blob": "4e1a68672a35cd6e66593dba5fef408c7d5bda49",
+      "usedFor": "Upstream reference for empty custom-property token sequences and serialization; Aurora has an independent production-path regression, not direct or adapted WPT execution.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "wpt-variable-cycles",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-variables/variable-cycles.html",
+      "blob": "06b270d3b6603ed64036d743a535f3e00cb20b1e",
+      "usedFor": "Upstream reference for cyclic custom-property dependencies including fallback references; reference only in this increment.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "wpt-variable-css-wide-after-substitution",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-variables/variable-css-wide-keywords-after-substitution.html",
+      "blob": "78b4851ed860ef73fb28729018e174c39ec58c11",
+      "usedFor": "Upstream reference for CSS-wide keyword tokens after substitution; reference only in this increment.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "css-properties-values-api-computed",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/css-houdini-drafts",
+      "revision": "b3022548996f3f9d049f3823b38c2f4bf728437e",
+      "path": "css-properties-values-api/Overview.bs",
+      "anchors": [
+        "#computed-value",
+        "#registering-custom-properties"
+      ],
+      "usedFor": "Registered declaration syntax, computed-time type validation, computed values, and inheritance behavior.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-registered-property-initial",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-properties-values-api/registered-property-initial.html",
+      "blob": "2fa062f310e86220ce331a49fdcb4d5abb4094f0",
+      "usedFor": "Registered initial-value and inheritance semantics; consulted as a pinned reference, not executed.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "wpt-registered-property-cycles",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-properties-values-api/var-reference-registered-properties-cycles.html",
+      "blob": "91792ef51db097ed626839537b40814c12b98cef",
+      "usedFor": "Registered custom-property dependency-cycle reference cases; consulted but not executed.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "wpt-registered-property-var-invalidation",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-properties-values-api/custom-property-explicit-inherit-var-invalidation.html",
+      "blob": "49e2b488c9c5216508857bea1a01c7946b617b47",
+      "usedFor": "Explicit inherit and var() computed-time invalidation reference; consulted but not executed.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "wpt-registered-property-color-computation",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-properties-values-api/registered-property-computation-color-001.html",
+      "blob": "d694908cdd1478a3c41e9f90cdd5eeb956ca78ad",
+      "usedFor": "Registered <color> computed-value serialization reference; consulted but not executed.",
+      "execution": "not-executed"
+    },
+    {
+      "id": "wpt-registered-property-length-computation-adaptation",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-properties-values-api/registered-property-initial.html",
+      "blob": "2fa062f310e86220ce331a49fdcb4d5abb4094f0",
+      "usedFor": "Adapted initial-value checks for <length>, <percentage>, and <length-percentage> computed serialization in tests/css-registered-lengths.mjs.",
+      "execution": "adapted-execution",
+      "adaptation": "Aurora guest APIs and local deterministic elements replace WPT testharness helpers; selected cases retain the upstream initial values and expected computed strings for 1in, calc(10% + 20%), and calc(1in + 10% + 4px). The adapted assertions run against Aurora and an independent Chromium page.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-backgrounds-3-border-shorthands",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-backgrounds-3/Overview.bs",
+      "anchors": [
+        "#border-shorthands",
+        "#border-width"
+      ],
+      "usedFor": "Physical border shorthand grammar, border-width arity, initial values, and border-image reset side effects.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-border-invalid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-borders/parsing/border-invalid.html",
+      "blob": "870e741f445e17d7408475aad41a7dc06c5a02cf",
+      "usedFor": "Adapted by tests/css-border-shorthands.mjs for invalid physical border components and declaration recovery.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-border-shorthand",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-borders/parsing/border-shorthand.html",
+      "blob": "487ce876fa51eec3bb7d10cdf48203809ef3a6a6",
+      "usedFor": "Pinned upstream reference for border shorthand grammar and serialization; not executed.",
+      "execution": "not-executed",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-border-width-invalid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-borders/parsing/border-width-invalid.html",
+      "blob": "ec7eb72a9ac404a59390b9c89f7ae710f6620412",
+      "usedFor": "Adapted by tests/css-border-shorthands.mjs for invalid border-width arity and recovery.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-border-width-shorthand",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-borders/parsing/border-width-shorthand.html",
+      "blob": "07461bc94d96aa39f82d58f3fbc9237072070226",
+      "usedFor": "Pinned upstream reference for one-to-four border-width expansion; selected arity assertions are adapted in the Aurora production-path fixture.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-border-image-shorthand-reset",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-borders/border-image-slice-shorthand-reset.html",
+      "blob": "7f178b428de3b3e2b185d3a02eb9baad80e63719",
+      "usedFor": "Adapted in tests/css-border-shorthands.mjs for border shorthand reset of border-image longhands and preservation after side/component shorthands.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-backgrounds-3-shorthand-layers",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-backgrounds-3/Overview.bs",
+      "anchors": [
+        "#layering",
+        "#background"
+      ],
+      "usedFor": "Layer count from background-image including none, matching/repetition of per-layer longhands, shorthand reset of constituent properties, final-layer color, and background grammar.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-background-invalid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-backgrounds/parsing/background-invalid.html",
+      "blob": "76ff18f35d1f7471f165c61d731f8838a8563059",
+      "usedFor": "Adapted in tests/css-background-shorthand.mjs for invalid token, duplicate component, invalid layer, and declaration recovery cases.",
+      "execution": "adapted-execution",
+      "adaptation": "Aurora guest and independent Chromium measurements replace the upstream testharness; selected invalid declarations and preserved preceding values are measured.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-background-shorthand",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-backgrounds/parsing/background-shorthand.html",
+      "blob": "cee294fd08aae55cbeb974feb65c653ab9918c9f",
+      "usedFor": "Adapted in tests/css-background-shorthand.mjs for layered shorthand components, none layers, size, repeat, and visual boxes.",
+      "execution": "adapted-execution",
+      "adaptation": "A bounded Aurora guest fixture retains representative shorthand grammar and paired Chromium expected values; the WPT harness is not run.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-background-shorthand-serialization",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-backgrounds/parsing/background-shorthand-serialization.html",
+      "blob": "d01754049fd2799e479e10043a41e9399e3863d2",
+      "usedFor": "Adapted for inline CSSStyleDeclaration shorthand component reads and removal in tests/css-background-shorthand.mjs.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected CSSOM operations run through Aurora guest APIs and an independent Chromium page; upstream testharness helpers are not imported.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-background-image-valid",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-backgrounds/parsing/background-image-valid.html",
+      "blob": "e54523029388095fe8bf17689537c438c27eb749",
+      "usedFor": "Adapted for mixed none/image list acceptance through CSS.supports and background shorthand computed values.",
+      "execution": "adapted-execution",
+      "adaptation": "The selected mixed none and gradient list is checked through Aurora guest CSS.supports, declaration expansion, and an independent Chromium page.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-style-background-shorthand-overwrite",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/cssom/style-background-shorthand-overwrite.html",
+      "blob": "c0039a636b7c2af2928da0042dcb642ee285c584",
+      "usedFor": "Adapted for shorthand/longhand source-order and important priority in the selected inline CSSOM fixture.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected inline order and priority cases run through Aurora guest CSSStyleDeclaration and independent Chromium; upstream testharness is not run.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-background-size-invalid-css1i",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-backgrounds/parsing/background-size-invalid.html",
+      "blob": "01a0322002bc4fecc9c48d2266e39d1c2da3e500",
+      "usedFor": "Pinned reference for rejecting invalid background-size dimensions; selected calc dimension assertions were adapted and executed in tests/css-background-token-boundaries.mjs using CSS workflow 53039518798; the upstream testharness was not run directly.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-background-position-valid-css1i",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-backgrounds/parsing/background-position-valid.html",
+      "blob": "dac7b1012a009ed9def788bc06951b86de3d86e3",
+      "usedFor": "Pinned reference for the supported complete position assertions adapted and executed in tests/css-background-token-boundaries.mjs using CSS workflow 53039518798; the upstream testharness was not run directly.",
+      "execution": "adapted-execution",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-fonts-4-font-shorthand-css1j",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-fonts-4/Overview.bs",
+      "anchors": [
+        "#font-prop",
+        "#font-family-prop",
+        "#font-size-prop",
+        "#font-style-prop",
+        "#font-weight-prop",
+        "#font-stretch-prop",
+        "#font-kerning-prop",
+        "#font-width-prop"
+      ],
+      "usedFor": "Font shorthand grammar, mandatory size/family components, component ordering, reset behavior, and supported constituent properties.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-font-invalid-css1j",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-invalid.html",
+      "blob": "4262750b0ee5f8fc579731e39ed1b4934ff908e4",
+      "usedFor": "Adapted in tests/css-font-shorthand.mjs for mandatory-component failures, duplicate optional components, malformed slash, negative line-height, invalid calculation dimensions, and atomic declaration recovery.",
+      "execution": "adapted-execution",
+      "adaptation": "A bounded production-path Aurora guest fixture measures CSSOM, computed values and independent Chromium; upstream testharness was not run.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-font-valid-css1j",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-valid.html",
+      "blob": "9b9f360e7bf8d25100b978193ffe8efed6fe7279",
+      "usedFor": "Adapted in tests/css-font-shorthand.mjs for supported component ordering including normal italic, slash token boundaries, original unitless calculation line-height, length calculation line-height, and family token preservation.",
+      "execution": "adapted-execution",
+      "adaptation": "A bounded production-path Aurora guest fixture measures selected supported values against independent Chromium; upstream testharness was not run.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-style-font-shorthand-css1j",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/cssom/style-font-shorthand.html",
+      "blob": "36a5840456a55faecd8cff978e260ac018a5fa36",
+      "usedFor": "Adapted in tests/css-font-shorthand.mjs for stylesheet and inline CSSOM shorthand behavior, source order, priority, and constituent removal.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected stylesheet and inline CSSOM operations run through Aurora guest APIs and a separate Chromium page; WPT harness helpers were not executed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-font-width-computed-css1k",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-width-computed.html",
+      "blob": "4e38a5d5e9a8a529305b082f2ef4d6dc350e11d9",
+      "usedFor": "Adapted in tests/css-font-computed-values.mjs for font-stretch keyword computed values serialized as their mapped percentages.",
+      "execution": "adapted-execution",
+      "adaptation": "A paired production-path Aurora guest and independent Chromium fixture asserts selected computed values; the upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-getcomputedstyle-line-height-css1k",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/cssom/getComputedStyle-line-height.html",
+      "blob": "089a6d8485106714267da20e0bbc55860c9284a1",
+      "usedFor": "Adapted in tests/css-font-computed-values.mjs for normal, unitless, length, percentage, accessor and getPropertyValue line-height resolved values.",
+      "execution": "adapted-execution",
+      "adaptation": "The Aurora guest and independent Chromium execute selected WPT-style assertions through the existing CSS laboratory; the upstream testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-font-width-valid-css1l",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-width-valid.html",
+      "blob": "44cbb37fd601f0cb3e04dd09b57ec10458683f6d",
+      "usedFor": "Adapted in tests/css-font-stretch-calculations.mjs for nonnegative percentages, percentage calculations, and computed percentage serialization, including calculated negative values clamped at computed-value time.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected declarations and computed CSSOM values run through Aurora's production QuickJS guest and independent Chromium in the existing CSS laboratory; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-font-width-invalid-css1l",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-width-invalid.html",
+      "blob": "7f30eab3e5b6b4934bae8d92f0e88ebd09a63114",
+      "usedFor": "Adapted in tests/css-font-stretch-calculations.mjs for rejection of negative literal percentages and calculation values with number, length, or incompatible dimensions.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected invalid values and atomic declaration recovery run through Aurora's production QuickJS guest and independent Chromium in the existing CSS laboratory; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-indent-valid-css1m",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-indent-valid.html",
+      "blob": "9433ba3d9d353260fc468d66da07dc36d762f1cf",
+      "usedFor": "Adapted in tests/css-text-indent-values.mjs for supported lengths, percentages, calculations, flag ordering, and canonical serialization.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected valid declarations and computed CSSOM values run through Aurora's production QuickJS guest and independent Chromium; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-indent-invalid-css1m",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-indent-invalid.html",
+      "blob": "9b5d7754b101051c4cf94f5113354b16ef4b93f9",
+      "usedFor": "Adapted in tests/css-text-indent-values.mjs for invalid dimensions, missing or duplicated flags, multiple lengths, and atomic declaration recovery.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected invalid values are checked through supports, inline CSSOM, stylesheet parsing, and prior-declaration preservation; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-indent-computed-css1m",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-indent-computed.html",
+      "blob": "0296544e5fd5af721de2918532e5f96efe718719",
+      "usedFor": "Adapted in tests/css-text-indent-values.mjs for computed relative lengths, unresolved percentages, length-percentage calculations, and flag serialization.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected computed values and inheritance cases run through Aurora's production QuickJS guest and independent Chromium; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-valid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-valid.html",
+      "blob": "e67f4f6f1679baa83d5fd034acafb6b353eb755d",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Supported text-align keywords including justify-all and match-parent declaration parsing.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-invalid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-invalid.html",
+      "blob": "38a56d914cdaa3a5f17b12717b992ab056de4391",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Invalid text-align values and declaration rejection.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-computed-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-computed.html",
+      "blob": "30c231be66f6d297cf6bbf75e59a9b5dd2bded53",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Computed alignment keywords and match-parent values.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-last-valid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-last-valid.html",
+      "blob": "c64e7d8a39e0eaee49e456b56cb44e14216030c",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Supported text-align-last keywords including match-parent.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-last-invalid-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-last-invalid.html",
+      "blob": "c16e9a6c13365408c7f6049bdc687e11f23a7319",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Invalid text-align-last values and declaration rejection.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-align-last-computed-css1o",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text/parsing/text-align-last-computed.html",
+      "blob": "3e8d0f52d0911f56be8f5814b516f82376b3ac03",
+      "usedFor": "Faithfully adapted in tests/css-text-align-fidelity.mjs for Computed text-align-last keywords and match-parent values.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-images-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-images-3/Overview.bs",
+      "anchors": [
+        "#gradients",
+        "#linear-gradients",
+        "#repeating-gradients"
+      ],
+      "usedFor": "Linear and repeating gradient color-stop processing, endpoint normalization, and gradient image rendering.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-text-decor-4-text-decoration",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-text-decor-4/Overview.bs",
+      "anchors": [
+        "#propdef-text-decoration",
+        "#text-decoration-thickness-property",
+        "#underline-offset"
+      ],
+      "usedFor": "Text decoration shorthand grammar, component reset behavior, signed thickness grammar and computed values, computed currentColor resolution, plus inherited text-underline-offset semantics.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-text-decoration-valid-css1p",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text-decor/parsing/text-decoration-valid.html",
+      "blob": "8b0416d959e23dcc0fa6306985bf18c2134708fc",
+      "usedFor": "Selected valid-value assertions from this source are adapted in tests/css-text-decoration-fidelity.mjs for component ordering, thickness, and shorthand expansion.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected grammar, cascade, CSSOM, variable, and recovery assertions execute through Aurora's production QuickJS guest and independent Chromium; the upstream WPT testharness file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-decoration-invalid-css1p",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text-decor/parsing/text-decoration-invalid.html",
+      "blob": "9cba2423206f03a632cd2ce40b59d93741e2da88",
+      "usedFor": "Selected invalid-value assertions from this source are adapted in tests/css-text-decoration-fidelity.mjs for duplicate components, incompatible none and line values, and atomic declaration recovery.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected invalid grammar and recovery assertions execute through Aurora's production QuickJS guest and independent Chromium; the upstream WPT testharness file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-text-decoration-computed-css1p",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-text-decor/parsing/text-decoration-computed.html",
+      "blob": "edfdaa4ec2491c9cbb9aef2a4c8371f68259f004",
+      "usedFor": "Selected computed-value assertions from this source are adapted in tests/css-text-decoration-fidelity.mjs for longhand values and CSSOM serialization.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected computed value assertions execute through Aurora's production QuickJS guest and independent Chromium; the upstream WPT testharness file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-selectors-4-where-specificity",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "selectors-4/Overview.bs",
+      "anchors": [
+        "#zero-matches",
+        "#specificity-rules"
+      ],
+      "usedFor": "Selectors Level 4 requires :where() and its arguments to contribute zero specificity.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-selector-specificity-where",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/selectors/selector-specificity.html",
+      "blob": "0b2e4673eebd869f9a2612479f022ba931fc63f9",
+      "usedFor": "Adapted in tests/css-selector-specificity.mjs for the :where() zero-specificity cascade interaction.",
+      "execution": "adapted-execution",
+      "adaptation": "A focused production-path stylesheet fixture runs through Aurora and independent Chromium; the upstream WPT testharness file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-logical-1",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-logical-1/Overview.bs",
+      "anchors": [
+        "#propdef-margin-block",
+        "#propdef-inset-block",
+        "#propdef-border-block"
+      ],
+      "usedFor": "Existing logical box and border shorthand grammar, constituent mapping, resets, and logical-to-physical mapping under writing modes.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-cascade-5-logical-mapping",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-cascade-5/Overview.bs",
+      "anchors": [
+        "#cascade-order"
+      ],
+      "usedFor": "Cascade ordering and declaration priority when physical and logical properties target the same used side.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-conditional-3-supports-api",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-conditional-3/Overview.bs",
+      "anchors": [
+        "#the-css-interface"
+      ],
+      "usedFor": "Single-argument CSS.supports(conditionText) fallback evaluation; kept distinct from stylesheet @supports parsing.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-logical-margin-shorthand-css1r",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-logical/parsing/margin-block-inline-shorthand.html",
+      "blob": "9cdae57402b971bb0a3dcea97715ca5de6656d9a",
+      "usedFor": "Adapted one-value/two-value logical margin shorthand constituent expansion and supported auto/percentage values.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected grammar, declaration, CSSOM, and computed-value cases run through Aurora production QuickJS and independent Chromium; WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-logical-border-valid-css1r",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-logical/parsing/border-block-valid.html",
+      "blob": "5d38e881a1931172100fbfa3230258a3f076e238",
+      "usedFor": "Adapted component reordering, default constituent values, and logical border shorthand parsing.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected valid values and constituent results run through Aurora production QuickJS and independent Chromium; WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-supports-conditiontext-css1r",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-conditional/js/supports-conditionText.html",
+      "blob": "ea74077dfd0070edd9e8ae4f2ab092bf369ce268",
+      "usedFor": "Reference-only inspection of stylesheet @supports conditionText preservation; its test does not exercise CSS.supports(conditionText).",
+      "execution": "not-executed",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-writing-modes-4-logical-flow-css1r",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-writing-modes-4/Overview.bs",
+      "anchors": [
+        "#text-direction",
+        "#block-flow"
+      ],
+      "usedFor": "Direction and writing-mode mappings for selected logical/physical cascade controls.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-borders-4-logical-component-grammar",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-borders-4/Overview.bs",
+      "anchors": [
+        "#border-color",
+        "#border-style",
+        "#border-width",
+        "#border-shorthands"
+      ],
+      "usedFor": "Existing border width, style, color component grammars and shorthand initial/reset values.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-conditional-3-cascade-1s",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-conditional-3/Overview.bs",
+      "anchors": [
+        "#at-supports",
+        "#the-css-interface"
+      ],
+      "usedFor": "Stylesheet @supports condition evaluation and condition-text grammar; distinct from the single-argument CSS.supports API.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "mediaqueries-4-conditional-cascade-1s",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "mediaqueries-4/Overview.bs",
+      "anchors": [
+        "#mq-syntax",
+        "#mq-boolean",
+        "#unknown"
+      ],
+      "usedFor": "Media query syntax, three-valued boolean evaluation, invalid conditions, and unknown media features.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-layer-basic-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/layer-basic.html",
+      "blob": "e214bffc25f5fc3b56480ec9c8704a80bf109c17",
+      "usedFor": "Selected cascade layer ordering, anonymous layer, and parent/child precedence cases.",
+      "execution": "adapted-execution",
+      "adaptation": "Equivalent selected layer ordering cases execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; the upstream testharness file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-layer-media-query-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/layer-media-query.html",
+      "blob": "92a0f55a6a0132deaccbf72b9fcc9a4e7f40bfad",
+      "usedFor": "Selected conditional layer registration behavior under viewport-dependent media queries.",
+      "execution": "adapted-execution",
+      "adaptation": "The selected inactive/active global media layer-order cases execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; the upstream testharness and iframe layout were not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-revert-layer-006-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/revert-layer-006.html",
+      "blob": "678c3e1e9bce6b18b2b56b634e728cb15aa550b3",
+      "usedFor": "Reference-only inspection of revert-layer fallback to a previous origin when no lower-precedence same-origin declaration remains; this exact case is outside the measured CSS-1S corpus.",
+      "execution": "not-executed",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-supports-009-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-conditional/at-supports-009.html",
+      "blob": "2d53fd8a5a65b0e44c2d69d24499897269608b9e",
+      "usedFor": "Selected stylesheet @supports boolean-condition behavior and invalid condition interaction.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected true, false, boolean, and invalid stylesheet supports conditions execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-revert-layer-009-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/revert-layer-009.html",
+      "blob": "e5c8e62ae0a0464eb15bde96fa92a1e6f91b96ba",
+      "usedFor": "Inline normal revert-layer returns to the stylesheet declaration.",
+      "execution": "adapted-execution",
+      "adaptation": "The corresponding inline normal/important rollback assertion executes in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and independent Chromium; the upstream testharness/rendering file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-revert-layer-012-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/revert-layer-012.html",
+      "blob": "e065defb53b5cc1d320ce511ccb59bca18e85a2e",
+      "usedFor": "Inline important revert-layer returns to the stylesheet important declaration.",
+      "execution": "adapted-execution",
+      "adaptation": "The corresponding inline normal/important rollback assertion executes in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and independent Chromium; the upstream testharness/rendering file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    }
+  ]
+}

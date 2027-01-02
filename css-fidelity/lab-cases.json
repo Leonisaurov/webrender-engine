@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "viewport": { "width": 640, "height": 480, "deviceScaleFactor": 1 },
+  "cases": [
+    {
+      "id": "parse-computed-basic",
+      "group": "parsing-computed-values",
+      "dimensions": ["parse-validation", "css-supports", "computed-value"],
+      "inventoryIds": ["canonical-longhand:width", "canonical-longhand:color"],
+      "html": "<div id=target></div>",
+      "setupScript": "document.getElementById('target').style.cssText='width:calc(40px + 60px);height:20px;color:rgb(12, 34, 56);width:invalid'",
+      "measure": "(()=>{const e=document.getElementById('target'),s=getComputedStyle(e),r=e.getBoundingClientRect();return {supports:CSS.supports('width','calc(40px + 60px)'),width:s.width,widthProperty:s.getPropertyValue('width'),layoutWidth:r.width,color:s.color}})()",
+      "expected": { "supports": true, "width": "100px", "widthProperty": "100px", "layoutWidth": 100, "color": "rgb(12, 34, 56)" },
+      "comparison": "exact",
+      "normativeReferences": ["css-values-4", "css-cascade-5", "cssom", "cssom-resolved-values"]
+    },
+    {"id":"sizing-invalid-declaration-recovery","group":"parsing-computed-values","dimensions":["parse-validation","css-supports","cascade-precedence","computed-value","layout-geometry"],"inventoryIds":["canonical-longhand:width","canonical-longhand:height"],"html":"<div id=target></div>","setupScript":"const e=document.getElementById('target');e.style.cssText='display:block;width:100px;height:20px;width:invalid'","measure":"(()=>{const e=document.getElementById('target'),s=getComputedStyle(e),r=e.getBoundingClientRect();return {specified:e.style.width,inline:e.style.getPropertyValue('width'),cssText:e.style.cssText,computed:s.width,layout:r.width,supportsInvalid:CSS.supports('width','invalid'),supportsNone:CSS.supports('width','none'),supportsNegativePercent:CSS.supports('width','-10%'),supportsNegativeLength:CSS.supports('width','-0.5em'),supportsMalformedMath:CSS.supports('width','calc(1px + )'),supportsValidMath:CSS.supports('width','calc(20px + 30%)'),supportsVar:CSS.supports('width','var(--sizing-width)'),supportsMalformedVar:CSS.supports('width','var()'),supportsEnv:CSS.supports('width','env(safe-area-inset-left)'),supportsCssWide:CSS.supports('width','revert-layer')}})()","expected":{"specified":"100px","inline":"100px","cssText":"display: block; width: 100px; height: 20px;","computed":"100px","layout":100,"supportsInvalid":false,"supportsNone":false,"supportsNegativePercent":false,"supportsNegativeLength":false,"supportsMalformedMath":false,"supportsValidMath":true,"supportsVar":true,"supportsMalformedVar":false,"supportsEnv":true,"supportsCssWide":true},"comparison":"exact","normativeReferences":["css-sizing-3","css-syntax-3","css-cascade-5","cssom"],"upstream":{"kind":"adapted-wpt","repository":"https://github.com/web-platform-tests/wpt","revision":"542a238f92a317d1c6bb0e4a172f8d75904b3435","path":"css/css-sizing/parsing/width-invalid.html","changes":"Adapted WPT invalid width values into guest-visible Aurora CSSStyleDeclaration, CSS.supports, computed-style, and layout assertions; added valid-preceding-declaration recovery, cssText serialization, supported calc(), and deferred var()/env() checks. This is an adaptation, not direct WPT testharness execution."}},
+    {"id":"physical-box-shorthand-validation-cascade","group":"parsing-computed-values","dimensions":["parse-validation","css-supports","cascade-precedence","computed-value","layout-geometry"],"inventoryIds":["shorthand:margin","shorthand:padding","shorthand:inset","canonical-longhand:margin-top","canonical-longhand:padding-left","canonical-longhand:top"],"html":"<div id=target></div>","setupScript":"const e=document.getElementById('target');e.style.cssText='display:block;position:absolute;width:100px;height:40px;margin:8px;padding:8px;left:7px';e.style.setProperty('margin','1px 2px 3px 4px 5px');const order=document.createElement('div');order.style.cssText='display:block;margin:1px;margin-top:2px;margin:3px';document.body.appendChild(order);const invalid=document.createElement('div');invalid.style.cssText='display:block;padding:8px;padding-left:-1px';document.body.appendChild(invalid);const vars=document.createElement('div');vars.style.cssText='display:block;left:7px;--bad:1px 2px 3px 4px 5px;inset:var(--bad)';document.body.appendChild(vars)","measure":"(()=>{const e=document.getElementById('target'),order=document.querySelectorAll('div')[1],invalid=document.querySelectorAll('div')[2],vars=document.querySelectorAll('div')[3];return {invalidMargin:{declared:e.style.getPropertyValue('margin'),top:getComputedStyle(e).marginTop},orderTop:getComputedStyle(order).marginTop,paddingLeft:{declared:invalid.style.getPropertyValue('padding-left'),computed:getComputedStyle(invalid).paddingLeft},insetAfterInvalidSubstitution:{top:getComputedStyle(vars).top,right:getComputedStyle(vars).right},supports:{five:CSS.supports('margin','1px 2px 3px 4px 5px'),negativePadding:CSS.supports('padding','-1px'),negativeMargin:CSS.supports('margin','-1px'),validCalc:CSS.supports('padding','calc(2px + 3px)')}}})()","expected":{"invalidMargin":{"declared":"8px","top":"8px"},"orderTop":"3px","paddingLeft":{"declared":"8px","computed":"8px"},"insetAfterInvalidSubstitution":{"top":"auto","right":"auto"},"supports":{"five":false,"negativePadding":false,"negativeMargin":true,"validCalc":true}},"comparison":"exact","normativeReferences":["css-box-3","css-position-3","css-syntax-3","css-cascade-5","css-variables-1","cssom"],"upstream":{"kind":"adapted-wpt","repository":"https://github.com/web-platform-tests/wpt","revision":"542a238f92a317d1c6bb0e4a172f8d75904b3435","path":"css/css-box/parsing/margin-invalid.html","changes":"Aurora production-path adaptation of invalid margin declaration recovery, CSSOM shorthand mutation, physical longhand precedence, and selected padding/inset validity assertions. Pinned padding-invalid.html and inset-invalid.html are related reference cases; this single adaptation is not direct WPT execution."}},
+    {
+      "id": "geometry-box-model",
+      "group": "fundamental-geometry",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["canonical-longhand:width", "canonical-longhand:height", "shorthand:padding", "shorthand:border-width"],
+      "html": "<div id=target></div>",
+      "setupScript": "document.getElementById('target').style.cssText='box-sizing:content-box;position:absolute;left:37px;top:29px;width:100px;height:40px;padding:5px 7px;border:2px solid'",
+      "measure": "(()=>{const r=document.getElementById('target').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()",
+      "expected": [37, 29, 118, 54],
+      "comparison": "exact",
+      "normativeReferences": ["css-box-3"]
+    },
+    {
+      "id": "resolved-sizing-box-model",
+      "group": "fundamental-geometry",
+      "dimensions": ["computed-value", "layout-geometry"],
+      "inventoryIds": ["canonical-longhand:width", "canonical-longhand:height", "canonical-longhand:box-sizing", "canonical-longhand:transform"],
+      "html": "<div id=content></div><div id=border></div><div id=scaled></div>",
+      "setupScript": "document.body.style.height='570px';const content=document.getElementById('content');content.style.cssText='display:block;box-sizing:content-box;width:calc(40px + 60px);height:calc(20px + 30px);padding:10px;border:2px solid';const border=document.getElementById('border');border.style.cssText='display:block;box-sizing:border-box;width:calc(40px + 60px);height:50px;padding:10px;border:2px solid';const scaled=document.getElementById('scaled');scaled.style.cssText='display:block;width:100px;height:20px;transform:scale(2)';const mixed=document.createElement('div');mixed.id='mixed-height';mixed.style.cssText='display:block;width:10px;font-size:16px;height:calc(60% - 50% + 3em)';document.body.appendChild(mixed)",
+      "measure": "(()=>{const read=id=>{const e=document.getElementById(id),s=getComputedStyle(e),r=e.getBoundingClientRect();return {width:s.width,height:s.height,rect:[r.width,r.height]}};return {content:read('content'),border:read('border'),scaled:read('scaled'),mixedHeight:read('mixed-height').height}})()",
+      "expected": {"content":{"width":"100px","height":"50px","rect":[124,74]},"border":{"width":"100px","height":"50px","rect":[100,50]},"scaled":{"width":"100px","height":"20px","rect":[200,40]},"mixedHeight":"105px"},
+      "comparison": "exact",
+      "normativeReferences": ["cssom-resolved-values", "css-box-3", "css-values-4", "wpt-getcomputedstyle-calc-mixed-units"],
+      "upstream": {"kind":"adapted-wpt","repository":"https://github.com/web-platform-tests/wpt","revision":"542a238f92a317d1c6bb0e4a172f8d75904b3435","path":"css/css-values/getComputedStyle-calc-mixed-units-001.html","changes":"Adapted the upstream height calc() subcase with a definite 570px containing block and 16px font; retained Aurora/Chromium paired CSSOM and box geometry measurements without importing WPT testharness scripts."}
+    },
+    {
+      "id": "register-property-wpt-adaptation",
+      "group": "parsing-computed-values",
+      "dimensions": ["parse-validation"],
+      "inventoryIds": ["api:CSS.registerProperty", "custom-property-namespace"],
+      "html": "<div></div>",
+      "measure": "(()=>{const reg=(name,initialValue)=>{try{CSS.registerProperty({name,syntax:'<length>',inherits:false,initialValue});return 'ok'}catch(e){return e.name}};return {validCalc:reg('--lab-valid-calc','calc(2px + 3px)'),invalidUnitless:reg('--lab-invalid-unitless','1')}})()",
+      "expected": { "validCalc": "ok", "invalidUnitless": "SyntaxError" },
+      "comparison": "exact",
+      "normativeReferences": ["css-properties-values-api", "wpt-register-property-syntax"],
+      "upstream": { "kind": "adapted-wpt", "repository": "https://github.com/web-platform-tests/wpt", "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435", "path": "css/css-properties-values-api/register-property-syntax-parsing.html", "changes": "Reduced the upstream testharness helper matrix to one valid calc initial value and one rejected unitless length; invoked through independent guest-visible CSS.registerProperty APIs rather than importing WPT helper scripts." }
+    },
+    {
+      "id": "variables-inheritance-computed",
+      "group": "parsing-computed-values",
+      "dimensions": ["cascade-precedence", "inheritance-defaults", "computed-value"],
+      "inventoryIds": ["canonical-longhand:width", "canonical-longhand:color", "custom-property-namespace"],
+      "html": "<div id=target></div>",
+      "setupScript": "document.body.style.color='rgb(10,20,30)';document.getElementById('target').style.cssText='--lab-width:calc(30px + 70px);width:var(--lab-width);color:inherit'",
+      "measure": "(()=>{const e=document.getElementById('target'),s=getComputedStyle(e),r=e.getBoundingClientRect();return {width:s.width,widthProperty:s.getPropertyValue('width'),layoutWidth:r.width,color:s.color}})()",
+      "expected": { "width": "100px", "widthProperty": "100px", "layoutWidth": 100, "color": "rgb(10, 20, 30)" },
+      "comparison": "exact",
+      "normativeReferences": ["css-values-4", "css-cascade-5", "cssom", "cssom-resolved-values"]
+    },
+    {
+      "id": "flex-formatting-gap",
+      "group": "formatting-contexts",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["canonical-longhand:display", "shorthand:gap", "canonical-longhand:width"],
+      "html": "<div id=target><i></i><i></i></div>",
+      "setupScript": "const e=document.getElementById('target');e.style.cssText='display:flex;gap:10px;width:210px';for(const c of e.children)c.style.cssText='display:block;width:100px;height:20px'",
+      "measure": "(()=>[...document.querySelectorAll('#target>i')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))()",
+      "expected": [[0,0,100,20],[110,0,100,20]],
+      "comparison": "exact",
+      "normativeReferences": ["css-flexbox-1", "css-gaps-1"]
+    },
+    {
+      "id": "grid-intrinsic-gap",
+      "group": "formatting-contexts",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["canonical-longhand:display", "shorthand:gap", "canonical-longhand:grid-template-columns"],
+      "html": "<div id=target><i></i><i></i></div>",
+      "setupScript": "const e=document.getElementById('target');e.style.cssText='display:grid;grid-template-columns:50px 70px;gap:10px;width:130px';for(const c of e.children)c.style.cssText='display:block;height:20px'",
+      "measure": "(()=>[...document.querySelectorAll('#target>i')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))()",
+      "expected": [[0,0,50,20],[60,0,70,20]],
+      "comparison": "exact",
+      "normativeReferences": ["css-gaps-1"]
+    },
+    {
+      "id": "multicol-balanced-blocks",
+      "group": "formatting-contexts",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["shorthand:columns", "canonical-longhand:column-gap", "canonical-longhand:column-fill"],
+      "html": "<div id=target><i></i><i></i><i></i><i></i></div>",
+      "setupScript": "const e=document.getElementById('target');e.style.cssText='columns:2;column-gap:10px;column-fill:auto;width:210px;height:40px';for(const c of e.children)c.style.cssText='display:block;height:20px;break-inside:avoid'",
+      "measure": "(()=>[...document.querySelectorAll('#target>i')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))()",
+      "expected": [[0,0,100,20],[0,20,100,20],[110,0,100,20],[110,20,100,20]],
+      "comparison": "exact",
+      "normativeReferences": ["css-multicol-2"]
+    },
+    {
+      "id": "text-background-svg",
+      "group": "text-paint-svg",
+      "dimensions": ["computed-value", "layout-geometry", "painting"],
+      "inventoryIds": ["shorthand:font", "canonical-longhand:color", "canonical-longhand:background-color", "canonical-longhand:fill"],
+      "html": "<div id=target>CSS 0</div><svg width=20 height=20><rect id=shape width=20 height=20></rect></svg>",
+      "setupScript": "document.getElementById('target').style.cssText='font:20px/24px sans-serif;color:rgb(10,20,30);background:rgb(240,30,40);width:max-content';document.getElementById('shape').style.fill='rgb(1,2,3)'",
+      "measure": "(()=>{const e=document.getElementById('target'),r=e.getBoundingClientRect();return {textWidth:r.width,lineHeight:getComputedStyle(e).lineHeight,background:getComputedStyle(e).backgroundColor,svgFill:getComputedStyle(document.getElementById('shape')).fill}})()",
+      "expected": null,
+      "comparison": "record-only",
+      "normativeReferences": ["css-backgrounds-3", "css-text-3", "svg-2"]
+    },
+    {
+      "id": "dynamic-class-recalculation",
+      "group": "dynamic-styling",
+      "dimensions": ["dynamic-behavior", "layout-geometry"],
+      "inventoryIds": ["canonical-longhand:width"],
+      "html": "<div id=target></div>",
+      "setupScript": "document.getElementById('target').style.cssText='width:40px;height:20px'",
+      "measure": "(()=>{const e=document.getElementById('target');const before=e.getBoundingClientRect().width;e.classList.add('changed');e.style.width='90px';const after=e.getBoundingClientRect().width;return {before,after,hasClass:e.classList.contains('changed')}})()",
+      "measureBefore": "document.getElementById('target').getBoundingClientRect().width",
+      "mutate": "document.getElementById('target').classList.add('changed');document.getElementById('target').style.width='90px'",
+      "measureAfter": "(()=>{const e=document.getElementById('target');return {width:e.getBoundingClientRect().width,hasClass:e.classList.contains('changed')}})()",
+      "expected": { "before": 40, "after": 90, "hasClass": true },
+      "comparison": "exact",
+      "normativeReferences": ["css-cascade-5", "cssom"]
+    }
+    ,{"id":"physical-border-shorthand-validation-cascade","group":"parsing-computed-values","dimensions":["parse-validation","css-supports","cascade-precedence","computed-value"],"inventoryIds":["shorthand:border","shorthand:border-width","shorthand:border-style","shorthand:border-color","canonical-longhand:border-top-width","canonical-longhand:border-top-style","canonical-longhand:border-top-color","canonical-longhand:border-image-source"],"html":"<div id=\"target\"></div>","setupScript":"const e=document.getElementById('target');e.style.cssText='display:block;border:2pt solid red;border:2px definitely-not-a-color';const wide=document.createElement('div');wide.style.cssText='border-image-source:linear-gradient(red,blue);border-image-slice:25%;border:initial';document.body.appendChild(wide);const order=document.createElement('div');order.style.cssText='border:1px solid red;border-top:2px dashed blue;border:3px double green';document.body.appendChild(order);const invalid=document.createElement('div');invalid.style.cssText='border-style:solid;border-width:8px;border-width:1px 2px 3px 4px 5px';document.body.appendChild(invalid)","measure":"(()=>{const e=document.getElementById('target'),s=getComputedStyle(e),wide=document.querySelectorAll('div')[1],ordered=document.querySelectorAll('div')[2],invalid=document.querySelectorAll('div')[3];return {declared:e.style.getPropertyValue('border'),width:s.borderTopWidth,style:s.borderTopStyle,color:s.borderTopColor,supportsInvalid:CSS.supports('border','2px definitely-not-a-color'),wideImage:getComputedStyle(wide).borderImageSource,orderedTop:[getComputedStyle(ordered).borderTopWidth,getComputedStyle(ordered).borderTopStyle,getComputedStyle(ordered).borderTopColor],invalidFive:{declared:invalid.style.getPropertyValue('border-width'),width:getComputedStyle(invalid).borderTopWidth}}})()","expected":{"declared":"2pt solid red","width":"2px","style":"solid","color":"rgb(255, 0, 0)","supportsInvalid":false,"wideImage":"none","orderedTop":["3px","double","rgb(0, 128, 0)"],"invalidFive":{"declared":"8px","width":"8px"}},"comparison":"exact","normativeReferences":["css-backgrounds-3-border-shorthands","css-syntax-3","css-cascade-5","cssom","wpt-border-invalid","wpt-border-width-invalid","wpt-border-image-shorthand-reset"],"upstream":{"kind":"adapted-wpt","repository":"https://github.com/web-platform-tests/wpt","revision":"542a238f92a317d1c6bb0e4a172f8d75904b3435","path":"css/css-borders/parsing/border-invalid.html","changes":"Aurora production-path adaptation covering invalid declaration recovery, physical border longhand outputs, source order, CSSOM serialization and border-image reset. Related pinned border-width shorthand and border-image reset references are listed separately. Not direct upstream testharness execution."}}
+  ]
+}

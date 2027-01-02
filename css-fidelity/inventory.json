@@ -1,0 +1,7506 @@
+{
+  "schemaVersion": 2,
+  "title": "Aurora CSS source inventory",
+  "inventoryRevision": "source-derived-v2",
+  "sourceDigest": "64be6283f2db10e313204d10fa1502923e52d90e22ed10e1db6e4ce65a0f1b31",
+  "sourceGroups": [
+    {
+      "id": "property-registry",
+      "fingerprint": "e010e56023d6d9e4f6b4c1064917c52faa42dc76913da019ec53f5eca16cc5a7"
+    },
+    {
+      "id": "tokenization-parsing-selectors",
+      "fingerprint": "9174d39139e40ad8d7f3393d6c0e06b6ee29d7227674f16ff111f89dfb949e0d"
+    },
+    {
+      "id": "value-grammars",
+      "fingerprint": "092435d97294c031f9d8cbd4d0c7cb2b745810e0e7101f309f7cd0751fab5491"
+    },
+    {
+      "id": "cssom-registration-exposure",
+      "fingerprint": "fdfc665435067cb74091b3ed897eb8ab997e877598303ee24dbc0abd67c81665"
+    },
+    {
+      "id": "layout-consumers",
+      "fingerprint": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+    },
+    {
+      "id": "painting-svg-consumers",
+      "fingerprint": "f0fc472428c4c8d1e3034cfdedf4ac0ead37d9b7894c22258113414a8318104e"
+    },
+    {
+      "id": "dynamic-animation-consumers",
+      "fingerprint": "b08f65764be60871ada00c04e0582178f8427e7ca2a6c019ccf08177248e0079"
+    },
+    {
+      "id": "font-and-text-consumers",
+      "fingerprint": "95a9c4b1a6dd561ac4ab98918509886ff3085f84bbcb67dfc6c6be588274ff62"
+    }
+  ],
+  "extraction": "Explicit source declarations and validated source-surface spec. Property names are taken from INITIAL_VALUES, SHORTHANDS, explicit aliases and additionalProperties. Non-property entries use named source sets/branches. No arbitrary project-wide string scan.",
+  "counts": {
+    "propertyRecords": 376,
+    "canonicalLonghands": 297,
+    "draftProperties": 2,
+    "shorthands": 73,
+    "aliases": 3,
+    "additionalRecognitionKeys": 1,
+    "internalImplementationKeys": 0,
+    "distinctCanonicalLonghandAndShorthandNames": 370,
+    "nonPropertySurfaceRecords": 162,
+    "totalRecords": 538
+  },
+  "categories": {
+    "additional-recognition-key": 1,
+    "alias": 3,
+    "canonical-longhand": 297,
+    "draft-property": 2,
+    "shorthand": 73,
+    "api-surface": 2,
+    "at-rule": 14,
+    "css-wide-keyword": 5,
+    "descriptor": 26,
+    "dynamic-name-surface": 1,
+    "pseudo-class": 39,
+    "pseudo-element": 8,
+    "selector-combinator": 4,
+    "unit": 38,
+    "value-family": 4,
+    "value-function": 21
+  },
+  "limitations": [
+    "column-height and column-wrap are draft properties in the pinned CSS Multi-column Layout Level 2 Editor’s Draft, not internal keys. column-wrap is a proposed draft property with open issue 11754.",
+    "Recognition and initial-value presence do not prove semantic implementation. Consumer mapping by individual property remains incomplete.",
+    "Shorthand target lists describe the CSS-wide reset target mapping or the explicit gap-rule expansion mapping. The all shorthand uses the recorded dynamic algorithm. Value-specific expansion behavior is not exhaustively modeled by this finite target list.",
+    "Value-function records enumerate the math function dispatch and the length/percentage unit tokens from parseLengthValue. Other color, image, transform, environment and property-specific value branches are indexed as families, not exhaustively listed.",
+    "Selector entries list CSS.supports pseudo-class/pseudo-element recognition and parser pseudo-elements. Full attribute-selector, namespace, nesting and selector-function argument grammar remains a distributed parser/matcher surface.",
+    "The source-surface manifest fingerprints relevant modules. Layout, paint, SVG and dynamic consumers are inventoried by source paths, but no complete property-to-consumer call graph is claimed.",
+    "The original 355/496 MDN comparison remains unauditable without its exact source snapshot and counting rules.",
+    "The finite inventory does not yet enumerate every property-specific keyword/value branch, color function implementation branch, image function, transform function, nested selector function, or property-to-consumer edge. The source-surface manifest identifies and fingerprints those dispatch modules; these branches remain an explicit CSS-0C inventory closure item."
+  ],
+  "properties": [
+    {
+      "name": "-webkit-backdrop-filter",
+      "category": "additional-recognition-key",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbols": [
+          "additionalProperties",
+          "hasSupportedProperty"
+        ]
+      }
+    },
+    {
+      "name": "grid-column-gap",
+      "category": "alias",
+      "canonicalName": "column-gap",
+      "source": {
+        "path": "src/engine/css/gap-rules.ts",
+        "symbols": [
+          "gapPropertyAliases",
+          "canonicalGapProperty"
+        ]
+      }
+    },
+    {
+      "name": "grid-gap",
+      "category": "alias",
+      "canonicalName": "gap",
+      "source": {
+        "path": "src/engine/css/gap-rules.ts",
+        "symbols": [
+          "gapPropertyAliases",
+          "canonicalGapProperty"
+        ]
+      }
+    },
+    {
+      "name": "grid-row-gap",
+      "category": "alias",
+      "canonicalName": "row-gap",
+      "source": {
+        "path": "src/engine/css/gap-rules.ts",
+        "symbols": [
+          "gapPropertyAliases",
+          "canonicalGapProperty"
+        ]
+      }
+    },
+    {
+      "name": "accent-color",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "align-content",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "align-items",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "align-self",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-delay",
+      "category": "canonical-longhand",
+      "initialValue": "0s",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-direction",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-duration",
+      "category": "canonical-longhand",
+      "initialValue": "0s",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-fill-mode",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-iteration-count",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-name",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-play-state",
+      "category": "canonical-longhand",
+      "initialValue": "running",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "animation-timing-function",
+      "category": "canonical-longhand",
+      "initialValue": "ease",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "appearance",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "aspect-ratio",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "backdrop-filter",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "backface-visibility",
+      "category": "canonical-longhand",
+      "initialValue": "visible",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-attachment",
+      "category": "canonical-longhand",
+      "initialValue": "scroll",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-blend-mode",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-clip",
+      "category": "canonical-longhand",
+      "initialValue": "border-box",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-color",
+      "category": "canonical-longhand",
+      "initialValue": "rgba(0, 0, 0, 0)",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-image",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-origin",
+      "category": "canonical-longhand",
+      "initialValue": "padding-box",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-position",
+      "category": "canonical-longhand",
+      "initialValue": "0% 0%",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-repeat",
+      "category": "canonical-longhand",
+      "initialValue": "repeat",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "background-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "block-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-block-end-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-block-end-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-block-end-width",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-block-start-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-block-start-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-block-start-width",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-bottom-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-bottom-left-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-bottom-right-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-bottom-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-bottom-width",
+      "category": "canonical-longhand",
+      "initialValue": "medium",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-collapse",
+      "category": "canonical-longhand",
+      "initialValue": "separate",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-end-end-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-end-start-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-image-outset",
+      "category": "canonical-longhand",
+      "initialValue": "0",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-image-repeat",
+      "category": "canonical-longhand",
+      "initialValue": "stretch",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-image-slice",
+      "category": "canonical-longhand",
+      "initialValue": "100%",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-image-source",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-image-width",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-end-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-end-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-end-width",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-start-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-start-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-start-width",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-left-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-left-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-left-width",
+      "category": "canonical-longhand",
+      "initialValue": "medium",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-right-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-right-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-right-width",
+      "category": "canonical-longhand",
+      "initialValue": "medium",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-spacing",
+      "category": "canonical-longhand",
+      "initialValue": "2px",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-start-end-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-start-start-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-top-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-top-left-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-top-right-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-top-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "border-top-width",
+      "category": "canonical-longhand",
+      "initialValue": "medium",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "bottom",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "box-shadow",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "box-sizing",
+      "category": "canonical-longhand",
+      "initialValue": "content-box",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "break-after",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "break-before",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "break-inside",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "caption-side",
+      "category": "canonical-longhand",
+      "initialValue": "top",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "clear",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "clip-path",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "clip-rule",
+      "category": "canonical-longhand",
+      "initialValue": "nonzero",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "color",
+      "category": "canonical-longhand",
+      "initialValue": "#000000",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "color-interpolation-filters",
+      "category": "canonical-longhand",
+      "initialValue": "linearRGB",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "color-scheme",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-count",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-fill",
+      "category": "canonical-longhand",
+      "initialValue": "balance",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-gap",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-rule-break",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-rule-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-rule-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-rule-visibility-items",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-rule-width",
+      "category": "canonical-longhand",
+      "initialValue": "3px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-span",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-width",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "contain",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "contain-intrinsic-block-size",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "contain-intrinsic-height",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "contain-intrinsic-inline-size",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "contain-intrinsic-width",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "container-name",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "container-type",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "content",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "content-visibility",
+      "category": "canonical-longhand",
+      "initialValue": "visible",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "counter-increment",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "counter-reset",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "counter-set",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "cursor",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "direction",
+      "category": "canonical-longhand",
+      "initialValue": "ltr",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "display",
+      "category": "canonical-longhand",
+      "initialValue": "inline",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "empty-cells",
+      "category": "canonical-longhand",
+      "initialValue": "show",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "fill",
+      "category": "canonical-longhand",
+      "initialValue": "black",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "fill-opacity",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "fill-rule",
+      "category": "canonical-longhand",
+      "initialValue": "nonzero",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "filter",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "flex-basis",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "flex-direction",
+      "category": "canonical-longhand",
+      "initialValue": "row",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "flex-grow",
+      "category": "canonical-longhand",
+      "initialValue": "0",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "flex-shrink",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "flex-wrap",
+      "category": "canonical-longhand",
+      "initialValue": "nowrap",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "float",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "flood-color",
+      "category": "canonical-longhand",
+      "initialValue": "black",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "flood-opacity",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-family",
+      "category": "canonical-longhand",
+      "initialValue": "Times New Roman, Times, serif",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-kerning",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-size",
+      "category": "canonical-longhand",
+      "initialValue": "16px",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-stretch",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-style",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-variant-caps",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-variant-numeric",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "font-weight",
+      "category": "canonical-longhand",
+      "initialValue": "400",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-auto-columns",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-auto-flow",
+      "category": "canonical-longhand",
+      "initialValue": "row",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-auto-rows",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-column-end",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-column-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-row-end",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-row-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-template-areas",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-template-columns",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "grid-template-rows",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "height",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "image-rendering",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "inline-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "inset-block-end",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "inset-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "inset-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "inset-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "isolation",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "justify-content",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "justify-items",
+      "category": "canonical-longhand",
+      "initialValue": "legacy",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "justify-self",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "left",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "letter-spacing",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "lighting-color",
+      "category": "canonical-longhand",
+      "initialValue": "white",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "line-break",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "line-height",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "list-style-image",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "list-style-position",
+      "category": "canonical-longhand",
+      "initialValue": "outside",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "list-style-type",
+      "category": "canonical-longhand",
+      "initialValue": "disc",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-block-end",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-bottom",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-left",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-right",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "margin-top",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "marker-end",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "marker-mid",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "marker-start",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mask-composite",
+      "category": "canonical-longhand",
+      "initialValue": "add",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mask-image",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mask-mode",
+      "category": "canonical-longhand",
+      "initialValue": "match-source",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mask-position",
+      "category": "canonical-longhand",
+      "initialValue": "0% 0%",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mask-repeat",
+      "category": "canonical-longhand",
+      "initialValue": "repeat",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mask-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mask-type",
+      "category": "canonical-longhand",
+      "initialValue": "luminance",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "max-block-size",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "max-height",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "max-inline-size",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "max-width",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "min-block-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "min-height",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "min-inline-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "min-width",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "mix-blend-mode",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "object-fit",
+      "category": "canonical-longhand",
+      "initialValue": "fill",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "object-position",
+      "category": "canonical-longhand",
+      "initialValue": "50% 50%",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "opacity",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "order",
+      "category": "canonical-longhand",
+      "initialValue": "0",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "orphans",
+      "category": "canonical-longhand",
+      "initialValue": "2",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "outline-color",
+      "category": "canonical-longhand",
+      "initialValue": "invert",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "outline-offset",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "outline-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "outline-width",
+      "category": "canonical-longhand",
+      "initialValue": "medium",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "overflow-anchor",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "overflow-clip-margin",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "overflow-wrap",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "overflow-x",
+      "category": "canonical-longhand",
+      "initialValue": "visible",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "overflow-y",
+      "category": "canonical-longhand",
+      "initialValue": "visible",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "overscroll-behavior-x",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "overscroll-behavior-y",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-block-end",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-bottom",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-left",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-right",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "padding-top",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "paint-order",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "perspective",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "perspective-origin",
+      "category": "canonical-longhand",
+      "initialValue": "50% 50%",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "pointer-events",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "position",
+      "category": "canonical-longhand",
+      "initialValue": "static",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "quotes",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "resize",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "right",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "rotate",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "row-gap",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "row-rule-break",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "row-rule-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "row-rule-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "row-rule-visibility-items",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "row-rule-width",
+      "category": "canonical-longhand",
+      "initialValue": "3px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "rule-overlap",
+      "category": "canonical-longhand",
+      "initialValue": "row-over-column",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scale",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-behavior",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-block-end",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-bottom",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-left",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-right",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-top",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-block-end",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-bottom",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-left",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-right",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-top",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-snap-align",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-snap-stop",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scroll-snap-type",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scrollbar-color",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "scrollbar-width",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "shape-image-threshold",
+      "category": "canonical-longhand",
+      "initialValue": "0",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "shape-margin",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "shape-outside",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stop-color",
+      "category": "canonical-longhand",
+      "initialValue": "black",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stop-opacity",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke-dasharray",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke-dashoffset",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke-linecap",
+      "category": "canonical-longhand",
+      "initialValue": "butt",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke-linejoin",
+      "category": "canonical-longhand",
+      "initialValue": "miter",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke-miterlimit",
+      "category": "canonical-longhand",
+      "initialValue": "4",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke-opacity",
+      "category": "canonical-longhand",
+      "initialValue": "1",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "stroke-width",
+      "category": "canonical-longhand",
+      "initialValue": "1px",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "table-layout",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-align-last",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-decoration-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-decoration-line",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-decoration-skip-ink",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-decoration-style",
+      "category": "canonical-longhand",
+      "initialValue": "solid",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-decoration-thickness",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-indent",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-justify",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-orientation",
+      "category": "canonical-longhand",
+      "initialValue": "mixed",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-overflow",
+      "category": "canonical-longhand",
+      "initialValue": "clip",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-rendering",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-shadow",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-transform",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-underline-offset",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-wrap-mode",
+      "category": "canonical-longhand",
+      "initialValue": "wrap",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "text-wrap-style",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "top",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transform",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transform-box",
+      "category": "canonical-longhand",
+      "initialValue": "view-box",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transform-origin",
+      "category": "canonical-longhand",
+      "initialValue": "50% 50%",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transform-style",
+      "category": "canonical-longhand",
+      "initialValue": "flat",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transition-behavior",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transition-delay",
+      "category": "canonical-longhand",
+      "initialValue": "0s",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transition-duration",
+      "category": "canonical-longhand",
+      "initialValue": "0s",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transition-property",
+      "category": "canonical-longhand",
+      "initialValue": "all",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "transition-timing-function",
+      "category": "canonical-longhand",
+      "initialValue": "ease",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "translate",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "user-select",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "vector-effect",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "vertical-align",
+      "category": "canonical-longhand",
+      "initialValue": "baseline",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "visibility",
+      "category": "canonical-longhand",
+      "initialValue": "visible",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "white-space-collapse",
+      "category": "canonical-longhand",
+      "initialValue": "collapse",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "white-space-trim",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "widows",
+      "category": "canonical-longhand",
+      "initialValue": "2",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "width",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "word-break",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "word-spacing",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "word-wrap",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "writing-mode",
+      "category": "canonical-longhand",
+      "initialValue": "horizontal-tb",
+      "inherited": true,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "z-index",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "inherited": false,
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "INHERITED"
+        ]
+      }
+    },
+    {
+      "name": "column-height",
+      "category": "draft-property",
+      "initialValue": "auto",
+      "inherited": false,
+      "specification": {
+        "specification": "CSS Multi-column Layout Level 2 Editor’s Draft",
+        "anchor": "#ch",
+        "status": "draft"
+      },
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "supports.ts:engineAcceptsValue",
+          "layout.ts:columnHeightRaw/columnWrap"
+        ]
+      }
+    },
+    {
+      "name": "column-wrap",
+      "category": "draft-property",
+      "initialValue": "auto",
+      "inherited": false,
+      "specification": {
+        "specification": "CSS Multi-column Layout Level 2 Editor’s Draft",
+        "anchor": "#cwr",
+        "status": "proposed-draft; open issue 11754"
+      },
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbols": [
+          "INITIAL_VALUES",
+          "supports.ts:engineAcceptsValue",
+          "layout.ts:columnHeightRaw/columnWrap"
+        ]
+      }
+    },
+    {
+      "name": "all",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "all-initial-value-properties-except",
+        "excluded": [
+          "direction",
+          "unicode-bidi"
+        ],
+        "sourceSymbol": "expandWideDeclaration: prop === all"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "animation",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "animation-name",
+          "animation-duration",
+          "animation-timing-function",
+          "animation-delay",
+          "animation-iteration-count",
+          "animation-direction",
+          "animation-fill-mode",
+          "animation-play-state"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "background",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "background-color",
+          "background-image",
+          "background-repeat",
+          "background-position",
+          "background-size",
+          "background-attachment",
+          "background-origin",
+          "background-clip"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-top-width",
+          "border-top-style",
+          "border-top-color",
+          "border-right-width",
+          "border-right-style",
+          "border-right-color",
+          "border-bottom-width",
+          "border-bottom-style",
+          "border-bottom-color",
+          "border-left-width",
+          "border-left-style",
+          "border-left-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-block",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-block-start-width",
+          "border-block-start-style",
+          "border-block-start-color",
+          "border-block-end-width",
+          "border-block-end-style",
+          "border-block-end-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-block-color",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-block-start-color",
+          "border-block-end-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-block-end",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-block-end-width",
+          "border-block-end-style",
+          "border-block-end-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-block-start",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-block-start-width",
+          "border-block-start-style",
+          "border-block-start-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-block-style",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-block-start-style",
+          "border-block-end-style"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-block-width",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-block-start-width",
+          "border-block-end-width"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-bottom",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-bottom-width",
+          "border-bottom-style",
+          "border-bottom-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-color",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-top-color",
+          "border-right-color",
+          "border-bottom-color",
+          "border-left-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-image",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-image-source",
+          "border-image-slice",
+          "border-image-width",
+          "border-image-outset",
+          "border-image-repeat"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-inline",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-inline-start-width",
+          "border-inline-start-style",
+          "border-inline-start-color",
+          "border-inline-end-width",
+          "border-inline-end-style",
+          "border-inline-end-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-color",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-inline-start-color",
+          "border-inline-end-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-end",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-inline-end-width",
+          "border-inline-end-style",
+          "border-inline-end-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-start",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-inline-start-width",
+          "border-inline-start-style",
+          "border-inline-start-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-style",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-inline-start-style",
+          "border-inline-end-style"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-inline-width",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-inline-start-width",
+          "border-inline-end-width"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-left",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-left-width",
+          "border-left-style",
+          "border-left-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-radius",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-top-left-radius",
+          "border-top-right-radius",
+          "border-bottom-right-radius",
+          "border-bottom-left-radius"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-right",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-right-width",
+          "border-right-style",
+          "border-right-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-style",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-top-style",
+          "border-right-style",
+          "border-bottom-style",
+          "border-left-style"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-top",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-top-width",
+          "border-top-style",
+          "border-top-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "border-width",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "border-top-width",
+          "border-right-width",
+          "border-bottom-width",
+          "border-left-width"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "column-rule",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-rule-width",
+          "column-rule-style",
+          "column-rule-color",
+          "column-rule-break"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "columns",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-width",
+          "column-count",
+          "column-height",
+          "column-wrap"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "contain-intrinsic-size",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "contain-intrinsic-width",
+          "contain-intrinsic-height"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "container",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "container-name",
+          "container-type"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "flex",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "flex-grow",
+          "flex-shrink",
+          "flex-basis"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "flex-flow",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "flex-direction",
+          "flex-wrap"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "font",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "font-style",
+          "font-weight",
+          "font-stretch",
+          "font-kerning",
+          "font-variant-caps",
+          "font-variant-numeric",
+          "font-size",
+          "line-height",
+          "font-family"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "gap",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "row-gap",
+          "column-gap"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "grid",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "grid-template-rows",
+          "grid-template-columns",
+          "grid-template-areas",
+          "grid-auto-flow",
+          "grid-auto-rows",
+          "grid-auto-columns"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "grid-area",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "grid-row-start",
+          "grid-column-start",
+          "grid-row-end",
+          "grid-column-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "grid-column",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "grid-column-start",
+          "grid-column-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "grid-row",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "grid-row-start",
+          "grid-row-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "grid-template",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "grid-template-rows",
+          "grid-template-columns",
+          "grid-template-areas"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "inset",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "top",
+          "right",
+          "bottom",
+          "left"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "inset-block",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "inset-block-start",
+          "inset-block-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "inset-inline",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "inset-inline-start",
+          "inset-inline-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "list-style",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "list-style-type",
+          "list-style-position",
+          "list-style-image"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "margin",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "margin-top",
+          "margin-right",
+          "margin-bottom",
+          "margin-left"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "margin-block",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "margin-block-start",
+          "margin-block-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "margin-inline",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "margin-inline-start",
+          "margin-inline-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "marker",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "marker-start",
+          "marker-mid",
+          "marker-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "outline",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "outline-style",
+          "outline-width",
+          "outline-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "overflow",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "overflow-x",
+          "overflow-y"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "overscroll-behavior",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "overscroll-behavior-x",
+          "overscroll-behavior-y"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "padding",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "padding-top",
+          "padding-right",
+          "padding-bottom",
+          "padding-left"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "padding-block",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "padding-block-start",
+          "padding-block-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "padding-inline",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "padding-inline-start",
+          "padding-inline-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "place-content",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "align-content",
+          "justify-content"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "place-items",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "align-items",
+          "justify-items"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "place-self",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "align-self",
+          "justify-self"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "row-rule",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "row-rule-width",
+          "row-rule-style",
+          "row-rule-color",
+          "row-rule-break"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "rule",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-rule-width",
+          "column-rule-style",
+          "column-rule-color",
+          "row-rule-width",
+          "row-rule-style",
+          "row-rule-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "rule-break",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-rule-break",
+          "row-rule-break"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "rule-color",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-rule-color",
+          "row-rule-color"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "rule-style",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-rule-style",
+          "row-rule-style"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "rule-visibility-items",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-rule-visibility-items",
+          "row-rule-visibility-items"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "rule-width",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "column-rule-width",
+          "row-rule-width"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "scroll-margin-top",
+          "scroll-margin-right",
+          "scroll-margin-bottom",
+          "scroll-margin-left"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-block",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "scroll-margin-block-start",
+          "scroll-margin-block-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "scroll-margin-inline",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "scroll-margin-inline-start",
+          "scroll-margin-inline-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "scroll-padding-top",
+          "scroll-padding-right",
+          "scroll-padding-bottom",
+          "scroll-padding-left"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-block",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "scroll-padding-block-start",
+          "scroll-padding-block-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "scroll-padding-inline",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "scroll-padding-inline-start",
+          "scroll-padding-inline-end"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "text-align",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "text-align",
+          "text-align-last"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "text-decoration",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "text-decoration-line",
+          "text-decoration-color",
+          "text-decoration-style",
+          "text-decoration-thickness"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "text-wrap",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "text-wrap-mode",
+          "text-wrap-style"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "transition",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "transition-property",
+          "transition-duration",
+          "transition-timing-function",
+          "transition-delay",
+          "transition-behavior"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    },
+    {
+      "name": "white-space",
+      "category": "shorthand",
+      "expansion": {
+        "mode": "fixed-target-list",
+        "targets": [
+          "white-space",
+          "white-space-collapse",
+          "text-wrap-mode",
+          "white-space-trim"
+        ],
+        "sourceSymbol": "expandWideDeclaration / expandShorthand"
+      },
+      "source": {
+        "paths": [
+          "src/engine/css/cascade.ts",
+          "src/engine/css/gap-rules.ts"
+        ],
+        "symbols": [
+          "SHORTHANDS",
+          "expandShorthand",
+          "expandWideDeclaration",
+          "gapRuleShorthands"
+        ]
+      }
+    }
+  ],
+  "nonPropertySurfaces": [
+    {
+      "id": "api:CSS.registerProperty",
+      "category": "api-surface",
+      "name": "CSS.registerProperty",
+      "source": {
+        "paths": [
+          "src/engine/scripting/web-idl.ts",
+          "src/engine/js/runtime.ts"
+        ]
+      }
+    },
+    {
+      "id": "api:CSSStyleDeclaration",
+      "category": "api-surface",
+      "name": "CSSStyleDeclaration",
+      "source": {
+        "paths": [
+          "src/engine/scripting/web-idl.ts",
+          "src/engine/css/styledecl.ts"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@-webkit-keyframes",
+      "category": "at-rule",
+      "name": "@-webkit-keyframes",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@charset",
+      "category": "at-rule",
+      "name": "@charset",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@container",
+      "category": "at-rule",
+      "name": "@container",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@counter-style",
+      "category": "at-rule",
+      "name": "@counter-style",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@font-face",
+      "category": "at-rule",
+      "name": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@import",
+      "category": "at-rule",
+      "name": "@import",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@keyframes",
+      "category": "at-rule",
+      "name": "@keyframes",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@layer",
+      "category": "at-rule",
+      "name": "@layer",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@media",
+      "category": "at-rule",
+      "name": "@media",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@namespace",
+      "category": "at-rule",
+      "name": "@namespace",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@property",
+      "category": "at-rule",
+      "name": "@property",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@scope",
+      "category": "at-rule",
+      "name": "@scope",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@starting-style",
+      "category": "at-rule",
+      "name": "@starting-style",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "at-rule:@supports",
+      "category": "at-rule",
+      "name": "@supports",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbols": [
+          "parseStylesheet",
+          "parseImportRule"
+        ]
+      }
+    },
+    {
+      "id": "css-wide-keyword:inherit",
+      "category": "css-wide-keyword",
+      "name": "inherit",
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbol": "CSS_WIDE_KEYWORDS"
+      }
+    },
+    {
+      "id": "css-wide-keyword:initial",
+      "category": "css-wide-keyword",
+      "name": "initial",
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbol": "CSS_WIDE_KEYWORDS"
+      }
+    },
+    {
+      "id": "css-wide-keyword:revert",
+      "category": "css-wide-keyword",
+      "name": "revert",
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbol": "CSS_WIDE_KEYWORDS"
+      }
+    },
+    {
+      "id": "css-wide-keyword:revert-layer",
+      "category": "css-wide-keyword",
+      "name": "revert-layer",
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbol": "CSS_WIDE_KEYWORDS"
+      }
+    },
+    {
+      "id": "css-wide-keyword:unset",
+      "category": "css-wide-keyword",
+      "name": "unset",
+      "source": {
+        "path": "src/engine/css/cascade.ts",
+        "symbol": "CSS_WIDE_KEYWORDS"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/additive-symbols",
+      "category": "descriptor",
+      "name": "additive-symbols",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/ascent-override",
+      "category": "descriptor",
+      "name": "ascent-override",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/descent-override",
+      "category": "descriptor",
+      "name": "descent-override",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/fallback",
+      "category": "descriptor",
+      "name": "fallback",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-display",
+      "category": "descriptor",
+      "name": "font-display",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-family",
+      "category": "descriptor",
+      "name": "font-family",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-feature-settings",
+      "category": "descriptor",
+      "name": "font-feature-settings",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-stretch",
+      "category": "descriptor",
+      "name": "font-stretch",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-style",
+      "category": "descriptor",
+      "name": "font-style",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-variant",
+      "category": "descriptor",
+      "name": "font-variant",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-variation-settings",
+      "category": "descriptor",
+      "name": "font-variation-settings",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/font-weight",
+      "category": "descriptor",
+      "name": "font-weight",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@property/inherits",
+      "category": "descriptor",
+      "name": "inherits",
+      "parent": "@property",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parsePropertyRule"
+      }
+    },
+    {
+      "id": "descriptor:@property/initial-value",
+      "category": "descriptor",
+      "name": "initial-value",
+      "parent": "@property",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parsePropertyRule"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/line-gap-override",
+      "category": "descriptor",
+      "name": "line-gap-override",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/negative",
+      "category": "descriptor",
+      "name": "negative",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/pad",
+      "category": "descriptor",
+      "name": "pad",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/prefix",
+      "category": "descriptor",
+      "name": "prefix",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/range",
+      "category": "descriptor",
+      "name": "range",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/size-adjust",
+      "category": "descriptor",
+      "name": "size-adjust",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/src",
+      "category": "descriptor",
+      "name": "src",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/suffix",
+      "category": "descriptor",
+      "name": "suffix",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/symbols",
+      "category": "descriptor",
+      "name": "symbols",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@property/syntax",
+      "category": "descriptor",
+      "name": "syntax",
+      "parent": "@property",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parsePropertyRule"
+      }
+    },
+    {
+      "id": "descriptor:@counter-style/system",
+      "category": "descriptor",
+      "name": "system",
+      "parent": "@counter-style",
+      "source": {
+        "path": "src/engine/css/counter-styles.ts",
+        "symbol": "parseCounterStyleRule"
+      }
+    },
+    {
+      "id": "descriptor:@font-face/unicode-range",
+      "category": "descriptor",
+      "name": "unicode-range",
+      "parent": "@font-face",
+      "source": {
+        "path": "src/engine/css/parser.ts",
+        "symbol": "parseFontFace"
+      }
+    },
+    {
+      "id": "custom-property-namespace",
+      "category": "dynamic-name-surface",
+      "name": "custom properties (unbounded names; excluded from standard property counts)",
+      "source": {
+        "paths": [
+          "src/engine/css/parser.ts",
+          "src/engine/css/cascade.ts",
+          "src/engine/scripting/web-idl.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-class:active",
+      "category": "pseudo-class",
+      "name": "active",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:any-link",
+      "category": "pseudo-class",
+      "name": "any-link",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:checked",
+      "category": "pseudo-class",
+      "name": "checked",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:dir",
+      "category": "pseudo-class",
+      "name": "dir",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:disabled",
+      "category": "pseudo-class",
+      "name": "disabled",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:empty",
+      "category": "pseudo-class",
+      "name": "empty",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:enabled",
+      "category": "pseudo-class",
+      "name": "enabled",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:first-child",
+      "category": "pseudo-class",
+      "name": "first-child",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:first-of-type",
+      "category": "pseudo-class",
+      "name": "first-of-type",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:focus",
+      "category": "pseudo-class",
+      "name": "focus",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:focus-visible",
+      "category": "pseudo-class",
+      "name": "focus-visible",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:focus-within",
+      "category": "pseudo-class",
+      "name": "focus-within",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:has",
+      "category": "pseudo-class",
+      "name": "has",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:hover",
+      "category": "pseudo-class",
+      "name": "hover",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:invalid",
+      "category": "pseudo-class",
+      "name": "invalid",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:is",
+      "category": "pseudo-class",
+      "name": "is",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:lang",
+      "category": "pseudo-class",
+      "name": "lang",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:last-child",
+      "category": "pseudo-class",
+      "name": "last-child",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:last-of-type",
+      "category": "pseudo-class",
+      "name": "last-of-type",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:link",
+      "category": "pseudo-class",
+      "name": "link",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:modal",
+      "category": "pseudo-class",
+      "name": "modal",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:not",
+      "category": "pseudo-class",
+      "name": "not",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:nth-child",
+      "category": "pseudo-class",
+      "name": "nth-child",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:nth-last-child",
+      "category": "pseudo-class",
+      "name": "nth-last-child",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:nth-last-of-type",
+      "category": "pseudo-class",
+      "name": "nth-last-of-type",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:nth-of-type",
+      "category": "pseudo-class",
+      "name": "nth-of-type",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:only-child",
+      "category": "pseudo-class",
+      "name": "only-child",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:only-of-type",
+      "category": "pseudo-class",
+      "name": "only-of-type",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:optional",
+      "category": "pseudo-class",
+      "name": "optional",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:placeholder-shown",
+      "category": "pseudo-class",
+      "name": "placeholder-shown",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:read-only",
+      "category": "pseudo-class",
+      "name": "read-only",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:read-write",
+      "category": "pseudo-class",
+      "name": "read-write",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:required",
+      "category": "pseudo-class",
+      "name": "required",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:root",
+      "category": "pseudo-class",
+      "name": "root",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:scope",
+      "category": "pseudo-class",
+      "name": "scope",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:target",
+      "category": "pseudo-class",
+      "name": "target",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:user-invalid",
+      "category": "pseudo-class",
+      "name": "user-invalid",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:valid",
+      "category": "pseudo-class",
+      "name": "valid",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-class:where",
+      "category": "pseudo-class",
+      "name": "where",
+      "source": {
+        "path": "src/engine/css/supports.ts",
+        "symbol": "selectorPseudoClasses"
+      }
+    },
+    {
+      "id": "pseudo-element:after",
+      "category": "pseudo-element",
+      "name": "after",
+      "supportsRecognition": true,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-element:backdrop",
+      "category": "pseudo-element",
+      "name": "backdrop",
+      "supportsRecognition": true,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-element:before",
+      "category": "pseudo-element",
+      "name": "before",
+      "supportsRecognition": true,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-element:first-letter",
+      "category": "pseudo-element",
+      "name": "first-letter",
+      "supportsRecognition": false,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-element:first-line",
+      "category": "pseudo-element",
+      "name": "first-line",
+      "supportsRecognition": false,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-element:marker",
+      "category": "pseudo-element",
+      "name": "marker",
+      "supportsRecognition": true,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-element:placeholder",
+      "category": "pseudo-element",
+      "name": "placeholder",
+      "supportsRecognition": true,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "pseudo-element:selection",
+      "category": "pseudo-element",
+      "name": "selection",
+      "supportsRecognition": true,
+      "selectorParserName": true,
+      "source": {
+        "paths": [
+          "src/engine/css/supports.ts",
+          "src/engine/css/selector.ts"
+        ]
+      }
+    },
+    {
+      "id": "selector-combinator:child",
+      "category": "selector-combinator",
+      "name": "child",
+      "source": {
+        "path": "src/engine/css/selector.ts",
+        "symbol": "Combinator"
+      }
+    },
+    {
+      "id": "selector-combinator:descendant",
+      "category": "selector-combinator",
+      "name": "descendant",
+      "source": {
+        "path": "src/engine/css/selector.ts",
+        "symbol": "Combinator"
+      }
+    },
+    {
+      "id": "selector-combinator:nextSibling",
+      "category": "selector-combinator",
+      "name": "nextSibling",
+      "source": {
+        "path": "src/engine/css/selector.ts",
+        "symbol": "Combinator"
+      }
+    },
+    {
+      "id": "selector-combinator:sibling",
+      "category": "selector-combinator",
+      "name": "sibling",
+      "source": {
+        "path": "src/engine/css/selector.ts",
+        "symbol": "Combinator"
+      }
+    },
+    {
+      "id": "unit:length/ch",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "ch",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/cm",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "cm",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/cqb",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "cqb",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/cqh",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "cqh",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/cqi",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "cqi",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/cqmax",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "cqmax",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/cqmin",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "cqmin",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/cqw",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "cqw",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/dvb",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "dvb",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/dvh",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "dvh",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/dvi",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "dvi",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/dvmax",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "dvmax",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/dvmin",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "dvmin",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/dvw",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "dvw",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/em",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "em",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/ex",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "ex",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/in",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "in",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/lvb",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "lvb",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/lvh",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "lvh",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/lvi",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "lvi",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/lvmin",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "lvmin",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/lvw",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "lvw",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/mm",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "mm",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/pc",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "pc",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/pt",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "pt",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/px",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "px",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/q",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "q",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/rem",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "rem",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/svb",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "svb",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/svh",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "svh",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/svi",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "svi",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/svmax",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "svmax",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/svmin",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "svmin",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/svw",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "svw",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/vh",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "vh",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/vmax",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "vmax",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/vmin",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "vmin",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "unit:length/vw",
+      "category": "unit",
+      "family": "length-or-percentage",
+      "name": "vw",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseLengthValueUncached"
+      }
+    },
+    {
+      "id": "value-family:color",
+      "category": "value-family",
+      "name": "color",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseColor"
+      }
+    },
+    {
+      "id": "value-family:environment",
+      "category": "value-family",
+      "name": "environment-and-variable-substitution",
+      "source": {
+        "paths": [
+          "src/engine/css/environment.ts",
+          "src/engine/css/cascade.ts"
+        ]
+      }
+    },
+    {
+      "id": "value-family:image",
+      "category": "value-family",
+      "name": "image",
+      "source": {
+        "paths": [
+          "src/engine/css/values.ts",
+          "src/engine/css/image-functions.ts",
+          "src/engine/css/image-set.ts"
+        ]
+      }
+    },
+    {
+      "id": "value-family:transform",
+      "category": "value-family",
+      "name": "transform",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseTransform"
+      }
+    },
+    {
+      "id": "value-function:math/abs",
+      "category": "value-function",
+      "family": "math",
+      "name": "abs",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/acos",
+      "category": "value-function",
+      "family": "math",
+      "name": "acos",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/asin",
+      "category": "value-function",
+      "family": "math",
+      "name": "asin",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/atan",
+      "category": "value-function",
+      "family": "math",
+      "name": "atan",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/atan2",
+      "category": "value-function",
+      "family": "math",
+      "name": "atan2",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/calc",
+      "category": "value-function",
+      "family": "math",
+      "name": "calc",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/clamp",
+      "category": "value-function",
+      "family": "math",
+      "name": "clamp",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/cos",
+      "category": "value-function",
+      "family": "math",
+      "name": "cos",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/exp",
+      "category": "value-function",
+      "family": "math",
+      "name": "exp",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/hypot",
+      "category": "value-function",
+      "family": "math",
+      "name": "hypot",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/log",
+      "category": "value-function",
+      "family": "math",
+      "name": "log",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/max",
+      "category": "value-function",
+      "family": "math",
+      "name": "max",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/min",
+      "category": "value-function",
+      "family": "math",
+      "name": "min",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/mod",
+      "category": "value-function",
+      "family": "math",
+      "name": "mod",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/pow",
+      "category": "value-function",
+      "family": "math",
+      "name": "pow",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/rem",
+      "category": "value-function",
+      "family": "math",
+      "name": "rem",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/round",
+      "category": "value-function",
+      "family": "math",
+      "name": "round",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/sign",
+      "category": "value-function",
+      "family": "math",
+      "name": "sign",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/sin",
+      "category": "value-function",
+      "family": "math",
+      "name": "sin",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/sqrt",
+      "category": "value-function",
+      "family": "math",
+      "name": "sqrt",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    },
+    {
+      "id": "value-function:math/tan",
+      "category": "value-function",
+      "family": "math",
+      "name": "tan",
+      "source": {
+        "path": "src/engine/css/values.ts",
+        "symbol": "parseCalcExpression"
+      }
+    }
+  ]
+}

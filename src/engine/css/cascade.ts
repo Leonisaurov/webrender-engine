@@ -13,16 +13,30 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
+import { expandBackgroundShorthand } from './background';
 import { environmentFunctions } from './environment';
+import { parseFontShorthand } from './font-shorthand';
+import { computedFontStretchValue } from './resolved-font-values';
+import { parseTextIndentValue, serializeTextIndentValue } from './text-indent';
+import { acceptsTextAlignment, resolveMatchParentAlignment } from './text-alignment';
+import { parseTextDecorationShorthand, serializeTextDecoration } from './text-decoration';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
-  parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  calcDimension, parseLengthValue, acceptsPhysicalBoxValue, expandPhysicalBorderValue, isPhysicalBorderProperty,
+  containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
+  parseColor, colorToCss, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
+import { expandLayoutShorthand, layoutShorthandLonghands } from './layout-shorthands';
+import {
+  acceptsLogicalBoxValue, acceptsLogicalBorderValue, acceptsLogicalScrollValue,
+  expandLogicalBoxShorthand, expandLogicalBorderShorthand, expandLogicalScrollShorthand,
+  isLogicalBoxProperty, isLogicalBorderProperty, isLogicalScrollProperty,
+  logicalBoxShorthands, logicalBorderShorthands, logicalScrollShorthands,
+} from './logical-shorthands';
 
 export interface StyleContext {
   viewport: { width: number; height: number };
@@ -70,7 +84,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'padding-inline-start': '0px', 'padding-inline-end': '0px',
   'inset-block-start': 'auto', 'inset-block-end': 'auto',
   'inset-inline-start': 'auto', 'inset-inline-end': 'auto',
-  'border-top-width': '0px', 'border-right-width': '0px', 'border-bottom-width': '0px', 'border-left-width': '0px',
+  'border-top-width': 'medium', 'border-right-width': 'medium', 'border-bottom-width': 'medium', 'border-left-width': 'medium',
   'border-block-start-width': '0px', 'border-block-end-width': '0px',
   'border-inline-start-width': '0px', 'border-inline-end-width': '0px',
   'border-top-style': 'none', 'border-right-style': 'none', 'border-bottom-style': 'none', 'border-left-style': 'none',
@@ -188,7 +202,7 @@ const INHERITED = new Set([
   'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells', 'caption-side',
-  'user-select', 'text-decoration-skip-ink', 'accent-color',
+  'user-select', 'text-decoration-skip-ink', 'text-underline-offset', 'accent-color',
   'writing-mode', 'text-orientation',
   'image-rendering',
 ]);
@@ -202,6 +216,51 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function expandShorthand(prop: string, value: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const s = value.trim();
+  if (logicalBoxShorthands[prop]) {
+    const expanded = expandLogicalBoxShorthand(prop, s);
+    return expanded ?? logicalBoxShorthands[prop].map(longhand => [longhand, 'unset']);
+  }
+  if (isLogicalBoxProperty(prop) && !acceptsLogicalBoxValue(prop, s)) return [[prop, 'unset']];
+  if (logicalBorderShorthands[prop]) {
+    const expanded = expandLogicalBorderShorthand(prop, s);
+    return expanded ?? logicalBorderShorthands[prop].map(longhand => [longhand, 'unset']);
+  }
+  if (isLogicalBorderProperty(prop) && !acceptsLogicalBorderValue(prop, s)) return [[prop, 'unset']];
+  if (logicalScrollShorthands[prop]) {
+    const expanded = expandLogicalScrollShorthand(prop, s);
+    return expanded ?? logicalScrollShorthands[prop].map(longhand => [longhand, 'unset']);
+  }
+  if (isLogicalScrollProperty(prop) && !acceptsLogicalScrollValue(prop, s)) return [[prop, 'unset']];
+  if (layoutShorthandLonghands(prop)) {
+    const longhands = layoutShorthandLonghands(prop)!;
+    return expandLayoutShorthand(prop, s) ?? longhands.map((name): [string, string] => [name, 'unset']);
+  }
+  if (isPhysicalBorderProperty(prop)) {
+    const expanded = expandPhysicalBorderValue(prop, s);
+    if (expanded) return expanded;
+    const affected = prop === 'border'
+      ? [...BOX_SIDES.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]),
+          'border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat']
+      : prop === 'border-width' || prop === 'border-style' || prop === 'border-color'
+        ? BOX_SIDES.map(side => `border-${side}-${prop.slice('border-'.length)}`)
+        : /^border-(top|right|bottom|left)$/.test(prop)
+          ? [`${prop}-width`, `${prop}-style`, `${prop}-color`]
+          : [prop];
+    return affected.map(longhand => [longhand, 'unset']);
+  }
+  if (prop === 'margin' || prop === 'padding' || prop === 'inset') {
+    const names = prop === 'margin' ? ['margin-top', 'margin-right', 'margin-bottom', 'margin-left']
+      : prop === 'padding' ? ['padding-top', 'padding-right', 'padding-bottom', 'padding-left']
+      : ['top', 'right', 'bottom', 'left'];
+    const parts = splitWhitespaceTopLevel(s);
+    if (!acceptsPhysicalBoxValue(prop, s)) return names.map((name): [string, string] => [name, 'unset']);
+    const expanded = parts.length === 1 ? [parts[0], parts[0], parts[0], parts[0]]
+      : parts.length === 2 ? [parts[0], parts[1], parts[0], parts[1]]
+      : parts.length === 3 ? [parts[0], parts[1], parts[2], parts[1]] : parts;
+    return names.map((name, index): [string, string] => [name, expanded[index] ?? expanded[0]]);
+  }
+  if (['margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(prop) &&
+      !acceptsPhysicalBoxValue(prop, s)) return [[prop, 'unset']];
   if (gapRuleShorthands.has(prop)) return expandGapRuleShorthand(prop, s) ?? expandGapRuleShorthand(prop, 'initial')!;
   const logicalBorder = SHORTHANDS.has(prop)
     ? prop.match(/^border-(block|inline)(?:-(start|end))?(?:-(width|style|color))?$/)
@@ -235,7 +294,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     case 'text-align': {
       const normalized = s.toLowerCase();
       if (normalized === 'justify-all') out.push(['text-align', 'justify-all'], ['text-align-last', 'justify']);
-      else if (normalized === 'match-parent') out.push(['text-align', 'match-parent']);
+      else if (normalized === 'match-parent') out.push(['text-align', 'match-parent'], ['text-align-last', 'match-parent']);
       else out.push(['text-align', value], ['text-align-last', 'auto']);
       break;
     }
@@ -311,41 +370,6 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       BOX_SIDES.forEach((side, i) => out.push([side, parts[i]]));
       break;
     }
-    case 'border': {
-      let width = 'medium', style = 'none', color = 'currentColor';
-      const toks = splitWhitespaceTopLevel(s);
-      for (const t of toks) {
-        if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) style = t;
-        else if (/^(thin|medium|thick)$/i.test(t) || /^(?:0|(?:\d+(?:\.\d*)?|\.\d+)(?:px|em|rem))$/i.test(t)) width = t;
-        else if (/^#|^rgb|^hsl/i.test(t) || /^[a-z]+$/i.test(t)) color = t;
-      }
-      for (const side of BOX_SIDES) {
-        out.push([`border-${side}-width`, width]);
-        out.push([`border-${side}-style`, style]);
-        out.push([`border-${side}-color`, color]);
-      }
-      break;
-    }
-    case 'border-width': case 'border-style': case 'border-color': {
-      const kind = prop.split('-')[1];
-      const parts = expandBoxValues(s);
-      BOX_SIDES.forEach((side, i) => out.push([`border-${side}-${kind}`, parts[i]]));
-      break;
-    }
-    case 'border-top': case 'border-right': case 'border-bottom': case 'border-left': {
-      const side = prop.split('-')[1];
-      const toks = splitWhitespaceTopLevel(s);
-      let width = 'medium', style = 'none', color = 'currentColor';
-      for (const t of toks) {
-        if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) style = t;
-        else if (/^(thin|medium|thick)$/i.test(t) || /^(?:0|(?:\d+(?:\.\d*)?|\.\d+)(?:px|em|rem))$/i.test(t)) width = t;
-        else color = t;
-      }
-      out.push([`border-${side}-width`, width]);
-      out.push([`border-${side}-style`, style]);
-      out.push([`border-${side}-color`, color]);
-      break;
-    }
     case 'border-radius': {
       const parts = splitTopLevel(s, '/');
       const horizontal = expandBoxValues(parts[0] ?? '0px');
@@ -383,12 +407,6 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
         ['border-image-outset', outset], ['border-image-repeat', repeat]);
       break;
     }
-    case 'overflow': {
-      const parts = s.split(/\s+/);
-      out.push(['overflow-x', parts[0]]);
-      out.push(['overflow-y', parts[1] ?? parts[0]]);
-      break;
-    }
     case 'overscroll-behavior': {
       const parts = splitWhitespaceTopLevel(s);
       out.push(['overscroll-behavior-x', parts[0] ?? 'auto']);
@@ -416,50 +434,6 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       out.push(['column-gap', parts[1] ?? parts[0]]);
       break;
     }
-    case 'columns': {
-      const tokens = splitWhitespaceTopLevel(s);
-      let count = 'auto', width = 'auto';
-      if (tokens.length === 1 && tokens[0] === 'auto') {
-        // The single `auto` resets both parts of the shorthand.
-      } else {
-        for (const token of tokens) {
-          if (token === 'auto') {
-            if (count !== 'auto' && width === 'auto') width = 'auto';
-            else if (width !== 'auto' && count === 'auto') count = 'auto';
-          } else if (/^\d+$/.test(token)) count = token;
-          else width = token;
-        }
-      }
-      out.push(['column-count', count], ['column-width', width]);
-      break;
-    }
-    case 'flex': {
-      // flex: none | [ <grow> <shrink>? <basis>? ]
-      if (s === 'none') {
-        out.push(['flex-grow', '0'], ['flex-shrink', '0'], ['flex-basis', 'auto']);
-      } else if (s === 'auto') {
-        out.push(['flex-grow', '1'], ['flex-shrink', '1'], ['flex-basis', 'auto']);
-      } else if (/^[\d.]+$/.test(s)) {
-        out.push(['flex-grow', s], ['flex-shrink', '1'], ['flex-basis', '0px']);
-      } else {
-        const toks = s.split(/\s+/);
-        let grow = '0', shrink = '1', basis = 'auto';
-        let idx = 0;
-        if (/^[\d.]+$/.test(toks[idx] ?? '')) { grow = toks[idx]; idx++; }
-        if (/^[\d.]+$/.test(toks[idx] ?? '')) { shrink = toks[idx]; idx++; }
-        if (idx < toks.length) basis = toks.slice(idx).join(' ');
-        out.push(['flex-grow', grow], ['flex-shrink', shrink], ['flex-basis', basis]);
-      }
-      break;
-    }
-    case 'flex-flow': {
-      const toks = s.split(/\s+/);
-      for (const t of toks) {
-        if (/^(row|column|row-reverse|column-reverse)$/.test(t)) out.push(['flex-direction', t]);
-        if (/^(nowrap|wrap|wrap-reverse)$/.test(t)) out.push(['flex-wrap', t]);
-      }
-      break;
-    }
     case 'place-items': {
       const parts = s.split(/\s+/);
       out.push(['align-items', parts[0]]);
@@ -479,117 +453,32 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'text-decoration': {
-      const toks = splitCssWhitespaceTopLevel(s);
-      const lines: string[] = [];
-      let color = 'currentColor', styleT = 'solid', thickness = 'auto';
-      for (const t of toks) {
-        if (/^(none|underline|overline|line-through)$/.test(t)) {
-          if (t === 'none') lines.splice(0, lines.length, 'none');
-          else if (!lines.includes('none') && !lines.includes(t)) lines.push(t);
-        } else if (/^(solid|double|dotted|dashed|wavy)$/.test(t)) styleT = t;
-        else if (/^(auto|from-font)$/.test(t) || parseLengthValue(t)?.type === 'length' || parseLengthValue(t)?.type === 'percent' || parseLengthValue(t)?.type === 'calc') thickness = t;
-        else color = t;
-      }
-      out.push(['text-decoration-line', lines.filter(line => line !== 'none').join(' ') || 'none']);
-      out.push(['text-decoration-color', color]);
-      out.push(['text-decoration-style', styleT]);
-      out.push(['text-decoration-thickness', thickness]);
+      const parsed = parseTextDecorationShorthand(s);
+      if (!parsed) return ['text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-decoration-thickness']
+        .map(property => [property, 'unset']);
+      out.push(['text-decoration-line', parsed.line], ['text-decoration-style', parsed.style],
+        ['text-decoration-color', parsed.color], ['text-decoration-thickness', parsed.thickness]);
       break;
     }
     case 'font': {
-      // font: [style]? [weight]? size[/line-height] family
-      const tokens = s.split(/\s+/);
-      let fontStyle = 'normal', fontWeight = '400', size = '', lineHeight = 'normal';
-      let fontStretch = 'normal';
-      let famIdx = 0;
-      if (/^(italic|oblique)$/.test(tokens[0])) { fontStyle = tokens[0]; famIdx = 1; }
-      else if (/^normal$/.test(tokens[0])) { famIdx = 1; }
-      if (tokens[famIdx] && /^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded|(?:\d+(?:\.\d+)?|\.\d+)%$)/i.test(tokens[famIdx])) {
-        fontStretch = tokens[famIdx++];
-      }
-      if (tokens[famIdx] && (/^normal$|^bold$|^[1-9]00$|^bolder$|^lighter$/.test(tokens[famIdx]))) {
-        fontWeight = tokens[famIdx] === 'bold' ? '700' : tokens[famIdx] === 'normal' ? '400' : tokens[famIdx];
-        famIdx++;
-      }
-      if (fontStretch === 'normal' && tokens[famIdx] && /^(ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded|(?:\d+(?:\.\d+)?|\.\d+)%$)/i.test(tokens[famIdx])) {
-        fontStretch = tokens[famIdx++];
-      }
-      if (tokens[famIdx]) {
-        if (tokens[famIdx].includes('/')) {
-          const [sz, lh] = tokens[famIdx].split('/');
-          size = sz; lineHeight = lh;
-        } else {
-          size = tokens[famIdx];
-        }
-        famIdx++;
-      }
-      const family = tokens.slice(famIdx).join(' ');
-      if (size) {
-        out.push(['font-style', fontStyle], ['font-weight', fontWeight], ['font-kerning', 'auto'],
-          ['font-stretch', fontStretch], ['font-variant-caps', 'normal'],
-          ['font-size', size], ['line-height', lineHeight],
-          ['font-family', family || 'inherit']);
-      }
+      const parsed = parseFontShorthand(s);
+      // A shorthand containing var() is parsed after substitution. If the
+      // substituted token stream is invalid, CSS treats each shorthand
+      // longhand as unset at computed-value time.
+      if (!parsed) return ['font-style', 'font-weight', 'font-stretch', 'font-kerning',
+        'font-variant-caps', 'font-variant-numeric', 'font-size', 'line-height', 'font-family']
+        .map(property => [property, 'unset']);
+      out.push(['font-style', parsed.style], ['font-weight', parsed.weight], ['font-stretch', parsed.stretch],
+        ['font-kerning', 'auto'], ['font-variant-caps', parsed.variantCaps], ['font-variant-numeric', 'normal'],
+        ['font-size', parsed.size], ['line-height', parsed.lineHeight], ['font-family', parsed.family]);
       break;
     }
     case 'background': {
-      // background: color? image? position/size? repeat? … — por capas.
-      // Los gradientes con funciones anidadas (rgba, calc) requieren
-      // extracción con paréntesis balanceados.
-      const layers = splitTopLevelSafe(s);
-      const images: string[] = [];
-      const repeats: string[] = [];
-      const positions: string[] = [];
-      const sizes: string[] = [];
-      const attachments: string[] = [];
-      const origins: string[] = [];
-      const clips: string[] = [];
-      let color = 'rgba(0, 0, 0, 0)';
-      for (let li = 0; li < layers.length; li++) {
-        const layer = layers[li];
-        const fnMatch = matchBalancedImageFn(layer);
-        let rest = layer;
-        if (fnMatch) {
-          images.push(fnMatch);
-          rest = layer.replace(fnMatch, ' ').trim();
-        }
-        const isLast = li === layers.length - 1;
-        let position = '0% 0%';
-        let size = 'auto';
-        let repeat = 'repeat';
-        let attachment = 'scroll';
-        const visualBoxes: string[] = [];
-        let foundSize = false;
-        const restToks = splitWhitespaceTopLevel(rest.replace(/\s*\/\s*/g, ' / '));
-        for (const t of restToks) {
-          if (/^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(t)) repeat = t;
-          else if (/^(scroll|fixed|local)$/.test(t)) attachment = t;
-          else if (/^(border|padding|content)-box$/.test(t)) visualBoxes.push(t);
-          else if (t === '/') { foundSize = true; }
-          else if (/^(cover|contain)$/.test(t) || (foundSize && /^auto$/.test(t))) { size = t; foundSize = true; }
-          else if (foundSize && (/^[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)$/.test(t) || /^calc\(/.test(t) || /^auto$/.test(t))) { size = size === 'auto' ? t : size + ' ' + t; }
-          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t) || /^-?[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)?$/.test(t) || /^calc\(/.test(t)) {
-            position = position === '0% 0%' ? t : position + ' ' + t;
-          } else if (isLast && isColorToken(t)) { color = t; }
-        }
-        const origin = visualBoxes[0] ? visualBoxes[0].replace('-box', '') + '-box' : 'padding-box';
-        const clip = visualBoxes[1] ? visualBoxes[1] : visualBoxes[0] ?? 'border-box';
-        origins.push(origin);
-        clips.push(clip);
-        attachments.push(attachment);
-        repeats.push(repeat);
-        positions.push(position);
-        sizes.push(size);
-      }
-      out.push(['background-color', color]);
-      out.push(['background-image', images.length > 0 ? images.join(', ') : 'none']);
-      out.push(['background-repeat', repeats.join(', ')]);
-      out.push(['background-position', positions.join(', ')]);
-      out.push(['background-size', sizes.join(', ')]);
-      out.push(['background-attachment', attachments.join(', ')]);
-      out.push(['background-origin', origins.join(', ')]);
-      out.push(['background-clip', clips.join(', ')]);
-      break;
+      return expandBackgroundShorthand(s) ?? [
+        ['background-color', 'unset'], ['background-image', 'unset'], ['background-position', 'unset'],
+        ['background-size', 'unset'], ['background-repeat', 'unset'], ['background-attachment', 'unset'],
+        ['background-origin', 'unset'], ['background-clip', 'unset'],
+      ];
     }
     case 'transition': {
       const entries = splitTopLevel(s, ',').map(entry => {
@@ -892,7 +781,8 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
     padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
     inset: ['top', 'right', 'bottom', 'left'],
-    border: BOX_SIDES.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]),
+    border: [...BOX_SIDES.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]),
+      'border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat'],
     'border-width': BOX_SIDES.map(side => `border-${side}-width`),
     'border-style': BOX_SIDES.map(side => `border-${side}-style`),
     'border-color': BOX_SIDES.map(side => `border-${side}-color`),
@@ -919,14 +809,15 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     'grid-template': ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'],
     grid: ['grid-template-rows', 'grid-template-columns', 'grid-template-areas', 'grid-auto-flow', 'grid-auto-rows', 'grid-auto-columns'],
     gap: ['row-gap', 'column-gap'],
-    columns: ['column-width', 'column-count'],
+    columns: ['column-width', 'column-count', 'column-height', 'column-wrap'],
     flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
     'flex-flow': ['flex-direction', 'flex-wrap'],
     'place-items': ['align-items', 'justify-items'],
     'place-content': ['align-content', 'justify-content'],
     'place-self': ['align-self', 'justify-self'],
     'text-decoration': ['text-decoration-line', 'text-decoration-color', 'text-decoration-style', 'text-decoration-thickness'],
-    font: ['font-style', 'font-weight', 'font-size', 'line-height', 'font-family'],
+    font: ['font-style', 'font-weight', 'font-stretch', 'font-kerning', 'font-variant-caps', 'font-variant-numeric',
+      'font-size', 'line-height', 'font-family'],
     background: ['background-color', 'background-image', 'background-repeat', 'background-position', 'background-size', 'background-attachment', 'background-origin', 'background-clip'],
     transition: ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transition-behavior'],
     animation: ['animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-direction', 'animation-fill-mode', 'animation-play-state'],
@@ -962,11 +853,6 @@ function isTimingFunction(t: string): boolean {
 
 function isCssTime(token: string): boolean {
   return /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:ms|s)$/i.test(token);
-}
-
-function isColorToken(t: string): boolean {
-  return /^#|^rgb|^rgba|^hsl|^hsla|^transparent$|^currentColor$|^[a-z]+$/i.test(t) &&
-    !/^(none|inherit|initial|unset|repeat|no-repeat|repeat-x|repeat-y|cover|contain|auto|solid|dashed|dotted|top|bottom|left|right|center|normal|scroll|fixed|local|border-box|padding-box|content-box|round|space)$/.test(t);
 }
 
 /** top right bottom left → 1-4 valores CSS */
@@ -1072,6 +958,8 @@ export class ComputedStyle {
       ? values : new DefaultingLonghands(values, INITIAL_VALUES);
   }
   customProps: Map<string, string>;
+  /** Registered properties after typed computed-value processing. */
+  registeredCustomProps: Map<string, string>;
   element: Element;
   containerType: string;
   queryContainerSizes: QueryContainerSizes | null = null;
@@ -1085,14 +973,36 @@ export class ComputedStyle {
   /** Derivado de un estilo inline blockificado (layout flex/grid). */
   _blockified = false;
 
-  constructor(el: Element, longhands: Map<string, string>, customProps: Map<string, string>) {
+  constructor(el: Element, longhands: Map<string, string>, customProps: Map<string, string>, registeredCustomProps = customProps) {
     this.element = el;
     this.longhands = longhands;
     this.customProps = customProps;
+    this.registeredCustomProps = registeredCustomProps;
     this.containerType = (this.longhands.get('container-type') ?? 'normal').toLowerCase();
   }
 
   get(prop: string): string {
+    if (prop === 'text-decoration-color') {
+      const color = this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? 'currentColor';
+      return color.toLowerCase() === 'currentcolor' ? this.get('color') : color;
+    }
+    if (prop === 'text-decoration') {
+      return serializeTextDecoration(this.get('text-decoration-line'), this.get('text-decoration-style'),
+        this.get('text-decoration-color'), this.get('text-decoration-thickness'), this.get('color'));
+    }
+    if (prop === 'text-decoration-thickness') {
+      const raw = this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? 'auto';
+      const node = parseLengthValue(raw);
+      const context = { fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
+        viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+        ...queryContainerResolveContext(this.queryContainerSizes) };
+      if (node?.type === 'length' || node?.type === 'number' && node.num === 0 ||
+          node?.type === 'calc' && calcDimension(node.expr) === 'length') {
+        const px = node.type === 'calc' ? resolveCalc(node.expr, context, 'x') : resolveLength(node, context, 'x');
+        if (px !== null) return `${round2(px)}px`;
+      }
+      return raw;
+    }
     if (prop === 'white-space-trim') {
       const trim = this.longhands.get(prop) ?? 'none';
       if (trim === 'none') return trim;
@@ -1206,7 +1116,7 @@ export class ComputedStyle {
           viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
           containerH: this.fontSizePx,
           ...queryContainerResolveContext(this.queryContainerSizes),
-        });
+        }, 'y');
         if (px !== null) return px;
       }
       return null;
@@ -1574,6 +1484,21 @@ export class StyleEngine {
     return true;
   }
 
+  getComputedCustomPropertyValue(style: ComputedStyle, name: string): string {
+    const value = style.customProps.get(name) ?? '';
+    const registration = this.registeredProperties.get(name);
+    return registration ? style.registeredCustomProps.get(name) ?? serializeRegisteredComputedValue(registration.syntax, value) : value;
+  }
+
+  private customPropertiesForInheritance(style: ComputedStyle): Map<string, string> {
+    const inherited = new Map(style.customProps);
+    for (const name of this.registeredProperties.keys()) {
+      const computed = style.registeredCustomProps.get(name);
+      if (computed !== undefined) inherited.set(name, computed);
+    }
+    return inherited;
+  }
+
   /**
    * Calcula el estilo computado de un elemento.
    * @param parentStyle estilo computado del padre (para herencia), null para raíz
@@ -1584,12 +1509,13 @@ export class StyleEngine {
     // 1. Recopilar declaraciones
     const decls = this.collectDeclarations(el, pseudo);
     // 2. Separar custom properties
-    const customProps = this.computeCustomProperties(decls, parentStyle?.customProps ?? new Map());
+    const customProps = this.computeCustomProperties(decls, parentStyle ? this.customPropertiesForInheritance(parentStyle) : new Map());
+    const registeredCustomProps = new Map(customProps);
     const normalDecls: CollectedDecl[] = [];
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
     }
-    const logicalFlow = this.logicalFlow(normalDecls, parentStyle, customProps);
+    let logicalFlow = this.logicalFlow(normalDecls, parentStyle, customProps);
     // 3. Cascada por propiedad
     const winner = new Map<string, CollectedDecl>();
     for (const d of normalDecls) {
@@ -1611,6 +1537,8 @@ export class StyleEngine {
       const base: CascadeCandidate = {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+        hasVariableReference: findVarFunction(d.value, 0) !== null,
+        sourceProp: d.prop, sourceValue: value,
         scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
@@ -1633,8 +1561,37 @@ export class StyleEngine {
     } else {
       fontSizePx = this.resolveFontSize(fsDecl.value, parentFontSize, rootFs, viewport, querySizes);
     }
+    const registeredContext: ResolveContext = {
+      fontSize: fontSizePx, rootFontSize: rootFs,
+      viewportW: viewport.width, viewportH: viewport.height,
+      ...queryContainerResolveContext(querySizes),
+    };
+    for (const [name, value] of customProps) {
+      const registration = this.registeredProperties.get(name);
+      if (registration) registeredCustomProps.set(name, serializeRegisteredComputedValue(registration.syntax, value, registeredContext));
+    }
+    // Re-substitute consumers after registered typed values have reached their
+    // computed representation. In particular, inherited em values must not be
+    // reinterpreted using the consuming child's font size.
+    logicalFlow = this.logicalFlow(normalDecls, parentStyle, registeredCustomProps);
+    expandedCandidates.clear();
+    for (const d of normalDecls) {
+      const value = this.resolveVars(d.value, registeredCustomProps, new Set());
+      const base: CascadeCandidate = {
+        value: '', important: d.important, origin: d.origin,
+        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+        hasVariableReference: findVarFunction(d.value, 0) !== null,
+        sourceProp: d.prop, sourceValue: value,
+        scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
+      };
+      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
+        const candidates = expandedCandidates.get(longhand) ?? [];
+        candidates.push({ ...base, value: longhandValue });
+        expandedCandidates.set(longhand, candidates);
+      }
+    }
     // 4b. Resolver el resto
-    const selfCs = new ComputedStyle(el, computed, customProps);
+    const selfCs = new ComputedStyle(el, computed, customProps, registeredCustomProps);
     selfCs._declaredProperties = new Set(decls.map(declaration => declaration.prop));
     selfCs.parentFontSize = parentFontSize;
     selfCs.parentWeight = parentWeight;
@@ -1673,7 +1630,23 @@ export class StyleEngine {
       } else if (value === 'unset') {
         value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
       } else if (!CSS_WIDE_KEYWORDS.has(value)) {
-        value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
+        if (prop === 'font-stretch' && item.hasVariableReference && computedFontStretchValue(value) === null) {
+          value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? 'normal';
+        } else if ((prop === 'text-align' || prop === 'text-align-last') && item.hasVariableReference &&
+            ((item.sourceProp === 'text-align' && !acceptsTextAlignment('text-align', item.sourceValue ?? '')) ||
+             (item.sourceProp === 'text-align-last' && !acceptsTextAlignment('text-align-last', item.sourceValue ?? '')))) {
+          value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '';
+        } else if (prop === 'text-indent' && item.hasVariableReference && parseTextIndentValue(value) === null) {
+          value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '0px';
+        } else {
+          value = this.computeValue(prop, value, resolveCtx, computed, parentStyle, false,
+            el === el.ownerDocument?.documentElement);
+        }
+        if (item.hasVariableReference &&
+            (prop === 'color' || prop.endsWith('color')) &&
+            parseColor(value, undefined, computed.get('color-scheme') ?? 'normal', prop) === null) {
+          value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
+        }
       } else {
         // A rollback with no lower-origin/layer declaration behaves as if the
         // property had no declaration here: inherited values stay inherited
@@ -1683,6 +1656,12 @@ export class StyleEngine {
       if (value !== null && value !== undefined && value !== '') computed.set(prop, value);
       if (value !== null && value !== undefined && /url\(/i.test(value)) selfCs._resourceBases.set(prop, item.sheetUrl ?? null);
     }
+
+    const overflowX = computed.get('overflow-x') ?? INITIAL_VALUES['overflow-x'];
+    const overflowY = computed.get('overflow-y') ?? INITIAL_VALUES['overflow-y'];
+    const scrollable = (value: string): boolean => value === 'hidden' || value === 'scroll' || value === 'auto';
+    if (overflowX === 'visible' && scrollable(overflowY)) computed.set('overflow-x', 'auto');
+    if (overflowY === 'visible' && scrollable(overflowX)) computed.set('overflow-y', 'auto');
 
     // font-size computado
     computed.set('font-size', `${round2(fontSizePx)}px`);
@@ -1726,6 +1705,11 @@ export class StyleEngine {
         values.set(property, parentStyle?.get(property) ?? INITIAL_VALUES[property] ?? '');
       } else values.set(property, value);
     }
+    const overflowX = values.get('overflow-x') ?? INITIAL_VALUES['overflow-x'];
+    const overflowY = values.get('overflow-y') ?? INITIAL_VALUES['overflow-y'];
+    const scrollable = (value: string): boolean => value === 'hidden' || value === 'scroll' || value === 'auto';
+    if (overflowX === 'visible' && scrollable(overflowY)) values.set('overflow-x', 'auto');
+    if (overflowY === 'visible' && scrollable(overflowX)) values.set('overflow-y', 'auto');
     return values;
   }
 
@@ -1771,34 +1755,25 @@ export class StyleEngine {
 
   private substituteVariables(source: string, customProps: Map<string, string>, seen: Set<string>): string | null {
     const value = this.resolveEnvironment(source, customProps, seen);
-    if (value === null || !value.includes('var(')) return value;
+    if (value === null) return null;
     let out = '';
     let i = 0;
     while (i < value.length) {
-      const idx = value.indexOf('var(', i);
-      if (idx < 0) { out += value.slice(i); break; }
-      out += value.slice(i, idx);
-      // Encontrar el paréntesis de cierre
-      let depth = 0;
-      let j = idx + 4;
-      for (; j < value.length; j++) {
-        if (value[j] === '(') depth++;
-        else if (value[j] === ')') {
-          if (depth === 0) break;
-          depth--;
-        }
-      }
-      const inner = value.slice(idx + 4, j);
+      const call = findVarFunction(value, i);
+      if (!call) { out += value.slice(i); break; }
+      out += value.slice(i, call.start);
+      const inner = value.slice(call.open + 1, call.close);
       const commaIdx = findTopLevelComma(inner);
       const name = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim();
       const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : null;
+      if (!name.startsWith('--')) return null;
       const candidate = !seen.has(name) ? customProps.get(name) : undefined;
       const nextSeen = new Set([...seen, name]);
       let replacement = candidate === undefined ? null : this.substituteVariables(candidate, customProps, nextSeen);
       if (replacement === null && fallback !== null) replacement = this.substituteVariables(fallback, customProps, nextSeen);
-      if (replacement === null && (candidate !== undefined || fallback !== null)) return null;
-      out += replacement ?? '';
-      i = j + 1;
+      if (replacement === null) return null;
+      out += replacement;
+      i = call.close + 1;
     }
     return out;
   }
@@ -1819,7 +1794,8 @@ export class StyleEngine {
 
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>,
-    parentStyle: ComputedStyle | null, gapListEntry = false): string {
+    parentStyle: ComputedStyle | null, gapListEntry = false, isRoot = false): string {
+    if (prop === 'font-stretch') return computedFontStretchValue(value) ?? value;
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (!gapListEntry && isGapRuleProperty(prop)) {
       if (prop.endsWith('-break') || prop.endsWith('-visibility-items') || prop === 'rule-overlap') {
@@ -1842,8 +1818,24 @@ export class StyleEngine {
     }
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
     if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';
-    if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {
-      return parentStyle?.get('direction') === 'rtl' ? 'right' : 'left';
+    if (prop === 'text-align' || prop === 'text-align-last') {
+      return resolveMatchParentAlignment(value, parentStyle?.get(prop), parentStyle?.get('direction'), isRoot);
+    }
+    if (prop === 'text-indent') {
+      const parsed = parseTextIndentValue(value);
+      if (!parsed) return value;
+      const node = parseLengthValue(parsed.length);
+      if (!node) return value;
+      let length = parsed.length;
+      if ((node.type === 'number' || node.type === 'length') && node.num === 0) {
+        length = '0px';
+      } else if (node.type === 'length' && node.unit !== 'px') {
+        const px = resolveLength(node, ctx);
+        if (px !== null) length = `${round2(px)}px`;
+      } else if (node.type === 'calc') {
+        length = normalizeCalc(node.expr, ctx);
+      }
+      return serializeTextIndentValue(parsed, length);
     }
     // A length-valued line-height inherits its computed length. Leaving `em`
     // (or %) unevaluated here makes a larger-font descendant resolve it again
@@ -1852,7 +1844,10 @@ export class StyleEngine {
     if (prop === 'line-height' && value !== 'normal' && !/^[+-]?(?:\d*\.\d+|\d+\.?\d*)$/.test(value.trim())) {
       const node = parseLengthValue(value);
       if (node) {
-        const px = resolveLength(node, { ...ctx, containerH: ctx.fontSize });
+        if (node.type === 'calc' && calcDimension(node.expr) === 'number') {
+          return `${round2(resolveCalc(node.expr, ctx, 'x'))}`;
+        }
+        const px = resolveLength(node, { ...ctx, containerH: ctx.fontSize }, 'y');
         if (px !== null) return `${round2(px)}px`;
       }
     }
@@ -1966,7 +1961,12 @@ export class StyleEngine {
     const children = new Map<string, string[]>();
     this.hasStartingStyleRules = false;
     for (const sheet of sheets) {
-      for (const name of sheet.layerOrder ?? []) {
+      const registrations = sheet.layerRegistrations ?? (sheet.layerOrder ?? []).map(name => ({ name, media: null }));
+      const activeNames = new Set<string>();
+      for (const registration of registrations) {
+        if (!this.ctx.mediaActive(registration.media) || activeNames.has(registration.name)) continue;
+        activeNames.add(registration.name);
+        const name = registration.name;
         const parts = name.split('.');
         let parent = '';
         for (let i = 0; i < parts.length; i++) {
@@ -1982,8 +1982,10 @@ export class StyleEngine {
     let nextLayerRank = 0;
     const rankLayers = (parent: string) => {
       for (const name of children.get(parent) ?? []) {
-        this.layerRanks.set(name, nextLayerRank++);
         rankLayers(name);
+        // Direct declarations in a parent layer occupy its implicit final
+        // sublayer, after all explicitly nested child layers.
+        this.layerRanks.set(name, nextLayerRank++);
       }
     };
     rankLayers('');
@@ -2228,9 +2230,6 @@ export class StyleEngine {
     const candidatesByName = new Map<string, CascadeCandidate[]>();
     for (const d of decls) {
       if (!d.prop.startsWith('--')) continue;
-      const registration = this.registeredProperties.get(d.prop);
-      if (registration && !/^(inherit|initial|unset|revert|revert-layer)$/i.test(d.value.trim()) &&
-          !propertySyntaxMatches(registration.syntax, d.value)) continue;
       const candidates = candidatesByName.get(d.prop) ?? [];
       candidates.push({
         value: d.value, important: d.important, origin: d.origin, spec: d.specificity,
@@ -2257,13 +2256,70 @@ export class StyleEngine {
       }
     }
 
-    for (const [name, value] of [...customProps]) {
-      const resolved = this.substituteVariables(value, customProps, new Set());
-      const result = resolved ?? this.registeredProperties.get(name)?.initialValue;
+    const rawValues = new Map(customProps);
+    const cyclic = cyclicCustomPropertyNames(rawValues);
+    const resolvedValues = new Map<string, string>();
+    const resolving = new Set<string>();
+    const unsetValue = (name: string): string | null => {
+      const registration = this.registeredProperties.get(name);
+      if (registration?.inherits) return inherited.get(name) ?? null;
+      return registration?.initialValue ?? null;
+    };
+    const resolveName = (name: string): string | null => {
+      if (resolvedValues.has(name)) return resolvedValues.get(name)!;
+      if (cyclic.has(name)) {
+        const value = this.registeredProperties.has(name) ? unsetValue(name) : null;
+        if (value !== null) resolvedValues.set(name, value);
+        return value;
+      }
+      if (resolving.has(name)) return this.registeredProperties.has(name) ? unsetValue(name) : null;
+      const raw = rawValues.get(name);
+      if (raw === undefined) return null;
+      resolving.add(name);
+      let result = this.resolveRegisteredDependencies(raw, resolveName, rawValues);
+      resolving.delete(name);
+      const registration = this.registeredProperties.get(name);
+      if (result !== null && registration && !propertySyntaxMatches(registration.syntax, result)) {
+        result = unsetValue(name);
+      }
+      if (result === null && registration) result = unsetValue(name);
+      if (result !== null) resolvedValues.set(name, result);
+      return result;
+    };
+    for (const name of rawValues.keys()) resolveName(name);
+    for (const name of customProps.keys()) {
+      const result = resolvedValues.has(name) ? resolvedValues.get(name)! : null;
       if (result == null) customProps.delete(name);
       else customProps.set(name, result);
     }
     return customProps;
+  }
+
+  private resolveRegisteredDependencies(
+    source: string, resolveName: (name: string) => string | null, rawValues: Map<string, string>,
+  ): string | null {
+    const withEnvironment = this.resolveEnvironment(source, rawValues, new Set());
+    if (withEnvironment === null) return null;
+    let out = '';
+    let cursor = 0;
+    while (cursor < withEnvironment.length) {
+      const call = findVarFunction(withEnvironment, cursor);
+      if (!call) { out += withEnvironment.slice(cursor); break; }
+      out += withEnvironment.slice(cursor, call.start);
+      const inner = withEnvironment.slice(call.open + 1, call.close);
+      const commaIdx = findTopLevelComma(inner);
+      const name = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim();
+      const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : null;
+      if (!name.startsWith('--')) return null;
+      let replacement = resolveName(name);
+      if (replacement === null && fallback !== null) {
+        replacement = this.resolveRegisteredDependencies(fallback, resolveName, rawValues);
+      }
+      if (replacement === null) return null;
+      out += replacement;
+      cursor = call.close + 1;
+    }
+    return out;
   }
 
   private matchRule(
@@ -2401,6 +2457,9 @@ interface CascadeCandidate {
   order: number;
   inlineOrder: number;
   layerIndex: number | null;
+  hasVariableReference?: boolean;
+  sourceProp?: string;
+  sourceValue?: string;
   scopeProximity?: number;
   sheetUrl?: string | null;
 }
@@ -2472,7 +2531,7 @@ function cascadeOriginGroup(origin: CascadeCandidate['origin']): number {
 /**
  * Selects the winning value while honoring the cascade rollback keywords.
  * `revert` removes the current origin. `revert-layer` removes the current
- * layer and all later layers in source layer order, then resumes the cascade.
+ * layer across its normal and important levels, then resumes the cascade.
  */
 function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidate | null {
   // Most computed longhands have a single non-rollback declaration. Avoid
@@ -2490,12 +2549,15 @@ function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidat
       continue;
     }
     if (keyword === 'revert-layer') {
-      const group = cascadeOriginGroup(best.origin);
-      const cutoff = best.layerIndex ?? Number.POSITIVE_INFINITY;
       remaining = remaining.filter(candidate => {
-        if (cascadeOriginGroup(candidate.origin) !== group) return true;
-        const candidateLayer = candidate.layerIndex ?? Number.POSITIVE_INFINITY;
-        return candidateLayer < cutoff;
+        // Element-attached declarations form their own rollback scope. They
+        // roll back to stylesheet author declarations without hiding them.
+        if (best.origin === 'inline') return candidate.origin !== 'inline';
+        if (best.origin !== 'author' || candidate.origin !== 'author') return true;
+        // A layer rollback removes the entire current author layer across
+        // normal and important declarations. Other author layers and origins,
+        // including presentation hints, remain available to the cascade.
+        return candidate.layerIndex !== best.layerIndex;
       });
       continue;
     }
@@ -2520,6 +2582,96 @@ export function isSupportedPropertySyntax(syntax: string): boolean {
 export function isComputationallyIndependentInitialValue(value: string): boolean {
   return !/\b(?:currentcolor|light-dark|var|env|attr|anchor-size)\s*\(/i.test(value) &&
     !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
+}
+
+function serializeRegisteredComputedValue(syntax: string, value: string, context?: ResolveContext): string {
+  const numeric = (node: CalcNode, dimension: 'number' | 'length'): number | null => {
+    if (node.t === 'num') return dimension === 'number' ? node.num : null;
+    if (node.t === 'len') return dimension === 'length' && node.unit.toLowerCase() === 'px' ? node.num : null;
+    if (node.t === 'bin') {
+      const left = numeric(node.l, dimension), right = numeric(node.r, dimension);
+      if (left === null || right === null) return null;
+      if (node.op === '+') return left + right;
+      if (node.op === '-') return left - right;
+      if (node.op === '*') return dimension === 'number' ? left * right : null;
+      return right === 0 ? null : left / right;
+    }
+    return null;
+  };
+  const format = (number: number) => Number(number.toPrecision(12)).toString();
+  const trimmed = value.trim();
+  if (syntax === '<number>') {
+    const direct = /^[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?$/i.exec(trimmed);
+    if (direct) return format(Number(trimmed));
+    const expression = parseCalcExpression(trimmed);
+    const resolved = expression ? numeric(expression, 'number') : null;
+    return resolved === null ? value : format(resolved);
+  }
+  if (syntax === '<length>') {
+    const length = parseLengthValue(trimmed);
+    if (length && context) {
+      const resolved = resolveLength(length, context);
+      if (resolved !== null) return `${format(resolved)}px`;
+    } else if (length?.type === 'length' && length.unit.toLowerCase() === 'px') {
+      return `${format(length.num)}px`;
+    } else if (length?.type === 'calc') {
+      const resolved = numeric(length.expr, 'length');
+      if (resolved !== null) return `${format(resolved)}px`;
+    }
+    return value;
+  }
+  if (syntax === '<percentage>') {
+    const percentage = parseLengthValue(trimmed);
+    const percentageNumber = (node: CalcNode): number | null => {
+      if (node.t === 'pct') return node.num;
+      if (node.t !== 'bin' || (node.op !== '+' && node.op !== '-')) return null;
+      const left = percentageNumber(node.l), right = percentageNumber(node.r);
+      return left === null || right === null ? null : node.op === '+' ? left + right : left - right;
+    };
+    if (percentage?.type === 'percent') return `${format(percentage.num)}%`;
+    if (percentage?.type === 'calc') {
+      const resolved = percentageNumber(percentage.expr);
+      if (resolved !== null) return `${format(resolved)}%`;
+    }
+    return value;
+  }
+  if (syntax === '<length-percentage>') {
+    const length = parseLengthValue(trimmed);
+    if (!length) return value;
+    if (length.type === 'percent') return `${format(length.num)}%`;
+    if (length.type === 'length') {
+      const resolved = context ? resolveLength(length, context) : length.unit.toLowerCase() === 'px' ? length.num : null;
+      return resolved === null ? value : `${format(resolved)}px`;
+    }
+    if (length.type === 'calc') {
+      let pixels = 0, percent = 0, valid = true;
+      const collect = (node: CalcNode, sign = 1): void => {
+        if (!valid) return;
+        if (node.t === 'pct') { percent += sign * node.num; return; }
+        if (node.t === 'len') {
+          const resolved = context ? resolveLength({ type: 'length', num: node.num, unit: node.unit }, context) : node.unit.toLowerCase() === 'px' ? node.num : null;
+          if (resolved === null) valid = false; else pixels += sign * resolved;
+          return;
+        }
+        if (node.t === 'bin' && (node.op === '+' || node.op === '-')) {
+          collect(node.l, sign); collect(node.r, node.op === '+' ? sign : -sign); return;
+        }
+        valid = false;
+      };
+      collect(length.expr);
+      if (valid) {
+        if (percent === 0) return `${format(pixels)}px`;
+        if (pixels === 0) return `${format(percent)}%`;
+        return `calc(${format(percent)}% + ${format(pixels)}px)`;
+      }
+    }
+    return value;
+  }
+  if (syntax === '<color>') {
+    const color = parseColor(trimmed);
+    if (color) return colorToCss(color);
+  }
+  return value;
 }
 
 export function propertySyntaxMatches(syntax: string, rawValue: string): boolean {
@@ -2789,12 +2941,79 @@ export const SHORTHANDS = new Set([
 
 function findTopLevelComma(s: string): number {
   let depth = 0;
+  let quote = '';
+  let escaped = false;
   for (let i = 0; i < s.length; i++) {
+    if (escaped) { escaped = false; continue; }
+    if (s[i] === '\\') { escaped = true; continue; }
+    if (quote) { if (s[i] === quote) quote = ''; continue; }
+    if (s[i] === '"' || s[i] === "'") { quote = s[i]; continue; }
     if (s[i] === '(') depth++;
     else if (s[i] === ')') depth--;
     else if (s[i] === ',' && depth === 0) return i;
   }
   return -1;
+}
+
+function findVarFunction(source: string, from: number): { start: number; open: number; close: number } | null {
+  let quote = '';
+  let escaped = false;
+  for (let i = from; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (source.slice(i, i + 4).toLowerCase() !== 'var(') continue;
+    if (i > 0 && /[\w-]/.test(source[i - 1])) continue;
+    let depth = 0, innerQuote = '', innerEscape = false;
+    for (let j = i + 4; j < source.length; j++) {
+      const inner = source[j];
+      if (innerEscape) { innerEscape = false; continue; }
+      if (inner === '\\') { innerEscape = true; continue; }
+      if (innerQuote) { if (inner === innerQuote) innerQuote = ''; continue; }
+      if (inner === '"' || inner === "'") { innerQuote = inner; continue; }
+      if (inner === '(') depth++;
+      else if (inner === ')') {
+        if (depth === 0) return { start: i, open: i + 3, close: j };
+        depth--;
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+function cyclicCustomPropertyNames(values: Map<string, string>): Set<string> {
+  const edges = new Map<string, Set<string>>();
+  for (const [name, value] of values) {
+    const refs = new Set<string>();
+    let cursor = 0;
+    while (true) {
+      const call = findVarFunction(value, cursor);
+      if (!call) break;
+      const inner = value.slice(call.open + 1, call.close);
+      const comma = findTopLevelComma(inner);
+      const ref = (comma < 0 ? inner : inner.slice(0, comma)).trim();
+      if (values.has(ref)) refs.add(ref);
+      cursor = call.start + 4;
+    }
+    edges.set(name, refs);
+  }
+  const cyclic = new Set<string>();
+  const active: string[] = [];
+  const done = new Set<string>();
+  const visit = (name: string) => {
+    if (done.has(name)) return;
+    const at = active.indexOf(name);
+    if (at >= 0) { for (const member of active.slice(at)) cyclic.add(member); return; }
+    active.push(name);
+    for (const dep of edges.get(name) ?? []) visit(dep);
+    active.pop();
+    done.add(name);
+  };
+  for (const name of values.keys()) visit(name);
+  return cyclic;
 }
 
 function rgbaStr(c: Color): string {
@@ -2933,12 +3152,29 @@ function compareMediaValues(actual: number, operator: '<' | '<=' | '=' | '>=' | 
 
 /** Evalúa una condición @media contra el viewport actual. */
 export function evaluateMedia(cond: MediaCondition | null, viewport: MediaViewport): boolean {
+  const result = evaluateMediaResult(cond, viewport);
+  return result === true;
+}
+
+function evaluateMediaResult(cond: MediaCondition | null, viewport: MediaViewport): boolean | null {
   if (!cond) return true;
   switch (cond.kind) {
     case 'always': return true;
-    case 'and': return cond.of.every(c => evaluateMedia(c, viewport));
-    case 'or': return cond.of.some(c => evaluateMedia(c, viewport));
-    case 'not': return !evaluateMedia(cond.of, viewport);
+    case 'and': {
+      const values = cond.of.map(c => evaluateMediaResult(c, viewport));
+      return values.includes(false) ? false : values.includes(null) ? null : true;
+    }
+    case 'or': {
+      const values = cond.of.map(c => evaluateMediaResult(c, viewport));
+      return values.includes(true) ? true : values.includes(null) ? null : false;
+    }
+    case 'not': {
+      if (!cond.of) return false;
+      const value = evaluateMediaResult(cond.of, viewport);
+      return value === null ? null : !value;
+    }
+    case 'invalid': return false;
+    case 'unknown': return null;
     case 'mediaType': return cond.type === 'screen';
     case 'range': {
       const actual = mediaFeatureValue(cond.feature, viewport);
@@ -2979,7 +3215,7 @@ export function evaluateMedia(cond: MediaCondition | null, viewport: MediaViewpo
         case 'inverted-colors': return value === (viewport.invertedColors ?? 'none');
         case 'update': return value === (viewport.update ?? 'fast');
         case 'scripting': return value === (viewport.scripting ?? 'enabled');
-        default: return false;
+        default: return null;
       }
     }
   }
@@ -2995,19 +3231,3 @@ export function evaluateMediaQueryString(query: string, viewport: MediaViewport)
 
 export const evaluateMediaQuerySyntax = evaluateMedia;
 export const evaluateMediaConditionString = evaluateMediaQueryString;
-
-/** Busca una función de imagen (gradiente/url) con paréntesis balanceados. */
-function matchBalancedImageFn(s: string): string | null {
-  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|image\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|url\(/i;
-  const m = re.exec(s);
-  if (!m) return null;
-  let depth = 0;
-  for (let i = m.index; i < s.length; i++) {
-    if (s[i] === '(') depth++;
-    else if (s[i] === ')') {
-      depth--;
-      if (depth === 0) return s.slice(m.index, i + 1);
-    }
-  }
-  return null;
-}

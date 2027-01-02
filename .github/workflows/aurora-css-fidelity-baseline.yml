@@ -1,0 +1,345 @@
+name: Aurora CSS fidelity baseline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/engine/css/**'
+      - 'tests/**'
+      - 'scripts/css-inventory.mjs'
+      - 'scripts/css-evidence.mjs'
+      - 'scripts/css-differential-lab.mjs'
+      - 'scripts/css-lab-evidence.mjs'
+      - 'tests/css-differential-schema.mjs'
+      - 'css-fidelity/lab-cases.json'
+      - 'css-fidelity/**'
+      - '.github/workflows/aurora-css-fidelity-baseline.yml'
+  push:
+    branches: [main, consolidation/css-fidelity]
+    paths:
+      - 'src/engine/css/**'
+      - 'tests/**'
+      - 'scripts/css-inventory.mjs'
+      - 'scripts/css-evidence.mjs'
+      - 'scripts/css-differential-lab.mjs'
+      - 'scripts/css-lab-evidence.mjs'
+      - 'tests/css-differential-schema.mjs'
+      - 'css-fidelity/lab-cases.json'
+      - 'css-fidelity/**'
+      - '.github/workflows/aurora-css-fidelity-baseline.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aurora-css-fidelity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  inventory-and-browser-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record checkout identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          {
+            echo "EVENT_SHA=$GITHUB_SHA"
+            echo "CHECKED_OUT_SHA=$actual"
+            echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+            echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+            echo "FOUNDATION_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "MEASUREMENT_CHECKOUT_SHA=$actual"
+            echo "RUNNER_IMAGE=ubuntu-24.04"
+            echo "NODE_VERSION=$(node --version)"
+            echo "BUN_VERSION=$(bun --version 2>/dev/null || true)"
+          } | tee css-fidelity/environment-manifest.txt
+      - run: bun install --frozen-lockfile
+      - name: Verify deterministic source inventory
+        run: npm run check:css-inventory
+      - name: Validate persistent evidence and derived matrix
+        run: |
+          npm run test:css-evidence
+          npm run test:css-differential-schema
+          npm run check:css-evidence
+      - name: Build Aurora
+        run: npm run build
+      - name: Locate browser and record oracle version
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="${CHROMIUM_PATH:-}"
+          if [ -z "$chrome" ]; then
+            for candidate in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+              if [ -x "$candidate" ]; then chrome="$candidate"; break; fi
+            done
+          fi
+          test -n "$chrome"
+          echo "CHROMIUM_EXECUTABLE=$chrome" | tee -a css-fidelity/environment-manifest.txt
+          "$chrome" --version | tee -a css-fidelity/environment-manifest.txt
+      - name: Start Aurora fixture server
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > css-fidelity/server.log 2>&1 &
+          echo "$!" > css-fidelity/server.pid
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then cat css-fidelity/server.log; exit 1; fi
+      - name: Qualify text decoration and selector specificity
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_DECORATION_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-text-decoration-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-text-decoration-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_TEXT_DECORATION_MEASUREMENT=' css-fidelity/case-results.log
+          grep -F 'PASS CSS text-decoration grammar, atomic recovery, reset, cascade, variables, and CSSOM assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-text-decoration-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          echo 'CASE=tests/css-selector-specificity.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-selector-specificity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_WHERE_SPECIFICITY_MEASUREMENT=' css-fidelity/case-results.log
+          grep -F 'PASS CSS :where() contributes zero specificity through Aurora style application and matches Chromium' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-selector-specificity.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure existing layout shorthand production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_LAYOUT_SHORTHAND_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-layout-shorthand-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-layout-shorthand-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_LAYOUT_SHORTHAND_MEASUREMENT=' css-fidelity/case-results.log
+          grep -F 'MEASURED CSS layout shorthands: 30 paired declaration cases plus 13 cascade/CSSOM controls' css-fidelity/case-results.log
+          grep -F 'PASS CSS overflow, flex, flex-flow, and columns shorthand validation, cascade, reset, variables, and CSSOM assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-layout-shorthand-fidelity.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure logical shorthand production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_LOGICAL_SHORTHAND_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-logical-shorthand-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-logical-shorthand-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_LOGICAL_SHORTHAND_MEASUREMENT=' css-fidelity/case-results.log
+          grep -F 'MEASURED CSS logical shorthands: 45 paired declaration cases' css-fidelity/case-results.log
+          grep -F 'PASS CSS logical shorthand production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-logical-shorthand-fidelity.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure supplemental logical cascade and CSSOM controls
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_LOGICAL_SHORTHAND_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-logical-shorthand-supplemental.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-logical-shorthand-supplemental.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_LOGICAL_SHORTHAND_SUPPLEMENTAL=' css-fidelity/case-results.log
+          grep -F 'MEASURED CSS logical supplemental controls: 9 paired cases' css-fidelity/case-results.log
+          grep -F 'PASS CSS logical supplemental CSSOM and supports assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-logical-shorthand-supplemental.mjs' | tee -a css-fidelity/case-results.log
+      - name: Assert CSS-wide and conditional cascade paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-cascade-wide-layers-fidelity.mjs assertion-enabled candidate' | tee -a css-fidelity/case-results.log
+          CSS_CASCADE_1S_ASSERT=1 node tests/css-cascade-wide-layers-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_CASCADE_1S_MEASUREMENT=' css-fidelity/case-results.log
+          grep -F 'MEASURED CSS cascade and conditional layers: 41 paired cases in 21 two-case batches plus two paired viewport-change controls' css-fidelity/case-results.log
+          grep -F 'ASSERTED CSS cascade and conditional layers: 38 normative checks' css-fidelity/case-results.log
+          echo 'OUTCOME=ASSERTED CASE=tests/css-cascade-wide-layers-fidelity.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure text alignment and repeating gradient production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          GRADIENT_OUT: css-fidelity/artifacts/repeating-gradient-boundary
+          CSS_TEXT_ALIGN_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-text-align-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-text-align-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_TEXT_ALIGN_MEASUREMENT=' css-fidelity/case-results.log
+          grep -F 'PASS CSS text alignment production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-text-align-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          echo 'CASE=tests/pages-repeating-gradient-boundary.mjs candidate-comparison' | tee -a css-fidelity/case-results.log
+          GRADIENT_MODE=candidate node tests/pages-repeating-gradient-boundary.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'REPEATING_GRADIENT_MATCHED_VALID_ZERO' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/pages-repeating-gradient-boundary.mjs candidate-comparison' | tee -a css-fidelity/case-results.log
+      - name: Measure font shorthand production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_FONT_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-font-shorthand.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-font-shorthand.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_FONT_SHORTHAND_BASELINE=' css-fidelity/case-results.log
+          grep -F 'PASS CSS font shorthand production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-font-shorthand.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure font computed and resolved values
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-font-computed-values.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-font-computed-values.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_FONT_COMPUTED_VALUES=' css-fidelity/case-results.log
+          grep -F 'PASS CSS font computed/resolved production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-font-computed-values.mjs' | tee -a css-fidelity/case-results.log
+      - name: Qualify font-stretch calculation production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-font-stretch-calculations.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-font-stretch-calculations.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_FONT_STRETCH_CALC_ASSERTIONS=' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-font-stretch-calculations.mjs' | tee -a css-fidelity/case-results.log
+      - name: Validate targeted var supports entry points
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-supports-font-vars.ts' | tee -a css-fidelity/case-results.log
+          bun tests/css-supports-font-vars.ts 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_FONT_STRETCH_SUPPORTS_VAR_PROBE=' css-fidelity/case-results.log
+          grep -F 'CSS_SUPPORTS_VAR_ASSERTIONS=PASS' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-supports-font-vars.ts' | tee -a css-fidelity/case-results.log
+      - name: Qualify text-indent declaration and computed values
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-text-indent-values.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-text-indent-values.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_TEXT_INDENT_ASSERTIONS=PASS' css-fidelity/case-results.log
+          grep -F 'CSS_TEXT_INDENT_BASELINE=' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-text-indent-values.mjs' | tee -a css-fidelity/case-results.log
+      - name: Run existing production-path CSS evidence
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_BOX_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-box-shorthands.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs tests/css-text-indent.mjs tests/css-text-align-values.mjs; do
+            echo "CASE=$test_file" | tee -a css-fidelity/case-results.log
+            if node "$test_file" 2>&1 | tee -a css-fidelity/case-results.log; then
+              echo "OUTCOME=PASS CASE=$test_file" | tee -a css-fidelity/case-results.log
+            else
+              status=$?
+              echo "OUTCOME=FAIL EXIT=$status CASE=$test_file" | tee -a css-fidelity/case-results.log
+              exit "$status"
+            fi
+          done
+      - name: Measure physical border shorthand baseline
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_BORDER_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-border-shorthands.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-border-shorthands.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-border-shorthands.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure background shorthand production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_BACKGROUND_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-background-shorthand.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-background-shorthand.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'PASS CSS background shorthand production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-background-shorthand.mjs' | tee -a css-fidelity/case-results.log
+      - name: Qualify background CSSOM token-boundary production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_BACKGROUND_BOUNDARY_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-background-token-boundaries.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-background-token-boundaries.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_BACKGROUND_TOKEN_BOUNDARIES=' css-fidelity/case-results.log
+          grep -F 'PASS CSS background token-boundary production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-background-token-boundaries.mjs' | tee -a css-fidelity/case-results.log
+      - name: Run custom-property production-path regressions
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -o pipefail
+          node tests/css-custom-properties.mjs | tee -a css-fidelity/case-results.log
+      - name: Measure registered-property production paths
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -o pipefail
+          node tests/css-registered-custom-properties.mjs --assert | tee -a css-fidelity/case-results.log
+      - name: Measure registered typed-length production paths
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -o pipefail
+          node tests/css-registered-lengths.mjs --assert | tee -a css-fidelity/case-results.log
+      - name: Run controlled Aurora and Chromium differential cases
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          npm run css:differential 2>&1 | tee css-fidelity/differential-lab.log
+      - name: Check Android guest computed-style adapter
+        run: npm run test:android-guest-runtime
+      - name: Require baseline evidence files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s css-fidelity/inventory.json
+          test -s css-fidelity/fidelity-matrix.json
+          test -s css-fidelity/source-surface-manifest.json
+          test -s css-fidelity/source-surface-spec.json
+          test -s css-fidelity/evidence-cases.json
+          test -s css-fidelity/normative-references.json
+          node -e "const j=require('./css-fidelity/fidelity-matrix.json'); if (!j.rows.length || !j.assertionCount || j.rows.some(r => !['UNTESTED','PARTIAL','FAIL','QUALIFIED','NOT_APPLICABLE'].includes(r.status))) process.exit(1)"
+          test -s css-fidelity/README.md
+          test -s css-fidelity/environment-manifest.txt
+          test -s css-fidelity/case-results.log
+          test -s css-fidelity/server.log
+          test -s css-fidelity/artifacts/differential-results.json
+          test -s css-fidelity/artifacts/environment-manifest.json
+          test -s css-fidelity/artifacts/differential-matrix.json
+          test -s css-fidelity/artifacts/discrepancy-report.json
+          test -s css-fidelity/differential-lab.log
+          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==13||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-css-fidelity-${{ github.sha }}
+          path: css-fidelity/
+          if-no-files-found: error
+          retention-days: 30

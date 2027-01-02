@@ -14,7 +14,9 @@ import { fontMetrics } from '../../src/engine/text/metrics';
 import { DOM_MATRIX_API_SOURCE } from '../../src/engine/js/geometry';
 import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
-import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
+import { supportsApiCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
+import { resolvedSizingCssomValue } from '../../src/engine/css/resolved-sizing';
+import { resolvedFontCssomValue } from '../../src/engine/css/resolved-font-values';
 import { parseStylesheet } from '../../src/engine/css/parser';
 import { HTMLParser } from '../../src/engine/html/parser';
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
@@ -3282,7 +3284,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private cssSupports(rawArgs: unknown): boolean {
     if (!Array.isArray(rawArgs) || rawArgs.length < 1 || rawArgs.length > 2) return false;
     const args = rawArgs.map(value => boundedString(value, 8192));
-    return args.length === 1 ? supportsCondition(args[0]) : supportsDeclaration(args[0], args[1]);
+    return args.length === 1 ? supportsApiCondition(args[0]) : supportsDeclaration(args[0], args[1]);
   }
 
   private cssRegisterProperty(rawOptions: unknown): boolean {
@@ -4404,6 +4406,17 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (node.nodeType !== 1 || typeof key !== 'string' || key.length > 256) throw new Error('Invalid computed style request');
     const info = this.engine.getComputedStyleInfo(node);
     const property = cssName(key);
+    if (property.startsWith('--') && node._computedStyle) {
+      return this.engine.styleEngine.getComputedCustomPropertyValue(node._computedStyle, property);
+    }
+    const resolvedSizing = node._computedStyle
+      ? resolvedSizingCssomValue(node._computedStyle, property, (node as any)._primaryBox)
+      : null;
+    if (resolvedSizing !== null) return resolvedSizing;
+    const resolvedFont = node._computedStyle
+      ? resolvedFontCssomValue(node._computedStyle, property)
+      : null;
+    if (resolvedFont !== null) return resolvedFont;
     const reported = info?.computed?.[property] ?? info?.computed?.[key];
     if (reported !== undefined && reported !== null) return String(reported);
     const computed = node._computedStyle;

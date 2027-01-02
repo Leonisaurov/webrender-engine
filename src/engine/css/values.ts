@@ -73,6 +73,231 @@ export function parseLengthValue(raw: string): LengthNode | null {
   return node;
 }
 
+/** Balanced component values are required before deferring var() to cascade. */
+export function isValidVarSubstitutionSyntax(source: string): boolean {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')') {
+      if (--depth < 0) return false;
+    }
+  }
+  if (quote || depth !== 0) return false;
+
+  const tokens = tokenizeCss(source);
+  const nonWhitespace = tokens.filter(token => token.type !== 'whitespace' && token.type !== 'eof');
+  for (let index = 0; index < nonWhitespace.length; index++) {
+    const token = nonWhitespace[index];
+    if (token.type !== 'function' || token.value.toLowerCase() !== 'var') continue;
+    if (nonWhitespace[index + 1]?.type !== 'parenOpen') return false;
+    const argument = nonWhitespace[index + 2];
+    if (argument?.type !== 'ident' || !/^--[-_a-zA-Z0-9\u0080-\uFFFF]/.test(argument.value)) return false;
+    const afterName = nonWhitespace[index + 3];
+    if (afterName?.type !== 'comma' && afterName?.type !== 'parenClose') return false;
+  }
+  return true;
+}
+
+const sizingProperties = new Set([
+  'width', 'height', 'inline-size', 'block-size',
+  'min-width', 'min-height', 'min-inline-size', 'min-block-size',
+  'max-width', 'max-height', 'max-inline-size', 'max-block-size',
+]);
+
+/** Whether a property uses the existing physical/logical sizing grammar. */
+export function isSizingProperty(property: string): boolean {
+  return sizingProperties.has(property.trim().toLowerCase());
+}
+
+/** Validate the sizing grammar already implemented by Aurora's style engine. */
+export function acceptsSizingValue(property: string, source: string): boolean {
+  const name = property.trim().toLowerCase();
+  if (!sizingProperties.has(name)) return false;
+  const value = source.trim().toLowerCase();
+  // parseLengthValue intentionally treats unitless numbers as pixels for a
+  // number of internal consumers. CSS sizing accepts the unitless zero only.
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) && Number(value) !== 0) return false;
+  const parsed = parseLengthValue(value);
+  let nonNegativeLengthPercentage = false;
+  if (parsed && (parsed.type === 'length' || parsed.type === 'percent')) nonNegativeLengthPercentage = parsed.num >= 0;
+  else if (parsed?.type === 'calc') nonNegativeLengthPercentage = true;
+  else if (parsed?.type === 'number') nonNegativeLengthPercentage = parsed.num === 0;
+  const intrinsic = /^(min-content|max-content|fit-content)$/.test(value);
+  if (name.startsWith('max-')) {
+    return value === 'none' || intrinsic || nonNegativeLengthPercentage;
+  }
+  return value === 'auto' || intrinsic || nonNegativeLengthPercentage;
+}
+
+const physicalBoxLonghands = new Set([
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'top', 'right', 'bottom', 'left',
+]);
+
+const borderSides = ['top', 'right', 'bottom', 'left'] as const;
+const borderStyles = new Set(['none', 'hidden', 'dotted', 'dashed', 'solid', 'double', 'groove', 'ridge', 'inset', 'outset']);
+const borderImageResetLonghands = [
+  'border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat',
+] as const;
+const physicalBorderProperties = new Set([
+  'border', 'border-width', 'border-style', 'border-color',
+  'border-top', 'border-right', 'border-bottom', 'border-left',
+  ...borderSides.flatMap(side => [
+    `border-${side}-width`, `border-${side}-style`, `border-${side}-color`,
+  ]),
+]);
+
+/** Whether a property belongs to the existing physical border family. */
+export function isPhysicalBorderProperty(property: string): boolean {
+  return physicalBorderProperties.has(property.trim().toLowerCase());
+}
+
+function acceptsBorderWidthToken(source: string): boolean {
+  const value = source.trim().toLowerCase();
+  if (value === 'thin' || value === 'medium' || value === 'thick') return true;
+  const parsed = parseLengthValue(value);
+  if (!parsed) return false;
+  if (parsed.type === 'number') return parsed.num === 0;
+  if (parsed.type === 'length') return parsed.num >= 0;
+  return parsed.type === 'calc' && calcDimension(parsed.expr) === 'length';
+}
+
+function acceptsBorderStyleToken(source: string): boolean {
+  return borderStyles.has(source.trim().toLowerCase());
+}
+
+function acceptsBorderColorToken(source: string): boolean {
+  const value = source.trim();
+  return /^currentcolor$/i.test(value) || parseColor(value) !== null;
+}
+
+/**
+ * Validate and expand an already-supported physical border declaration.
+ * `null` means that the concrete token sequence is invalid. A value that
+ * still contains var() is accepted by validation but intentionally left for
+ * cascade-time substitution before expansion.
+ */
+export function expandPhysicalBorderValue(property: string, source: string): Array<[string, string]> | null {
+  const name = property.trim().toLowerCase();
+  if (!physicalBorderProperties.has(name)) return null;
+  const value = source.trim();
+  if (!value) return null;
+  if (/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)) {
+    const properties = name === 'border'
+      ? [...borderSides.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]), ...borderImageResetLonghands]
+      : name === 'border-width' || name === 'border-style' || name === 'border-color'
+        ? borderSides.map(side => `border-${side}-${name.slice('border-'.length)}`)
+        : /^border-(top|right|bottom|left)$/.test(name)
+          ? [`${name}-width`, `${name}-style`, `${name}-color`]
+          : [name];
+    return properties.map(propertyName => [propertyName, value]);
+  }
+  if (/\bvar\s*\(/i.test(value)) return null;
+
+  const componentKind = name === 'border-width' ? 'width'
+    : name === 'border-style' ? 'style'
+      : name === 'border-color' ? 'color'
+        : /-width$/.test(name) ? 'width'
+          : /-style$/.test(name) ? 'style'
+            : /-color$/.test(name) ? 'color' : null;
+  const parts = splitWhitespaceTopLevel(value);
+  if (!parts.length) return null;
+  if (componentKind) {
+    const shorthand = name === 'border-width' || name === 'border-style' || name === 'border-color';
+    const max = shorthand ? 4 : 1;
+    if (parts.length > max) return null;
+    const accepts = componentKind === 'width' ? acceptsBorderWidthToken
+      : componentKind === 'style' ? acceptsBorderStyleToken : acceptsBorderColorToken;
+    if (!parts.every(accepts)) return null;
+    if (!shorthand) return [[name, parts[0]]];
+    const expanded = parts.length === 1 ? [parts[0], parts[0], parts[0], parts[0]]
+      : parts.length === 2 ? [parts[0], parts[1], parts[0], parts[1]]
+        : parts.length === 3 ? [parts[0], parts[1], parts[2], parts[1]] : parts;
+    return borderSides.map((side, index) => [`border-${side}-${componentKind}`, expanded[index]]);
+  }
+
+  const isAllSides = name === 'border';
+  const sideMatch = name.match(/^border-(top|right|bottom|left)$/);
+  if (!isAllSides && !sideMatch) return null;
+  let width = 'medium', style = 'none', color = 'currentColor';
+  let sawWidth = false, sawStyle = false, sawColor = false;
+  for (const part of parts) {
+    let kind: 'width' | 'style' | 'color' | null = null;
+    if (acceptsBorderWidthToken(part)) kind = 'width';
+    else if (acceptsBorderStyleToken(part)) kind = 'style';
+    else if (acceptsBorderColorToken(part)) kind = 'color';
+    if (!kind) return null;
+    if (kind === 'width') {
+      if (sawWidth) return null;
+      sawWidth = true; width = part;
+    } else if (kind === 'style') {
+      if (sawStyle) return null;
+      sawStyle = true; style = part;
+    } else {
+      if (sawColor) return null;
+      sawColor = true; color = part;
+    }
+  }
+  const sides = isAllSides ? borderSides : [sideMatch![1] as typeof borderSides[number]];
+  const out: Array<[string, string]> = sides.flatMap(side => [
+    [`border-${side}-width`, width] as [string, string],
+    [`border-${side}-style`, style] as [string, string],
+    [`border-${side}-color`, color] as [string, string],
+  ]);
+  if (isAllSides) for (const reset of borderImageResetLonghands) out.push([reset, reset === 'border-image-source' ? 'none'
+    : reset === 'border-image-slice' ? '100%' : reset === 'border-image-width' ? '1'
+      : reset === 'border-image-outset' ? '0' : 'stretch']);
+  return out;
+}
+
+/** Validate the selected physical border grammar and its component count. */
+export function acceptsPhysicalBorderValue(property: string, source: string): boolean {
+  const name = property.trim().toLowerCase();
+  if (!physicalBorderProperties.has(name)) return false;
+  const value = source.trim();
+  if (/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)) return true;
+  if (/\bvar\s*\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  return expandPhysicalBorderValue(name, value) !== null;
+}
+
+/** Validate the existing physical margin, padding, and inset grammars. */
+export function acceptsPhysicalBoxValue(property: string, source: string): boolean {
+  const name = property.trim().toLowerCase();
+  if (name !== 'margin' && name !== 'padding' && name !== 'inset' && !physicalBoxLonghands.has(name)) return false;
+  const value = source.trim();
+  if (!value) return false;
+  if (/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)) return true;
+  if (/\bvar\s*\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  const shorthand = name === 'margin' || name === 'padding' || name === 'inset';
+  const parts = splitWhitespaceTopLevel(value);
+  if (parts.length < 1 || parts.length > (shorthand ? 4 : 1)) return false;
+  const kind = name.startsWith('margin') || name === 'margin' ? 'margin'
+    : name.startsWith('padding') || name === 'padding' ? 'padding' : 'inset';
+  return parts.every(part => {
+    const token = part.trim();
+    if ((kind === 'margin' || kind === 'inset') && /^auto$/i.test(token)) return true;
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token) && Number(token) !== 0) return false;
+    const parsed = parseLengthValue(token);
+    if (!parsed) return false;
+    if (parsed.type === 'keyword') return false;
+    if (parsed.type === 'number') return parsed.num === 0;
+    if (parsed.type === 'calc') {
+      const dimension = calcDimension(parsed.expr);
+      return dimension === 'length' || dimension === 'percentage' || dimension === 'length-percentage';
+    }
+    return kind !== 'padding' || parsed.num >= 0;
+  });
+}
+
 function parseLengthValueUncached(raw: string): LengthNode | null {
   const s = raw.trim();
   if (s === '') return null;
@@ -1493,10 +1718,11 @@ export function parseGradient(raw: string, currentColor?: Color, colorScheme = '
   for (let i = startIdx; i < parts.length; i++) {
     const p = parts[i].trim();
     const colorMatch = p.match(/^(.*?)(?:\s+([-+]?(?:\d*\.)?\d+(?:%|(?:px|em|rem|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)|deg|rad|turn|grad)))?$/);
-    const color = parseColor(colorMatch![1] || p, currentColor, colorScheme, colorProperty);
+    const zeroStop = kind === 'conic' ? null : p.match(/^(.*?)\s+[-+]?(?:0+|0*\.0+)$/);
+    const color = parseColor((zeroStop?.[1] ?? colorMatch![1]) || p, currentColor, colorScheme, colorProperty);
     if (!color) continue;
     const posRaw = colorMatch![2];
-    let pos: number | null = null;
+    let pos: number | null = zeroStop ? 0 : null;
     let length: number | undefined;
     let lengthUnit: string | undefined;
     if (posRaw) {
@@ -1638,11 +1864,14 @@ export function normalizedGradientStops(stops: GradientStop[], lineLength: numbe
   };
   const atPosition = (position: number) => repeated.filter(stop => Math.abs(stop.pos - position) <= 1e-12);
   const output: Array<{ color: Color; pos: number }> = [];
-  const atZero = atPosition(0);
+  const atZeroCandidates = atPosition(0);
+  const atZero = atZeroCandidates.map(stop => ({ ...stop, pos: 0 }));
   if (atZero.length) output.push(...atZero);
   else output.push({ color: sampleAt(0), pos: 0 });
-  for (const stop of repeated) if (stop.pos > 0 && stop.pos < 1) output.push(stop);
-  const atOne = atPosition(1);
+  const atOneCandidates = atPosition(1);
+  const atOne = atOneCandidates.map(stop => ({ ...stop, pos: 1 }));
+  const endpointStops = new Set([...atZeroCandidates, ...atOneCandidates]);
+  for (const stop of repeated) if (!endpointStops.has(stop) && stop.pos > 0 && stop.pos < 1) output.push(stop);
   if (atOne.length) output.push(...atOne);
   else output.push({ color: sampleAt(1), pos: 1 });
   return output;

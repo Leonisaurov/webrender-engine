@@ -1,4 +1,4 @@
-import { supportsCondition, supportsDeclaration } from '../css/supports';
+import { supportsApiCondition, supportsDeclaration } from '../css/supports';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 import {
@@ -16,6 +16,8 @@ import {
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { canonicalGapProperty, gapPropertyAliases, gapRuleShorthands, isGapRuleProperty, serializeGapRuleShorthand } from '../css/gap-rules';
+import { resolvedSizingCssomValue } from '../css/resolved-sizing';
+import { resolvedFontCssomValue } from '../css/resolved-font-values';
 import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { applyTextTransform, fontMetrics } from '../text/metrics';
 import {
@@ -1716,7 +1718,7 @@ export class ScriptRuntime {
       const hasValue = args.length > 1;
       const supported = hasValue
         ? supportsDeclaration(first, this.formatValue(args[1]))
-        : supportsCondition(first);
+        : supportsApiCondition(first);
       return supported ? ctx.true : ctx.false;
     }));
     setProp(css, 'escape', ctx.newFunction('escape', (value) =>
@@ -3151,7 +3153,11 @@ export class ScriptRuntime {
   /** Objeto estilo getComputedStyle (lectura de valores computados). */
   private computedStyleValue(style: any, property: string, element?: any): string {
     property = canonicalGapProperty(property);
-    if (property.startsWith('--')) return style.customProps.get(property) ?? '';
+    const resolvedSizing = resolvedSizingCssomValue(style, property, element?._primaryBox);
+    if (resolvedSizing !== null) return resolvedSizing;
+    const resolvedFont = resolvedFontCssomValue(style, property);
+    if (resolvedFont !== null) return resolvedFont;
+    if (property.startsWith('--')) return this.engine.styleEngine.getComputedCustomPropertyValue(style, property);
     if (property === 'gap') {
       const row = style.get('row-gap'), column = style.get('column-gap');
       return row === column ? row : `${row} ${column}`;

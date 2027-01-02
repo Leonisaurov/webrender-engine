@@ -47,7 +47,7 @@ try {
     actual.justifyAll.lineWidth === 160 && actual.reference.lineWidth === 160 &&
     JSON.stringify(actual.justifyAll.fragmentX) === JSON.stringify(actual.reference.fragmentX) &&
     actual.override.last === 'left' && actual.override.lineWidth < 159 &&
-    actual.reset.last === 'auto' && actual.matchParent.align === 'right';
+    actual.reset.last === 'auto' && actual.matchParent.align === 'center';
   console.log(`${ok ? 'PASS' : 'FAIL'} text-align match-parent, justify-all and shorthand resets`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
