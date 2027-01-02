@@ -204,7 +204,14 @@ async function initializeQualificationDocument(page) {
     return runtime?.js1dQualificationSnapshot?.('initialized') ?? null;
   });
   assert.equal(initialized?.qualificationBuild, true, 'WASM route must use a trusted qualification build');
-  return { before, afterDocumentCreated: { stage: 'after-document-created', ...created }, initialized };
+  return {
+    before,
+    afterDocumentCreated: {
+      stage: 'after-document-created', ...created,
+      guestOwnership: { status: 'unavailable', reason: 'No page ScriptRuntime or guest ownership map exists until explicit ensureScriptRuntime() completes' },
+    },
+    initialized,
+  };
 }
 
 async function prepareFixture(page) {
