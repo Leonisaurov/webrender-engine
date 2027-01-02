@@ -61,7 +61,11 @@
     "wasmResources": {
       "type": "object",
       "required": ["guestExecutionNs", "pendingJobExecutionNs", "hostWallNs", "rendererCpuNs", "rendererTaskDurationNs", "rendererScriptDurationNs", "hostToGuestEvaluations", "hostToGuestFunctionInvocations", "guestToHostBindingCallbacks", "wasmFfiOperations", "hostToGuestStringConversions", "hostToGuestUtf8Bytes", "guestToHostStringConversions", "guestToHostUtf8Bytes", "quickJsRuntimeMemoryUsedBytes", "wasmLinearMemoryCapacityBytes", "browserJsHeapUsedBytes", "browserJsHeapTotalBytes", "rendererProcessMemoryBytes", "ownedQuickJsHandles", "schedulerRegistrations", "engineGuestRafRegistrations", "engineRenderLoopFrameRegistrations", "jniCrossings", "androidGuestHostJsonRpc"],
-      "properties": {"jniCrossings": {"allOf": [{"$ref": "#/$defs/counter"}, {"properties": {"status": {"const": "not-applicable"}}}]}, "androidGuestHostJsonRpc": {"allOf": [{"$ref": "#/$defs/counter"}, {"properties": {"status": {"const": "not-applicable"}}}]}}
+      "properties": {
+        "jniCrossings": {"allOf": [{"$ref": "#/$defs/counter"}, {"properties": {"status": {"const": "not-applicable"}}}]},
+        "androidGuestHostJsonRpc": {"allOf": [{"$ref": "#/$defs/counter"}, {"properties": {"status": {"const": "not-applicable"}}}]},
+        "rendererProcessMemoryBytes": {"$ref": "#/$defs/counter", "description": "May be unavailable only when Chromium SystemInfo.getProcessInfo does not expose renderer RSS; record the concrete reason. QuickJS, WASM, browser heap, and CDP measurements remain separately required."}
+      }
     },
     "androidResources": {
       "type": "object",

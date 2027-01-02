@@ -91,7 +91,9 @@ const wasmSample = () => {
     blockId: `block-${index + 1}`, route: routeName, status: 'completed', staleTimerId: 91 + index,
     modeRecords: [{ sampleCount: 21 }, { sampleCount: 21 }],
     lifecycleChecks: { observerDelivery: true, cancellationSuppressedAfterDue: true,
-      documentReplacement: { staleTimerArmed: true, staleCallbackSuppressedBeyondDue: true, replacementCallbackRan: true } },
+      documentReplacement: { staleTimerArmed: true, staleCallbackSuppressedBeyondDue: true, replacementCallbackRan: true },
+      repeatedGenerationTeardown: Array.from({ length: 3 }, (_, generation) => ({ index: generation,
+        disposal: { attempted: true, succeeded: true, runtimeAliveAfterDispose: false, contextAliveAfterDispose: false }, replacementWorkloadPassed: true })) },
   }));
   const rawSamples = ['legacy', 'shared'].flatMap(routeName => ['instrumented', 'uninstrumented'].flatMap(mode =>
     Array.from({ length: 42 }, (_, index) => ({ route: routeName, mode, hostWallNs: 1000 + index, ...(mode === 'instrumented' ? { guestExecutionNs: 100 } : {}) }))));
@@ -114,4 +116,21 @@ rejectsWasm(record => { record.routes.shared.resources.rendererCpuNs = { status:
 rejectsWasm(record => { record.routes.shared.resources.rendererCpuNs = { status: 'unavailable', value: 0, reason: 'missing' }; }, 'must have a reason and no value');
 rejectsWasm(record => { record.routes.shared.ownershipSnapshots.pop(); }, 'ownership snapshot missing after-disposal');
 rejectsWasm(record => { record.blocks[0].lifecycleChecks.documentReplacement.staleTimerArmed = false; }, 'lacks observer, cancellation');
+rejectsWasm(record => { record.blocks[0].lifecycleChecks.repeatedGenerationTeardown.pop(); }, 'lacks three successful repeated-generation teardown controls');
+rejectsWasm(record => { record.routes.shared.ownershipSnapshots.find(snapshot => snapshot.stage === 'after-disposal').disposal.succeeded = false; }, 'failed or incomplete runtime disposal');
+const wasmWithAcceptedRssLimit = wasmSample();
+wasmWithAcceptedRssLimit.qualification.complete = true;
+for (const routeName of ['legacy', 'shared']) {
+  wasmWithAcceptedRssLimit.routes[routeName].ownershipQualification.complete = true;
+  wasmWithAcceptedRssLimit.routes[routeName].resources.rendererProcessMemoryBytes = {
+    status: 'unavailable', reason: 'SystemInfo.getProcessInfo did not expose renderer process RSS in this Chromium build; browser JS heap and WASM memory remain measured independently.' };
+}
+assert.deepEqual(validateBenchmark(wasmWithAcceptedRssLimit), []);
+rejectsWasm(record => {
+  record.qualification.complete = true;
+  for (const routeName of ['legacy', 'shared']) {
+    record.routes[routeName].ownershipQualification.complete = true;
+    record.routes[routeName].resources.rendererProcessMemoryBytes = { status: 'unavailable', reason: 'RSS unsupported' };
+  }
+}, 'cannot contain unavailable resource shared.rendererProcessMemoryBytes');
 console.log('JS-1D benchmark validator regressions passed');

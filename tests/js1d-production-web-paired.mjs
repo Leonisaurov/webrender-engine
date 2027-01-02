@@ -506,6 +506,28 @@ async function runBlock(blockIndex, route) {
     assert.equal(replacementPositive.staleCallbackRan, false, 'armed old generation timer must remain suppressed beyond its due time');
     block.lifecycleChecks.documentReplacement = { staleTimerArmed: true, staleTimerId: staleArmed, staleCallbackSuppressedBeyondDue: true, replacementCallbackRan: true };
     block.ownershipSnapshots.push(replacementPositive.snapshot);
+    const repeatedTeardown = await page.evaluate(async () => {
+      const engine = window.__ENGINE__;
+      const generations = [];
+      for (let index = 0; index < 3; index++) {
+        const oldRuntime = engine.scriptRuntime;
+        await engine.loadDocument(`<!doctype html><html><body><button id="repeat-${index}">repeat</button></body></html>`, `https://js1d.invalid/repeat-${index}`);
+        const disposal = oldRuntime?.js1dQualificationSnapshot?.(`repeat-${index}-old-generation-disposal`)?.disposal ?? null;
+        const runtime = await engine.ensureScriptRuntime();
+        const result = runtime.evalScript(`(() => { const node=document.getElementById('repeat-${index}'); node.classList.toggle('generation-${index}'); return node.classList.contains('generation-${index}'); })()`);
+        generations.push({ index, disposal, replacementWorkloadPassed: result === true });
+      }
+      window.__js1dReplacementRuntime = engine.scriptRuntime;
+      return generations;
+    });
+    block.lifecycleChecks.repeatedGenerationTeardown = repeatedTeardown;
+    for (const generation of repeatedTeardown) {
+      if (generation.disposal?.attempted !== true || generation.disposal?.succeeded !== true
+          || generation.disposal.runtimeAliveAfterDispose !== false || generation.disposal.contextAliveAfterDispose !== false
+          || generation.replacementWorkloadPassed !== true) {
+        block.failures.push(`repeated document generation ${generation.index} failed disposal or replacement workload: ${JSON.stringify(generation)}`);
+      }
+    }
     await page.evaluate(() => window.__ENGINE__.destroy());
     const afterDispose = await page.evaluate(() => window.__js1dReplacementRuntime?.js1dQualificationSnapshot?.('after-disposal') ?? null);
     if (!afterDispose) {
@@ -651,6 +673,8 @@ function writeArtifact() {
   for (const route of ['legacy', 'shared']) {
     for (const [key, value] of Object.entries(record.routes[route]?.resources ?? {})) {
       if (value?.status === 'not-applicable') continue;
+      if (key === 'rendererProcessMemoryBytes' && value?.status === 'unavailable'
+          && /SystemInfo\.getProcessInfo/i.test(value.reason ?? '')) continue;
       if (value?.status !== 'measured') resourceMissing.push(`${route}.${key}: ${value?.reason ?? value?.status ?? 'missing'}`);
     }
   }

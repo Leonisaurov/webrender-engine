@@ -106,6 +106,7 @@ type QualificationDisposal = {
   contextAliveAfterDispose: boolean | null;
   ownerMapEntriesAfterExplicitRelease?: number;
   ownerMapScope?: string;
+  hostReferencesBeforeContextDispose?: number | 'unavailable';
   failure?: string;
 };
 
@@ -168,6 +169,7 @@ export class ScriptRuntime {
   private guestTaskActive = false;
   private disposed = false;
   private disposePending = false;
+  private disposeAttempted = false;
   private disposeFinalized = false;
   private qualificationCounters = emptyQualificationCounters();
   private qualificationCountersEnabled = false;
@@ -309,7 +311,7 @@ export class ScriptRuntime {
     const disposalComplete = this.disposeFinalized;
     let quickJsRuntimeMemoryUsedBytes: number | null = null;
     let quickJsRuntimeMemoryAvailableReason: string | null = null;
-    if (!disposalComplete && this.vm && this.ctx) {
+    if (!this.disposeAttempted && this.vm && this.ctx) {
       try {
         const memoryHandle = this.vm.computeMemoryUsage();
         try {
@@ -322,7 +324,9 @@ export class ScriptRuntime {
         quickJsRuntimeMemoryAvailableReason = String((error as any)?.message ?? error);
       }
     } else {
-      quickJsRuntimeMemoryAvailableReason = 'QuickJS runtime has already been disposed';
+      quickJsRuntimeMemoryAvailableReason = this.disposeFinalized
+        ? 'QuickJS runtime has been destroyed'
+        : 'QuickJS teardown was attempted; post-teardown memory access is intentionally not performed';
     }
     const engineTimers = engine?.timers instanceof Map ? engine.timers.size : null;
     const engineRafs = engine?.rafCallbacks instanceof Map ? engine.rafCallbacks.size : null;
@@ -335,17 +339,19 @@ export class ScriptRuntime {
       documentGeneration: typeof engine?.documentGeneration === 'number' ? engine.documentGeneration : null,
       runtimeDisposed: this.disposed,
       runtimeFinalized: this.disposeFinalized,
-      pendingQuickJsJobs: !disposalComplete && this.vm
+      pendingQuickJsJobs: !this.disposeAttempted && this.vm
         ? { status: 'measured', value: this.vm.hasPendingJob(), scope: 'QuickJSRuntime.hasPendingJob() at the snapshot boundary' }
-        : { status: 'unavailable', reason: 'QuickJS runtime has already been disposed' },
+        : { status: 'unavailable', reason: this.disposeFinalized ? 'QuickJS runtime has been destroyed' : 'QuickJS teardown was attempted; runtime calls are not safe after the disposal attempt' },
       quickJsRuntimeMemoryUsedBytes: quickJsRuntimeMemoryUsedBytes === null
         ? { status: 'unavailable', reason: quickJsRuntimeMemoryAvailableReason }
         : { status: 'measured', value: quickJsRuntimeMemoryUsedBytes, scope: 'QuickJS computeMemoryUsage.memory_used_size' },
       wasmLinearMemoryCapacityBytes: this.qualificationWasmMemory
         ? { status: 'measured', value: this.qualificationWasmMemory.buffer.byteLength, scope: 'shared production QuickJS WASM WebAssembly.Memory capacity' }
         : { status: 'unavailable', reason: this.qualificationWasmMemoryUnavailableReason ?? 'QuickJS WASM memory handle unavailable' },
-      guestOwnership: disposalComplete
-        ? { status: 'unavailable', reason: 'QuickJS context/runtime are destroyed; host ownership maps are cleared after finalization and cannot be inspected as guest state' }
+      guestOwnership: this.disposeAttempted
+        ? { status: 'unavailable', reason: disposalComplete
+          ? 'QuickJS context/runtime are destroyed; use the recorded pre-disposal ownership snapshots and disposal result'
+          : 'Teardown was attempted but did not complete; cleared host maps do not establish QuickJS handle release' }
         : {
           status: 'measured', persistentOwnedHandles,
           nodeWrapperReferences: this.nodeWrappers.size,
@@ -360,8 +366,10 @@ export class ScriptRuntime {
           mediaQueryListHandles: this.mediaQueryLists.size,
           fetchAbortControllers: this.fetchAbortControllers.size,
         },
-      schedulerOwnership: disposalComplete
-        ? { status: 'unavailable', reason: 'Disposed guest-generation scheduler maps are no longer observable; use the retained pre-disposal snapshot and disposal result' }
+      schedulerOwnership: this.disposeAttempted
+        ? { status: 'unavailable', reason: disposalComplete
+          ? 'Disposed guest-generation scheduler maps are no longer observable; use the retained pre-disposal snapshot and disposal result'
+          : 'Teardown was attempted but did not complete; use the retained pre-disposal scheduler snapshot and failure result' }
         : {
           status: 'measured', guestTimers: this.timerHandles.size,
           engineTimers, engineGuestRafs: engineRafs,
@@ -395,8 +403,8 @@ export class ScriptRuntime {
   }
 
   private finalizeDispose() {
-    if (this.disposeFinalized || this.guestExecutionDepth > 0 || this.pumpingGuestJobs) return;
-    this.disposeFinalized = true;
+    if (this.disposeAttempted || this.guestExecutionDepth > 0 || this.pumpingGuestJobs) return;
+    this.disposeAttempted = true;
     for (const controller of this.fetchAbortControllers) controller.abort();
     this.fetchAbortControllers.clear();
     this.disposeStreamBindings?.(); this.disposeStreamBindings = null;
@@ -434,10 +442,26 @@ export class ScriptRuntime {
     const runtimeBeforeDispose = this.vm;
     const contextBeforeDispose = this.ctx;
     const disposalFailures: string[] = [];
+    // wrapNode() keeps one owned handle per engine node so repeated acquisition
+    // returns a duplicate while preserving guest identity. Release those cache
+    // roots while the context is still valid; clearing the Map alone leaks the
+    // QuickJS host references and can leave runtime GC objects alive.
+    for (const handle of this.nodeWrappers.values()) {
+      try { handle.dispose(); }
+      catch (error) {
+        const detail = String((error as any)?.message ?? error);
+        disposalFailures.push(`node wrapper handle release: ${detail}`);
+        this.reportCleanupFailure('node wrapper handle release', error);
+      }
+    }
+    const hostRefs = (runtimeBeforeDispose as any)?.hostRefs?.groups;
+    const hostReferencesBeforeContextDispose: number | 'unavailable' = hostRefs instanceof Map
+      ? [...hostRefs.values()].reduce((sum: number, group: unknown) => sum + ((group as Map<unknown, unknown>).size ?? 0), 0)
+      : 'unavailable';
     // QuickJS contexts own resources inside their runtime. Dispose each layer
     // in order so the runtime's context registry is empty before destroying
-    // the runtime itself. Keep attempting the runtime cleanup if context
-    // disposal reports an error, and retain both failures for diagnostics.
+    // the runtime. If context destruction fails, do not make another native
+    // call through a runtime whose teardown state is uncertain.
     try {
       contextBeforeDispose?.dispose();
     } catch (error) {
@@ -445,29 +469,17 @@ export class ScriptRuntime {
       disposalFailures.push(`QuickJSContext.dispose: ${detail}`);
       this.reportCleanupFailure('QuickJSContext.dispose', error);
     }
-    try {
-      runtimeBeforeDispose?.dispose();
-    } catch (error) {
-      const detail = String((error as any)?.message ?? error);
-      disposalFailures.push(`QuickJSRuntime.dispose: ${detail}`);
-      if (this.isQualificationBuild() && runtimeBeforeDispose) {
-        try {
-          const contextMapEntries = (runtimeBeforeDispose as any).contextMap instanceof Map
-            ? (runtimeBeforeDispose as any).contextMap.size : 'unavailable';
-          const hostRefGroups = (runtimeBeforeDispose as any).hostRefs?.groups;
-          const liveHostReferences = hostRefGroups instanceof Map
-            ? [...hostRefGroups.values()].reduce((sum: number, group: unknown) => sum + ((group as Map<unknown, unknown>).size ?? 0), 0)
-            : 'unavailable';
-          const memoryDump = runtimeBeforeDispose.dumpMemoryUsage();
-          disposalFailures.push(`post-context-dispose diagnostics: contextMapEntries=${contextMapEntries}; liveHostReferences=${liveHostReferences}; QuickJS lifetime scope counts unavailable because quickjs-emscripten exposes them as private fields; ${memoryDump.slice(0, 4000)}`);
-        } catch (diagnosticError) {
-          disposalFailures.push(`post-context-dispose diagnostic failed: ${String((diagnosticError as any)?.message ?? diagnosticError).slice(0, 250)}`);
-        }
+    if (!contextBeforeDispose || contextBeforeDispose.alive === false) {
+      try {
+        runtimeBeforeDispose?.dispose();
+      } catch (error) {
+        const detail = String((error as any)?.message ?? error);
+        disposalFailures.push(`QuickJSRuntime.dispose: ${detail}`);
+        this.reportCleanupFailure('QuickJSRuntime.dispose', error);
       }
-      this.reportCleanupFailure('QuickJSRuntime.dispose', error);
+    } else if (disposalFailures.length) {
+      disposalFailures.push('QuickJSRuntime.dispose skipped because context destruction did not complete; no further native cleanup operation was attempted');
     }
-    this.vm = null;
-    this.ctx = null;
     this.nodeWrappers.clear();
     this.nodeByUid.clear();
     this.timerHandles.clear();
@@ -482,8 +494,19 @@ export class ScriptRuntime {
         + this.listenerHandles.size + this.mutationObserverHandles.size + this.mediaQueryLists.size
         + [...this.windowListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0),
       ownerMapScope: 'host ownership registries after explicit release paths; not a post-destruction QuickJS heap measurement',
+      hostReferencesBeforeContextDispose,
       ...(disposalFailures.length ? { failure: disposalFailures.join('; ').slice(0, 5000) } : {}),
     };
+    this.disposeFinalized = this.qualificationDisposal.succeeded;
+    // Preserve live failed runtime/context objects for diagnostics. Their
+    // public entry points remain blocked because `disposed` is already true.
+    if (this.disposeFinalized) {
+      this.vm = null;
+      this.ctx = null;
+    } else {
+      this.vm = runtimeBeforeDispose;
+      this.ctx = contextBeforeDispose;
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -648,7 +671,7 @@ export class ScriptRuntime {
   private mutationRecordToJs(record: MutationRecordSnapshot): QuickJSHandle {
     const ctx = this.ctx!;
     const data = ctx.newObject();
-    ctx.setProp(data, 'type', ctx.newString(record.type));
+    this.setPropD(data, 'type', ctx.newString(record.type));
     this.setPropD(data, 'target', this.wrapNode(record.target));
     this.setPropD(data, 'addedNodes', this.wrapNodeList(record.addedNodes));
     this.setPropD(data, 'removedNodes', this.wrapNodeList(record.removedNodes));
@@ -747,7 +770,7 @@ export class ScriptRuntime {
     const cached = this.nodeWrappers.get(node);
     if (cached) return cached.dup();
     const obj = ctx.newObject();
-    ctx.setProp(obj, '__uid__', ctx.newNumber(node.uid));
+    this.setPropD(obj, '__uid__', ctx.newNumber(node.uid));
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
@@ -762,8 +785,8 @@ export class ScriptRuntime {
   /** setProp + dispose del valor (el caller posee el handle). */
   setPropD(obj: QuickJSHandle, name: string, value: QuickJSHandle) {
     const ctx = this.ctx!;
-    ctx.setProp(obj, name, value);
-    value.dispose();
+    try { ctx.setProp(obj, name, value); }
+    finally { value.dispose(); }
   }
 
   private defineNodeProperties(node: any, obj: QuickJSHandle) {
@@ -788,14 +811,14 @@ export class ScriptRuntime {
     };
 
 
-    ctx.setProp(obj, 'nodeType', ctx.newNumber(node.nodeType));
+    this.setPropD(obj, 'nodeType', ctx.newNumber(node.nodeType));
     if (isElement) {
-      ctx.setProp(obj, 'tagName', ctx.newString(node.tagName.toUpperCase()));
-      ctx.setProp(obj, 'localName', ctx.newString(node.tagName));
-      ctx.setProp(obj, 'nodeName', ctx.newString(node.tagName.toUpperCase()));
+      this.setPropD(obj, 'tagName', ctx.newString(node.tagName.toUpperCase()));
+      this.setPropD(obj, 'localName', ctx.newString(node.tagName));
+      this.setPropD(obj, 'nodeName', ctx.newString(node.tagName.toUpperCase()));
     }
     if (isDocument) {
-      ctx.setProp(obj, 'nodeName', ctx.newString('#document'));
+      this.setPropD(obj, 'nodeName', ctx.newString('#document'));
     }
     if (node.nodeType === 3) {
       // Text
@@ -858,7 +881,7 @@ export class ScriptRuntime {
         get: () => ctx.newString(node.compatMode),
         set: undefined, enumerable: true, configurable: true,
       });
-      ctx.setProp(obj, 'documentURI', ctx.newString((node as any)._location?.href ?? ''));
+      this.setPropD(obj, 'documentURI', ctx.newString((node as any)._location?.href ?? ''));
       ctx.defineProp(obj, 'title', {
         get: () => ctx.newString(node.title ?? ''),
         set: (v) => { node.title = ctx.getString(v); return undefined; },
@@ -1347,7 +1370,7 @@ export class ScriptRuntime {
         return ctx.newString(value);
       });
       styleMethod('getPropertyPriority', (...args) => ctx.newString(node.style.getPropertyPriority(ctx.getString(args[0]))));
-      ctx.setProp(obj, 'style', styleObj);
+      this.setPropD(obj, 'style', styleObj);
 
       // DOMStringMap is also live and writes through to data-* attributes.
       if (this.domProxyFactories) {
@@ -1502,7 +1525,7 @@ export class ScriptRuntime {
         ctx.setProp(vo, 'valid', node.checkValidity() ? ctx.true : ctx.false);
         return vo;
       });
-      ctx.setProp(obj, 'checkValidity', ctx.newFunction('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false));
+      this.setPropD(obj, 'checkValidity', ctx.newFunction('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false));
     }
     if (node.nodeType === 1 && ['input', 'option'].includes(node.tagName)) {
       def('checked', () => node.checked ? ctx.true : ctx.false, (v) => {
@@ -1827,7 +1850,7 @@ export class ScriptRuntime {
         target.dispose();
       }
       ctx.setProp(evWrapper, 'currentTarget', ctx.null);
-      ctx.setProp(evWrapper, 'eventPhase', ctx.newNumber(0));
+      this.setPropD(evWrapper, 'eventPhase', ctx.newNumber(0));
       return allowed ? ctx.true : ctx.false;
     });
     ctx.setProp(obj, 'dispatchEvent', dispatchH);
@@ -1838,7 +1861,7 @@ export class ScriptRuntime {
   engineEventToJs(ev: any, targetNode: any): QuickJSHandle {
     const ctx = this.ctx!;
     const obj = ctx.newObject();
-    ctx.setProp(obj, 'type', ctx.newString(ev.type));
+    this.setPropD(obj, 'type', ctx.newString(ev.type));
     ctx.setProp(obj, 'bubbles', ev.bubbles ? ctx.true : ctx.false);
     ctx.setProp(obj, 'cancelable', ev.cancelable ? ctx.true : ctx.false);
     if (ev.target) this.setPropD(obj, 'target', this.wrapNode(ev.target));
@@ -1846,17 +1869,17 @@ export class ScriptRuntime {
     if (ev.target) this.setPropD(obj, 'srcElement', this.wrapNode(ev.target));
     const numeric = ['clientX', 'clientY', 'pageX', 'pageY', 'button', 'buttons', 'deltaX', 'deltaY', 'deltaMode'];
     for (const k of numeric) {
-      if (typeof ev[k] === 'number') ctx.setProp(obj, k, ctx.newNumber(ev[k]));
+      if (typeof ev[k] === 'number') this.setPropD(obj, k, ctx.newNumber(ev[k]));
     }
     for (const k of ['altKey', 'ctrlKey', 'shiftKey', 'metaKey', 'repeat']) {
       if (typeof ev[k] === 'boolean') ctx.setProp(obj, k, ev[k] ? ctx.true : ctx.false);
     }
     for (const k of ['key', 'code', 'inputType']) {
-      if (typeof ev[k] === 'string') ctx.setProp(obj, k, ctx.newString(ev[k]));
+      if (typeof ev[k] === 'string') this.setPropD(obj, k, ctx.newString(ev[k]));
     }
-    if (ev.data !== null && ev.data !== undefined) ctx.setProp(obj, 'data', ctx.newString(ev.data));
-    ctx.setProp(obj, 'detail', ev.detail !== null && typeof ev.detail === 'number' ? ctx.newNumber(ev.detail) : ctx.newNumber(0));
-    ctx.setProp(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
+    if (ev.data !== null && ev.data !== undefined) this.setPropD(obj, 'data', ctx.newString(ev.data));
+    this.setPropD(obj, 'detail', ctx.newNumber(ev.detail !== null && typeof ev.detail === 'number' ? ev.detail : 0));
+    this.setPropD(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
     ctx.setProp(obj, 'isTrusted', ctx.false);
     if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
     const composedPath = ctx.newFunction('composedPath', () => {
@@ -2190,15 +2213,15 @@ export class ScriptRuntime {
     locGet('search', urlObj?.search ?? '');
     locGet('hash', urlObj?.hash ?? '');
     locGet('origin', urlObj?.origin ?? 'http://localhost');
-    ctx.setProp(loc, 'reload', ctx.newFunction('reload', () => {
+    this.setPropD(loc, 'reload', ctx.newFunction('reload', () => {
       this.engine.reloadDocument();
       return ctx.undefined;
     }));
-    ctx.setProp(loc, 'assign', ctx.newFunction('assign', (...args) => {
+    this.setPropD(loc, 'assign', ctx.newFunction('assign', (...args) => {
       this.engine.navigate(ctx.getString(args[0]));
       return ctx.undefined;
     }));
-    ctx.setProp(loc, 'replace', ctx.newFunction('replace', (...args) => {
+    this.setPropD(loc, 'replace', ctx.newFunction('replace', (...args) => {
       this.engine.navigate(ctx.getString(args[0]));
       return ctx.undefined;
     }));
@@ -2212,7 +2235,7 @@ export class ScriptRuntime {
     setProp(nav, 'language', ctx.newString('es'));
     setProp(nav, 'languages', (() => { const a = ctx.newArray(); this.arrayPush(a, ctx.newString('es')); return a; })());
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
-    ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
+    this.setPropD(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
     installMediaCapabilities(ctx, nav, () => this.pumpJobs());
     setProp(global, 'navigator', nav);
     this.gpuBridge = installWebGPU(ctx, this.graphics.gpu, () => this.pumpJobs());
@@ -2229,12 +2252,12 @@ export class ScriptRuntime {
       });
       setProp(consoleObj, level, h);
     }
-    ctx.setProp(consoleObj, 'table', ctx.newFunction('table', (...args) => {
+    this.setPropD(consoleObj, 'table', ctx.newFunction('table', (...args) => {
       const parts = args.map(a => this.formatValue(a));
       this.consoleSink('log', parts);
       return ctx.undefined;
     }));
-    ctx.setProp(consoleObj, 'assert', ctx.newFunction('assert', (...args) => {
+    this.setPropD(consoleObj, 'assert', ctx.newFunction('assert', (...args) => {
       const cond = args[0] ? this.toBoolean(args[0]) : false;
       if (!cond) {
         const parts = args.slice(1).map(a => this.formatValue(a));
@@ -2327,7 +2350,7 @@ export class ScriptRuntime {
     });
     step('timers', () => {
     // Timers
-    ctx.setProp(global, 'setTimeout', ctx.newFunction('setTimeout', (...args) => {
+    this.setPropD(global, 'setTimeout', ctx.newFunction('setTimeout', (...args) => {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
       const id = this.timerSeq++;
@@ -2346,7 +2369,7 @@ export class ScriptRuntime {
       }
       return ctx.newNumber(id);
     }));
-    ctx.setProp(global, 'setInterval', ctx.newFunction('setInterval', (...args) => {
+    this.setPropD(global, 'setInterval', ctx.newFunction('setInterval', (...args) => {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
       const id = this.timerSeq++;
@@ -2365,11 +2388,11 @@ export class ScriptRuntime {
       }
       return ctx.newNumber(id);
     }));
-    ctx.setProp(global, 'clearTimeout', ctx.newFunction('clearTimeout', (...args) => {
+    this.setPropD(global, 'clearTimeout', ctx.newFunction('clearTimeout', (...args) => {
       this.cancelGuestTimer(Number(ctx.getNumber(args[0])), 'timer');
       return ctx.undefined;
     }));
-    ctx.setProp(global, 'clearInterval', ctx.newFunction('clearInterval', (...args) => {
+    this.setPropD(global, 'clearInterval', ctx.newFunction('clearInterval', (...args) => {
       this.cancelGuestTimer(Number(ctx.getNumber(args[0])), 'timer');
       return ctx.undefined;
     }));
@@ -2397,7 +2420,7 @@ export class ScriptRuntime {
       throw new Error(`Could not install guest queueMicrotask: ${String(diagnostic)}`);
     }
     queueMicrotaskInstall.dispose();
-    ctx.setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
+    this.setPropD(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
       const fn = args[0];
       const id = this.timerSeq++;
       const record: GuestTimerRecord = {
@@ -2415,7 +2438,7 @@ export class ScriptRuntime {
       }
       return ctx.newNumber(id);
     }));
-    ctx.setProp(global, 'cancelAnimationFrame', ctx.newFunction('cancelAnimationFrame', (...args) => {
+    this.setPropD(global, 'cancelAnimationFrame', ctx.newFunction('cancelAnimationFrame', (...args) => {
       this.cancelGuestTimer(Number(ctx.getNumber(args[0])), 'raf');
       return ctx.undefined;
     }));
@@ -2572,7 +2595,7 @@ export class ScriptRuntime {
       if (relative) { left += current.x; top += current.y; }
       return { left, top, behavior: /^(auto|smooth|instant)$/.test(behavior) ? behavior as 'auto' | 'smooth' | 'instant' : 'auto' };
     };
-    ctx.setProp(global, 'scrollTo', ctx.newFunction('scrollTo', (...args) => {
+    this.setPropD(global, 'scrollTo', ctx.newFunction('scrollTo', (...args) => {
       const request = rootScrollRequest(args, false);
       this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });
       return ctx.undefined;
@@ -2580,7 +2603,7 @@ export class ScriptRuntime {
     const scrollDup = ctx.getProp(global, 'scrollTo');
     ctx.setProp(global, 'scroll', scrollDup);
     scrollDup.dispose();
-    ctx.setProp(global, 'scrollBy', ctx.newFunction('scrollBy', (...args) => {
+    this.setPropD(global, 'scrollBy', ctx.newFunction('scrollBy', (...args) => {
       const request = rootScrollRequest(args, true);
       this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });
       return ctx.undefined;
@@ -2590,7 +2613,7 @@ export class ScriptRuntime {
     step('performance', () => {
     // performance
     const perf = ctx.newObject();
-    ctx.setProp(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(performance.now())));
+    this.setPropD(perf, 'now', ctx.newFunction('now', () => ctx.newNumber(performance.now())));
     setProp(global, 'performance', perf);
 
     });
@@ -2605,23 +2628,23 @@ export class ScriptRuntime {
       readonly length: number;
     }) => {
       const storage = ctx.newObject();
-      ctx.setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
+      this.setPropD(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
         const value = area.getItem(ctx.getString(args[0]));
         return value === null ? ctx.null : ctx.newString(value);
       }));
-      ctx.setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
+      this.setPropD(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
         area.setItem(ctx.getString(args[0]), ctx.getString(args[1]));
         return ctx.undefined;
       }));
-      ctx.setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
+      this.setPropD(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
         area.removeItem(ctx.getString(args[0]));
         return ctx.undefined;
       }));
-      ctx.setProp(storage, 'clear', ctx.newFunction('clear', () => {
+      this.setPropD(storage, 'clear', ctx.newFunction('clear', () => {
         area.clear();
         return ctx.undefined;
       }));
-      ctx.setProp(storage, 'key', ctx.newFunction('key', (...args) => {
+      this.setPropD(storage, 'key', ctx.newFunction('key', (...args) => {
         const value = area.key(ctx.getNumber(args[0]) >>> 0);
         return value === null ? ctx.null : ctx.newString(value);
       }));
@@ -2732,7 +2755,9 @@ export class ScriptRuntime {
         kindHandle.dispose();
         return ctx.unwrapResult(created);
       });
-      ctx.setProp(this.wrapNode(this.engine.document), 'createEvent', factory);
+      const documentWrapper = this.wrapNode(this.engine.document);
+      try { this.setPropD(documentWrapper, 'createEvent', factory); }
+      finally { documentWrapper.dispose(); }
     });
 
     });
@@ -2953,10 +2978,10 @@ export class ScriptRuntime {
     setProp(global, 'prompt', ctx.newFunction('prompt', () => ctx.null));
     setProp(global, 'history', (() => {
       const h = ctx.newObject();
-      ctx.setProp(h, 'pushState', ctx.newFunction('pushState', () => ctx.undefined));
-      ctx.setProp(h, 'replaceState', ctx.newFunction('replaceState', () => ctx.undefined));
-      ctx.setProp(h, 'back', ctx.newFunction('back', () => ctx.undefined));
-      ctx.setProp(h, 'forward', ctx.newFunction('forward', () => ctx.undefined));
+      this.setPropD(h, 'pushState', ctx.newFunction('pushState', () => ctx.undefined));
+      this.setPropD(h, 'replaceState', ctx.newFunction('replaceState', () => ctx.undefined));
+      this.setPropD(h, 'back', ctx.newFunction('back', () => ctx.undefined));
+      this.setPropD(h, 'forward', ctx.newFunction('forward', () => ctx.undefined));
       return h;
     })());
 
@@ -3316,7 +3341,7 @@ export class ScriptRuntime {
     `, '<aurora-fetch-api>');
     });
     step('window-listeners', () => {
-      ctx.setProp(global, 'addEventListener', ctx.newFunction('addEventListener', (...args) => {
+      this.setPropD(global, 'addEventListener', ctx.newFunction('addEventListener', (...args) => {
         const type = ctx.getString(args[0]);
         const fn = args[1];
         if (fn && ctx.typeof(fn) === 'function') {
@@ -3335,7 +3360,7 @@ export class ScriptRuntime {
         }
         return ctx.undefined;
       }));
-      ctx.setProp(global, 'removeEventListener', ctx.newFunction('removeEventListener', (...args) => {
+      this.setPropD(global, 'removeEventListener', ctx.newFunction('removeEventListener', (...args) => {
         const type = ctx.getString(args[0]);
         const fn = args[1];
         if (!fn || ctx.typeof(fn) !== 'function') return ctx.undefined;
@@ -3370,7 +3395,7 @@ export class ScriptRuntime {
         ctx.setProp(wrapper, 'defaultPrevented', ev.defaultPrevented ? ctx.true : ctx.false);
         this.setPropD(wrapper, 'target', ctx.global.dup());
         ctx.setProp(wrapper, 'currentTarget', ctx.null);
-        ctx.setProp(wrapper, 'eventPhase', ctx.newNumber(0));
+        this.setPropD(wrapper, 'eventPhase', ctx.newNumber(0));
         return allowed ? ctx.true : ctx.false;
       }));
     });
@@ -3502,7 +3527,7 @@ export class ScriptRuntime {
         this.invokeMediaQueryListener(record.onchange, event, record.object);
       }
       ctx.setProp(event, 'currentTarget', ctx.null);
-      ctx.setProp(event, 'eventPhase', ctx.newNumber(0));
+      this.setPropD(event, 'eventPhase', ctx.newNumber(0));
       event.dispose();
       if (record.listeners.length === 0 && !record.onchange) this.releaseMediaQueryList(record);
     }
@@ -3547,7 +3572,7 @@ export class ScriptRuntime {
     const evObj = this.engineEventToJs(ev, null);
     if (targetWindow) this.setPropD(evObj, 'target', ctx.global.dup());
     this.setPropD(evObj, 'currentTarget', ctx.global.dup());
-    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(eventPhase));
+    this.setPropD(evObj, 'eventPhase', ctx.newNumber(eventPhase));
     const thisArg = ctx.global.dup();
     const captureGroups = eventPhase === 2 ? [true, false] : [eventPhase === 1];
     for (const capture of captureGroups) {
@@ -3568,7 +3593,7 @@ export class ScriptRuntime {
       if (ev.immediateStopped) break;
     }
     ctx.setProp(evObj, 'currentTarget', ctx.null);
-    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(0));
+    this.setPropD(evObj, 'eventPhase', ctx.newNumber(0));
     thisArg.dispose();
     evObj.dispose();
     if (list.length === 0) this.windowListeners.delete(ev.type);
@@ -3796,13 +3821,13 @@ export class ScriptRuntime {
         });
       }
     }
-    ctx.setProp(obj, 'getPropertyValue', ctx.newFunction('getPropertyValue', (...args) => {
+    this.setPropD(obj, 'getPropertyValue', ctx.newFunction('getPropertyValue', (...args) => {
       this.engine.flushLayout?.();
       const cs = el._computedStyle;
       return ctx.newString(cs ? this.computedStyleValue(cs, ctx.getString(args[0]), el) : '');
     }));
-    ctx.setProp(obj, 'getPropertyPriority', ctx.newFunction('getPropertyPriority', () => ctx.newString('')));
-    ctx.setProp(obj, 'item', ctx.newFunction('item', (...args) => {
+    this.setPropD(obj, 'getPropertyPriority', ctx.newFunction('getPropertyPriority', () => ctx.newString('')));
+    this.setPropD(obj, 'item', ctx.newFunction('item', (...args) => {
       const i = args[0] && ctx.typeof(args[0]) === 'number' ? Math.trunc(ctx.getNumber(args[0])) : Number(ctx.getString(args[0]));
       return i >= 0 && i < KEBAB_PROPS.length ? ctx.newString(KEBAB_PROPS[i]) : ctx.newString('');
     }));

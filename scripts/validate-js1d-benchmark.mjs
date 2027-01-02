@@ -96,7 +96,13 @@ export function validateBenchmark(record) {
             : new Set();
           if (!allowed.has(key)) fail(`${routeName} resource ${key} cannot be not-applicable on ${record.platform}`);
         }
-        if (record?.qualification?.complete === true && counter?.status === 'unavailable') {
+        const acceptedWasmRssDisposition = record.platform === 'web-wasm'
+          && key === 'rendererProcessMemoryBytes'
+          && counter?.status === 'unavailable'
+          && /SystemInfo\.getProcessInfo/i.test(counter.reason ?? '')
+          && record.routes?.legacy?.resources?.rendererProcessMemoryBytes?.status === 'unavailable'
+          && /SystemInfo\.getProcessInfo/i.test(record.routes.legacy.resources.rendererProcessMemoryBytes.reason ?? '');
+        if (record?.qualification?.complete === true && counter?.status === 'unavailable' && !acceptedWasmRssDisposition) {
           fail(`complete qualification cannot contain unavailable resource ${routeName}.${key}`);
         }
       }
@@ -213,6 +219,10 @@ function validateWebWasm(record, routes, fail) {
         || typeof route.ownershipQualification?.afterDisposalGuestHeap?.reason !== 'string') {
       fail(`${routeName} WASM after-disposal guest state must be explicitly unavailable with its reason`);
     }
+    const disposalSnapshots = [replacement?.disposal, disposed?.disposal];
+    if (disposalSnapshots.some(disposal => disposal?.succeeded !== true)) {
+      fail(`${routeName} WASM lifecycle has a failed or incomplete runtime disposal`);
+    }
   }
   const raw = record.measurement?.rawSamples ?? [];
   const expectedOrder = ['shared', 'legacy', 'legacy', 'shared'];
@@ -238,6 +248,13 @@ function validateWebWasm(record, routes, fail) {
         || block.lifecycleChecks?.documentReplacement?.staleCallbackSuppressedBeyondDue !== true
         || block.lifecycleChecks?.documentReplacement?.replacementCallbackRan !== true) {
       fail(`${block.blockId ?? 'WASM block'} lacks observer, cancellation, stale-callback, or replacement positive controls`);
+    }
+    const repeated = block.lifecycleChecks?.repeatedGenerationTeardown;
+    if (!Array.isArray(repeated) || repeated.length !== 3 || repeated.some(generation =>
+      generation.disposal?.attempted !== true || generation.disposal?.succeeded !== true
+      || generation.disposal.runtimeAliveAfterDispose !== false || generation.disposal.contextAliveAfterDispose !== false
+      || generation.replacementWorkloadPassed !== true)) {
+      fail(`${block.blockId ?? 'WASM block'} lacks three successful repeated-generation teardown controls`);
     }
   }
 }
