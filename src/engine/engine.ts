@@ -254,11 +254,60 @@ function isContainerNameMatch(rawNames: string, queryName: string | null): boole
   return names.some(name => name === queryName);
 }
 
+type ContainerBooleanSyntax = Array<string | number>;
+// Postfix tokens: leaf string, 0 unknown, 1 not, then 2+2*n for
+// n-child AND and 3+2*n for OR. No runtime result lives in the cache.
+function parseContainerBooleanSyntax(raw: string,
+  output: ContainerBooleanSyntax = []): ContainerBooleanSyntax {
+  const query = raw.trim();
+  if (!query) { output.push(0); return output; }
+  if (/^not\s+/i.test(query)) {
+    parseContainerBooleanSyntax(query.replace(/^not\s+/i, ''), output); output.push(1); return output;
+  }
+  const orParts = splitContainerOperator(query, 'or');
+  if (orParts) {
+    for (const part of orParts) parseContainerBooleanSyntax(part, output);
+    output.push(3 + 2 * orParts.length); return output;
+  }
+  const andParts = splitContainerOperator(query, 'and');
+  if (andParts) {
+    for (const part of andParts) parseContainerBooleanSyntax(part, output);
+    output.push(2 + 2 * andParts.length); return output;
+  }
+  const inner = stripContainerParens(query);
+  if (inner !== null) return parseContainerBooleanSyntax(inner, output);
+  output.push(query); return output;
+}
 function evaluateContainerSizeQuery(
   source: string,
   resolveContainer: (query: string) => Element | null,
   viewport: { width: number; height: number },
+  syntax?: ContainerBooleanSyntax,
 ): boolean {
+  if (syntax) {
+    const stack: Array<boolean | null> = [];
+    // All leaves are still evaluated, in original lexical order. A single
+    // per-call stack replaces recursive closures and per-group result arrays.
+    for (const token of syntax) {
+      if (typeof token === 'string') { stack.push(evaluateContainerLeaf(token, resolveContainer, viewport)); continue; }
+      if (token === 0) { stack.push(null); continue; }
+      if (token === 1) {
+        const i=stack.length-1, value=stack[i];
+        stack[i] = value === null ? null : !value; continue;
+      }
+      const count = Math.floor((token - 2) / 2), from = stack.length - count, or = token % 2 === 1;
+      let unknown = false, decisive = false;
+      for (let i = from; i < stack.length; i++) {
+        const value = stack[i];
+        if (value === null) unknown = true;
+        else if (value === or) decisive = true;
+      }
+      stack.length = from;
+      stack.push(decisive ? or : unknown ? null : !or);
+    }
+    return stack[0] ?? false;
+  }
+  // The old recursive path is retained for nonadmitted keys.
   const evaluate = (raw: string): boolean | null => {
     const query = raw.trim();
     if (!query) return null;
@@ -280,8 +329,14 @@ function evaluateContainerSizeQuery(
     }
     const inner = stripContainerParens(query);
     if (inner !== null) return evaluate(inner);
-
-    const condition = query.trim();
+    return evaluateContainerLeaf(query.trim(), resolveContainer, viewport);
+  };
+  return evaluate(source) ?? false;
+}
+function evaluateContainerLeaf(
+  condition: string, resolveContainer: (query: string) => Element | null,
+  viewport: { width: number; height: number },
+): boolean | null {
     const container = resolveContainer(condition);
     if (!container) return null;
     const style = container._computedStyle as ComputedStyle | undefined;
@@ -341,8 +396,6 @@ function evaluateContainerSizeQuery(
     return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
   }
     return false;
-  };
-  return evaluate(source) ?? false;
 }
 
 function containerQueryParts(source: string): string[] {
@@ -574,6 +627,7 @@ export class RenderEngine {
     parts?: string[];
     classification?: { stripped: { source: string; found: boolean }; scroll: boolean };
     horizontal?: Set<'x' | 'y'>; vertical?: Set<'x' | 'y'>;
+    evaluation?: ContainerBooleanSyntax;
   }>();
   /** Admit only bounded immutable query syntax. No style, element, box,
    * viewport or evaluation result is retained here. */
@@ -2013,6 +2067,12 @@ export class RenderEngine {
     return axes;
   }
 
+  private readQueryEvaluation(query: string): ContainerBooleanSyntax | undefined {
+    const cached = this.memoContainerSyntax(query);
+    if (!cached) return undefined;
+    return cached.evaluation ??= parseContainerBooleanSyntax(query);
+  }
+
   private containerQuerySignature(): string {
     if (!this.document?.documentElement) return '';
     const rules = this.containerQueryRules();
@@ -2089,7 +2149,7 @@ export class RenderEngine {
       return prior.result;
     }
     const result = evaluateContainerSizeQuery(condition.query,
-      query => this.findContainerForQuery(condition, target, query), this.viewport);
+      query => this.findContainerForQuery(condition, target, query), this.viewport, this.readQueryEvaluation(condition.query));
     if (canCache && cacheContainer && style) {
       byContainer.set(cacheContainer, {
         width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
