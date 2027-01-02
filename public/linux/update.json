@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 18,
-  "versionName": "0.1.18",
-  "sourceRevision": "4c9284677742576f4e6d2b0cc07397a67e17b52b",
-  "size": 2318777,
-  "sha256": "a6f9e8d837990157cf9f598b8f2abb99661627cb2301de09254f7415dfcc1470",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-18.tar.gz",
-  "notes": "Motor optimizado: construcción inicial del documento e índice de reglas CSS por pasada. Redimensionado con vista provisional y agrupación de ráfagas, sin aceptar acciones sobre geometría obsoleta. DevTools: menús contextuales, edición directa de reglas CSS, métricas de red y rendimiento, contraste mejorado. Conserva Zen, bytecode local y JavaScript remoto desactivado."
+  "versionCode": 19,
+  "versionName": "0.1.19",
+  "sourceRevision": "0b4b42a83b6259204622f8a7f9dac8841885203b",
+  "size": 2340283,
+  "sha256": "aab9bb242751494195649369fbfbcf6b4dfc70b395284433cc044e94077dcb6d",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-19.tar.gz",
+  "notes": "Inspector DOM expandible con navegación y detalles de red. Selección de texto con teclado y ratón, activación de controles y etiquetas HTML. Mejoras compartidas de memoria CSS, consultas de medios y límites de Grid. Conserva Zen, bytecode local y ejecución remota desactivada."
 }
