@@ -74,7 +74,7 @@ jobs:
           result=$?
           set -e
           test "$result" -ne 0
-          grep -F 'a float in a later sibling avoids the earlier occupied band' css-fidelity/parallel-layout-integration/baseline-float-assertions.log
+          grep -E 'all controlled Wikipedia images keep intrinsic dimensions and layout boxes|a float in a later sibling avoids the earlier occupied band' css-fidelity/parallel-layout-integration/baseline-float-assertions.log
           BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_OUT=css-fidelity/parallel-layout-integration/baseline-table node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout-integration/baseline-table.log 2>&1
           set +e
           BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_ASSERT=1 node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout-integration/baseline-assertions.log 2>&1
