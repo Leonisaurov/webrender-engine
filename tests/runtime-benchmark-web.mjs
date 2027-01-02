@@ -39,7 +39,10 @@ try {
       await page.goto(base, { waitUntil:'domcontentloaded', timeout:60000 });
       await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout:60000 });
       const result = await page.evaluate(async language => {
-        const engine=window.__ENGINE__, start=performance.now();
+        const engine=window.__ENGINE__;
+        const alreadyCreated=language==='QuickJS-WASM' ? !!engine.scriptRuntime : !!engine.luaRuntime;
+        if(alreadyCreated) return { ms:null, alreadyCreated:true };
+        const start=performance.now();
         if(language==='QuickJS-WASM') {
           const runtime=await engine.ensureScriptRuntime();
           if(!runtime || runtime.evalScript('globalThis.runtimeBenchReady=true; "ok"')!=='ok') throw Error('QuickJS bootstrap failed');
@@ -48,7 +51,7 @@ try {
         }
         return { ms:performance.now()-start };
       }, language);
-      if(record) raw.cold.push({ pair, language, ms:result.ms });
+      if(record) raw.cold.push({ pair, language, ms:result.ms, alreadyCreated:result.alreadyCreated });
       return page;
     } catch (error) { await page.close(); throw error; }
   }
@@ -63,23 +66,23 @@ try {
   }
 
   jsPage=await coldOne('QuickJS-WASM',11,false); luaPage=await coldOne('Lua 5.4.9 C/WASM',11,false);
-  const warmPage = async (page, language) => page.evaluate(async ({language,jsWork,luaWork}) => {
+  const runWarm = async (page, language, mode, round=0) => page.evaluate(async ({language,jsWork,luaWork,mode,round}) => {
     const e=window.__ENGINE__, run=language==='QuickJS-WASM'
       ? source => e.scriptRuntime.evalScript(source,'runtime-benchmark.js')==='ok'
       : source => e.luaRuntime.execute(source,'runtime-benchmark.lua');
     const scripts=language==='QuickJS-WASM'?jsWork:luaWork;
-    const samples=[];
-    for(let w=0;w<3;w++) for(let i=0;i<scripts.length;i++) {
-      if(!await run(scripts[i])) throw Error(language+' warm-up failed at workload '+i+': '+scripts[i]);
-    }
-    for(let i=0;i<20;i++) {
-      const start=performance.now();
-      for(let j=0;j<scripts.length;j++) {
-        const index=(i+j)%scripts.length;
-        if(!await run(scripts[index])) throw Error(language+' measured workload failed at round '+i+', workload '+index+': '+scripts[index]);
+    if(mode==='warmup') {
+      for(let w=0;w<3;w++) for(let i=0;i<scripts.length;i++) {
+        if(!await run(scripts[i])) throw Error(language+' warm-up failed at workload '+i+': '+scripts[i]);
       }
-      samples.push(performance.now()-start);
+      return null;
     }
+    const start=performance.now();
+    for(let j=0;j<scripts.length;j++) {
+      const index=(round+j)%scripts.length;
+      if(!await run(scripts[index])) throw Error(language+' measured workload failed at round '+round+', workload '+index+': '+scripts[index]);
+    }
+    const sample=performance.now()-start;
     let bytes=null;
     if(language==='QuickJS-WASM') {
       const stats=e.scriptRuntime.vm?.computeMemoryUsage?.();
@@ -88,18 +91,29 @@ try {
       const runtime=e.luaRuntime, module=runtime?.module, state=runtime?.state;
       if(module && state) bytes=12*1024*1024-module._aurora_lua_memory_remaining(state);
     }
-    return {samples,bytes};
-  },{language,jsWork,luaWork});
-  const js = await warmPage(jsPage,'QuickJS-WASM');
-  const lua = await warmPage(luaPage,'Lua 5.4.9 C/WASM');
+    return {sample,bytes};
+  },{language,jsWork,luaWork,mode,round});
+  await runWarm(jsPage,'QuickJS-WASM','warmup');
+  await runWarm(luaPage,'Lua 5.4.9 C/WASM','warmup');
+  const jsSamples=[], luaSamples=[]; let jsBytes=null,luaBytes=null;
+  for(let round=0;round<20;round++) {
+    const order=round%2 ? ['Lua 5.4.9 C/WASM','QuickJS-WASM'] : ['QuickJS-WASM','Lua 5.4.9 C/WASM'];
+    for(const language of order) {
+      const result=await runWarm(language==='QuickJS-WASM'?jsPage:luaPage,language,'measure',round);
+      if(language==='QuickJS-WASM') { jsSamples.push(result.sample); jsBytes=result.bytes; }
+      else { luaSamples.push(result.sample); luaBytes=result.bytes; }
+    }
+  }
+  const js={samples:jsSamples,bytes:jsBytes}, lua={samples:luaSamples,bytes:luaBytes};
   raw.warm=[{language:'QuickJS-WASM',samples:js.samples},{language:'Lua 5.4.9 C/WASM',samples:lua.samples}];
   raw.memory=[{language:'QuickJS-WASM',runtimeAllocatorBytes:js.bytes},{language:'Lua 5.4.9 C/WASM',runtimeAllocatorBytes:lua.bytes}];
   raw.summary={};
   for(const entry of raw.warm) raw.summary[entry.language]={warmSixWorkloadsMedianMs:median(entry.samples),warmSixWorkloadsP95Ms:p95(entry.samples)};
   for(const language of ['QuickJS-WASM','Lua 5.4.9 C/WASM']) {
-    const values=raw.cold.filter(x=>x.language===language).map(x=>x.ms);
-    raw.summary[language].coldCreateBootstrapMedianMs=median(values);
-    raw.summary[language].coldCreateBootstrapP95Ms=p95(values);
+    const values=raw.cold.filter(x=>x.language===language&&x.ms!==null).map(x=>x.ms);
+    raw.summary[language].coldCreateBootstrapMedianMs=values.length?median(values):null;
+    raw.summary[language].coldCreateBootstrapP95Ms=values.length?p95(values):null;
+    if(!values.length) raw.summary[language].coldCreateBootstrapNARationale='Runtime already existed before the timed call on every production page.';
   }
   writeFileSync(join(out,'raw-samples.json'),JSON.stringify(raw,null,2)+'\n');
   console.log(JSON.stringify(raw.summary,null,2));
