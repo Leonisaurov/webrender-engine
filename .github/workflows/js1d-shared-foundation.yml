@@ -40,6 +40,12 @@ on:
       - 'package.json'
       - 'bun.lock'
   workflow_dispatch:
+    inputs:
+      run_portable_abi:
+        description: Re-run the unchanged experimental portable ABI prototype
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -115,6 +121,7 @@ jobs:
           if-no-files-found: warn
 
   portable-abi:
+    if: ${{ inputs.run_portable_abi == true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
