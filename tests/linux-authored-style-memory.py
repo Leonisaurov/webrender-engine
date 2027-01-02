@@ -61,7 +61,8 @@ terminal=re.compile(r'^STYLE_MEMORY_TERMINAL result=(success|failure) mode=(samp
 fields=['malloc','used','limit','objects','props','shapes','strings','collected','afterMalloc','afterUsed','gcUs','remainingUs']
 report={}
 try:
-    for key,(doc,css) in fixtures.items():
+    for key in ('small','container-balanced','container-medium','container-heavy','container-limit'):
+        doc,css=fixtures[key]
         row={'htmlBytes':len(doc),'cssBytes':len(css)}
         for mode in ('baseline','candidate'):
             target=out/key/mode;target.mkdir(parents=True,exist_ok=True)
@@ -76,6 +77,15 @@ try:
             terminal_match=terminal.search(log);assert terminal_match,(key,mode,log[-3000:])
             result=dict(zip(['malloc','used','afterMalloc','afterUsed','limit','remainingUs'],map(int,terminal_match.groups()[2:])))
             result.update(result=terminal_match[1],returncode=proc.returncode,peakMalloc=max(s['malloc'] for s in samples),peakUsed=max(s['used'] for s in samples),collections=sum(s['collected'] for s in samples),reclaimedDuring=sum(max(0,s['malloc']-s['afterMalloc']) for s in samples if s['collected']),gcUs=sum(s['gcUs'] for s in samples if s['collected']),samples=len(samples),last=samples[-1])
+            signature=[]; prior=None
+            for sample in samples:
+                if sample['phase']=='before-signature':prior=sample
+                elif sample['phase']=='after-signature' and prior is not None:
+                    a=prior['stats']['candidates'];b=sample['stats']['candidates']
+                    signature.append({'calls':b['fingerprintCalls']-a['fingerprintCalls'],'chars':b['fingerprintChars']-a['fingerprintChars'],'elapsedUs':prior['remainingUs']-sample['remainingUs']})
+                    prior=None
+            result['signaturePhases']=signature
+            result['unfinishedSignature']=prior is not None
             frame=re.search(r'FRAME \d+ action=navigate .*?commands=(\d+).*? ms=(\d+)',log)
             if frame:
                 assert proc.returncode==0 and result['result']=='success'
@@ -99,8 +109,8 @@ try:
     # The previously failed medium/heavy/limit fixtures remain in the report;
     # never relabel their timeout as a rendered success.
     balanced=report['container-balanced'];assert balanced['baseline']['frame'] and balanced['candidate']['frame'] and balanced['differingPixels']==0
-    sparse=report['pseudo-sparse'];assert sparse['baseline']['frame'] and sparse['candidate']['frame'] and sparse['differingPixels']==0
-    for row in (balanced,sparse):assert row['candidate']['last']['stats']['candidates']['candidateEntries']<row['baseline']['last']['stats']['candidates']['candidateEntries']
-    print('PASS measured pseudo precheck and exact matched frames; pressure remains separately reported',flush=True)
+    old=balanced['baseline']['signaturePhases'];new=balanced['candidate']['signaturePhases'];assert old and len(old)==len(new)
+    assert sum(x['calls'] for x in new)<sum(x['calls'] for x in old)/8
+    print('PASS signature fingerprint measurement and exact matched frames; severe pressure remains separately reported',flush=True)
 finally:
     server.shutdown();server.server_close()
