@@ -34,11 +34,16 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     private void pointer(View v,float x,float y)throws Exception{
         require(v!=null,"actual native control");
         await(()->(Boolean)ui(()->{android.graphics.Rect clip=new android.graphics.Rect();return v.isShown()&&v.hasWindowFocus()&&v.getLocalVisibleRect(clip)&&clip.contains((int)x,(int)y);}),"target own focused visible window "+v.getContentDescription()+" "+v.getClass().getSimpleName(),7000);
+        // UiAutomation fresh service can report null until its window
+        // connection is established. Require positive ownership, not elapsed time.
+        final String[] foreground={"none"};
+        await(()->{
+            android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+            foreground[0]=root==null?"none":String.valueOf(root.getPackageName());if(root!=null)root.recycle();
+            return "dev.aurora.browser".equals(foreground[0])&&(Boolean)ui(()->v.hasWindowFocus()&&v.isShown());
+        },"native app accessibility foreground before input "+v.getContentDescription(),12000);
         int[] at=(int[])ui(()->{int[] p=new int[2];v.getLocationOnScreen(p);return p;});
-        android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-        String foreground=root==null?"none":String.valueOf(root.getPackageName());if(root!=null)root.recycle();
-        require("dev.aurora.browser".equals(foreground),"native app window foreground before injection "+foreground);
-        Log.i(TAG,"PHYSICAL_MEDIA_POINTER "+v.getClass().getSimpleName()+" desc="+v.getContentDescription()+" x="+(at[0]+x)+" y="+(at[1]+y)+" foreground="+foreground);
+        Log.i(TAG,"PHYSICAL_MEDIA_POINTER "+v.getClass().getSimpleName()+" desc="+v.getContentDescription()+" x="+(at[0]+x)+" y="+(at[1]+y)+" foreground="+foreground[0]);
         long t=SystemClock.uptimeMillis();MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,at[0]+x,at[1]+y,0),up=MotionEvent.obtain(t,t+50,MotionEvent.ACTION_UP,at[0]+x,at[1]+y,0);
         try{sendPointerSync(down);sendPointerSync(up);}finally{down.recycle();up.recycle();}waitForIdleSync();
     }
@@ -168,6 +173,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
+            getUiAutomation(); // Connect before the first Activity transition.
             Intent intent=new Intent(Intent.ACTION_MAIN);intent.setClassName(getTargetContext(),"dev.aurora.browser.MainActivity");intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);activity=startActivitySync(intent);
             await(()->(Boolean)ui(()->activity.getWindow().getDecorView().hasWindowFocus()&&activity.getWindow().getDecorView().isShown()),"MainActivity actual initial focused native window",12000);waitForIdleSync();
             if(disabled){navigate(PAGE);require(owner(tab())==null&&noMediaThreads(),"default build has no media capability");controls();touch("Aurora screens");android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());require(list.getAdapter().getCount()==6,"default build has no media menu");result.putString("defaultMediaLabDisabled","true");finish(Activity.RESULT_OK,result);return;}
