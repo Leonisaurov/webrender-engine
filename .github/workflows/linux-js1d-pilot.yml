@@ -1,7 +1,7 @@
 name: Linux JS-1D isolated native fixture pilot
 on:
   push:
-    branches: [diagnostic/linux-js1d-guest-pilot]
+    branches: [diagnostic/linux-js1d-guest-pilot, diagnostic/linux-js1d-idl-adapter]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,7 +44,7 @@ jobs:
           grep -q "source=$GITHUB_SHA$" "$out/pilot-evidence/version.txt"
           sha256sum "$out/aurora-browser" "$out/aurora-engine.js" > "$out/pilot-evidence/artifact-sha256.txt"
           printf '%s\n' "$GITHUB_SHA" > "$out/pilot-evidence/source-sha.txt"
-      - name: Real GTK physical input, shared token list, isolation, jobs and teardown
+      - name: Real GTK physical input, shared IDL DOM adapter, isolation, jobs and teardown
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
