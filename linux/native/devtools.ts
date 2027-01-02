@@ -48,8 +48,8 @@ export class LinuxInspector {
     if (node.nodeType !== 1) {
       const tag = node.nodeType === 3 ? '#text' : node.nodeType === 8 ? '#comment' : '#node';
       const text = cut(node.nodeValue, 512);
-      const label = tag + ' ' + JSON.stringify(text.length === 512 ? text + '…' : text);
-      return { id: node.uid, tag, label, text, hasChildren: node.childNodes.length > 0, index };
+      const label = node.nodeType === 8 ? '<!-- '+text+' -->' : tag + ' ' + JSON.stringify(text.length === 512 ? text + '…' : text);
+      return { id: node.uid, tag, label, hasChildren: node.childNodes.length > 0, index };
     }
     const el = node as Element;
     let directText = '';
@@ -141,24 +141,21 @@ export class LinuxInspector {
     };
     // Actual same-property rank only, not final expanded longhand outcome.
     if (el) {
-      add('Computed values');
       const cs = el._computedStyle as ComputedStyle | undefined;
-      for (const [name, value] of cs?.longhands ?? []) {
-        if (count >= 384 || !add(cut(name, 128) + ': ' + cut(value, 768))) { truncated = true; break; }
-      }
-      add(''); add('Authored / UA matching declarations (not all declarations win)');
+      add('Matched rules');
       add('Lower-ranked same-property declarations marked [lower rank]; expanded/revert outcome not inferred.');
       const winner=(cs as any)?._winner as Map<string,{origin:string;order:number;inlineOrder:number;value:string}>|undefined;
-      add('element.style');
+      add('element.style {');
       for (const [name] of el.style.entries()) {
         const w=winner?.get(name);
         if (!add('  ' + cut(name,128) + ': ' + cut(el.style.getPropertyValue(name),768)+(el.style.getPropertyPriority(name)==='important'?' !important':'')+(w&&w.origin!=='inline'?' [lower rank]':''))) break;
       }
+      add('}');
       const seen = new Set<unknown>();
       for (const entry of el._usedRules ?? []) {
         if (seen.has(entry.rule)) continue;
         const ua=engine.uaSheet.rules.includes(entry.rule);
-        if (seen.size >= 64 || !add((ua?'[UA] ':'[Author] ')+cut(entry.rule.selectorText, 256))) { truncated = true; break; }
+        if (seen.size >= 64 || !add((ua?'[UA] ':'[Author] ')+cut(entry.rule.selectorText, 256) + ' {')) { truncated = true; break; }
         seen.add(entry.rule);
         let index=0;
         for (const item of entry.rule.declarations ?? []) {
@@ -168,10 +165,26 @@ export class LinuxInspector {
           if (!add('  ' + cut(item.prop,128) + ': ' + cut(item.value,768) + (item.important ? ' !important' : '') + (lower?' [lower rank]':''))) break;
           index++;
         }
+        add('}');
       }
     }
     if (truncated) styles.push('… bounded output truncated');
-    return { ...tree, selected, parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
+    const computed: string[] = [];
+    let computedChars=0;
+    for(const [name,value] of (el?._computedStyle as ComputedStyle|undefined)?.longhands ?? []) {
+      const line=cut(name,128)+': '+cut(value,768);
+      if(computed.length>=384||computedChars+line.length>MAX_STYLE_CHARS){computed.push('… bounded output truncated');break;}
+      computed.push(line);computedChars+=line.length;
+    }
+    const crumbs:string[]=[];
+    let ancestor:DomNode|null=target;
+    while(ancestor&&crumbs.length<12){
+      const element=ancestor.nodeType===1?ancestor as Element:null;
+      const id=element?cut(element.getAttribute('id'),60):'';
+      crumbs.unshift(element?cut(element.tagName,64)+(id?'#'+id:''):ancestor.nodeType===8?'#comment':'#text');
+      if(ancestor===root)break;ancestor=ancestor.parentNode;
+    }
+    return { ...tree, selected, breadcrumb:crumbs.join(' › '), computed:computed.join('\n'), parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
       console: this.console().map(e => '['+e.level+' / '+e.source+'] '+e.message).join('\n') };
   }
   currentGeneration() { return this.generation; }

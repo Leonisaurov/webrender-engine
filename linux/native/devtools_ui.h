@@ -49,7 +49,26 @@ static void devtools_clear(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;g_c
 static GtkWidget*devtools_text(GtkWidget**out){
     GtkWidget*scroll=gtk_scrolled_window_new();gtk_widget_set_vexpand(scroll,TRUE);
     *out=gtk_text_view_new();gtk_text_view_set_editable(GTK_TEXT_VIEW(*out),FALSE);gtk_text_view_set_monospace(GTK_TEXT_VIEW(*out),TRUE);
-    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(*out),GTK_WRAP_WORD_CHAR);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),*out);return scroll;
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(*out),GTK_WRAP_WORD_CHAR);gtk_text_view_set_left_margin(GTK_TEXT_VIEW(*out),10);gtk_text_view_set_right_margin(GTK_TEXT_VIEW(*out),10);gtk_text_view_set_top_margin(GTK_TEXT_VIEW(*out),6);gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(*out),6);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),*out);return scroll;
+}
+static void dt_populate_text(GtkWidget*w,const char*text,gboolean rules){
+    GtkTextBuffer*b=gtk_text_view_get_buffer(GTK_TEXT_VIEW(w));
+    gtk_text_buffer_set_text(b,text,-1);
+    GtkTextIter first,end;gtk_text_buffer_get_start_iter(b,&first);
+    gtk_text_buffer_place_cursor(b,&first);
+    if(!rules)return;
+    GtkTextTagTable*table=gtk_text_buffer_get_tag_table(b);
+    GtkTextTag*heading=gtk_text_tag_table_lookup(table,"rule-heading");
+    GtkTextTag*lower=gtk_text_tag_table_lookup(table,"rule-lower");
+    if(!heading)heading=gtk_text_buffer_create_tag(b,"rule-heading","weight",PANGO_WEIGHT_BOLD,"pixels-above-lines",8,NULL);
+    if(!lower)lower=gtk_text_buffer_create_tag(b,"rule-lower","strikethrough",TRUE,NULL);
+    do{
+        end=first;gtk_text_iter_forward_to_line_end(&end);
+        char*line=gtk_text_buffer_get_text(b,&first,&end,FALSE);
+        if(g_str_has_suffix(line," {")||g_str_equal(line,"Matched rules"))gtk_text_buffer_apply_tag(b,heading,&first,&end);
+        if(g_str_has_prefix(line,"  ")&&g_str_has_suffix(line," [lower rank]"))gtk_text_buffer_apply_tag(b,lower,&first,&end);
+        g_free(line);
+    }while(gtk_text_iter_forward_line(&first));
 }
 static void dt_evidence_rect(App*a,const char*name,GtkWidget*w){
     if(!w||!gtk_widget_get_mapped(w))return;graphene_rect_t r;GtkWidget*root=a->devtools_window?a->devtools_window:a->window;
@@ -60,7 +79,7 @@ static gboolean dt_evidence_layout(gpointer opaque){
         const char*labels[]={"Elements","Styles","Console","Network","Performance"};
         for(int i=0;i<5;i++){GtkWidget*page=gtk_notebook_get_nth_page(GTK_NOTEBOOK(a->dt_book),i);dt_evidence_rect(a,labels[i],gtk_notebook_get_tab_label(GTK_NOTEBOOK(a->dt_book),page));}
         dt_evidence_rect(a,"property",a->dt_property);dt_evidence_rect(a,"value",a->dt_value);dt_evidence_rect(a,"apply",a->dt_apply);dt_evidence_rect(a,"dock",a->dt_dock);dt_evidence_rect(a,"close",a->dt_close);
-        dt_evidence_rect(a,"styles-text",a->devtools_styles);dt_evidence_rect(a,"console-text",a->devtools_console);dt_evidence_rect(a,"network-text",a->dt_network);dt_evidence_rect(a,"performance-text",a->dt_performance);
+        dt_evidence_rect(a,"styles-text",a->devtools_styles);dt_evidence_rect(a,"computed-text",g_object_get_data(G_OBJECT(a->devtools_panel),"computed"));dt_evidence_rect(a,"computed-switch",g_object_get_data(G_OBJECT(a->devtools_panel),"computed-switch"));dt_evidence_rect(a,"console-text",a->devtools_console);dt_evidence_rect(a,"network-text",a->dt_network);dt_evidence_rect(a,"performance-text",a->dt_performance);
         GtkWidget*row=gtk_widget_get_first_child(a->devtools_list);if(row)dt_evidence_rect(a,"first-node",row);fflush(stdout);
     }app_unref(a);return G_SOURCE_REMOVE;
 }
@@ -92,7 +111,7 @@ static void devtools_open(App*a){
     a->devtools_up=gtk_button_new_with_label("Parent");a->devtools_prev=gtk_button_new_with_label("Previous");a->devtools_next=gtk_button_new_with_label("Next");
     g_signal_connect(a->devtools_up,"clicked",G_CALLBACK(devtools_parent),a);g_signal_connect(a->devtools_prev,"clicked",G_CALLBACK(devtools_previous),a);g_signal_connect(a->devtools_next,"clicked",G_CALLBACK(devtools_next),a);
     gtk_box_append(GTK_BOX(nav),a->devtools_up);gtk_box_append(GTK_BOX(nav),a->devtools_prev);gtk_box_append(GTK_BOX(nav),a->devtools_next);gtk_box_append(GTK_BOX(elements),nav);
-    a->devtools_selected=gtk_label_new("Loading document…");gtk_label_set_wrap(GTK_LABEL(a->devtools_selected),TRUE);gtk_label_set_selectable(GTK_LABEL(a->devtools_selected),TRUE);gtk_label_set_xalign(GTK_LABEL(a->devtools_selected),0);gtk_box_append(GTK_BOX(elements),a->devtools_selected);
+    a->devtools_selected=gtk_label_new("Loading document…");gtk_label_set_wrap(GTK_LABEL(a->devtools_selected),TRUE);gtk_label_set_selectable(GTK_LABEL(a->devtools_selected),FALSE);gtk_label_set_xalign(GTK_LABEL(a->devtools_selected),0);gtk_box_append(GTK_BOX(elements),a->devtools_selected);GtkWidget*crumb=gtk_label_new("");gtk_label_set_xalign(GTK_LABEL(crumb),0);gtk_label_set_ellipsize(GTK_LABEL(crumb),PANGO_ELLIPSIZE_START);gtk_widget_add_css_class(crumb,"dim-label");gtk_box_append(GTK_BOX(elements),crumb);g_object_set_data(G_OBJECT(box),"breadcrumb",crumb);
     GtkWidget*sc=gtk_scrolled_window_new();gtk_widget_set_vexpand(sc,TRUE);a->devtools_list=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sc),a->devtools_list);gtk_box_append(GTK_BOX(elements),sc);
     gtk_notebook_append_page(GTK_NOTEBOOK(book),elements,gtk_label_new("Elements"));
     GtkWidget*style_page=gtk_box_new(GTK_ORIENTATION_VERTICAL,5),*edit_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
@@ -102,14 +121,20 @@ static void devtools_open(App*a){
     a->dt_apply=gtk_button_new_with_label("Apply");g_signal_connect(a->dt_apply,"clicked",G_CALLBACK(devtools_edit),a);gtk_widget_set_sensitive(a->dt_apply,FALSE);
     gtk_box_append(GTK_BOX(edit_row),a->dt_property);gtk_box_append(GTK_BOX(edit_row),a->dt_value);gtk_box_append(GTK_BOX(edit_row),a->dt_important);gtk_box_append(GTK_BOX(edit_row),a->dt_apply);gtk_box_append(GTK_BOX(style_page),edit_row);
     a->dt_status=gtk_label_new("Inline CSS editor · supported declarations only");gtk_label_set_xalign(GTK_LABEL(a->dt_status),0);gtk_label_set_wrap(GTK_LABEL(a->dt_status),TRUE);gtk_box_append(GTK_BOX(style_page),a->dt_status);
-    gtk_box_append(GTK_BOX(style_page),devtools_text(&a->devtools_styles));gtk_notebook_append_page(GTK_NOTEBOOK(book),style_page,gtk_label_new("Styles"));
+    GtkWidget*style_book=gtk_notebook_new(),*computed=NULL;gtk_widget_set_vexpand(style_book,TRUE);
+    gtk_notebook_append_page(GTK_NOTEBOOK(style_book),devtools_text(&a->devtools_styles),gtk_label_new("Rules"));
+    GtkWidget*computed_page=devtools_text(&computed),*computed_switch=gtk_label_new("Computed");
+    gtk_notebook_append_page(GTK_NOTEBOOK(style_book),computed_page,computed_switch);
+    g_object_set_data(G_OBJECT(box),"computed",computed);g_object_set_data(G_OBJECT(box),"computed-switch",computed_switch);
+    g_signal_connect(style_book,"switch-page",G_CALLBACK(dt_layout_changed),a);
+    gtk_box_append(GTK_BOX(style_page),style_book);gtk_notebook_append_page(GTK_NOTEBOOK(book),style_page,gtk_label_new("Styles"));
     GtkWidget*console=gtk_box_new(GTK_ORIENTATION_VERTICAL,5),*warning=gtk_label_new("Engine diagnostics · page JavaScript and guest evaluation disabled");
     gtk_label_set_wrap(GTK_LABEL(warning),TRUE);gtk_box_append(GTK_BOX(console),warning);GtkWidget*clear=gtk_button_new_with_label("Clear view");g_signal_connect(clear,"clicked",G_CALLBACK(devtools_clear),a);gtk_box_append(GTK_BOX(console),clear);gtk_box_append(GTK_BOX(console),devtools_text(&a->devtools_console));gtk_notebook_append_page(GTK_NOTEBOOK(book),console,gtk_label_new("Console"));
     gtk_notebook_append_page(GTK_NOTEBOOK(book),devtools_text(&a->dt_network),gtk_label_new("Network"));
     gtk_notebook_append_page(GTK_NOTEBOOK(book),devtools_text(&a->dt_performance),gtk_label_new("Performance"));
     if(a->devtools_error)gtk_notebook_set_current_page(GTK_NOTEBOOK(book),2);
     gtk_window_set_child(GTK_WINDOW(w),box);g_signal_connect(w,"close-request",G_CALLBACK(devtools_close_request),a);
-    a->devtools_generation=a->devtools_target=a->devtools_offset=a->devtools_parent=0;gtk_window_present(GTK_WINDOW(w));devtools_request(a,0,0,FALSE);
+    a->devtools_generation=a->devtools_target=a->devtools_offset=a->devtools_parent=0;gtk_window_present(GTK_WINDOW(w));gtk_widget_grab_focus(refresh);devtools_request(a,0,0,FALSE);
 }
 static void context_inspect(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;gtk_popover_popdown(GTK_POPOVER(a->context_menu));devtools_open(a);gtk_notebook_set_current_page(GTK_NOTEBOOK(a->dt_book),0);devtools_point(a,a->context_x,a->context_y);}
 static void context_click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){
@@ -133,7 +158,7 @@ static void devtools_publish(App*a,Result*r){
     if(r->dt_network)gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->dt_network)),r->dt_network,-1);
     if(r->dt_performance)gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->dt_performance)),r->dt_performance,-1);
     a->devtools_generation=dt_uint(o,"generation");a->devtools_target=dt_uint(o,"targetId");a->devtools_offset=dt_uint(o,"offset");a->devtools_parent=dt_uint(o,"parentId");
-    JsonObject*selected=json_object_get_object_member(o,"selected");char*caption=g_strdup_printf("%s\n%s",dt_string(selected,"label"),dt_string(selected,"text"));gtk_label_set_text(GTK_LABEL(a->devtools_selected),caption);g_free(caption);
+    JsonObject*selected=json_object_get_object_member(o,"selected");char*caption=g_strdup_printf("%s\n%s",dt_string(selected,"label"),dt_string(selected,"text"));gtk_label_set_text(GTK_LABEL(a->devtools_selected),caption);g_free(caption);gtk_label_set_text(GTK_LABEL(g_object_get_data(G_OBJECT(a->devtools_panel),"breadcrumb")),dt_string(o,"breadcrumb"));
     a->dt_rebuilding=TRUE;
     GtkWidget*child;while((child=gtk_widget_get_first_child(a->devtools_list)))gtk_box_remove(GTK_BOX(a->devtools_list),child);
     JsonArray*nodes=json_object_get_array_member(o,"nodes");for(guint i=0;nodes&&i<json_array_get_length(nodes)&&i<64;i++){
@@ -142,7 +167,7 @@ static void devtools_publish(App*a,Result*r){
     }
     a->dt_rebuilding=FALSE;
     gtk_widget_set_sensitive(a->devtools_up,a->devtools_parent!=0);gtk_widget_set_sensitive(a->devtools_prev,a->devtools_offset>=64);gtk_widget_set_sensitive(a->devtools_next,a->devtools_offset+64<dt_uint(o,"total"));
-    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->devtools_styles)),dt_string(o,"styles"),-1);char*console=g_strdup_printf("%s%s%s",a->devtools_error?a->devtools_error:"",a->devtools_error?"\n\n":"",dt_string(o,"console"));gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->devtools_console)),console,-1);g_free(console);
+    dt_populate_text(a->devtools_styles,dt_string(o,"styles"),TRUE);dt_populate_text(g_object_get_data(G_OBJECT(a->devtools_panel),"computed"),dt_string(o,"computed"),FALSE);char*console=g_strdup_printf("%s%s%s",a->devtools_error?a->devtools_error:"",a->devtools_error?"\n\n":"",dt_string(o,"console"));gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(a->devtools_console)),console,-1);g_free(console);
     if(a->evidence){g_print("DEVTOOLS_VIEW tab=%u document=%" G_GUINT64_FORMAT " node=%u children=%u styles=%zu console=%zu\n",a->tab_id,a->document_id,a->devtools_target,nodes?json_array_get_length(nodes):0,strlen(dt_string(o,"styles")),strlen(dt_string(o,"console")));fflush(stdout);}
     if(a->evidence)g_timeout_add(120,dt_evidence_layout,app_ref(a));g_object_unref(p);
 }

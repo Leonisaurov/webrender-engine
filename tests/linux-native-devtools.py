@@ -43,7 +43,7 @@ def rect(name,offset=0):
 def named(win,name,offset=0):click(win,*rect(name,offset))
 def copied(win,name,textname):
     off=len(read());named(win,name);time.sleep(.25);x,y=rect(textname,off)
-    click(win,x,y);key('ctrl+a','ctrl+c');time.sleep(.15);return clipboard()
+    click(win,x,y);key('ctrl+a','ctrl+c');time.sleep(.15);result=clipboard();key('Left');return result
 try:
     wait(r'^TAB_FRAME id=1 .*action=navigate')
     wid=xd('search','--name','^Aurora — Inspect fixture$').splitlines()[-1];xd('windowactivate','--sync',wid)
@@ -53,17 +53,21 @@ try:
     root=m[1];off=len(read());named(dt,'first-node');mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',off)
     assert mm[1]!=root;shot(dt,'selected-child')
     styles=copied(dt,'Styles','styles-text');shot(dt,'styles')
-    assert 'Computed values' in styles and 'Authored / UA matching declarations' in styles,styles[:200]
+    assert 'Matched rules' in styles,styles[:200]
+    computed=copied(dt,'computed-switch','computed-text');assert 'color:' in computed,computed[:200]
+    shot(dt,'computed')
+    # Reset the nested notebook by closing and reopening below.
     console=copied(dt,'Console','console-text');shot(dt,'console')
     assert 'deshabilitado' in console or 'no se pudo cargar' in console,console[:200]
     assert 'must not execute' not in console
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
     # Physical right click; the context action receives real native focus.
-    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);time.sleep(.2);shot(wid,'context-menu');key('Return')
+    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);time.sleep(.2);shot('root','context-menu');key('Return')
     wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
-    dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.25);shot(dt,'context-inspected')
+    dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.25);shot(dt,'context-inspected');shot('root','context-page-and-panel')
     styles=copied(dt,'Styles','styles-text')
     assert '#target' in styles and '[Author]' in styles and '[lower rank]' in styles,styles[-2500:]
+    shot(dt,'matched-target-rules')
     named(dt,'property');key('ctrl+a');xd('type','background-color')
     named(dt,'value');key('ctrl+a');xd('type','rgb(30, 90, 150)')
     off=len(read());named(dt,'apply');wait(r'^DEVTOOLS_EDIT_FRAME$',off);wait(r'^DEVTOOLS_EDIT_APPLIED tab=1$',off)
@@ -73,7 +77,7 @@ try:
     shot(dt,'network')
     performance=copied(dt,'Performance','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
     shot(dt,'performance')
-    off=len(read());named(dt,'dock');wait(r'^DEVTOOLS_DOCKED 1$',off);time.sleep(.3);shot(wid,'docked')
+    off=len(read());named(dt,'dock');wait(r'^DEVTOOLS_DOCKED 1$',off);time.sleep(.3);shot(wid,'docked');shot('root','docked-screen')
     named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
     off=len(read());key('ctrl+shift+i');wait(r'^DEVTOOLS_VIEW tab=1 document=2 ',off);dt2=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt2,'reopened')
