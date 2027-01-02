@@ -68,6 +68,10 @@ def physical(x,y):
     xd('windowactivate','--sync',wid);xd('mousemove','--window',wid,400,240);time.sleep(.55);xd('mousemove','--window',wid,x,y,'click',1)
 def screenshot(name):subprocess.run(['import','-window','root',str(out/(name+'.png'))],check=True,timeout=10)
 def settings(tab,granted,eligible):
+    before=read();shown=re.findall(r'^CHROME_REVEALED ([01])$',before,re.M)
+    xd('mousemove','--window',wid,400,240)
+    if shown and shown[-1]=='1':
+        wait(r'^CHROME_REVEALED 0$',len(before));time.sleep(.20)
     off=len(read());xd('mousemove','--window',wid,320,1)
     m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off)
     x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
