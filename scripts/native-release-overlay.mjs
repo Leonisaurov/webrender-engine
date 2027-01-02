@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync,readdirSync,statSync,lstatSync,mkdirSync,writeFileSync,existsSync} from 'node:fs';
 import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {validateLinuxReleaseAssets} from './linux-pages-release.mjs';
 import {validateAndroidFeed,ANDROID_TEST_SIGNER_SHA256} from './android-pages-release.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -79,7 +80,7 @@ export async function overlay({base,target,webSource,dist,nativePackage,receipt,
  const result={previousDistribution:base,newDistribution:target,webSource,platform,versionCode:next.versionCode,packageSha256:next.sha256,nativeRunId:receipt.nativeRunId,nonreleaseUnchanged:[...pre.keys()].filter(x=>!x.startsWith(platform+'/')).length,historicalUnchanged:before.size-1};
  console.log('AURORA_NATIVE_RELEASE_OVERLAY_OK',JSON.stringify(result));return result;
 }
-if(process.argv[1]?.endsWith('native-release-overlay.mjs')){
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [base,target,webSource,dist,nativePackage,receiptPath]=process.argv.slice(2);
  assert.ok(receiptPath,'receipt required');
  await overlay({base,target,webSource,dist,nativePackage,receipt:JSON.parse(readFileSync(receiptPath,'utf8'))});
