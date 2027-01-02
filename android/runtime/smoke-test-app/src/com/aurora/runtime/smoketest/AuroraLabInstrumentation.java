@@ -2598,7 +2598,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private View waitDevTools(Activity owner) {
         waitForUi("Native DevTools panel opened",()->{
             View panel=view(owner,"Aurora native DevTools",View.class);
-            View tree=view(owner,"Element tree",ListView.class);
+            ListView tree=view(owner,"Element tree",ListView.class);
             return panel!=null&&panel.isShown()&&tree!=null&&tree.isShown()&&tree.getHeight()>0&&nativeTreeHas(tree,"<html");
         });
         return view(owner,"Aurora native DevTools",View.class);
