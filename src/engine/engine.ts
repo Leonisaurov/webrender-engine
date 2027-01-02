@@ -269,23 +269,30 @@ function recordContainerEval(profile: ContainerEvalProfile | undefined, kind: 'n
   const key = kind + ':' + source;
   if (!profile.keys.has(key)) { profile.keys.add(key); profile.unique++; }
 }
-type ContainerBooleanSyntax =
-  | { kind: 'empty' }
-  | { kind: 'leaf'; query: string }
-  | { kind: 'not'; child: ContainerBooleanSyntax }
-  | { kind: 'and' | 'or'; children: ContainerBooleanSyntax[] };
-function parseContainerBooleanSyntax(raw: string, profile?: ContainerEvalProfile): ContainerBooleanSyntax {
+type ContainerBooleanSyntax = Array<string | number>;
+// Postfix tokens: leaf string, 0 unknown, 1 not, then 2+2*n for
+// n-child AND and 3+2*n for OR. No runtime result lives in the cache.
+function parseContainerBooleanSyntax(raw: string, profile?: ContainerEvalProfile,
+  output: ContainerBooleanSyntax = []): ContainerBooleanSyntax {
   const query = raw.trim();
   recordContainerEval(profile, 'nodes', query);
-  if (!query) return { kind: 'empty' };
-  if (/^not\s+/i.test(query)) return { kind: 'not', child: parseContainerBooleanSyntax(query.replace(/^not\s+/i, ''), profile) };
+  if (!query) { output.push(0); return output; }
+  if (/^not\s+/i.test(query)) {
+    parseContainerBooleanSyntax(query.replace(/^not\s+/i, ''), profile, output); output.push(1); return output;
+  }
   const orParts = splitContainerOperator(query, 'or');
-  if (orParts) return { kind: 'or', children: orParts.map(part => parseContainerBooleanSyntax(part, profile)) };
+  if (orParts) {
+    for (const part of orParts) parseContainerBooleanSyntax(part, profile, output);
+    output.push(3 + 2 * orParts.length); return output;
+  }
   const andParts = splitContainerOperator(query, 'and');
-  if (andParts) return { kind: 'and', children: andParts.map(part => parseContainerBooleanSyntax(part, profile)) };
+  if (andParts) {
+    for (const part of andParts) parseContainerBooleanSyntax(part, profile, output);
+    output.push(2 + 2 * andParts.length); return output;
+  }
   const inner = stripContainerParens(query);
-  if (inner !== null) return parseContainerBooleanSyntax(inner, profile);
-  return { kind: 'leaf', query };
+  if (inner !== null) return parseContainerBooleanSyntax(inner, profile, output);
+  output.push(query); return output;
 }
 function evaluateContainerSizeQuery(
   source: string,
@@ -294,6 +301,30 @@ function evaluateContainerSizeQuery(
   profile?: ContainerEvalProfile,
   syntax?: ContainerBooleanSyntax,
 ): boolean {
+  if (syntax) {
+    const stack: Array<boolean | null> = [];
+    // All leaves are still evaluated, in original lexical order. A single
+    // per-call stack replaces recursive closures and per-group result arrays.
+    for (const token of syntax) {
+      if (typeof token === 'string') { stack.push(evaluateContainerLeaf(token, resolveContainer, viewport, profile)); continue; }
+      if (token === 0) { stack.push(null); continue; }
+      if (token === 1) {
+        const i=stack.length-1, value=stack[i];
+        stack[i] = value === null ? null : !value; continue;
+      }
+      const count = Math.floor((token - 2) / 2), from = stack.length - count, or = token % 2 === 1;
+      let unknown = false, decisive = false;
+      for (let i = from; i < stack.length; i++) {
+        const value = stack[i];
+        if (value === null) unknown = true;
+        else if (value === or) decisive = true;
+      }
+      stack.length = from;
+      stack.push(decisive ? or : unknown ? null : !or);
+    }
+    return stack[0] ?? false;
+  }
+  // The old recursive path is retained for nonadmitted keys.
   const evaluate = (raw: string): boolean | null => {
     const query = raw.trim();
     recordContainerEval(profile, 'nodes', query);
@@ -316,10 +347,14 @@ function evaluateContainerSizeQuery(
     }
     const inner = stripContainerParens(query);
     if (inner !== null) return evaluate(inner);
-
-    return evaluateLeaf(query.trim());
+    return evaluateContainerLeaf(query.trim(), resolveContainer, viewport, profile);
   };
-  const evaluateLeaf = (condition: string): boolean | null => {
+  return evaluate(source) ?? false;
+}
+function evaluateContainerLeaf(
+  condition: string, resolveContainer: (query: string) => Element | null,
+  viewport: { width: number; height: number }, profile?: ContainerEvalProfile,
+): boolean | null {
     recordContainerEval(profile, 'leaves', condition);
     const container = resolveContainer(condition);
     if (!container) return null;
@@ -382,18 +417,6 @@ function evaluateContainerSizeQuery(
     return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
   }
     return false;
-  };
-  const evaluateSyntax = (node: ContainerBooleanSyntax): boolean | null => {
-    if (node.kind === 'empty') return null;
-    if (node.kind === 'leaf') return evaluateLeaf(node.query);
-    if (node.kind === 'not') { const nested = evaluateSyntax(node.child); return nested === null ? null : !nested; }
-    // Preserve eager evaluation of every child, left to right, including
-    // missing/unknown leaves. The immutable tree contains no live results.
-    const results = node.children.map(evaluateSyntax);
-    if (node.kind === 'or') return results.includes(true) ? true : results.includes(null) ? null : false;
-    return results.includes(false) ? false : results.includes(null) ? null : true;
-  };
-  return (syntax ? evaluateSyntax(syntax) : evaluate(source)) ?? false;
 }
 
 function containerQueryParts(source: string): string[] {
