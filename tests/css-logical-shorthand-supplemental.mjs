@@ -110,6 +110,19 @@ try {
     return result;
   },{groups,source});
   if (Object.keys(aurora).length !== ids.length || Object.keys(chromium).length !== ids.length) throw new Error('Incomplete logical supplemental measurement');
+  if (process.env.CSS_LOGICAL_SHORTHAND_ASSERT === '1') {
+    const assert = (condition,message) => { if (!condition) throw new Error(`CSS logical supplemental assertion: ${message}`); };
+    const supports = aurora.supportsConditionText;
+    assert(supports.validPair[0] && supports.validPair[1] && supports.validPair[2], 'CSS.supports must accept declaration conditions with and without parentheses');
+    assert(supports.invalidThree.every(value => !value) && supports.invalidSyntax.every(value => !value), 'CSS.supports must reject invalid declaration conditions and malformed condition text');
+    assert(aurora.removeShorthand.returned === '4px 8px', 'removeProperty must return the serialized shorthand value before removing it');
+    assert(aurora.removeShorthand.after.cssText === 'color: red;', 'removing a shorthand must preserve unrelated declarations');
+    assert(aurora.removeConstituent.returned === '4px' && aurora.removeConstituent.after.inlineEnd === '8px', 'removing a constituent must return its value and preserve its sibling');
+    assert(aurora.borderInlineStartWide.declared.every(([,value]) => value === 'revert-layer'), 'CSS-wide logical border must expose width, style, and color constituents');
+    assert(aurora.percentageGeometry['padding-inline-start'] === '5%' && aurora.percentageGeometry['padding-inline-end'] === '10%' &&
+      aurora.percentageGeometry['margin-inline-start'] === '2%' && aurora.percentageGeometry['margin-inline-end'] === '3%', 'percentage probes must use the fixed 400px containing block');
+    console.log('PASS CSS logical supplemental CSSOM and supports assertions');
+  }
   console.log('CSS_LOGICAL_SHORTHAND_SUPPLEMENTAL=' + JSON.stringify({aurora,chromium}));
   console.log(`MEASURED CSS logical supplemental controls: ${ids.length} paired cases`);
 } finally { await browser.close(); }

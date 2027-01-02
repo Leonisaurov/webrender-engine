@@ -14,7 +14,7 @@ import { fontMetrics } from '../../src/engine/text/metrics';
 import { DOM_MATRIX_API_SOURCE } from '../../src/engine/js/geometry';
 import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
-import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
+import { supportsApiCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
 import { resolvedSizingCssomValue } from '../../src/engine/css/resolved-sizing';
 import { resolvedFontCssomValue } from '../../src/engine/css/resolved-font-values';
 import { parseStylesheet } from '../../src/engine/css/parser';
@@ -3284,7 +3284,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private cssSupports(rawArgs: unknown): boolean {
     if (!Array.isArray(rawArgs) || rawArgs.length < 1 || rawArgs.length > 2) return false;
     const args = rawArgs.map(value => boundedString(value, 8192));
-    return args.length === 1 ? supportsCondition(args[0]) : supportsDeclaration(args[0], args[1]);
+    return args.length === 1 ? supportsApiCondition(args[0]) : supportsDeclaration(args[0], args[1]);
   }
 
   private cssRegisterProperty(rawOptions: unknown): boolean {

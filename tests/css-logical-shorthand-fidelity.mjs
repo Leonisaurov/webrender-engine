@@ -113,6 +113,26 @@ try {
     return merged;
   }, {groups, source});
   if (Object.keys(aurora.result).length !== ids.length || Object.keys(chromium.result).length !== ids.length) throw new Error('Incomplete logical shorthand paired measurement');
+  if (process.env.CSS_LOGICAL_SHORTHAND_ASSERT === '1') {
+    const assert = (condition, message) => { if (!condition) throw new Error(`CSS logical shorthand assertion: ${message}`); };
+    for (const id of ['marginInlineExtra','paddingExtra','insetExtra','paddingNegative','borderWidthInvalid',
+      'borderStyleInvalid','borderDuplicate','borderBadColor','borderBadCalc','scrollMarginCalc','scrollPaddingNegative']) {
+      const a = aurora.result[id];
+      assert(a.supports === false, `${id} should be rejected by CSS.supports`);
+      assert(a.after.cssText === a.before.cssText, `${id} must preserve the seeded declaration after invalid setProperty`);
+    }
+    assert(aurora.result.marginInlineCalc.after.computed['margin-inline-start'] === '5px' &&
+      aurora.result.marginInlineCalc.after.computed['margin-inline-end'] === '9px', 'calc() tokens must remain indivisible during margin-inline expansion');
+    assert(aurora.result.marginInlineCalc.after.declared['margin-inline-start'] === 'calc(2px + 3px)' &&
+      aurora.result.marginInlineCalc.after.declared['margin-inline-end'] === 'calc(4px + 5px)', 'CSSOM longhand reads must reflect the accepted shorthand');
+    assert(aurora.result.borderSideWide.after.declared['border-inline-start-width'] === 'revert-layer' &&
+      aurora.result.borderSideWide.after.declared['border-inline-start-style'] === 'revert-layer' &&
+      aurora.result.borderSideWide.after.declared['border-inline-start-color'] === 'revert-layer', 'CSS-wide border shorthand must expand to all three constituents');
+    for (const id of ['cascadeLtr','cascadeRtl','cascadeVertical','cascadeDynamic']) {
+      assert(JSON.stringify(aurora.result[id].after) === JSON.stringify(chromium.result[id].after), `${id} logical/physical mapping remains aligned with the measured oracle`);
+    }
+    console.log('PASS CSS logical shorthand production-path assertions');
+  }
   console.log('CSS_LOGICAL_SHORTHAND_MEASUREMENT=' + JSON.stringify({aurora, chromium}));
   console.log(`MEASURED CSS logical shorthands: ${ids.length} paired declaration cases`);
 } finally { await browser.close(); }

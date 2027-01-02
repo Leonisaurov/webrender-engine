@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "311f142336132e134129cba2f636b2497c8469c0fbe8867b569cfbf7b44d1ca6",
+  "sourceDigest": "e906f9a72ca5e4aff6476ab781226f802e4392353a2f4037b29b632c7d59b85c",
   "groups": [
     {
       "id": "property-registry",
@@ -15,8 +15,8 @@
         },
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "78638c4778a01ede44ef0041a40fb90fdbea127d835d832fbd421268b5004111",
-          "bytes": 157365
+          "sha256": "587bfb51e0129c22b10103d33aa42801177aed82793938e1df7badabf31a7ae0",
+          "bytes": 158595
         },
         {
           "path": "src/engine/css/font-shorthand.ts",
@@ -35,13 +35,13 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "070c34aa4283db01c2c67be33383b2af536e24dde6f5e337babfe24ce6d36be8",
-          "bytes": 39939
+          "sha256": "0556e3bc1fc76b8f9baa0318df926ef1d972d768e8743a359cb408358ed9a6a0",
+          "bytes": 45566
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "91d19152706182fbe3c8d66ecf168966cb77d8e19901199fa3fed65f4083b488",
-          "bytes": 63692
+          "sha256": "b62efdfc51ef1869a62017130f112e2a1b7a12320af636564c1c27c502cf6844",
+          "bytes": 64184
         },
         {
           "path": "src/engine/css/text-alignment.ts",
@@ -69,7 +69,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "3bb014caf3fac0f0a14fa7901eec3e3d551dc49090243b23a5fc8883ca351459"
+      "fingerprint": "340812700440bd1cdaff1707614e9cdfb473f74e9d242ebcd74c56e18f02dd0d"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -109,8 +109,8 @@
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "91d19152706182fbe3c8d66ecf168966cb77d8e19901199fa3fed65f4083b488",
-          "bytes": 63692
+          "sha256": "b62efdfc51ef1869a62017130f112e2a1b7a12320af636564c1c27c502cf6844",
+          "bytes": 64184
         },
         {
           "path": "src/engine/css/tokenizer.ts",
@@ -118,7 +118,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "4a9929f2008ea195684aff8bc8dfb66a0cc1e5f50a7536b3b1276873b470698c"
+      "fingerprint": "6efe6975ecb767e14852d4dc3ca7512c808d236bf4815614763dd63d976b2f6f"
     },
     {
       "id": "value-grammars",
@@ -207,8 +207,8 @@
       "files": [
         {
           "path": "android/engine/guest-runtime.ts",
-          "sha256": "a6af3796b0bfe7016c951a95920dd06d04cce48f5832d8c51f2242092834e598",
-          "bytes": 413365
+          "sha256": "cbd69b7f516195f949338d8334889458aeabf8c95678873447592a20516195fc",
+          "bytes": 413371
         },
         {
           "path": "src/engine/dom/nodes.ts",
@@ -222,8 +222,8 @@
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "sha256": "d268e25a009c231f20b9dd1534b12e82422afa3649cd7d5b6b24870dd6fc0043",
-          "bytes": 163164
+          "sha256": "943bebc41dc351ebdcb0033a3a74de9dc82377b551a5c536a3f915e604fb8e96",
+          "bytes": 163170
         },
         {
           "path": "src/engine/scripting/web-idl.ts",
@@ -231,7 +231,7 @@
           "bytes": 29550
         }
       ],
-      "fingerprint": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
+      "fingerprint": "fdfc665435067cb74091b3ed897eb8ab997e877598303ee24dbc0abd67c81665"
     },
     {
       "id": "layout-consumers",

@@ -1252,3 +1252,12 @@ export function supportsCondition(source: string, namespaces?: NamespaceBindings
   if (orParts) return orParts.some(part => supportsInParens(part, namespaces));
   return supportsInParens(value, namespaces);
 }
+
+/** Implements the single-argument CSS.supports(conditionText) fallback. The
+ * stylesheet @supports parser uses supportsCondition() directly and therefore
+ * does not accept bare declaration text as a condition. */
+export function supportsApiCondition(source: string, namespaces?: NamespaceBindings): boolean {
+  const value = source.trim();
+  if (supportsCondition(value, namespaces)) return true;
+  return !!value && balancedValue(value) && supportsCondition(`(${value})`, namespaces);
+}

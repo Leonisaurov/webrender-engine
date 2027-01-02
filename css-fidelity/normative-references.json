@@ -797,7 +797,11 @@
       "repository": "https://github.com/w3c/csswg-drafts",
       "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
       "path": "css-text-decor-4/Overview.bs",
-      "anchors": ["#propdef-text-decoration", "#text-decoration-thickness-property", "#underline-offset"],
+      "anchors": [
+        "#propdef-text-decoration",
+        "#text-decoration-thickness-property",
+        "#underline-offset"
+      ],
       "usedFor": "Text decoration shorthand grammar, component reset behavior, signed thickness grammar and computed values, computed currentColor resolution, plus inherited text-underline-offset semantics.",
       "execution": "reference-only"
     },
@@ -843,7 +847,10 @@
       "repository": "https://github.com/w3c/csswg-drafts",
       "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
       "path": "selectors-4/Overview.bs",
-      "anchors": ["#zero-matches", "#specificity-rules"],
+      "anchors": [
+        "#zero-matches",
+        "#specificity-rules"
+      ],
       "usedFor": "Selectors Level 4 requires :where() and its arguments to contribute zero specificity.",
       "execution": "reference-only"
     },
@@ -857,6 +864,79 @@
       "usedFor": "Adapted in tests/css-selector-specificity.mjs for the :where() zero-specificity cascade interaction.",
       "execution": "adapted-execution",
       "adaptation": "A focused production-path stylesheet fixture runs through Aurora and independent Chromium; the upstream WPT testharness file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-logical-1",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-logical-1/Overview.bs",
+      "anchors": [
+        "#propdef-margin-block",
+        "#propdef-inset-block",
+        "#propdef-border-block"
+      ],
+      "usedFor": "Existing logical box and border shorthand grammar, constituent mapping, resets, and logical-to-physical mapping under writing modes.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-cascade-5-logical-mapping",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-cascade-5/Overview.bs",
+      "anchors": [
+        "#cascade-order"
+      ],
+      "usedFor": "Cascade ordering and declaration priority when physical and logical properties target the same used side.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-conditional-3-supports-api",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-conditional-3/Overview.bs",
+      "anchors": [
+        "#the-css-interface"
+      ],
+      "usedFor": "Single-argument CSS.supports(conditionText) fallback evaluation; kept distinct from stylesheet @supports parsing.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-logical-margin-shorthand-css1r",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-logical/parsing/margin-block-inline-shorthand.html",
+      "blob": "9cdae57402b971bb0a3dcea97715ca5de6656d9a",
+      "usedFor": "Adapted one-value/two-value logical margin shorthand constituent expansion and supported auto/percentage values.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected grammar, declaration, CSSOM, and computed-value cases run through Aurora production QuickJS and independent Chromium; WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-logical-border-valid-css1r",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-logical/parsing/border-block-valid.html",
+      "blob": "5d38e881a1931172100fbfa3230258a3f076e238",
+      "usedFor": "Adapted component reordering, default constituent values, and logical border shorthand parsing.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected valid values and constituent results run through Aurora production QuickJS and independent Chromium; WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-supports-conditiontext-css1r",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-conditional/js/supports-conditionText.html",
+      "blob": "ea74077dfd0070edd9e8ae4f2ab092bf369ce268",
+      "usedFor": "Reference-only inspection of stylesheet @supports conditionText preservation; its test does not exercise CSS.supports(conditionText).",
+      "execution": "not-executed",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]

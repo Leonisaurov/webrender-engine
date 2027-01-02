@@ -1,4 +1,4 @@
-import { supportsCondition, supportsDeclaration } from '../css/supports';
+import { supportsApiCondition, supportsDeclaration } from '../css/supports';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 import {
@@ -1718,7 +1718,7 @@ export class ScriptRuntime {
       const hasValue = args.length > 1;
       const supported = hasValue
         ? supportsDeclaration(first, this.formatValue(args[1]))
-        : supportsCondition(first);
+        : supportsApiCondition(first);
       return supported ? ctx.true : ctx.false;
     }));
     setProp(css, 'escape', ctx.newFunction('escape', (value) =>

@@ -16,6 +16,13 @@ import { acceptsTextDecorationColor, acceptsTextDecorationLine, acceptsTextDecor
   acceptsTextDecorationStyle, acceptsTextDecorationThickness, parseTextDecorationShorthand } from './text-decoration';
 import { acceptsLayoutDeclaration, acceptsLayoutShorthand, expandLayoutShorthand, layoutShorthandLonghands,
   serializeLayoutShorthand, isLayoutDeclarationProperty } from './layout-shorthands';
+import {
+  acceptsLogicalBoxValue, acceptsLogicalBorderValue, acceptsLogicalScrollValue,
+  expandLogicalBoxShorthand, expandLogicalBorderShorthand, expandLogicalScrollShorthand,
+  isLogicalBoxProperty, isLogicalBorderProperty, isLogicalScrollProperty,
+  logicalBoxGroup, logicalBoxShorthands, logicalBorderGroup, logicalBorderShorthands,
+  logicalScrollGroup, logicalScrollShorthands,
+} from './logical-shorthands';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -44,12 +51,26 @@ const physicalDeclarationProperties = new Set([...physicalBoxProperties, ...[
   'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
   'background', 'background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
   'background-attachment', 'background-origin', 'background-clip',
-]]);
+], ...Object.keys(logicalBoxShorthands), ...Object.keys(logicalBorderShorthands), ...Object.keys(logicalScrollShorthands),
+  ...Object.values(logicalBoxShorthands).flat(), ...Object.values(logicalBorderShorthands).flat(),
+  ...Object.values(logicalScrollShorthands).flat()]);
 const backgroundDeclarationProperties = new Set(['background', 'background-color', 'background-image', 'background-position',
   'background-size', 'background-repeat', 'background-attachment', 'background-origin', 'background-clip']);
 const fontLonghands = ['font-style', 'font-weight', 'font-stretch', 'font-kerning', 'font-variant-caps',
   'font-variant-numeric', 'font-size', 'line-height', 'font-family'] as const;
 const textDecorationLonghands = ['text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-decoration-thickness'] as const;
+
+function serializeLogicalPair(values: Array<string | undefined>): string | undefined {
+  if (values.length !== 2 || values.some(value => value === undefined)) return undefined;
+  const important = values.map(value => importantSuffix.test(value!));
+  if (important[0] !== important[1]) return undefined;
+  const raw = values.map(value => value!.replace(importantSuffix, '').trim());
+  if (cssWide.test(raw[0].toLowerCase()) || cssWide.test(raw[1].toLowerCase())) {
+    if (raw[0].toLowerCase() !== raw[1].toLowerCase()) return undefined;
+    return raw[0] + (important[0] ? ' !important' : '');
+  }
+  return `${raw[0]}${raw[0] === raw[1] ? '' : ` ${raw[1]}`}${important[0] ? ' !important' : ''}`;
+}
 
 function textDecorationComponents(source: string): Map<string, string> | null {
   const value = source.replace(importantSuffix, '').trim();
@@ -125,6 +146,18 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     if (environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim())) return true;
     const gaps = parseGap(value);
     return gaps !== null && (property === 'gap' || gaps.length === 1);
+  }
+  if (isLogicalBoxProperty(property)) {
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsLogicalBoxValue(property, value);
+  }
+  if (isLogicalBorderProperty(property)) {
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsLogicalBorderValue(property, value);
+  }
+  if (isLogicalScrollProperty(property)) {
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsLogicalScrollValue(property, value);
   }
   if (isPhysicalBorderProperty(property)) return environment === 'valid' || acceptsPhysicalBorderValue(property, value);
   if (physicalBoxProperties.has(property)) return environment === 'valid' || acceptsPhysicalBoxValue(property, value);
@@ -359,6 +392,22 @@ export class InlineStyleDeclaration {
         ], true);
       }
     }
+    if (logicalBorderShorthands[name] && !this._props.has(name)) {
+      const longhands = logicalBorderShorthands[name];
+      if (name === 'border-block' || name === 'border-inline') {
+        const start = this._serializeBorderComponents(longhands.slice(0, 3).map(longhand => this._borderLonghandValue(longhand)), true);
+        const end = this._serializeBorderComponents(longhands.slice(3, 6).map(longhand => this._borderLonghandValue(longhand)), true);
+        if (start === undefined || end === undefined || start !== end) return undefined;
+        return start;
+      }
+      if (/^border-(?:block|inline)-(?:start|end)$/.test(name)) {
+        return this._serializeBorderComponents(longhands.map(longhand => this._borderLonghandValue(longhand)), true);
+      }
+      return serializeLogicalPair(longhands.map(longhand => this._borderLonghandValue(longhand)));
+    }
+    if (isLogicalBorderProperty(name) && !logicalBorderShorthands[name] && !this._props.has(name)) {
+      return this._borderLonghandValue(name);
+    }
     const boxGroups: Record<string, { shorthand: string; longhands: string[] }> = {
       'margin-top': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
       'margin-right': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
@@ -373,12 +422,19 @@ export class InlineStyleDeclaration {
       bottom: { shorthand: 'inset', longhands: ['top','right','bottom','left'] },
       left: { shorthand: 'inset', longhands: ['top','right','bottom','left'] },
     };
+    for (const [shorthand, longhands] of Object.entries(logicalBoxShorthands)) {
+      for (const longhand of longhands) boxGroups[longhand] = { shorthand, longhands };
+    }
+    for (const [shorthand, longhands] of Object.entries(logicalScrollShorthands)) {
+      for (const longhand of longhands) boxGroups[longhand] = { shorthand, longhands };
+    }
     if (boxGroups[name] && !this._props.has(name)) return this._boxLonghandValue(name, boxGroups[name]);
-    if ((name === 'margin' || name === 'padding' || name === 'inset') && !this._props.has(name)) {
-      const longhands = name === 'margin' ? ['margin-top','margin-right','margin-bottom','margin-left']
-        : name === 'padding' ? ['padding-top','padding-right','padding-bottom','padding-left'] : ['top','right','bottom','left'];
+    if ((name === 'margin' || name === 'padding' || name === 'inset' || logicalBoxShorthands[name] || logicalScrollShorthands[name]) && !this._props.has(name)) {
+      const longhands = logicalBoxShorthands[name] ?? logicalScrollShorthands[name] ?? (name === 'margin' ? ['margin-top','margin-right','margin-bottom','margin-left']
+        : name === 'padding' ? ['padding-top','padding-right','padding-bottom','padding-left'] : ['top','right','bottom','left']);
       const values = longhands.map(longhand => this._boxLonghandValue(longhand, { shorthand: name, longhands }));
       if (values.every(value => value !== undefined)) {
+        if (longhands.length === 2) return serializeLogicalPair(values);
         const important = values.map(value => importantSuffix.test(value!));
         if (important.every(value => value === important[0])) {
           const raw = values.map(value => value!.replace(importantSuffix, ''));
@@ -425,7 +481,9 @@ export class InlineStyleDeclaration {
         if (cssWide.test(raw)) component = raw;
         else {
           const parts = splitWhitespaceTopLevel(raw);
-          if (parts.length >= 1 && parts.length <= 4) {
+          if (group.longhands.length === 2 && parts.length >= 1 && parts.length <= 2) {
+            component = parts[group.longhands.indexOf(name)] ?? parts[0];
+          } else if (group.longhands.length === 4 && parts.length >= 1 && parts.length <= 4) {
             const expanded = parts.length === 1 ? [parts[0],parts[0],parts[0],parts[0]]
               : parts.length === 2 ? [parts[0],parts[1],parts[0],parts[1]]
               : parts.length === 3 ? [parts[0],parts[1],parts[2],parts[1]] : parts;
@@ -448,6 +506,8 @@ export class InlineStyleDeclaration {
       if (property === name) component = raw;
       else if (isPhysicalBorderProperty(property) && property !== name && !/\bvar\s*\(/i.test(raw)) {
         component = expandPhysicalBorderValue(property, raw)?.find(([longhand]) => longhand === name)?.[1];
+      } else if (logicalBorderShorthands[property] && !/\bvar\s*\(/i.test(raw)) {
+        component = expandLogicalBorderShorthand(property, raw)?.find(([longhand]) => longhand === name)?.[1];
       }
       if (component === undefined) continue;
       if (!winner || important && !winner.important || important === winner.important) winner = { value: component, important };
@@ -472,6 +532,17 @@ export class InlineStyleDeclaration {
 
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
+    const logicalLonghands = logicalBoxShorthands[name] ?? logicalBorderShorthands[name] ?? logicalScrollShorthands[name];
+    if (logicalLonghands) {
+      if (fromCssText && !important && importantSuffix.test(this._props.get(name) ?? '')) return;
+      for (const longhand of logicalLonghands) {
+        const old = this._props.get(longhand);
+        if (old !== undefined && (important || !importantSuffix.test(old))) this._props.delete(longhand);
+      }
+      this._props.delete(name);
+      this._props.set(name, value);
+      return;
+    }
     const layoutLonghands = layoutShorthandLonghands(name);
     if (layoutLonghands) {
       if (fromCssText && !important && importantSuffix.test(this._props.get(name) ?? '')) return;
@@ -506,6 +577,8 @@ export class InlineStyleDeclaration {
       margin: ['margin-top','margin-right','margin-bottom','margin-left'],
       padding: ['padding-top','padding-right','padding-bottom','padding-left'],
       inset: ['top','right','bottom','left'],
+      ...logicalBoxShorthands,
+      ...logicalScrollShorthands,
     };
     const affected = boxLonghands[name];
     if (affected) {
@@ -640,6 +713,26 @@ export class InlineStyleDeclaration {
       this._props = new Map(next);
       return;
     }
+    if (isLogicalBorderProperty(name)) {
+      const longhands = logicalBorderShorthands[name];
+      if (longhands) {
+        this._props.delete(name);
+        for (const longhand of longhands) this._props.delete(longhand);
+        return;
+      }
+      const group = logicalBorderGroup(name);
+      if (group && !/\bvar\s*\(/i.test(this._props.get(group.shorthand) ?? '')) {
+        const values = group.longhands.map(longhand => this._borderLonghandValue(longhand));
+        this._props.delete(group.shorthand);
+        for (const longhand of group.longhands) this._props.delete(longhand);
+        for (let index = 0; index < group.longhands.length; index++) {
+          if (group.longhands[index] !== name && values[index] !== undefined) this._props.set(group.longhands[index], values[index]!);
+        }
+        return;
+      }
+      this._props.delete(name);
+      return;
+    }
     if (isPhysicalBorderProperty(name)) {
       if (name === 'border') {
         this._props.delete(name);
@@ -676,15 +769,18 @@ export class InlineStyleDeclaration {
       margin: ['margin-top','margin-right','margin-bottom','margin-left'],
       padding: ['padding-top','padding-right','padding-bottom','padding-left'],
       inset: ['top','right','bottom','left'],
+      ...logicalBoxShorthands,
+      ...logicalScrollShorthands,
     };
     if (boxLonghands[name]) {
       this._props.delete(name);
       for (const longhand of boxLonghands[name]) this._props.delete(longhand);
       return;
     }
-    const group = boxLonghands.margin.includes(name) ? { shorthand: 'margin', longhands: boxLonghands.margin }
+    const logicalGroup = logicalBoxGroup(name) ?? logicalScrollGroup(name);
+    const group = logicalGroup ?? (boxLonghands.margin.includes(name) ? { shorthand: 'margin', longhands: boxLonghands.margin }
       : boxLonghands.padding.includes(name) ? { shorthand: 'padding', longhands: boxLonghands.padding }
-      : boxLonghands.inset.includes(name) ? { shorthand: 'inset', longhands: boxLonghands.inset } : undefined;
+      : boxLonghands.inset.includes(name) ? { shorthand: 'inset', longhands: boxLonghands.inset } : undefined);
     if (group && !/\bvar\s*\(/i.test(this._props.get(group.shorthand) ?? '')) {
       const values = group.longhands.map(longhand => this._boxLonghandValue(longhand, group));
       if (values.some(value => value !== undefined)) {

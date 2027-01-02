@@ -31,6 +31,12 @@ import {
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
 import { expandLayoutShorthand, layoutShorthandLonghands } from './layout-shorthands';
+import {
+  acceptsLogicalBoxValue, acceptsLogicalBorderValue, acceptsLogicalScrollValue,
+  expandLogicalBoxShorthand, expandLogicalBorderShorthand, expandLogicalScrollShorthand,
+  isLogicalBoxProperty, isLogicalBorderProperty, isLogicalScrollProperty,
+  logicalBoxShorthands, logicalBorderShorthands, logicalScrollShorthands,
+} from './logical-shorthands';
 
 export interface StyleContext {
   viewport: { width: number; height: number };
@@ -210,6 +216,21 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function expandShorthand(prop: string, value: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const s = value.trim();
+  if (logicalBoxShorthands[prop]) {
+    const expanded = expandLogicalBoxShorthand(prop, s);
+    return expanded ?? logicalBoxShorthands[prop].map(longhand => [longhand, 'unset']);
+  }
+  if (isLogicalBoxProperty(prop) && !acceptsLogicalBoxValue(prop, s)) return [[prop, 'unset']];
+  if (logicalBorderShorthands[prop]) {
+    const expanded = expandLogicalBorderShorthand(prop, s);
+    return expanded ?? logicalBorderShorthands[prop].map(longhand => [longhand, 'unset']);
+  }
+  if (isLogicalBorderProperty(prop) && !acceptsLogicalBorderValue(prop, s)) return [[prop, 'unset']];
+  if (logicalScrollShorthands[prop]) {
+    const expanded = expandLogicalScrollShorthand(prop, s);
+    return expanded ?? logicalScrollShorthands[prop].map(longhand => [longhand, 'unset']);
+  }
+  if (isLogicalScrollProperty(prop) && !acceptsLogicalScrollValue(prop, s)) return [[prop, 'unset']];
   if (layoutShorthandLonghands(prop)) {
     const longhands = layoutShorthandLonghands(prop)!;
     return expandLayoutShorthand(prop, s) ?? longhands.map((name): [string, string] => [name, 'unset']);
