@@ -109,6 +109,13 @@ try:
     click('UPDATE_MANAGE_BOUNDS');result('installed');current(code);assert not any(x['path']==archive_path for x in hits)
     assert all((loose/k).read_bytes()==v for k,v in oldfiles.items())
     shot('managed-bootstrap');off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(code,off);result('new',off);wait('UPDATE_POPOVER_MAPPED',off);p.wait(timeout=10)
+    if code==17:
+        # L17 passive notice switches GTK grab mode on a mapped surface if its
+        # Check control is pressed. Exercise the real supported manual route
+        # without changing the installed old binary or any negative assertions.
+        off=len(read());xd('key','Escape');wait('SETTINGS_POPOVER_CLOSED',off)
+        off=len(read());open_panel(off);result('new',off);wait('UPDATE_POPOVER_MAPPED',off);wait('UPDATE_CHECK_BOUNDS',off)
+        report['old17ManualReopen']=True
     for m in ['corrupt','redirect','traversal','absolute','symlink','hardlink','duplicate','oversize','badidentity']:
         mode=m;check_off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',check_off);off=len(read());click('UPDATE_INSTALL_BOUNDS',check_off);result('managed-error',off);current(code);report[m]='rejected'
     mode='valid';off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',off)

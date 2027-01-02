@@ -170,6 +170,13 @@ try:
     # A new-version notice must not make the browser page modal.
     xd('mousemove','--window',auto.wid,x+50,y+58,'click',1);xd('key','End');xd('type',' more')
     auto.wait(lambda:'"value":"page usable more"' in auto.text(),'non-modal new-version notice')
+    # Explicit physical recheck of the nonmodal new-version notice must
+    # close/reopen the native popover before changing its grab mode.
+    auto.wait(lambda:'UPDATE_CHECK_BOUNDS' in auto.text(),'new notice check bounds')
+    set_mode('same');offset=len(auto.text());auto.click_from('UPDATE_CHECK_BOUNDS')
+    report['states'].append(auto.result('current',offset));auto.wait(lambda:'SETTINGS_POPOVER_CLOSED' in auto.text()[offset:] and 'UPDATE_POPOVER_MAPPED' in auto.text()[offset:] and 'UPDATE_CHECK_BOUNDS' in auto.text()[offset:],'passive to modal recheck mapping')
+    assert 'Gdk-CRITICAL' not in auto.text()[offset:],'native popup grab mode changed while mapped'
+    report['noticeRecheckMapped']=True
     auto.key('Escape')
     scenarios=[('same','current'),('older','older'),('bad-schema','invalid'),('bad-arch','invalid'),('bad-platform','invalid'),
                ('bad-url','invalid'),('bad-path','invalid'),('bad-hash','invalid'),('bad-source','invalid'),('bad-size','invalid'),

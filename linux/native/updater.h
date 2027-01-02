@@ -308,6 +308,8 @@ static gpointer update_worker(gpointer opaque){
 }
 static void update_start(LinuxUpdater*u,gboolean manual){
     if(u->closing||u->restart_pending)return;
+    /* GtkPopover cannot switch grab mode while a native popup surface is mapped. Dismiss the passive automatic notice before opening an explicit modal. */
+    if(manual&&gtk_widget_get_mapped(u->popover)&&!gtk_popover_get_autohide(GTK_POPOVER(u->popover)))gtk_menu_button_popdown(GTK_MENU_BUTTON(u->button));
     if(u->busy){if(manual&&!gtk_widget_get_mapped(u->popover))update_show_popup(u,FALSE);return;}
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
     u->busy=TRUE;u->state=UPDATE_CHECKING;g_atomic_int_set(&u->cancelled,0);
@@ -361,7 +363,7 @@ static void update_restart_clicked(GtkButton*b,gpointer opaque){
     if(ok){if(u->evidence){g_print("MANAGED_RESTART_LAUNCHED code=%"G_GINT64_FORMAT"\n",code);fflush(stdout);}GtkRoot*root=gtk_widget_get_root(u->button);if(GTK_IS_WINDOW(root))gtk_window_close(GTK_WINDOW(root));}
     else{g_clear_error(&err);g_free(u->reason);u->reason=g_strdup("No se pudo reiniciar. Usa el lanzador administrado.");u->state=UPDATE_MANAGED_ERROR;update_render(u);}
 }
-static void update_check_clicked(GtkButton*b,gpointer opaque){(void)b;LinuxUpdater*u=opaque;gtk_popover_set_autohide(GTK_POPOVER(u->popover),TRUE);update_start(u,TRUE);}
+static void update_check_clicked(GtkButton*b,gpointer opaque){(void)b;LinuxUpdater*u=opaque;update_start(u,TRUE);}
 static void update_cancel(LinuxUpdater*u){
     if(!u->busy)return;
     g_atomic_int_set(&u->cancelled,1);gtk_widget_set_sensitive(u->cancel,FALSE);
@@ -405,7 +407,10 @@ static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdate
      * or the existing opt-in automatic check can contact the feed. */
 }
 static void settings_change_page(LinuxUpdater*u,const char*page){
-    if(u->closing)return;gtk_popover_set_autohide(GTK_POPOVER(u->popover),TRUE);gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),page);update_render(u);update_fit_popup(u);
+    if(u->closing)return;gboolean remap=gtk_widget_get_mapped(u->popover)&&!gtk_popover_get_autohide(GTK_POPOVER(u->popover));
+    if(remap)gtk_menu_button_popdown(GTK_MENU_BUTTON(u->button));
+    gtk_popover_set_autohide(GTK_POPOVER(u->popover),TRUE);gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),page);update_render(u);update_fit_popup(u);
+    if(remap){if(u->reveal)u->reveal(u->reveal_data);if(u->reveal_source)g_source_remove(u->reveal_source);u->reveal_source=g_timeout_add(220,update_reveal_popup,u);}
     if(u->evidence){g_print("SETTINGS_PAGE %s\n",page);fflush(stdout);}
 }
 static void settings_updates_clicked(GtkButton*b,gpointer opaque){(void)b;settings_change_page(opaque,"updates");}
