@@ -186,6 +186,8 @@ jobs:
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            bash_script="$RUNNER_TEMP/aurora-android-runtime-benchmark.sh"
+            cat > "$bash_script" <<'BASH'
             set -euxo pipefail
             output_dir="$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/benchmark"
             mkdir -p "$output_dir"
@@ -202,6 +204,8 @@ jobs:
             printf '%s\n' "$GITHUB_SHA" > "$output_dir/benchmark-source.txt"
             sha256sum "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-browser-smoke.apk" \
               "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk" > "$output_dir/apk-sha256.txt"
+            BASH
+            bash "$bash_script"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
