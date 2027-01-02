@@ -1,0 +1,75 @@
+name: Linux native Lua isolated fixture qualification
+on:
+  push:
+    branches: [diagnostic/linux-lua-native-pilot]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - name: Exact checkout, donor provenance and dependencies
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C quickjs-source rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
+          test "$(git hash-object src/engine/lua/wasm/aurora_lua.c)" = be47932d1cea332e6b891ae820175f068ebe58a2
+          test "$(git hash-object android/runtime/native/lua_host.c)" = 2ba157a10c9a98751894f96b459e211c6209cbe8
+          test "$(git hash-object src/engine/lua/wasm/aurora_lua_budget.h)" = 89abbb96eaf11a33b1cb8a145d7f5045abbae967
+          test "$(git hash-object scripts/patch-lua-string-budget.mjs)" = 9ad8a9c53ec93bbfe954c4a0ad72e31dea105a75
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openbox x11-utils
+          bun install --frozen-lockfile
+          npm run typecheck
+          python3 -c "import ast,pathlib; ast.parse(pathlib.Path('tests/linux-lua-pilot.py').read_text())"
+          curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz -o lua-5.4.9.tar.gz
+          echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum --check
+          tar -xzf lua-5.4.9.tar.gz
+          node scripts/patch-lua-string-budget.mjs lua-5.4.9/src/lstrlib.c "$PWD/lstrlib-patched.c"
+      - name: Compile authenticated native GTK Lua pilot
+        run: |
+          set -euxo pipefail
+          AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" bash scripts/build-linux-native.sh
+          out=artifacts/aurora-linux
+          mkdir -p "$out/lua-pilot-evidence"
+          "$out/aurora-browser" --version | tee "$out/lua-pilot-evidence/version.txt"
+          grep -q "source=$GITHUB_SHA$" "$out/lua-pilot-evidence/version.txt"
+          sha256sum "$out/aurora-browser" "$out/aurora-engine.js" > "$out/lua-pilot-evidence/artifact-sha256.txt"
+      - name: Real GTK physical input, DOM and timers, Lua quota and tab/document isolation
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-lua-pilot.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/lua-pilot-evidence/actual"
+          test -s "$out/lua-pilot-evidence/actual/report.json"
+          grep -q 'BUNDLE_EVAL mode=trusted-bytecode' "$out/lua-pilot-evidence/actual/enabled/browser.log"
+      - name: Actual compile-default negative with runtime opt-in
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          cmake -S linux/native -B "$out/build" -DAURORA_ENABLE_LUA_PILOT=OFF
+          cmake --build "$out/build" --target aurora-browser --parallel 2
+          "$out/build/aurora-browser" --version | grep "source=$GITHUB_SHA$"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-lua-pilot.py "$out/build/aurora-browser" "$out/aurora-engine.js" "$out/lua-pilot-evidence/compile-default" --disabled-compile
+          test -s "$out/lua-pilot-evidence/compile-default/report.json"
+          sha256sum "$out/build/aurora-browser" >> "$out/lua-pilot-evidence/artifact-sha256.txt"
+      - name: Retain actual native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-lua-native-pilot-evidence
+          path: artifacts/aurora-linux/lua-pilot-evidence/
+          if-no-files-found: warn
