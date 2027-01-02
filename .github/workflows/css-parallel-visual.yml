@@ -1,8 +1,6 @@
 name: CSS parallel Wikipedia visual measurement
 
 on:
-  push:
-    branches: [consolidation/css-fidelity-parallel-visual]
   workflow_dispatch:
 
 permissions:

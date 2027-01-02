@@ -1,13 +1,6 @@
 name: CSS floating table diagnostic
 
 on:
-  push:
-    branches: [consolidation/css-fidelity-parallel-visual]
-    paths:
-      - '.github/workflows/css-floating-table-diagnostic.yml'
-      - '.github/workflows/css-parallel-visual.yml'
-      - 'tests/css-float-table-intrinsic.mjs'
-      - 'src/engine/layout/**'
   workflow_dispatch:
 
 permissions:
