@@ -70,6 +70,12 @@ cleanup() {
       else rm -f "$target"; fi
     done
   fi
+  if [[ "$suite" == paint-recovery-ui ]]; then
+    for label in before keyboard reload after; do
+      target="${artifact_prefix}-probe-$label.png"
+      timeout 10s adb pull "/data/local/tmp/aurora-paint-probe-$label.png" "$target" >/dev/null 2>&1 || rm -f "$target"
+    done
+  fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \

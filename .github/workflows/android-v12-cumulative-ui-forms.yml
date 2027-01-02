@@ -1,7 +1,7 @@
-name: Android v12 cumulative native UI and ordinary local forms
+name: Android v12 final native cumulative qualification
 on:
   push:
-    branches: [preview/android-v12-cumulative-ui-forms]
+    branches: [preview/android-v12-cumulative-ui-forms, preview/android-v12-final-native-qualification]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,8 @@ jobs:
       - name: Checkout Aurora
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 4
+          persist-credentials: false
 
       - name: Verify exact integration checkout
         shell: bash
@@ -28,6 +29,7 @@ jobs:
           echo "CHECKED_OUT_SHA=$actual"
           echo "EVENT_SHA=$GITHUB_SHA"
           echo "CHECKED_OUT_TREE=$(git rev-parse HEAD^{tree})"
+          git diff --exit-code 8e65fe41787f9dd36df481c7e2d03814ad4047d9 HEAD -- src android/browser android/engine android/runtime/src android/runtime/native
           echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
           echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
 
@@ -125,6 +127,9 @@ jobs:
             grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
           done
           browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='12' versionName='0.1.11'"
+          sha256sum "$browser_apk" | tee android/runtime/build/runtime-smoke/release-candidate-sha256.txt
+          printf '%s\n' "$GITHUB_SHA" > android/runtime/build/runtime-smoke/SOURCE_SHA
           entries="$(unzip -Z1 "$browser_apk")"
           grep -Fxq "assets/aurora-engine.js" <<< "$entries"
           grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"
@@ -136,6 +141,14 @@ jobs:
           grep -Fxq "assets/fixtures/animation.html" <<< "$entries"
           grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
           grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
+
+      - name: Exact recorder, native clip and shared Canvas registry gates
+        run: |
+          node tests/android-recorder-serialization.mjs
+          node tests/android-page-canvas-registry.mjs
+          bun tests/android-native-clip-boundary.ts
+      - name: Independent reference geometry and exact pixel from identical owned fixture
+        run: node tests/android-paint-recovery-reference.mjs
 
       - name: Enable KVM access
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
@@ -265,7 +278,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: aurora-v12-cumulative-ui-forms-evidence
+          name: aurora-v12-final-native-evidence
           path: android/runtime/build/runtime-smoke/
           if-no-files-found: warn
           retention-days: 30
