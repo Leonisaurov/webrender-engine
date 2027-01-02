@@ -184,3 +184,11 @@ const hostAction=(action:string,payload=''):string=>{
   return JSON.stringify({ok:false});
 };
 Object.defineProperty(globalThis,'__auroraLinuxHostAction',{value:hostAction,configurable:true});
+
+// Captured by the native owner and deleted before any page script is run.
+// This lives in the trusted engine context, never in the page guest.
+import { linuxPilotPolicy } from './guest-pilot-policy';
+const sharedGuestDispatch = (globalThis as any).AuroraAndroid.dispatchGuestRpc.bind((globalThis as any).AuroraAndroid);
+Object.defineProperty(globalThis,'__auroraLinuxPilotRpc',{
+  value:(request:string)=>linuxPilotPolicy(request,sharedGuestDispatch),configurable:true
+});

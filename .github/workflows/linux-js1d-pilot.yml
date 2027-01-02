@@ -1,0 +1,70 @@
+name: Linux JS-1D isolated native fixture pilot
+on:
+  push:
+    branches: [diagnostic/linux-js1d-guest-pilot]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - name: Exact checkout, dependency and policy checks
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C quickjs-source rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
+          test "$(git hash-object src/engine/js/shared/dom-token-list.ts)" = 2b804365e1e4177de922cdca6c7976a48fd82710
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool openbox x11-utils
+          bun install --frozen-lockfile
+          npm run typecheck
+          bun tests/linux-js1d-policy.ts
+          python3 -c "import ast,pathlib; ast.parse(pathlib.Path('tests/linux-js1d-pilot.py').read_text())"
+      - name: Compile native GTK pilot with exact trusted engine bytecode
+        run: |
+          set -euxo pipefail
+          AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          out=artifacts/aurora-linux
+          mkdir -p "$out/pilot-evidence"
+          "$out/aurora-browser" --version | tee "$out/pilot-evidence/version.txt"
+          grep -q "source=$GITHUB_SHA$" "$out/pilot-evidence/version.txt"
+          sha256sum "$out/aurora-browser" "$out/aurora-engine.js" > "$out/pilot-evidence/artifact-sha256.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$out/pilot-evidence/source-sha.txt"
+      - name: Real GTK physical input, shared token list, isolation, jobs and teardown
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-js1d-pilot.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/pilot-evidence/actual"
+          test -s "$out/pilot-evidence/actual/report.json"
+          grep -q 'BUNDLE_EVAL mode=trusted-bytecode' "$out/pilot-evidence/actual/enabled/browser.log"
+      - name: Actual compile-default negative even with runtime opt-in
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          cmake -S linux/native -B "$out/build" -DAURORA_ENABLE_JS1D_PILOT=OFF
+          cmake --build "$out/build" --target aurora-browser --parallel 2
+          "$out/build/aurora-browser" --version | grep "source=$GITHUB_SHA$"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-js1d-pilot.py "$out/build/aurora-browser" "$out/aurora-engine.js" "$out/pilot-evidence/compile-default" --disabled-compile
+          test -s "$out/pilot-evidence/compile-default/report.json"
+          sha256sum "$out/build/aurora-browser" >> "$out/pilot-evidence/artifact-sha256.txt"
+      - name: Retain native evidence (including early failures)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-js1d-native-pilot-evidence
+          path: artifacts/aurora-linux/pilot-evidence/
+          if-no-files-found: warn

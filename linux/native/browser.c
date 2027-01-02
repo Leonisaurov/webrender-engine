@@ -1,6 +1,7 @@
 #include "render_host.h"
 #include <stdint.h>
 #include "http_host.h"
+#include "guest-pilot.h"
 #include "updater.h"
 #ifdef AURORA_EMBEDDED_BUNDLE
 #include "embedded_bundle.h"
@@ -11,7 +12,7 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height,color_dark; } Page;
+typedef struct { Host host; LinuxGuestPilot pilot; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height,color_dark; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
@@ -120,6 +121,7 @@ static char* svg_descriptor(Page*p,NetResponse*r,gboolean*terminal,Host*h){
 }
 static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
+    if(p->pilot.enabled)return JS_ThrowTypeError(c,"Linux guest pilot has no subresource network access");
     if(argc<3)return JS_ThrowTypeError(c,"Resource arguments");
     const char*url=JS_ToCString(c,argv[0]),*dest=JS_ToCString(c,argv[1]),*method=JS_ToCString(c,argv[2]);
     JSValue result=JS_UNDEFINED;NetResponse*r=NULL;char*err=NULL,*descriptor=NULL,*decoded=NULL;gsize decoded_len=0;gboolean image=FALSE,terminal=FALSE;
@@ -168,7 +170,7 @@ static JSValue cancel_frame(JSContext*c,JSValueConst self,int argc,JSValueConst*
 static JSValue schedule_timer(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id,delay;
     if(argc<2||JS_ToInt32(c,&id,argv[0])||JS_ToInt32(c,&delay,argv[1])||p->timers->len>=256)return JS_ThrowRangeError(c,"Timer budget");
-    Timer timer={id,g_get_monotonic_time()+1000LL*CLAMP(delay,1,1000)};g_array_append_val(p->timers,timer);return JS_UNDEFINED;
+    Timer timer={id,g_get_monotonic_time()+1000LL*CLAMP(delay,1,p->pilot.enabled?10000:1000)};g_array_append_val(p->timers,timer);return JS_UNDEFINED;
 }
 static JSValue cancel_timer(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id;
@@ -193,19 +195,34 @@ static JSValue await_value(Page*p,JSValue v,char**error){
         if(state!=JS_PROMISE_FULFILLED){*error=safe_engine_error(c,v);JS_FreeValue(c,v);return JS_EXCEPTION;}}
     return v;
 }
+static JSValue native_pilot_eval(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
+    (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
+    return pilot_eval(&p->pilot,c,argc,argv);
+}
+static JSValue native_pilot_dispose(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
+    (void)self;(void)argv;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
+    if(argc!=0||!p->pilot.enabled||p->pilot.owner!=g_thread_self())return JS_ThrowTypeError(c,"Invalid Linux guest disposal");
+    pilot_destroy_runtime(&p->pilot);return JS_UNDEFINED;
+}
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
+    guint pilot_id=p->pilot.serial,pilot_pending=p->timers->len;
+    if(p->pilot.enabled)pilot_destroy_runtime(&p->pilot);
+    if(h->ctx)JS_FreeValue(h->ctx,p->pilot.dispatch);
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeValue(h->ctx,p->host_action);JS_FreeContext(h->ctx);}
-    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
+    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);if(pilot_id&&p->pilot.evidence){g_print("JS1D_LINUX_OWNER_RELEASE id=%u prior_native_timers=%u owner_arrays_freed=1\n",pilot_id,pilot_pending);fflush(stdout);}g_free(p->url);g_free(p->title);g_free(p);
 }
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display,const char**stage){
     char*html=NULL;*stage="Network document request";gsize html_len=0;
     Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->svg_decoder=JS_UNDEFINED;p->host_action=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));p->frames=g_array_new(FALSE,FALSE,sizeof(int32_t));
+    p->pilot.dispatch=JS_UNDEFINED;p->pilot.host=h;p->pilot.owner=g_thread_self();p->pilot.evidence=a->evidence!=NULL;
     h->browser=p;h->hard_refresh=cmd->type==HARD_RELOAD;h->cancel_epoch=&a->epoch;h->epoch=cmd->epoch;h->deadline=g_get_monotonic_time()+18000000;
     h->images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)cairo_surface_destroy);
     p->terminal_images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);p->icon_urls=g_ptr_array_new_with_free_func(g_free);
     p->width=cmd->w;p->height=cmd->h;
-    NetResponse*r=fetch_url(h,url,TRUE,origin,post_body,error);if(!r)goto fail;
+    gboolean pilot_requested=!post_body&&linux_pilot_requested(url);
+    /* Pilot document transport cannot redirect away from its controlled origin. */
+    NetResponse*r=pilot_requested?fetch_url_bounded(h,url,TRUE,url,NULL,NET_LIMIT,TRUE,error):fetch_url(h,url,TRUE,origin,post_body,error);if(!r)goto fail;
     if(a->evidence){char*mime=g_strescape(r->mime,NULL);g_print("DOCUMENT_RESPONSE status=%ld mime=%.200s bytes=%u\n",r->status,mime,r->body->len);g_free(mime);fflush(stdout);}
     *stage="Document decoding";html=decode_text(r->body->data,r->body->len,r->mime,TRUE,&html_len,error);
     if(!html){net_free(r);goto fail;}
@@ -213,6 +230,20 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
         char*mime=g_strescape(r->mime,NULL);g_print("DOCUMENT_HTTP status=%ld bytes=%u challenge=%d\n",r->status,r->body->len,challenge);
         g_print("DOCUMENT_ENCODING mime=%.200s decoded=%zu method=%s\n",mime,html_len,r->response_post?"POST":"GET");g_free(mime);fflush(stdout);g_free(body);}
     p->total_bytes=r->body->len;p->url=g_strdup(r->url);p->response_post=r->response_post;
+    p->pilot.enabled=pilot_requested&&!r->redirected&&r->status==200&&!strcmp(url,p->url);
+    p->pilot.document_url=p->url;
+    if(p->pilot.enabled){
+#ifdef AURORA_EMBEDDED_BUNDLE
+        const char*mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");
+        if((mode&&*mode&&strcmp(mode,"auto")&&strcmp(mode,"bytecode"))||
+           !aurora_embedded_matches(a->bundle,strlen(a->bundle),aurora_embedded_bundle,sizeof aurora_embedded_bundle,aurora_embedded_source_sha,aurora_embedded_bytecode_sha)){
+            *error=g_strdup("Linux JS-1D pilot requires source-matched trusted bytecode");net_free(r);goto fail;
+        }
+#else
+        *error=g_strdup("Linux JS-1D pilot requires embedded trusted bytecode");net_free(r);goto fail;
+#endif
+    }
+    if(a->evidence){g_print("JS1D_LINUX_POLICY enabled=%d\n",p->pilot.enabled);fflush(stdout);}
     *stage="Engine runtime initialization";h->rt=JS_NewRuntime();if(!h->rt){*error=g_strdup("Runtime allocation failed");net_free(r);goto fail;}
     JS_SetMemoryLimit(h->rt,192u*1024u*1024u);JS_SetMaxStackSize(h->rt,2u*1024u*1024u);JS_SetInterruptHandler(h->rt,interrupted,h);
     h->ctx=JS_NewContext(h->rt);if(!h->ctx){*error=g_strdup("Context allocation failed");net_free(r);goto fail;}JSContext*c=h->ctx;
@@ -221,6 +252,10 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
       {"__auroraNativeResourceRequest",request,3},{"__auroraNativeResourceStart",start_request,4},{"__auroraNativeResourcePoll",completed_request,1},{"__auroraNativeResourceCancel",cancel_request,1},
       {"__auroraNativeRequestFrame",request_frame,1},{"__auroraNativeCancelFrame",cancel_frame,1},{"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
     for(gsize i=0;i<G_N_ELEMENTS(funcs);i++)JS_SetPropertyStr(c,global,funcs[i].name,JS_NewCFunction(c,funcs[i].func,funcs[i].name,funcs[i].count));
+    if(p->pilot.enabled){
+        JS_SetPropertyStr(c,global,"__auroraNativeGuestEval",JS_NewCFunction(c,native_pilot_eval,"__auroraNativeGuestEval",4));
+        JS_SetPropertyStr(c,global,"__auroraNativeGuestDispose",JS_NewCFunction(c,native_pilot_dispose,"__auroraNativeGuestDispose",0));
+    }
     *stage="Trusted engine bundle evaluation";gint64 bundle_start=g_get_monotonic_time();
     const char *bundle_mode="source";size_t embedded_size=0;
 #ifdef AURORA_EMBEDDED_BUNDLE
@@ -236,7 +271,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
             if(!JS_IsException(obj)){
                 bundle_mode="trusted-bytecode";
                 eval=JS_EvalFunction(c,obj); /* never retry after execution begins */
-            }else{
+            }else if(p->pilot.enabled){eval=JS_EXCEPTION;}else{
                 JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);
                 eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
             }
@@ -249,6 +284,10 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
 #endif
     if(a->evidence){g_print("BUNDLE_EVAL mode=%s stage_us=%"G_GINT64_FORMAT" cache_compile_us=0 source_bytes=%zu bytecode_bytes=%zu\n",bundle_mode,g_get_monotonic_time()-bundle_start,strlen(a->bundle),embedded_size);g_print("BUNDLE_PAGE_CONTEXT create=fresh\n");fflush(stdout);}
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
+    p->pilot.dispatch=JS_GetPropertyStr(c,global,"__auroraLinuxPilotRpc");
+    JSAtom pilot_atom=JS_NewAtom(c,"__auroraLinuxPilotRpc");JS_DeleteProperty(c,global,pilot_atom,0);JS_FreeAtom(c,pilot_atom);
+    if(p->pilot.enabled&&!JS_IsFunction(c,p->pilot.dispatch)){*error=g_strdup("Linux pilot dispatcher unavailable");JS_FreeValue(c,global);net_free(r);goto fail;}
+    if(!p->pilot.enabled){JS_FreeValue(c,p->pilot.dispatch);p->pilot.dispatch=JS_UNDEFINED;}
     p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");p->host_action=JS_GetPropertyStr(c,global,"__auroraLinuxHostAction");JSAtom host_atom=JS_NewAtom(c,"__auroraLinuxHostAction");JS_DeleteProperty(c,global,host_atom,0);JS_FreeAtom(c,host_atom);p->svg_decoder=JS_GetPropertyStr(c,global,"__auroraLinuxDecodeSvg");JSAtom svg_atom=JS_NewAtom(c,"__auroraLinuxDecodeSvg");JS_DeleteProperty(c,global,svg_atom,0);JS_FreeAtom(c,svg_atom);JS_FreeValue(c,global);
     p->color_dark=g_atomic_int_get(&a->color_dark);
     *stage="Engine color scheme";char*scheme=linux_action(p,"color-scheme",p->color_dark?"dark":"light",error);
@@ -262,7 +301,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     if(!JS_IsException(titleValue))p->title=js_string(c,titleValue);else {JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);}
     JS_FreeValue(c,titleValue);JS_FreeValue(c,titleFn);
     JSValue iconFn=JS_GetPropertyStr(c,metaGlobal,"__auroraLinuxPageIcons"),iconValue=JS_Call(c,iconFn,JS_UNDEFINED,0,NULL);
-    if(!JS_IsException(iconValue)){char*raw=js_string(c,iconValue);JsonParser*parser=json_parser_new();
+    if(!JS_IsException(iconValue)&&!p->pilot.enabled){char*raw=js_string(c,iconValue);JsonParser*parser=json_parser_new();
         if(raw&&strlen(raw)<=24576&&json_parser_load_from_data(parser,raw,-1,NULL)&&JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))){
             JsonObject*o=json_node_get_object(json_parser_get_root(parser));const char*baseRef=str(o,"base",NULL);char*base=baseRef&&strlen(baseRef)<=4096?g_uri_resolve_relative(p->url,baseRef,G_URI_FLAGS_ENCODED,NULL):NULL;
             if(!network_url(base)){g_free(base);base=g_strdup(p->url);}
@@ -274,9 +313,12 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
                 }}
             g_free(base);}
         g_free(raw);g_object_unref(parser);
-    }else{JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);}
+    }else if(JS_IsException(iconValue)){JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);}
     JS_FreeValue(c,iconValue);JS_FreeValue(c,iconFn);JS_FreeValue(c,metaGlobal);
-    if(ev||me){*error=g_strdup("Page scripting is not disabled");g_clear_pointer(display,g_free);goto fail;}
+    if((!p->pilot.enabled&&(ev||me))||(p->pilot.enabled&&(ev<0||me!=0))){
+        *error=g_strdup("Page scripting policy was violated");g_clear_pointer(display,g_free);goto fail;
+    }
+    if(a->evidence){g_print("JS1D_LINUX_SCRIPT_COUNTS enabled=%d native_classic=%u module_refusals=%u host_classic=%d host_modules=%d\n",p->pilot.enabled,p->pilot.inline_evaluations,p->pilot.module_refusals,ev,me);fflush(stdout);}
     *stage=NULL;return p;
 fail:g_free(html);page_free(p);return NULL;
 }
@@ -553,21 +595,29 @@ static char* native_frame(Page*p,char**error){
     JSValue v=await_value(p,invoke(p,"runScheduledFrame",2,args),error);
     if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);if(s&&!strcmp(s,"null"))g_clear_pointer(&s,g_free);return s;
 }
+static gboolean native_timer_eligible(Page*p,Timer t){
+    return t.id==p->caret_timer||(p->pilot.enabled&&!p->pilot.closed);
+}
 static gint64 next_timer_due(Page*p){
-    for(guint i=0;i<p->timers->len;i++){Timer t=g_array_index(p->timers,Timer,i);if(t.id==p->caret_timer)return t.due;}return G_MAXINT64;
+    gint64 next=G_MAXINT64;
+    for(guint i=0;i<p->timers->len;i++){Timer t=g_array_index(p->timers,Timer,i);if(native_timer_eligible(p,t))next=MIN(next,t.due);}
+    return next;
 }
 static char* native_timers(Page*p,gint epoch,char**error){
     Host*h=&p->host;JSContext*c=h->ctx;h->epoch=epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
     char*display=NULL;
-    /* Only the authenticated engine-owned caret timer is eligible for idle
-     * pumping, never other page/animation timers. */
+    /* Default stays caret-only. The bounded opt-in fixture additionally
+     * services one due timer per owner wake, in deadline order. */
+    guint selected=G_MAXUINT;gint64 due=G_MAXINT64;
     for(guint i=0;i<p->timers->len;i++){
-        Timer timer=g_array_index(p->timers,Timer,i);
-        if(timer.id!=p->caret_timer)continue;
-        if(timer.due>g_get_monotonic_time()||cancelled(h))break;
-        g_array_remove_index(p->timers,i);JSValue arg=JS_NewInt32(c,timer.id),v=await_value(p,invoke(p,"runScheduledTimer",1,&arg),error);
+        Timer t=g_array_index(p->timers,Timer,i);
+        if(native_timer_eligible(p,t)&&t.due<due){due=t.due;selected=i;}
+    }
+    if(selected!=G_MAXUINT&&due<=g_get_monotonic_time()&&!cancelled(h)){
+        Timer timer=g_array_index(p->timers,Timer,selected);
+        g_array_remove_index(p->timers,selected);JSValue arg=JS_NewInt32(c,timer.id),v=await_value(p,invoke(p,"runScheduledTimer",1,&arg),error);
         if(JS_IsException(v))return NULL;char*s=js_string(c,v);JS_FreeValue(c,v);
-        if(s&&strcmp(s,"null"))display=s;else g_free(s);break;
+        if(s&&strcmp(s,"null"))display=s;else g_free(s);
     }
     for(unsigned jobs=0;JS_IsJobPending(h->rt);jobs++){
         if(jobs>=2048||cancelled(h)){g_free(display);*error=g_strdup("Native scheduled task budget exceeded");return NULL;}
@@ -599,7 +649,7 @@ static gpointer worker(gpointer data){
     App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(history_free);int at=-1;guint64 document_id=0;
     while(TRUE){
         Command*c=NULL;
-        if(p&&p->caret_timer>0&&next_timer_due(p)!=G_MAXINT64&&p->host.epoch==g_atomic_int_get(&a->epoch)){
+        if(p&&next_timer_due(p)!=G_MAXINT64&&p->host.epoch==g_atomic_int_get(&a->epoch)){
             gint64 wait=MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
             if(!c){c=g_new0(Command,1);c->type=TIMER;c->epoch=p->host.epoch;c->document_id=document_id;}
         }else c=g_async_queue_pop(a->queue);

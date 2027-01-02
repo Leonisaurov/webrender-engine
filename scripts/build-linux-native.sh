@@ -13,7 +13,9 @@ targets=(aurora-linux aurora-browser)
 if [ "${AURORA_LINUX_UPDATE_TEST:-0}" = 1 ]; then test_update=ON;targets+=(aurora-browser-update-test aurora-browser-update-test-next);fi
 embedded=()
 if [ "${AURORA_LINUX_EMBED_BUNDLE:-0}" = 1 ]; then embedded+=(-DAURORA_EMBEDDED_ENGINE="$out/aurora-engine.js"); else embedded+=(-DAURORA_EMBEDDED_ENGINE=); fi
-cmake -S linux/native -B "$out/build" "${embedded[@]}" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update"
+pilot=OFF
+if [ "${AURORA_LINUX_BUILD_JS1D_PILOT:-0}" = 1 ]; then pilot=ON; fi
+cmake -S linux/native -B "$out/build" "${embedded[@]}" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update" -DAURORA_ENABLE_JS1D_PILOT="$pilot"
 cmake --build "$out/build" --target "${targets[@]}" --parallel 2
 cp "$out/build/aurora-linux" "$out/aurora-linux"
 cp "$out/build/aurora-browser" "$out/aurora-browser"
