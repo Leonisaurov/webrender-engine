@@ -58,6 +58,15 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
+          set -euxo pipefail
+          if [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; then
+            curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz -o lua-5.4.9.tar.gz
+            echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum --check
+            tar -xzf lua-5.4.9.tar.gz
+            node scripts/patch-lua-string-budget.mjs lua-5.4.9/src/lstrlib.c "$PWD/lstrlib-patched.c"
+            export AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0
+            export LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c"
+          fi
           AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || (github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification' || github.ref_name == 'preview/linux-v20-runtime-consent-qualification')))))) && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
@@ -110,6 +119,7 @@ jobs:
           oldcode=15
           if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then old=421cb988099f9521c30535f30f1a660659ad98b0; oldcode=17; fi
           if { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then old=4c9284677742576f4e6d2b0cc07397a67e17b52b; oldcode=18; fi
+          if [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; then old=0b4b42a83b6259204622f8a7f9dac8841885203b; oldcode=19; fi
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
           oldtree="$RUNNER_TEMP/aurora-previous-source"
           git worktree add --detach "$oldtree" "$old"
@@ -125,6 +135,7 @@ jobs:
           direct=--l8-direct-to-l16
           if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then direct=--l8-direct-to-l18; fi
           if { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then direct=--l8-direct-to-l19; fi
+          if [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; then direct=--l8-direct-to-l20; fi
           old=e2bbc636915ae1607c594157855c43df7b7f3286
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
           oldtree="$RUNNER_TEMP/aurora-l8-direct-source"
@@ -414,6 +425,15 @@ jobs:
             grep "BUNDLE_IDENTITY AURORA-LINUX-BUNDLE-V1|" "$out/packaged-default/browser.log"
             /usr/bin/python3 -c 'from PIL import Image,ImageChops; import sys; a,b=map(lambda p:Image.open(p).convert("RGB"),sys.argv[1:]); assert a.size==b.size and not ImageChops.difference(a,b).getbbox()' "$out/packaged-default/frame-001.png" "$out/packaged-source/frame-001.png"
           fi
+          if [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; then
+            # The archive must preserve the exact managed member set used by older updaters.
+            test ! -e "$package/aurora-local-script-demo.py"
+            cp scripts/aurora-local-script-demo.py "$package/aurora-local-script-demo.py"
+            GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-script-demo-launcher.py "$package" "$out/script-demo-package"
+            sha256sum "$package/aurora-local-script-demo.py" > "$out/script-demo-package/helper-sha256.txt"
+            rm "$package/aurora-local-script-demo.py"
+            (cd "$package" && sha256sum -c SHA256SUMS)
+          fi
           /usr/bin/python3 - "$out/distribution/update.json" "$archive" "$RUNNER_TEMP/previous-newer.json" <<'PY'
           import hashlib,json,sys
           from pathlib import Path
@@ -445,6 +465,7 @@ jobs:
             artifacts/aurora-linux/distribution/*
             artifacts/aurora-linux/packaged-default/*
             artifacts/aurora-linux/packaged-source/*
+            artifacts/aurora-linux/script-demo-package/*
             artifacts/aurora-linux/update-tests/*.png
             artifacts/aurora-linux/update-tests/*/browser.log
             artifacts/aurora-linux/update-tests/update-results.json

@@ -43,7 +43,14 @@ jobs:
             AURORA_LINUX_OUT="$out/baseline" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$RUNNER_TEMP/aurora-old/scripts/build-linux-native.sh"
             "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
             "$out/baseline/aurora-browser" --version | grep "source=$old$"
-            if { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then
+            if [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; then
+              # Exact approved L20 reconciliation scope, retaining the same
+              # L17 baseline and matched candidate engine bytes below.
+              released=4c9284677742576f4e6d2b0cc07397a67e17b52b
+              if ! git cat-file -e "$released^{commit}"; then git fetch --no-tags --depth=1 origin "$released"; fi
+              test "$(git diff --name-only "$released" -- src/engine android/engine linux/native)" = "$(printf '%s\n' android/engine/entry.ts android/engine/guest-runtime.ts android/engine/lua-platform.ts linux/native/CMakeLists.txt linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/guest-pilot-policy.ts linux/native/guest-pilot.h linux/native/http_host.h linux/native/version.h src/engine/css/cascade.ts src/engine/engine.ts src/engine/events/input.ts src/engine/js/shared/dom-token-list.ts src/engine/layout/grid.ts src/engine/layout/layout.ts src/engine/lua/local-pilot-policy.ts src/engine/lua/runtime.ts src/engine/lua/wasm/aurora_lua.c src/engine/scheduler.ts src/engine/text/control-caret.ts)"
+              test "$(git diff --name-only "$old" -- src/engine android/engine)" = "$(printf '%s\n' android/engine/entry.ts android/engine/guest-runtime.ts android/engine/lua-platform.ts src/engine/css/cascade.ts src/engine/engine.ts src/engine/events/input.ts src/engine/html/parser.ts src/engine/js/shared/dom-token-list.ts src/engine/layout/grid.ts src/engine/layout/layout.ts src/engine/lua/local-pilot-policy.ts src/engine/lua/runtime.ts src/engine/lua/wasm/aurora_lua.c src/engine/scheduler.ts src/engine/text/control-caret.ts)"
+            elif [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then
               released=4c9284677742576f4e6d2b0cc07397a67e17b52b
               test "$(git diff --name-only "$released" -- src/engine android/engine linux/native)" = "$(printf '%s\n' linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/version.h src/engine/css/cascade.ts src/engine/engine.ts src/engine/events/input.ts src/engine/layout/grid.ts src/engine/layout/layout.ts src/engine/text/control-caret.ts)"
               test "$(git diff --name-only "$old" -- src/engine android/engine)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts src/engine/events/input.ts src/engine/html/parser.ts src/engine/layout/grid.ts src/engine/layout/layout.ts src/engine/text/control-caret.ts)"
@@ -55,7 +62,11 @@ jobs:
             else
             test "$(git diff --name-only "$old" -- src/engine android/engine)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts src/engine/html/parser.ts)"
             fi
+            if [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; then
+              test "$(git diff --name-only "$old" -- linux/native)" = "$(printf '%s\n' linux/native/CMakeLists.txt linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/guest-pilot-policy.ts linux/native/guest-pilot.h linux/native/http_host.h linux/native/updater.h linux/native/version.h)"
+            else
             test "$(git diff --name-only "$old" -- linux/native)" = "$(printf '%s\n' linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/updater.h linux/native/version.h)"
+            fi
             # Compare exact frontend revisions against the same trusted candidate engine in source mode.
             # DevTools/index/parser differences may otherwise confound the resize timing comparison.
             cp "$out/candidate/aurora-engine.js" "$out/baseline/aurora-engine.js"
