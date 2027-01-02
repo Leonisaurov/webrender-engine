@@ -335,6 +335,9 @@ export class ScriptRuntime {
       documentGeneration: typeof engine?.documentGeneration === 'number' ? engine.documentGeneration : null,
       runtimeDisposed: this.disposed,
       runtimeFinalized: this.disposeFinalized,
+      pendingQuickJsJobs: !disposalComplete && this.vm
+        ? { status: 'measured', value: this.vm.hasPendingJob(), scope: 'QuickJSRuntime.hasPendingJob() at the snapshot boundary' }
+        : { status: 'unavailable', reason: 'QuickJS runtime has already been disposed' },
       quickJsRuntimeMemoryUsedBytes: quickJsRuntimeMemoryUsedBytes === null
         ? { status: 'unavailable', reason: quickJsRuntimeMemoryAvailableReason }
         : { status: 'measured', value: quickJsRuntimeMemoryUsedBytes, scope: 'QuickJS computeMemoryUsage.memory_used_size' },

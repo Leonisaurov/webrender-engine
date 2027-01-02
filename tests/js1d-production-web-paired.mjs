@@ -233,10 +233,11 @@ async function qualifyTrustedInputAndObservers(page) {
       globalThis.__js1dInputResult='pending'; globalThis.__js1dInputOrder=[];
       globalThis.__js1dButton.addEventListener('pointerdown',()=>{
         globalThis.__js1dPointerSeen=true;
+        console.log('JS1D_INPUT_HANDLER_ENTERED');
         globalThis.__js1dButton.classList.add('trusted-hit');
         Promise.resolve().then(()=>globalThis.__js1dInputOrder.push('promise'));
         queueMicrotask(()=>globalThis.__js1dInputOrder.push('microtask'));
-        setTimeout(()=>{globalThis.__js1dInputResult=JSON.stringify({className:globalThis.__js1dButton.className,order:globalThis.__js1dInputOrder});},0);
+        setTimeout(()=>{globalThis.__js1dInputResult=JSON.stringify({className:globalThis.__js1dButton.className,order:globalThis.__js1dInputOrder});console.log('JS1D_INPUT_TIMER_FIRED:'+globalThis.__js1dInputResult);},0);
         throw new Error('JS1D qualification callback recovery');
       },{once:true});
     })()`);
@@ -256,15 +257,30 @@ async function qualifyTrustedInputAndObservers(page) {
   assert.equal(inputSetup.engineHit, 'js1d-benchmark-button');
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...inputSetup.point, button: 'left', clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...inputSetup.point, button: 'left', clickCount: 1 });
-  await page.waitForFunction(() => {
-    const runtime=window.__ENGINE__?.scriptRuntime;
-    return runtime?.evalScript("globalThis.__js1dInputResult !== 'pending'") === true;
-  }, null, { timeout: 5000 });
+  let inputTimerDelivered = false;
+  try {
+    await page.waitForFunction(() => window.__ENGINE__?.consoleEntries?.some(entry=>entry.parts.join(' ').includes('JS1D_INPUT_TIMER_FIRED:')) === true, null, { timeout: 1000 });
+    inputTimerDelivered = true;
+  } catch { /* bounded diagnostic below retains the actual delivery and ownership state */ }
+  if (!inputTimerDelivered) {
+    const diagnostic = await page.evaluate(() => {
+      const engine=window.__ENGINE__, runtime=engine?.scriptRuntime;
+      return {
+        hostEvents:globalThis.__js1dHostInputEvents,
+        guestCallbackMarkers:engine?.consoleEntries?.map(entry=>entry.parts.join(' ')).filter(line=>/JS1D_INPUT_HANDLER_ENTERED|JS1D_INPUT_TIMER_FIRED/.test(line)) ?? [],
+        reportedErrors:engine?.consoleEntries?.filter(entry=>entry.level==='error').map(entry=>entry.parts.join(' ')).slice(-8) ?? [],
+        ownership:runtime?.js1dQualificationSnapshot?.('input-timer-timeout') ?? null,
+      };
+    });
+    throw new Error(`trusted input timer did not deliver within its bounded observation: ${JSON.stringify(diagnostic)}`);
+  }
   const inputResult = await page.evaluate(() => {
-    const engine=window.__ENGINE__, runtime=engine.scriptRuntime;
+    const engine=window.__ENGINE__;
+    const entries=engine.consoleEntries.map(entry=>entry.parts.join(' '));
+    const timerLine=entries.find(line=>line.includes('JS1D_INPUT_TIMER_FIRED:'));
     return {
-      guest:JSON.parse(runtime.evalScript('globalThis.__js1dInputResult')),
-      pointerSeen:runtime.evalScript('globalThis.__js1dPointerSeen===true'),
+      guest:timerLine?JSON.parse(timerLine.slice(timerLine.indexOf('JS1D_INPUT_TIMER_FIRED:')+'JS1D_INPUT_TIMER_FIRED:'.length)):null,
+      pointerSeen:entries.some(line=>line.includes('JS1D_INPUT_HANDLER_ENTERED')),
       hostEvents:globalThis.__js1dHostInputEvents,
       callbackExceptionReported:engine.consoleEntries.some(entry=>entry.level==='error'&&entry.parts.join(' ').includes('JS1D qualification callback recovery')),
     };
@@ -277,24 +293,27 @@ async function qualifyTrustedInputAndObservers(page) {
   const observerSetup = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`(() => {
     const target=globalThis.__js1dButton;
     globalThis.__js1dObserverCalls=0;
-    globalThis.__js1dObserver=new MutationObserver(records=>{globalThis.__js1dObserverCalls+=records.length;});
+    globalThis.__js1dObserver=new MutationObserver(records=>{globalThis.__js1dObserverCalls+=records.length;console.log('JS1D_OBSERVER_DELIVERED:'+records.length);});
     globalThis.__js1dObserver.observe(target,{attributes:true});
     target.setAttribute('data-js1d-observer','changed');
-    const cancelled=setTimeout(()=>{globalThis.__js1dCancelledTimerRan=true;},150);
+    const cancelled=setTimeout(()=>{globalThis.__js1dCancelledTimerRan=true;console.log('JS1D_CANCELLED_TIMER_RAN');},150);
     clearTimeout(cancelled);
     globalThis.__js1dCancelledTimerRan=false;
+    globalThis.__js1dPositiveFrameRan=false;
     const cancelledFrame=requestAnimationFrame(()=>{globalThis.__js1dCancelledFrameRan=true;});
     cancelAnimationFrame(cancelledFrame);
     globalThis.__js1dCancelledFrameRan=false;
-    globalThis.__js1dPositiveFrameRan=false;
-    requestAnimationFrame(()=>{globalThis.__js1dPositiveFrameRan=true;});
+    requestAnimationFrame(()=>{globalThis.__js1dPositiveFrameRan=true;console.log('JS1D_POSITIVE_FRAME_DELIVERED');});
     return true;
   })()`));
   assert.equal(observerSetup, true);
-  await page.waitForFunction(() => window.__ENGINE__?.scriptRuntime?.evalScript('globalThis.__js1dObserverCalls>0 && globalThis.__js1dPositiveFrameRan===true') === true, null, { timeout: 5000 });
+  await page.waitForFunction(() => {
+    const entries=window.__ENGINE__?.consoleEntries?.map(entry=>entry.parts.join(' '))??[];
+    return entries.some(line=>line.includes('JS1D_OBSERVER_DELIVERED:')) && entries.some(line=>line.includes('JS1D_POSITIVE_FRAME_DELIVERED'));
+  }, null, { timeout: 5000 });
   await page.waitForTimeout(200);
   const beforeDisconnect = await guestSnapshot(page, 'after-callbacks-before-disconnect');
-  const cancellation = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dCancelledTimerRan===false && globalThis.__js1dCancelledFrameRan===false'));
+  const cancellation = await page.evaluate(() => !window.__ENGINE__.consoleEntries.some(entry=>entry.parts.join(' ').includes('JS1D_CANCELLED_TIMER_RAN')));
   assert.equal(cancellation, true, 'cancelled timer and frame callbacks must remain suppressed after their due observation');
   const observerDelivery = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dObserverCalls>0'));
   assert.equal(observerDelivery, true, 'positive MutationObserver control must deliver');

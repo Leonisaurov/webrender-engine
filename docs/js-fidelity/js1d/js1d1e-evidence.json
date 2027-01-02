@@ -586,7 +586,7 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "The pinned same-source legacy/shared WASM bundles build successfully, with identical pinned runtime hashes. The production browser collector failed in its first block before any sample or ownership snapshot; the caught exception was not included in that artifact. Route preflight now initializes ScriptRuntime before checking route identity and emits caught exceptions into the collector log. A new exact-candidate Actions run must execute and validate the 168-sample pair.",
+  "smallestRemainingBlocker": "Both same-source WASM routes build with the pinned production runtime, but the browser fixture has not passed its trusted-input timer lifecycle control. Run 53231595189/job 164845726652 timed out waiting for the guest timer marker before any benchmark samples (artifact 18437762910). The runner now captures host input markers, reported errors, QuickJS pending-job status and guest scheduler ownership without polling through guest evaluation; this exact failure must be diagnosed and corrected before the pair can run.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -685,10 +685,17 @@
       "firstResult": "failed before build due stale inventory source references",
       "secondRun": "53223520941",
       "secondJob": "164819593064",
-      "secondResult": "legacy/shared builds passed; combined browser step failed after receiving route hashes; incomplete artifact not validated",
-      "secondArtifact": "18438840376",
-      "thirdRun": "pending push after collector route-preflight/logging fix",
-      "thirdJob": "pending",
+      "secondResult": "build identities were lost between Actions steps; corrected",
+      "thirdRun": "53231366702",
+      "thirdJob": "164844993863",
+      "thirdResult": "both route builds passed; first browser block timed out awaiting trusted-input timer marker",
+      "thirdArtifact": "18438840376",
+      "fourthRun": "53231595189",
+      "fourthJob": "164845726652",
+      "fourthResult": "same trusted-input timer timeout before workload samples",
+      "fourthArtifact": "18437762910",
+      "nextRun": "pending push after bounded host-only lifecycle diagnostics",
+      "nextJob": "pending",
       "artifact": "pending"
     },
     "remaining": [
@@ -765,6 +772,19 @@
       "artifactBytes": 4253,
       "remainingFailure": "The caught collector exception was not printed in this attempt. Route preflight was updated to ensure the page ScriptRuntime exists before reading the compile-time route; caught exception details are now emitted to the collector log artifact.",
       "portableAbiJob": "164844995513 skipped by default as unchanged"
+    },
+    {
+      "run": "53231595189",
+      "job": "164845726652",
+      "candidate": "a537c6a2e64ceb98b79badc872c5e241aa5796ec",
+      "status": "failed-focused-trusted-input-timer-delivery",
+      "builds": "Both same-source routes built and passed the pinned QuickJS WASM SHA check; all prior contract/type/inventory checks passed.",
+      "collector": "verified=false complete=false blocks=1/4 samples=0/168",
+      "failure": "tests/js1d-production-web-paired.mjs qualifyTrustedInputAndObservers: Page.waitForFunction timed out waiting for JS1D_INPUT_TIMER_FIRED after trusted CDP pointer input; no warm benchmark samples were produced.",
+      "artifact": "18437762910",
+      "artifactBytes": 4427,
+      "interpretation": "Trusted-input timer completion is unresolved. The run did not establish whether the guest pointer callback entered or whether the timer registration/delivery failed; do not classify this as a shared DOMTokenList defect.",
+      "nextInstrumentation": "Bounded host-only markers record pointer-handler entry and timer delivery; the timeout snapshot records trusted canvas events, guest timer ownership, QuickJS pending-job state, scheduler ownership and reported errors without evaluating the guest to provoke delivery."
     }
   ]
 }
