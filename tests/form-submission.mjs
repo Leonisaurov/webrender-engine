@@ -152,6 +152,39 @@ try {
     engine.input.synthesizeClick(engine.document.getElementById('too-many'));
     const tooManyNavigationCount = navigations.length;
 
+    await engine.loadDocument(`<form id="swatch-prefs" action="/prefs">
+      <input id="warm" type="checkbox" name="finish" value="warm">
+      <label for="warm"><img id="warm-preview" alt="Warm finish"></label>
+      <label><input id="cool" type="checkbox" name="finish" value="cool"><span><img id="cool-preview" alt="Cool finish"></span><a href="#details"><span id="details-link">Details</span></a></label>
+      <fieldset disabled><label><input id="disabled-pref" type="checkbox"><img id="disabled-preview"></label></fieldset>
+      <label for=""><input id="unassociated" type="checkbox"><span id="invalid-label">Invalid</span></label>
+      <label><input id="canceled-peer" type="checkbox"><img id="canceled-preview"></label>
+      <label><input id="control-cancel" type="checkbox"><img id="control-cancel-preview"></label>
+      <span id="details">Details</span></form>`, 'https://forms.test/current');
+    const byId = id => engine.document.getElementById(id);
+    const click = id => engine.input.synthesizeClick(byId(id));
+    let checkClicks = 0;
+    byId('warm').addEventListener('click', () => checkClicks++);
+    click('warm-preview');
+    const explicitChecked = byId('warm').checked;
+    click('warm-preview');
+    const explicitUnchecked = !byId('warm').checked;
+    click('cool-preview');
+    const implicitChecked = byId('cool').checked;
+    click('details-link');
+    const nestedInteractiveIgnored = byId('cool').checked;
+    click('cool');
+    const directlyUnchecked = !byId('cool').checked;
+    click('disabled-preview');
+    click('invalid-label');
+    byId('canceled-preview').addEventListener('click', e => e.preventDefault());
+    click('canceled-preview');
+    byId('control-cancel').addEventListener('click', e => e.preventDefault());
+    click('control-cancel-preview');
+    const swatchChecks = {explicitChecked, explicitUnchecked, implicitChecked, nestedInteractiveIgnored,
+      directlyUnchecked, checkClicks, disabled: !byId('disabled-pref').checked,
+      unassociated: !byId('unassociated').checked, canceled: !byId('canceled-peer').checked,
+      controlCanceled: !byId('control-cancel').checked};
     engine.destroy();
     return {
       getNavigation, submitEvent, canceledSubmitSeen, canceledNavigation,
@@ -159,7 +192,7 @@ try {
       requestSubmitEvents, requestSubmitNavigation, invalidSubmitterName, requestSubmitWithoutButton,
       directSubmitEventCount, directInvalidEventCount, directSubmitNavigation,
       externalFormOwners, externalReset, associatedNavigation,
-      navigationCount, tooManyNavigationCount,
+      navigationCount, tooManyNavigationCount, swatchChecks,
     };
   });
 
@@ -192,7 +225,8 @@ try {
     'GET submission includes externally associated controls and submitters in document order');
   assert.equal(result.tooManyNavigationCount, result.navigationCount,
     'GET forms above the 1,024-entry cap do not navigate');
-  console.log('Form submission: GET serialization, validation, cancellation and POST rejection passed');
+  assert.deepEqual(result.swatchChecks, { explicitChecked:true, explicitUnchecked:true, implicitChecked:true, nestedInteractiveIgnored:true, directlyUnchecked:true, checkClicks:2, disabled:true, unassociated:true, canceled:true, controlCanceled:true });
+  console.log('Form submission: GET serialization, validation, cancellation, POST rejection, and ordinary label activation passed');
 } finally {
   await browser.close();
 }

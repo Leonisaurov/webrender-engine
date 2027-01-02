@@ -116,3 +116,18 @@ export function caretAtPoint(box:Box,value:string,x:number,backend?:TextBackend)
   }
   return boundaries[lo]??0;
 }
+
+/** Word selection uses grapheme boundaries even without Intl.Segmenter. The
+ * fallback groups Unicode letters/numbers/marks/underscore; punctuation and
+ * whitespace are distinct. It never divides a surrogate/combining sequence. */
+export function controlWordRange(value:string,index:number):{start:number,end:number}{
+  const boundaries=caretBoundaries(value);
+  if(!value.length)return {start:0,end:0};
+  let at=boundaryFloor(boundaries,Math.max(0,Math.min(value.length,index)));
+  let slot=Math.max(0,boundaries.indexOf(at));if(slot===boundaries.length-1)slot--;
+  const classify=(i:number)=>{const g=value.slice(boundaries[i],boundaries[i+1]);return /[\p{L}\p{N}\p{M}_]/u.test(g)?'word':/^\s+$/u.test(g)?'space':'punct';};
+  if(slot>0&&classify(slot)==='space'&&classify(slot-1)==='word')slot--;
+  const kind=classify(slot);let lo=slot,hi=slot+1;
+  if(kind!=='punct'){while(lo>0&&classify(lo-1)===kind)lo--;while(hi<boundaries.length-1&&classify(hi)===kind)hi++;}
+  return {start:boundaries[lo],end:boundaries[hi]};
+}

@@ -1,7 +1,7 @@
 name: Native Linux resize preview and maximize qualification
 on:
   push:
-    branches: [diagnostic/linux-resize-burst-latched, preview/linux-v18-index-resize-devtools-qualification]
+    branches: [diagnostic/linux-resize-burst-latched, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-shared-core-parity-v18, preview/linux-v19-parity-tree-selection-qualification]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev weston openbox wmctrl xdotool imagemagick x11-utils librsvg2-bin
           bun install --frozen-lockfile
-          if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ]; then
+          if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then
             old=421cb988099f9521c30535f30f1a660659ad98b0
             if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
             git worktree add --detach "$RUNNER_TEMP/aurora-old" "$old"
@@ -43,7 +43,18 @@ jobs:
             AURORA_LINUX_OUT="$out/baseline" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$RUNNER_TEMP/aurora-old/scripts/build-linux-native.sh"
             "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
             "$out/baseline/aurora-browser" --version | grep "source=$old$"
+            if [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then
+              released=4c9284677742576f4e6d2b0cc07397a67e17b52b
+              test "$(git diff --name-only "$released" -- src/engine android/engine linux/native)" = "$(printf '%s\n' linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/version.h src/engine/css/cascade.ts src/engine/engine.ts src/engine/events/input.ts src/engine/layout/grid.ts src/engine/layout/layout.ts src/engine/text/control-caret.ts)"
+              test "$(git diff --name-only "$old" -- src/engine android/engine)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts src/engine/events/input.ts src/engine/html/parser.ts src/engine/layout/grid.ts src/engine/layout/layout.ts src/engine/text/control-caret.ts)"
+            elif [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ]; then
+              released=4c9284677742576f4e6d2b0cc07397a67e17b52b
+              if ! git cat-file -e "$released^{commit}"; then git fetch --no-tags --depth=1 origin "$released"; fi
+              test "$(git diff --name-only "$released" -- src/engine android/engine linux/native)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts src/engine/layout/grid.ts src/engine/layout/layout.ts)"
+              test "$(git diff --name-only "$old" -- src/engine android/engine)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts src/engine/html/parser.ts src/engine/layout/grid.ts src/engine/layout/layout.ts)"
+            else
             test "$(git diff --name-only "$old" -- src/engine android/engine)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts src/engine/html/parser.ts)"
+            fi
             test "$(git diff --name-only "$old" -- linux/native)" = "$(printf '%s\n' linux/native/browser.c linux/native/devtools.ts linux/native/devtools_ui.h linux/native/engine-entry.ts linux/native/updater.h linux/native/version.h)"
             # Compare exact frontend revisions against the same trusted candidate engine in source mode.
             # DevTools/index/parser differences may otherwise confound the resize timing comparison.

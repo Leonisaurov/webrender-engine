@@ -53,6 +53,7 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
   activeLinuxEngine=this;
   // The carrier exists only in this script-disabled Linux host. It is drained
   // by C after a real native TAP or KEY action; no guest storage or API.
+  if(this.input)this.input.nativeMouseSelection=true;
   if (this.input) this.input.nativeFormPost = request => {
     if (pendingNativePost) throw new Error('Native POST already pending');
     pendingNativePost = request;
@@ -129,6 +130,8 @@ const hostAction=(action:string,payload=''):string=>{
         }
         if(q.op==='at')return JSON.stringify(inspector.at(q.x,q.y));
         if(q.op==='highlight')return JSON.stringify(inspector.highlight(q.generation,q.id));
+        if(q.op==='treeToggle')return JSON.stringify(inspector.toggle(q.generation,q.id));
+        if(q.op==='treePage')return JSON.stringify(inspector.pageChildren(q.generation,q.id,q.offset));
         if(q.op==='editRule')return JSON.stringify(inspector.editRule(q.generation,q.id,q.ruleId,q.index,q.originalName,q.originalValue,q.originalImportant,q.name,q.value,q.important,q.operation));
         if(q.op==='edit')return JSON.stringify(inspector.edit(q.generation,q.id,q.name,q.value,q.important));
       }catch{return JSON.stringify({editError:'Inspector operation rejected'});}
@@ -140,6 +143,23 @@ const hostAction=(action:string,payload=''):string=>{
     return JSON.stringify(inspector.snapshot(generation || inspector.currentGeneration(), Number(request[2]), Number(request[3]), request[4]==='1'));
   }
   if(!engine)return JSON.stringify({ok:false});
+  if(action==='mouse-cancel'){const changed=engine.input?.cancelNativeMousePress()??false;if(changed)engine.requestPaint();return JSON.stringify({ok:true,paint:changed});}
+  if(action==='mouse'||action==='modified-key'){
+    const input=engine.input;if(!input)return JSON.stringify({ok:false});
+    const canvas=input.canvas;const dispatch=(type:string,init:Record<string,unknown>)=>canvas.dispatchEvent({type,...init} as unknown as Event);
+    if(action==='modified-key'){
+      if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Tab'].includes(payload))return JSON.stringify({ok:false});
+      dispatch('keydown',{key:payload,code:payload,shiftKey:true,bubbles:true,cancelable:true});dispatch('keyup',{key:payload,code:payload,shiftKey:true,bubbles:true});
+      return JSON.stringify({ok:true,paint:true});
+    }
+    const m=/^(down|move|up),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),([12]),([01])$/.exec(payload);
+    if(!m)return JSON.stringify({ok:false});const x=Number(m[2]),y=Number(m[3]),count=Number(m[4]);
+    if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>4096||Math.abs(y)>4096)return JSON.stringify({ok:false});
+    const type=m[1]==='down'?'mousedown':m[1]==='move'?'mousemove':'mouseup';
+    const args={clientX:x,clientY:y,button:0,buttons:m[1]==='up'?0:1,detail:count,shiftKey:m[5]==='1',cancelable:true,bubbles:true};
+    dispatch(type,args);if(type==='mouseup'&&count===2)dispatch('dblclick',args);
+    return JSON.stringify({ok:true,paint:true});
+  }
   if(action==='cursor') {
     const point = /^([0-9]{1,4}),([0-9]{1,4})$/.exec(payload);
     if (!point) return 'default';
@@ -177,7 +197,7 @@ const hostAction=(action:string,payload=''):string=>{
     const native=id===null?0:(engine as any).timers.get(id);
     return Number.isSafeInteger(native)&&native>0?String(native):'0';
   }
-  if(action==='blur'){pendingCut=null;const visible=(engine as any).caretBlinkTimer!==null;engine.stopCaretBlink();return visible?'1':'0';}
+  if(action==='blur'){pendingCut=null;engine.input?.cancelNativeMousePress();const visible=(engine as any).caretBlinkTimer!==null;engine.stopCaretBlink();return visible?'1':'0';}
   if(action==='focus'){engine.resetCaretBlink();return (engine as any).caretBlinkTimer!==null?'1':'0';}
   const input=engine.input;
   const target=engine.focusedElement;

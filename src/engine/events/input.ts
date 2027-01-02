@@ -5,7 +5,7 @@
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
-import { caretUsable, caretAtPoint, caretIndex, stepCaret, caretBoundaries, singleLineTextControl, controlSelection } from '../text/control-caret';
+import { caretUsable, caretAtPoint, caretIndex, stepCaret, caretBoundaries, singleLineTextControl, controlSelection, controlWordRange, passwordControl } from '../text/control-caret';
 
 type ActiveTouchPoint = {
   identifier: number; target: Element; screenX: number; screenY: number;
@@ -22,6 +22,11 @@ export class InputController {
   engine: any;
   // Privileged host opt-in only; ordinary guest runtimes retain GET-only behavior.
   nativeFormPost: ((request: NativeFormPostRequest) => void) | null = null;
+  /** Native mouse host opt-in; Android touch and browser event defaults remain unchanged. */
+  nativeMouseSelection=false;
+  private nativeSelectionDrag:{target:Element,anchorStart:number,anchorEnd:number,wordwise:boolean}|null=null;
+  private nativePressMoved=false;
+  private nativePressCount=1;
   hoverElement: Element | null = null;
   downElement: Element | null = null;
   downPoint = { x: 0, y: 0 };
@@ -46,6 +51,7 @@ export class InputController {
   }
 
   detach() {
+    this.cancelNativeMousePress();
     for (const fn of this._detach) fn();
     this._detach = [];
     this.resizeDrag = null;
@@ -306,6 +312,7 @@ export class InputController {
     this.on(canvas, 'mousemove', (e: MouseEvent) => {
       const p = toDoc(e);
       this.lastPoint = { x: p.clientX, y: p.clientY };
+      if(this.nativeMouseSelection&&(e.buttons&1))this.nativeUpdateSelection(p);
       if (this.resizeDrag) this.updateResizeDrag(p);
       else this.updateResizeCursor(p);
       const hit = this.hit(p);
@@ -325,6 +332,7 @@ export class InputController {
 
     this.on(canvas, 'mousedown', (e: MouseEvent) => {
       const p = toDoc(e);
+      if(this.nativeMouseSelection){this.cancelNativeMousePress();this.nativePressCount=Math.max(1,Math.min(2,e.detail||1));}
       const resizeHit = this.findResizeTarget(p);
       if (resizeHit) {
         this.beginResizeDrag(resizeHit, p);
@@ -341,8 +349,22 @@ export class InputController {
         if (isFocusable(target)) {
           const box=(target as any)._primaryBox as Box|undefined;
           if(caretUsable(target)&&box&&!resizeHit){
-            (target as any)._caret=caretAtPoint(box,String(target.value??''),p.docX,this.engine.textBackend);
-            (target as any)._selectionStart=undefined;(target as any)._selectionEnd=undefined;
+            const value=String(target.value??'');
+            const px=this.nativeMouseSelection&&hit&&'localX' in hit&&typeof hit.localX==='number'&&Number.isFinite(hit.localX)?hit.localX:p.docX;
+            const caret=caretAtPoint(box,value,px,this.engine.textBackend);
+            if(this.nativeMouseSelection&&e.button===0&&value.length<=65536){
+              const old=caretIndex(target,value),selected=controlSelection(target,value);
+              let anchor=e.shiftKey&&this.engine.focusedElement===target?(selected?(old===selected.start?selected.end:selected.start):old):caret;
+              this.engine.requestFocus(target);
+              if(this.nativePressCount===2){
+                const range=passwordControl(target)?{start:0,end:value.length}:controlWordRange(value,caret);
+                this.nativeSelectionDrag={target,anchorStart:range.start,anchorEnd:range.end,wordwise:true};this.setSelection(range.start,range.end);
+              }else{
+                this.nativeSelectionDrag={target,anchorStart:anchor,anchorEnd:anchor,wordwise:false};this.setSelection(anchor,caret);
+              }
+            }else {
+              (target as any)._caret=caret;(target as any)._selectionStart=undefined;(target as any)._selectionEnd=undefined;
+            }
           }
           this.engine.requestFocus(target);
         } else {
@@ -362,6 +384,7 @@ export class InputController {
 
     this.on(canvas, 'mouseup', (e: MouseEvent) => {
       const p = toDoc(e);
+      if(this.nativeMouseSelection)this.nativeUpdateSelection(p);
       this.resizeDrag = null;
       this.stopResizeOutsideTracking();
       const hit = this.hit(p);
@@ -377,13 +400,13 @@ export class InputController {
           dispatchEvent(target, upEv);
           // click si el down y el up están en el mismo elemento (o ancestro común)
           const dist = Math.hypot(p.clientX - this.downPoint.x, p.clientY - this.downPoint.y);
-          if (dist < 6) {
+          if (dist < 6 && (!this.nativeMouseSelection||!this.nativePressMoved)) {
             const clickTarget = this.commonClickable(this.downElement, target) ?? target;
             const clickEv = new EngineEvent('click', {
               clientX: p.clientX, clientY: p.clientY,
               pageX: p.docX, pageY: p.docY,
               button: e.button,
-              detail: 1,
+              detail: this.nativeMouseSelection?this.nativePressCount:1,
             });
             const notPrevented = dispatchEvent(clickTarget, clickEv);
             if (notPrevented) {
@@ -392,6 +415,7 @@ export class InputController {
           }
         }
         this.downElement = null;
+        this.nativeSelectionDrag=null;this.nativePressMoved=false;
         this.engine.requestPaint();
       }
       this.updateResizeCursor(p);
@@ -474,7 +498,7 @@ export class InputController {
         }
       }
       // edición de texto
-      if (focused && (focused.tagName === 'input' || focused.tagName === 'textarea') && !focused.disabled && !focused.readOnly) {
+      if (focused && (focused.tagName === 'textarea' || (focused.tagName === 'input' && ['text','search','email','password','tel','url','number'].includes(focused.type))) && !focused.disabled && !focused.readOnly) {
         void focused;
         this.handleTextInput(focused, e, notPrevented);
         e.preventDefault();
@@ -500,6 +524,14 @@ export class InputController {
       }
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
+        if (e.key === ' ' && focused?.tagName === 'input' && ['checkbox','radio'].includes(focused.type)) {
+          if (!e.repeat && !this.isDisabledFormControl(focused)) {
+            const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+            if (dispatchEvent(focused, click)) this.activateCheckable(focused);
+          }
+          e.preventDefault();
+          return;
+        }
         // acciones de teclado por defecto: espacio activa botón enfocado
         if (e.key === ' ' && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
           const clickEv = new EngineEvent('click', {});
@@ -528,6 +560,30 @@ export class InputController {
     this.on(canvas, 'mousedown', () => {
       this.engine.scheduleTimeout(() => canvas.focus(), 0);
     });
+  }
+
+  /** Cancel only the host's outstanding physical mouse sequence, without a
+   * synthetic click or guest navigation. Used on resize, focus loss, tab switch. */
+  cancelNativeMousePress():boolean{
+    if(!this.nativeMouseSelection)return false;
+    const changed=!!this.downElement||!!this.nativeSelectionDrag||!!this.resizeDrag;
+    if(this.downElement)this.setActiveChain(this.downElement,false);
+    this.downElement=null;this.nativeSelectionDrag=null;this.nativePressMoved=false;
+    this.resizeDrag=null;this.stopResizeOutsideTracking();return changed;
+  }
+  private nativeUpdateSelection(p:{clientX:number,clientY:number,docX:number,docY:number}):void{
+    if(!this.nativeMouseSelection||!this.downElement)return;
+    if(Math.hypot(p.clientX-this.downPoint.x,p.clientY-this.downPoint.y)>=6)this.nativePressMoved=true;
+    const drag=this.nativeSelectionDrag;if(!drag||!this.nativePressMoved||this.engine.focusedElement!==drag.target||!caretUsable(drag.target))return;
+    const box=(drag.target as any)._primaryBox as Box|undefined;if(!box)return;
+    const value=String(drag.target.value??'');if(value.length>65536)return;
+    const hit=this.hit(p),px=hit?.element===drag.target&&Number.isFinite(hit.localX)?hit.localX!:p.docX;
+    const caret=caretAtPoint(box,value,px,this.engine.textBackend);
+    if(!drag.wordwise){this.setSelection(drag.anchorStart,caret);return;}
+    const range=passwordControl(drag.target)?{start:0,end:value.length}:controlWordRange(value,caret);
+    if(caret<drag.anchorStart)this.setSelection(drag.anchorEnd,Math.min(drag.anchorStart,range.start));
+    else if(caret>drag.anchorEnd)this.setSelection(drag.anchorStart,Math.max(drag.anchorEnd,range.end));
+    else this.setSelection(drag.anchorStart,drag.anchorEnd);
   }
 
   private handleTextInput(input: Element, e: KeyboardEvent, keyNotPrevented: boolean) {
@@ -629,6 +685,17 @@ export class InputController {
 
   /** Acciones por defecto tras un click no prevenido. */
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
+    // An image or text descendant of a label participates in the label's
+    // default activation; an independently interactive descendant does not.
+    for (let candidate: Element | null = el; candidate; candidate = candidate.parentElement) {
+      if (candidate.tagName === 'label') { el = candidate; break; }
+      const t = candidate.tagName;
+      if (['button','input','select','textarea','summary','details','iframe','embed'].includes(t) ||
+          (t === 'a' && candidate.hasAttribute('href')) ||
+          (t === 'img' && candidate.hasAttribute('usemap')) ||
+          ((t === 'video' || t === 'audio') && candidate.hasAttribute('controls')) ||
+          candidate.hasAttribute('contenteditable')) break;
+    }
     const tag = el.tagName;
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
       const hit = this.hit(p);
@@ -660,15 +727,18 @@ export class InputController {
       return;
     }
     if (tag === 'label') {
+      const labelable = (element: Element | null): element is Element => !!element &&
+        ['button','input','meter','output','progress','select','textarea'].includes(element.tagName) &&
+        !(element.tagName === 'input' && element.type === 'hidden');
       const forId = el.getAttribute('for');
-      let target: Element | null = forId ? this.engine.document?.getElementById(forId) : null;
-      if (!target) {
-        target = el.querySelector('input, textarea, select');
-      }
-      if (target) {
-        if (isFocusable(target)) this.engine.requestFocus(target);
-        if (target.tagName === 'input' && (target.type === 'checkbox' || target.type === 'radio')) {
-          this.activateCheckable(target);
+      const candidate = forId !== null
+        ? el.ownerDocument?.getElementById(forId) ?? null
+        : el.querySelectorAll('button,input,meter,output,progress,select,textarea').find(labelable) ?? null;
+      if (labelable(candidate) && !this.isDisabledFormControl(candidate)) {
+        if (isFocusable(candidate)) this.engine.requestFocus(candidate);
+        if (candidate.tagName === 'input' && ['checkbox','radio'].includes(candidate.type)) {
+          const click = new EngineEvent('click', { bubbles: true, cancelable: true });
+          if (dispatchEvent(candidate, click)) this.activateCheckable(candidate);
         }
       }
       return;
@@ -703,7 +773,7 @@ export class InputController {
   }
 
   private activateCheckable(input: Element) {
-    if (input.disabled) return;
+    if (this.isDisabledFormControl(input)) return;
     if (input.type === 'radio') {
       // deseleccionar el grupo
       const form = this.closestForm(input);

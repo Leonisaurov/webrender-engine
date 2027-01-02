@@ -10,7 +10,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=='/missing.css':self.send_error(404);return
         title='Second page' if self.path=='/second' else 'Inspect fixture'
-        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="actual"><span>Nested text</span><!--inspect comment--></div><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><input type="password" value="notcopied" style="position:absolute;left:30px;top:310px;width:160px;height:30px"><script>throw new Error("must not execute")</script></body></html>').encode()
+        wide=''.join('<i>wide '+str(i)+'</i>' for i in range(72))
+        deep='<section>'*12+'<small>Deep text sample and &lt;escaped&gt; characters; '+('long node text '*40)+'</small>'+'</section>'*12
+        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="&lt;actual &amp; escaped&gt;" data-token="do-not-expose"><span>Nested text</span><!--inspect comment--></div><aside style="display:none">{wide}</aside><section style="display:none">{deep}</section><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><input type="password" value="notcopied" style="position:absolute;left:30px;top:310px;width:160px;height:30px"><script>throw new Error("must not execute")</script></body></html>').encode()
         self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(content)
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
 origin=f'http://127.0.0.1:{server.server_port}';log=out/'browser.log'
@@ -51,14 +53,76 @@ def contrast_report(path):
         results[name]={'pixel':measured,'against':backgrounds,'minContrast':round(ratio,3)}
     (out/'syntax-contrast.json').write_text(json.dumps(results,indent=2)+'\n')
     print('SYNTAX_CONTRAST',json.dumps(results))
+def tree_layout(offset=0):
+    text=read()
+    revisions=re.findall(r'^DEVTOOLS_TREE_REVISION (\d+)$',text,re.M)
+    if not revisions:return ''
+    layouts=list(re.finditer(r'^DEVTOOLS_TREE_LAYOUT revision=(\d+)$',text,re.M))
+    if not layouts or layouts[-1][1]!=revisions[-1] or layouts[-1].start()<offset:return ''
+    return text[layouts[-1].start():]
+def tree_rows(offset=0):
+    matches=re.findall(r'^DEVTOOLS_TREE_ROW id=(\d+) depth=(\d+) expanded=([01]) tag=([^\n]+)$',read()[offset:],re.M)
+    return [(int(uid),int(depth),int(expanded),tag) for uid,depth,expanded,tag in matches]
+def tree_action(win,name,selected=None,offset=0):
+    before=len(read());x,y=rect(name,offset)
+    xd('mousemove','--window',win,x,y);time.sleep(.18)
+    print('PHYSICAL_TREE',name,x,y,tree_layout().splitlines()[0] if tree_layout() else 'layout unavailable',flush=True)
+    xd('mousedown',1);time.sleep(.08);xd('mouseup',1)
+    action='toggle' if name.startswith('toggle-') else 'page' if name.startswith('page-') else 'select'
+    try:
+        receipt=wait(r'^DEVTOOLS_TREE_ACTION action='+action+r' id=(\d+) allowed=([01]) generation=(\d+) current=(\d+) pending=([01])$',before,timeout=5)
+        assert int(receipt[1])==int(name.split('-')[1]) and receipt[2]=='1' and receipt[3]==receipt[4],receipt.groups()
+        m=wait(r'^DEVTOOLS_TREE_VIEW selected=(\d+) rows=(\d+) limited=([01])$',before)
+    except Exception:
+        shot(win,'failed-'+name);raise
+    if selected is not None:assert int(m[1])==selected,m.groups()
+    assert 0<int(m[2])<=384,m.groups()
+    wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',before)
+    return before,tree_rows(before)
+def reveal_tree(win,name,offset=0):
+    tree=rect('tree-scroll',offset);time.sleep(.35)
+    for direction in ((5,4) if name.startswith('page-') else (4,5)):
+        for _ in range(64):
+            hits=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',tree_layout(offset),re.M)
+            if hits:
+                x,y,w,h=map(int,hits[-1])
+                if w>=20 and h>=20:return offset
+            positions=re.findall(r'^DEVTOOLS_TREE_SCROLL (\d+) (\d+) (\d+)$',tree_layout(),re.M)
+            if positions:
+                y,upper,page=map(int,positions[-1])
+                if page>20 and upper>page+5 and ((direction==4 and y<=1) or (direction==5 and y+page>=upper-1)):
+                    break
+            before=len(read());xd('mousemove','--window',win,*tree,'click',direction);time.sleep(.32)
+            offset=before
+    raise AssertionError('Could not physically reveal '+name+'\n'+read()[-2500:])
+def tree_palette(path,light):
+    from collections import Counter
+    im=Image.open(path).convert('RGB');counts=Counter(im.getdata())
+    colors={'tag':(86,43,131),'attribute':(135,88,0),'value':(5,97,74)} if light else {'tag':(225,211,255),'attribute':(255,230,160),'value':(166,242,216)}
+    bg=(246,248,251) if light else (23,35,55)
+    def lum(rgb):
+        c=[v/255 for v in rgb]
+        l=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in c]
+        return .2126*l[0]+.7152*l[1]+.0722*l[2]
+    assert counts[bg]>1000,(bg,'actual tree surface absent')
+    report={}
+    for name,target in colors.items():
+        candidates=[(pixel,count) for pixel,count in counts.items() if max(abs(a-b) for a,b in zip(pixel,target))<=8]
+        assert sum(count for _,count in candidates)>=3,(name,target)
+        p=max(candidates,key=lambda x:x[1])[0];ratio=(max(lum(p),lum(bg))+.05)/(min(lum(p),lum(bg))+.05)
+        assert ratio>=4.5,(name,p,bg,ratio)
+        report[name]={'pixel':p,'background':bg,'contrast':round(ratio,3)}
+    return report
 def clipboard():return subprocess.check_output(['xclip','-selection','clipboard','-o'],timeout=5).decode()
 def rect(name,offset=0):
     until=time.monotonic()+5
     while time.monotonic()<until:
-        matches=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',read()[offset:],re.M)
+        source=tree_layout(offset) if name.startswith(('node-','toggle-','page-','crumb-','tree-')) else read()[offset:]
+        matches=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',source,re.M)
         for raw in reversed(matches):
             x,y,w,h=map(int,raw)
-            if w>0 and h>0:return x+w//2,y+h//2
+            minimum=10 if name=='node-text-expander' else 20 if name.startswith(('node-','toggle-','page-','crumb-')) else 1
+            if w>=minimum and h>=minimum:return x+w//2,y+h//2
         time.sleep(.05)
     raise AssertionError('Missing physical control geometry '+name+'\n'+read()[-2000:])
 def named(win,name,offset=0):click(win,*rect(name,offset))
@@ -75,8 +139,72 @@ try:
     off=len(read());key('F12');m=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',off)
     assert int(m[2])>0 and int(m[3])>100 and int(m[4])>0,m.groups()
     dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.4);shot(dt,'elements')
-    root=m[1];off=len(read());named(dt,'first-node');mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',off)
-    assert mm[1]!=root;shot(dt,'selected-child')
+    root=int(m[1]);rows=tree_rows(off);body=next(uid for uid,depth,_,tag in rows if depth==1 and tag=='body')
+    off,rows=tree_action(dt,'toggle-'+str(body),selected=root)
+    retained=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='h1')
+    target=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='div')
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    off=reveal_tree(dt,'node-'+str(target),off)
+    off,rows=tree_action(dt,'node-'+str(target),selected=target,offset=off)
+    wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
+    off,rows=tree_action(dt,'toggle-'+str(target),selected=target,offset=off)
+    assert any(tag=='span' and depth==3 for _,depth,_,tag in rows) and any(tag=='#comment' and depth==3 for _,depth,_,tag in rows)
+    span=next(uid for uid,depth,_,tag in rows if tag=='span' and depth==3)
+    off=reveal_tree(dt,'toggle-'+str(span),off)
+    off,rows=tree_action(dt,'toggle-'+str(span),selected=target,offset=off)
+    txt=next(uid for uid,depth,_,tag in rows if tag=='#text' and depth==4)
+    off=reveal_tree(dt,'node-'+str(txt),off)
+    off,rows=tree_action(dt,'node-'+str(txt),selected=txt,offset=off)
+    assert any(uid==target and depth==2 for uid,depth,_,_ in rows)
+    off,rows=tree_action(dt,'crumb-'+str(target),selected=target,offset=off)
+    time.sleep(.25);shot(dt,'elements-expanded-dark')
+    dark=tree_palette(out/'elements-expanded-dark.png',False)
+    off=len(read());named(dt,'tree-theme');wait(r'^DEVTOOLS_TREE_THEME light$',off);wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',off);time.sleep(.3);shot(dt,'elements-expanded-light')
+    light=tree_palette(out/'elements-expanded-light.png',True)
+    (out/'tree-contrast.json').write_text(json.dumps({'dark':dark,'light':light},indent=2)+'\n')
+    off=len(read());named(dt,'tree-theme');wait(r'^DEVTOOLS_TREE_THEME dark$',off);wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',off);time.sleep(.2)
+    off=reveal_tree(dt,'toggle-'+str(target),off)
+    off,rows=tree_action(dt,'toggle-'+str(target),selected=target,offset=off)
+    assert not any(uid==span for uid,_,_,_ in rows)
+    off,rows=tree_action(dt,'crumb-'+str(body),selected=body,offset=off)
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    wideid=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='aside')
+    off=reveal_tree(dt,'toggle-'+str(wideid),off)
+    off,rows=tree_action(dt,'toggle-'+str(wideid),selected=body,offset=off)
+    assert sum(tag=='i' and depth==3 for _,depth,_,tag in rows)==64
+    off=reveal_tree(dt,'page-'+str(wideid)+'-64',off)
+    off,rows=tree_action(dt,'page-'+str(wideid)+'-64',selected=wideid,offset=off)
+    assert sum(tag=='i' and depth==3 for _,depth,_,tag in rows)==8 and any(uid==root for uid,_,_,_ in rows)
+    time.sleep(.2);shot(dt,'elements-wide-paged')
+    off=reveal_tree(dt,'toggle-'+str(wideid),off)
+    off,rows=tree_action(dt,'toggle-'+str(wideid),selected=wideid,offset=off)
+    deepid=next(uid for uid,depth,_,tag in rows if depth==2 and tag=='section')
+    for depth in range(2,14):
+        off=reveal_tree(dt,'toggle-'+str(deepid),off)
+        off,rows=tree_action(dt,'toggle-'+str(deepid),selected=wideid,offset=off)
+        deepid=next(uid for uid,d,_,tag in rows if d==depth+1 and tag=='section')
+    off=reveal_tree(dt,'node-'+str(deepid),off)
+    off,rows=tree_action(dt,'node-'+str(deepid),selected=deepid,offset=off)
+    assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
+    time.sleep(.2);shot(dt,'elements-deep')
+    off=reveal_tree(dt,'toggle-'+str(deepid),off)
+    off,rows=tree_action(dt,'toggle-'+str(deepid),selected=deepid,offset=off)
+    small=next(uid for uid,d,_,tag in rows if d==15 and tag=='small')
+    off=reveal_tree(dt,'toggle-'+str(small),off)
+    off,rows=tree_action(dt,'toggle-'+str(small),selected=deepid,offset=off)
+    long_id=next(uid for uid,d,_,tag in rows if d==16 and tag=='#text')
+    off=reveal_tree(dt,'node-'+str(long_id),off)
+    off,rows=tree_action(dt,'node-'+str(long_id),selected=long_id,offset=off)
+    shot(dt,'elements-long-compact')
+    expand_off=len(read());named(dt,'node-text-expander',off);time.sleep(.25)
+    named(dt,'node-text',expand_off);key('ctrl+a','ctrl+c');time.sleep(.15)
+    raw=clipboard();assert 'Deep text sample and <escaped> characters;' in raw and 'long node text' in raw and len(raw)<=512,raw
+    shot(dt,'elements-long-expanded')
+    # The text expander must not consume the tree's viewport for the next target.
+    close_off=len(read());named(dt,'node-text-expander',expand_off);time.sleep(.25)
+    off=reveal_tree(dt,'node-'+str(root),close_off)
+    before=len(read());named(dt,'node-'+str(root),off);mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',before)
+    assert int(mm[1])==root;shot(dt,'selected-child')
     named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text');shot(dt,'styles')
     assert 'Matched rules' in styles,styles[:200]
     computed=copied(dt,'computed-switch','computed-text');assert 'color:' in computed,computed[:200]
@@ -119,7 +247,17 @@ try:
     assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(30,90,150)
     shot(dt,'inline-edit')
     named(dt,'Network');time.sleep(.3);shot(dt,'network-overview');assert re.search(r'^DEVTOOLS_NETWORK_ROWS [2-9]\d*$',read(),re.M)
-    network=copied(dt,'network-text-switch','network-text');assert 'GET  document  200' in network and 'stylesheet' in network,network
+    # Network receives native keyboard focus on entry, often already selecting
+    # the first row. Prove two real selection changes rather than requiring a
+    # redundant signal from clicking an already-selected GtkListBoxRow.
+    off=len(read());named(dt,'request-1');wait(r'^DEVTOOLS_NETWORK_SELECTED row=1$',off);time.sleep(.25);shot(dt,'network-stylesheet-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Resource: stylesheet' in details and 'Status: Failed' in details and 'Content type: unavailable' in details,details
+    off=len(read());named(dt,'request-0');wait(r'^DEVTOOLS_NETWORK_SELECTED row=0$',off);time.sleep(.25);shot(dt,'network-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Method: GET' in details and 'Resource: document' in details and 'Status: 200' in details and 'Content type: text/html' in details and 'Redirected: no' in details and origin not in details,details
+    network=copied(dt,'network-text-switch','network-text');assert 'GET  document  200' in network and 'stylesheet' in network and '| text/html | no' in network,network
+    assert origin not in network and 'charset=' not in network,network
     shot(dt,'network')
     named(dt,'Performance');time.sleep(.3);shot(dt,'performance-overview');assert 'DEVTOOLS_PERFORMANCE_METRICS 5' in read()
     performance=copied(dt,'performance-text-switch','performance-text');assert re.search(r'QuickJS runtime used memory: [1-9]\d+ bytes',performance),performance
@@ -128,7 +266,7 @@ try:
     named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
     off=len(read());key('ctrl+shift+i');wait(r'^DEVTOOLS_VIEW tab=1 document=2 ',off);dt2=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt2,'reopened')
-    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
+    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'continuousTree':True,'actualBreadcrumb':True,'actualTreeThemes':True,'widePaged':True,'deepTree':True,'longTextExpandedAndCopied':True,'networkSelected':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
     print('LINUX_DEVTOOLS_NATIVE_OK')
 finally:
     proc.terminate()

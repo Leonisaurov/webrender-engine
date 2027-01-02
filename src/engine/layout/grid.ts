@@ -394,6 +394,22 @@ export function createGridLayout(engine: LayoutEngine) {
     else if (containerW >= INTRINSIC_SENTINEL - 1) gridW = INTRINSIC_SENTINEL;
     else gridW = Math.max(0, containerW - padW - borderW);
 
+    // Constrain the physical content-box width before sizing definite grid
+    // tracks. Intrinsic probes must size their tracks first; clamp their
+    // measured contribution below without turning max-width into a definite
+    // available track size. An unresolved percentage has no intrinsic basis.
+    const intrinsicWidthProbe = explicitW === null && containerW >= INTRINSIC_SENTINEL - 1;
+    const constraintBasis = containerW >= INTRINSIC_SENTINEL - 1 ? undefined : containerW;
+    const minGridW = engine.resolveInlineSize(el, cs, cs.get('min-width'), constraintBasis);
+    const maxGridW = engine.resolveInlineSize(el, cs, cs.get('max-width'), constraintBasis);
+    const contentConstraint = (value: number) => cs.boxSizing === 'border-box'
+      ? Math.max(0, value - padW - borderW) : Math.max(0, value);
+    const constrainGridW = (width: number) => Math.max(
+      minGridW === null ? 0 : contentConstraint(minGridW),
+      Math.min(width, maxGridW === null ? Infinity : contentConstraint(maxGridW)),
+    );
+    if (!intrinsicWidthProbe) gridW = constrainGridW(gridW);
+
     const writingMode = cs.get('writing-mode') || 'horizontal-tb';
     const verticalGrid = /^(?:vertical|sideways)-/.test(writingMode);
     const reverseInlineGrid = cs.get('direction') === 'rtl';
@@ -1680,7 +1696,7 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // Tamaño final del contenedor
     box.contentW = gridW >= INTRINSIC_SENTINEL - 1
-      ? Math.min(verticalGrid ? gridTotalH : gridTotalW, INTRINSIC_SENTINEL) : gridW;
+      ? constrainGridW(Math.min(verticalGrid ? gridTotalH : gridTotalW, INTRINSIC_SENTINEL)) : gridW;
     box.contentH = verticalGrid ? columnAvailable ?? gridTotalW : rowAvailable ?? gridTotalH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
