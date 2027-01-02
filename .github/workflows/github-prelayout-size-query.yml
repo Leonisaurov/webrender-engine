@@ -68,13 +68,13 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bun install --frozen-lockfile
           npm run typecheck
-          npm test
           npm run build
           mkdir -p test-results
           node scripts/serve.mjs --port 3000 --dir dist > test-results/server.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           ready=0;for i in $(seq 1 60); do if curl --fail --silent --max-time 1 http://127.0.0.1:3000/ >/dev/null; then ready=1;break;fi;sleep 1;done;test "$ready" = 1
+          BASE_URL=http://127.0.0.1:3000 npm test | tee test-results/unit.log
           for suite in css-container-prelayout container-scroll-state geometry-matrix css-flex-vertical-writing css-grid-vertical-writing css-scope-complex css-position-validation; do
             BASE_URL=http://127.0.0.1:3000 timeout 120s node "tests/$suite.mjs" | tee "test-results/$suite.log"
           done
