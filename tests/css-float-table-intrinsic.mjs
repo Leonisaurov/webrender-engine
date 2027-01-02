@@ -100,7 +100,22 @@ try {
     engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
     engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
     const afterRepeat={childCount:doc.getElementById('anonymous-groups').childNodes.length,boxes:['ordinary-table','anonymous-groups','auto-float'].map(id=>tree(id))};
-    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), guestGeometry, authorDom, hitTarget, repeated:{before:beforeRepeat,after:afterRepeat}, images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','anonymous-groups','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
+    const originalScrollY=engine.rootScroll.y;
+    const paintedImages=[];
+    const paintContext=engine.canvas.getContext('2d');
+    for(const id of ['img-table','img-anonymous','img-auto','img-explicit','img-narrow']){
+      const imageRect=rect(id);
+      if(!imageRect){paintedImages.push({id,paintedPixels:0,scrollY:engine.rootScroll.y});continue}
+      engine.setRootScroll(0,Math.max(0,imageRect.y-80),{behavior:'instant'});engine.paint();
+      const x=Math.max(0,Math.floor(imageRect.x)),y=Math.max(0,Math.floor(imageRect.y-engine.rootScroll.y));
+      const w=Math.max(1,Math.min(engine.canvas.width-x,Math.ceil(imageRect.width)));
+      const h=Math.max(1,Math.min(engine.canvas.height-y,Math.ceil(imageRect.height)));
+      const pixels=paintContext.getImageData(x,y,w,h).data;let paintedPixels=0;
+      for(let i=0;i<pixels.length;i+=4)if(pixels[i]<245||pixels[i+1]<245||pixels[i+2]<245)paintedPixels++;
+      paintedImages.push({id,paintedPixels,scrollY:engine.rootScroll.y,viewportY:y});
+    }
+    engine.setRootScroll(0,originalScrollY,{behavior:'instant'});engine.paint();
+    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), guestGeometry, authorDom, hitTarget, repeated:{before:beforeRepeat,after:afterRepeat}, paintedImages, images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','anonymous-groups','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
   }, { markup, css });
 
   const referencePage = await browser.newPage({ viewport: { width, height } });
@@ -129,6 +144,7 @@ try {
       close(observed.box.width,250,`${id} used width`);
       close(observed.box.height,163,`${id} used height`);
     }
+    for(const image of engine.paintedImages)assert.ok(image.paintedPixels>20,`${image.id} must paint visible image pixels when scrolled to its document position, got ${image.paintedPixels}`);
     assert.ok(engine.rects['anonymous-groups'], 'anonymous table root must have a layout box');
     const grouped=engine.tableTrees.find(item=>item.id==='anonymous-groups').boxes;
     const anonymousRows=grouped.filter(box=>box.anonymous && box.display==='table-row');
@@ -178,16 +194,7 @@ try {
     await writeFile(path.join(out,'chromium-full-page.png'), await referencePage.screenshot({ fullPage:true }));
     const auroraViewport=PNG.sync.read(await enginePage.screenshot({clip:{x:canvasRect.x,y:canvasRect.y,width,height}}));
     const chromiumViewport=PNG.sync.read(await referencePage.screenshot());
-    const visibleRendering=[];
-    for (const id of ['img-table','img-anonymous','img-auto','img-explicit','img-narrow']) {
-      const r=engine.rects[id]; let paintedPixels=0;
-      if(r) for(let y=Math.max(0,Math.floor(r.y));y<Math.min(height,Math.ceil(r.y+r.height));y++) for(let x=Math.max(0,Math.floor(r.x));x<Math.min(width,Math.ceil(r.x+r.width));x++) {
-        const offset=(y*width+x)*4;
-        if(auroraViewport.data[offset]<245 || auroraViewport.data[offset+1]<245 || auroraViewport.data[offset+2]<245) paintedPixels++;
-      }
-      visibleRendering.push({id,paintedPixels});
-      if(process.env.FLOAT_TABLE_ASSERT==='1') assert.ok(paintedPixels>20,`${id} must paint visible image pixels, got ${paintedPixels}`);
-    }
+    const visibleRendering=engine.paintedImages.map(image=>({...image,method:'production canvas pixels sampled after scrolling to the document position'}));
     await writeFile(path.join(out,'chromium-viewport.png'), PNG.sync.write(chromiumViewport));
     assert.equal(auroraViewport.width,chromiumViewport.width,'viewport screenshot widths must match');
     assert.equal(auroraViewport.height,chromiumViewport.height,'viewport screenshot heights must match');
