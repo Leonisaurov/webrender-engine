@@ -119,12 +119,13 @@ const hostAction=(action:string,payload=''):string=>{
           const same=!!target&&hit?.element===target&&!target.disabled;
           const editable=same&&(target!.tagName==='textarea'||target!.tagName==='input'&&['text','search','url','tel','email','number','password'].includes(target!.type));
           let selected=false,selectedText="";
-          if(editable&&target!.type!=='password'){
+          const sensitive=!!target&&(target.type==='password'||/(?:password|passcode|secret|token|credential|otp|(?:^|[-_])pin(?:$|[-_])|cvv|cvc|cardnumber|creditcard|authcode)/i.test([target.id,target.getAttribute('name'),target.getAttribute('autocomplete')].join(' '))||/^(?:one-time-code|current-password|new-password|cc-)/i.test(target.getAttribute('autocomplete')??''));
+          if(editable&&!sensitive){
             const a=(target as any)._selectionStart,z=(target as any)._selectionEnd;
             selected=Number.isFinite(a)&&Number.isFinite(z)&&a!==z&&Math.abs(a-z)<=4096;
             if(selected)selectedText=String(target!.value??"").slice(Math.min(a,z),Math.max(a,z));
           }
-          return JSON.stringify({context:true,href:href.length<=4096?href:'',base:pageIconBase??'',editable,selected,selectedText});
+          return JSON.stringify({context:true,generation:inspector.currentGeneration(),href:href.length<=4096?href:'',base:pageIconBase??'',editable,selected,selectedText});
         }
         if(q.op==='at')return JSON.stringify(inspector.at(q.x,q.y));
         if(q.op==='highlight')return JSON.stringify(inspector.highlight(q.generation,q.id));

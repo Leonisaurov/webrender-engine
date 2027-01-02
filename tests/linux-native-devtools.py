@@ -10,7 +10,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=='/missing.css':self.send_error(404);return
         title='Second page' if self.path=='/second' else 'Inspect fixture'
-        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="actual"><span>Nested text</span><!--inspect comment--></div><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><script>throw new Error("must not execute")</script></body></html>').encode()
+        content=(f'<!doctype html><html style="color:rgb(12, 34, 56)"><head><title>{title}</title><link rel="stylesheet" href="/missing.css"><style>html {{ background-color: rgb(10, 20, 30) }} h1 {{ color: red }} .low {{color:red}} #target {{background-color:rgb(12,34,56);position:absolute;left:280px;top:120px;width:200px;height:60px;color:blue}}</style></head><body><h1>{title}</h1><p>Actual DOM text</p><div id="target" class="low" data-fixture="actual"><span>Nested text</span><!--inspect comment--></div><a href="/second" style="position:absolute;left:30px;top:260px;width:150px;height:30px">Link fixture</a><input value="actual selection" style="position:absolute;left:30px;top:200px;width:160px;height:35px"><input type="password" value="notcopied" style="position:absolute;left:30px;top:310px;width:160px;height:30px"><script>throw new Error("must not execute")</script></body></html>').encode()
         self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(content)
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
 origin=f'http://127.0.0.1:{server.server_port}';log=out/'browser.log'
@@ -70,6 +70,10 @@ try:
     menu_click(wid,'copy',off);wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^WEB_CONTEXT_COPY bytes=16$',off);assert clipboard()=='actual selection'
     off=len(read());xd('mousemove','--window',wid,70,275,'click',3);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=1$',off);shot('root','context-link')
     menu_click(wid,'link-copy',off);wait(r'^WEB_CONTEXT_ACTION link-copy$',off);assert clipboard()==origin+'/second'
+    off=len(read());click(wid,80,325);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
+    off=len(read());xd('mousemove','--window',wid,80,325,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=0 link=0$',off);wait(r'^CONTEXT_CONTROL select ',off)
+    assert 'CONTEXT_CONTROL copy ' not in read()[off:] and 'CONTEXT_CONTROL search-selection ' not in read()[off:]
+    key('Escape');wait(r'^WEB_CONTEXT_CLOSED',off);assert clipboard()==origin+'/second'
     # Physical right click; the context action receives real native focus.
     off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);time.sleep(.2);shot('root','context-menu');menu_click(wid,'inspect',off)
     wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)

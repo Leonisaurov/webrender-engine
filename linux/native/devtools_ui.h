@@ -187,10 +187,11 @@ static void devtools_open(App*a){
     gtk_window_set_child(GTK_WINDOW(w),box);g_signal_connect(w,"close-request",G_CALLBACK(devtools_close_request),a);
     a->devtools_generation=a->devtools_target=a->devtools_offset=a->devtools_parent=0;gtk_window_present(GTK_WINDOW(w));gtk_widget_grab_focus(refresh);devtools_request(a,0,0,FALSE);
 }
-static void context_inspect(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;gtk_popover_popdown(GTK_POPOVER(a->context_menu));devtools_open(a);gtk_notebook_set_current_page(GTK_NOTEBOOK(a->dt_book),0);devtools_point(a,a->context_x,a->context_y);}
+static void context_inspect(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;guint64*doc=g_object_get_data(G_OBJECT(a->context_menu),"context-document");if(!doc||*doc!=a->document_id||a->shell->active!=a)return;gtk_popover_popdown(GTK_POPOVER(a->context_menu));devtools_open(a);gtk_notebook_set_current_page(GTK_NOTEBOOK(a->dt_book),0);devtools_point(a,a->context_x,a->context_y);}
 static void context_action(GtkButton*b,gpointer opaque){
     App*a=opaque;const char*name=g_object_get_data(G_OBJECT(b),"action");const char*url=g_object_get_data(G_OBJECT(b),"url");
-    if(a->closing||a->shell->active!=a)return;
+    guint64*doc=g_object_get_data(G_OBJECT(a->context_menu),"context-document");
+    if(a->closing||a->shell->active!=a||!doc||*doc!=a->document_id||GPOINTER_TO_INT(g_object_get_data(G_OBJECT(a->context_menu),"context-epoch"))!=g_atomic_int_get(&a->epoch))return;
     char*link=g_strdup(url);gtk_popover_popdown(GTK_POPOVER(a->context_menu));gtk_widget_grab_focus(a->area);
     if(g_str_equal(name,"back")&&gtk_widget_get_sensitive(a->back))enqueue(a,BACK,NULL,0,0,0,0);
     else if(g_str_equal(name,"forward")&&gtk_widget_get_sensitive(a->forward))enqueue(a,FORWARD,NULL,0,0,0,0);
@@ -221,7 +222,9 @@ static void context_build(App*a,gboolean editable,const char*selection,const cha
     a->context_inspect=context_row(a,box,"applications-development-symbolic","Inspect Element",NULL,a->document_id!=0,NULL);
     gtk_popover_set_child(GTK_POPOVER(a->context_menu),box);
 }
+static void context_closed(GtkPopover*p,gpointer opaque){App*a=opaque;g_object_set_data(G_OBJECT(p),"context-pending",NULL);g_object_set_data(G_OBJECT(p),"context-document",NULL);g_object_set_data(G_OBJECT(p),"context-epoch",NULL);g_object_set_data(G_OBJECT(p),"context-generation",NULL);gtk_popover_set_child(p,NULL);a->context_inspect=NULL;if(a->evidence){g_print("WEB_CONTEXT_CLOSED\n");fflush(stdout);}}
 static void context_show(App*a,gboolean editable,const char*selection,const char*link){
+    guint64*doc=g_new(guint64,1);*doc=a->document_id;g_object_set_data_full(G_OBJECT(a->context_menu),"context-document",doc,g_free);g_object_set_data(G_OBJECT(a->context_menu),"context-epoch",GINT_TO_POINTER(g_atomic_int_get(&a->epoch)));
     context_build(a,editable,selection,link);
     GdkRectangle rect={(int)a->context_x,(int)a->context_y,1,1};gtk_popover_set_pointing_to(GTK_POPOVER(a->context_menu),&rect);
     gtk_popover_popup(GTK_POPOVER(a->context_menu));gtk_widget_grab_focus(a->context_inspect);
@@ -264,6 +267,7 @@ static gboolean context_publish(App*a,Result*r){
         char*link=*href&&a->committed_url?g_uri_resolve_relative(resolved_base?resolved_base:a->committed_url,href,G_URI_FLAGS_ENCODED,NULL):NULL;
         GUri*u=link?g_uri_parse(link,G_URI_FLAGS_ENCODED,NULL):NULL;const char*scheme=u?g_uri_get_scheme(u):NULL;
         if(!scheme||(!g_str_equal(scheme,"http")&&!g_str_equal(scheme,"https"))||!g_uri_get_host(u)||g_uri_get_userinfo(u)||strlen(link)>4096)g_clear_pointer(&link,g_free);
+        g_object_set_data(G_OBJECT(a->context_menu),"context-generation",GUINT_TO_POINTER(dt_uint(o,"generation")));
         const char*selection=boolean(o,"selected")?dt_string(o,"selectedText"):NULL;
         context_show(a,boolean(o,"editable"),selection&&strlen(selection)<=4096?selection:NULL,link);
         if(a->evidence){g_timeout_add(120,context_evidence,app_ref(a));g_print("WEB_CONTEXT_READY editable=%d selected=%d link=%d\n",boolean(o,"editable"),boolean(o,"selected"),link!=NULL);fflush(stdout);}
