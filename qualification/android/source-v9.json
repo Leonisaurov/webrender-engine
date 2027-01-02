@@ -1,0 +1,36 @@
+{
+  "sourceSha": "d1d0a2264bb9fedf81c98b17ad44050c89ba2a18",
+  "sourceTree": "647dc50bce6bd5fb1dba7cf7b24e7e7aaa53f03a",
+  "qualificationRuns": [
+    53221680807,
+    53221680782,
+    53221680902
+  ],
+  "android": {
+    "run": 53221680836,
+    "job": 164813589031,
+    "conclusion": "failure",
+    "earlyArtifact": 18434274183,
+    "archiveSha256": "1adcd70fdf7a68a483c0d4c43111775889bbc2d4e93a1166f5b2b451f8d23aff"
+  },
+  "replays": [
+    {
+      "run": 53225093650,
+      "job": 164824691535,
+      "headSha": "d0e89e02be58c7810f4f68c73b8dd76968837187",
+      "artifact": 18434489874
+    },
+    {
+      "run": 53226126143,
+      "job": 164828055962,
+      "headSha": "e73787fb281001c7030e7c296be2dae7a9cafe4a",
+      "artifact": 18436651554
+    }
+  ],
+  "unsignedApkSha256": "bb9957222aa42fc600098358f9f22c8576b8fc3057c8b0f1b2c3a1b421b5aeca",
+  "unsignedApkSize": 4803299,
+  "signedApkSha256": "496800e48f6d2c0256253320ebfb96996c58d7a23245992909dfe481287568a9",
+  "signedApkSize": 4806908,
+  "candidateSigner": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "priorPublic": "80127e15362ec43610037c8156100271df4ae15c"
+}
