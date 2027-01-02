@@ -1,0 +1,42 @@
+name: Ordinary preference physical hit testing
+on:
+  push:
+    branches: [diagnostic/ordinary-preference-hit-testing]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: npm run typecheck && npm run build
+      - name: Ordinary control ownership and host input tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          node scripts/serve.mjs --port 3000 --dir dist > evidence/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          node tests/ordinary-preference-hit-testing.mjs 2>&1 | tee evidence/preferences.log
+          npm run test:form-submission 2>&1 | tee evidence/form.log
+          npm run test:android-engine-input 2>&1 | tee evidence/android-input.log
+          npm run test:interactions 2>&1 | tee evidence/interactions.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ordinary-form-ownership
+          path: evidence/
+          if-no-files-found: warn
