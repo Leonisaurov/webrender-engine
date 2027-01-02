@@ -83,25 +83,28 @@ function measureLayoutShorthands(selected) {
       return element;
     };
     const orders = {};
-    if (selected.includes('__cascade-order')) for (const [id, property, first, second] of [
+    if (selected.some(id => id.startsWith('__cascade-order-'))) for (const [index, [id, property, first, second]] of [
       ['overflowLonghandAfter', 'overflow', 'overflow:hidden', 'overflow-x:scroll'],
       ['overflowShorthandAfter', 'overflow', 'overflow-x:scroll', 'overflow:hidden'],
       ['flexLonghandAfter', 'flex', 'flex:2 3 10px', 'flex-basis:25%'],
       ['flexShorthandAfter', 'flex', 'flex-basis:25%', 'flex:2 3 10px'],
       ['columnsLonghandAfter', 'columns', 'columns:2 20px', 'column-height:80px;column-wrap:wrap'],
       ['columnsShorthandAfter', 'columns', 'column-height:80px;column-wrap:wrap', 'columns:2 20px'],
-    ]) {
+    ].entries()) {
+      if (!selected.includes(`__cascade-order-${index}`)) continue;
       const element = make(`${first};${second}`);
       orders[id] = snapshot(element, groups[property === 'overflow' ? 'overflow' : property === 'flex' ? 'flex' : 'columns'], property);
       element.remove();
     }
-    if (selected.includes('__cascade-cssom')) {
+    if (selected.includes('__cascade-priority')) {
     const important = make('flex:1 2 30px!important;flex:3 4 40px');
     orders.flexPriority = snapshot(important, groups.flex, 'flex');
     important.remove();
     const columnsImportant = make('columns:2 20px!important;columns:3 30px');
     orders.columnsPriority = snapshot(columnsImportant, groups.columns, 'columns');
     columnsImportant.remove();
+    }
+    if (selected.includes('__cascade-remove')) {
     const priorityWrite = make(seed);
     priorityWrite.style.setProperty('overflow', 'hidden', 'important');
     const importantWrite = snapshot(priorityWrite, groups.overflow, 'overflow');
@@ -111,6 +114,8 @@ function measureLayoutShorthands(selected) {
     orders.priorityWrite = { importantWrite, mixedPriority, removedLonghand,
       afterRemoval: snapshot(priorityWrite, groups.overflow, 'overflow') };
     priorityWrite.remove();
+    }
+    if (selected.includes('__cascade-css-text')) {
     const cssTextRecovery = make('');
     cssTextRecovery.style.cssText = 'overflow:clip;overflow:hidden auto scroll;flex:2 3;flex:-1 1 5px';
     orders.cssTextRecovery = {
@@ -119,7 +124,7 @@ function measureLayoutShorthands(selected) {
     };
     cssTextRecovery.remove();
     }
-    if (selected.includes('__cascade-wide-vars')) {
+    if (selected.includes('__cascade-wide')) {
     const wideKeywords = {};
     for (const [property, keyword] of [['overflow', 'initial'], ['flex', 'unset'],
       ['flex-flow', 'initial'], ['columns', 'initial']]) {
@@ -129,6 +134,9 @@ function measureLayoutShorthands(selected) {
         value: snapshot(element, groups[property], property) };
       element.remove();
     }
+    orders.wideKeywords = wideKeywords;
+    }
+    if (selected.includes('__cascade-invalid-vars')) {
     const invalidVariables = {};
     for (const property of ['overflow', 'flex', 'flex-flow', 'columns']) {
       const element = make(seed);
@@ -138,7 +146,6 @@ function measureLayoutShorthands(selected) {
         valueAfter: snapshot(element, groups[property], property) };
       element.remove();
     }
-    orders.wideKeywords = wideKeywords;
     orders.invalidVariables = invalidVariables;
     }
     if (selected.includes('__cascade-stylesheet')) {
@@ -161,7 +168,9 @@ const ids = Object.keys({
   columnsDuplicateCount: 1, columnsDuplicateWidth: 1, columnsVar: 1,
 });
 const groups = [...Array.from({ length: Math.ceil(ids.length / 4) }, (_, index) => ids.slice(index * 4, index * 4 + 4)),
-  ['__cascade-order'], ['__cascade-cssom'], ['__cascade-wide-vars'], ['__cascade-stylesheet']];
+  ...Array.from({ length: 6 }, (_, index) => [`__cascade-order-${index}`]),
+  ['__cascade-priority'], ['__cascade-remove'], ['__cascade-css-text'], ['__cascade-wide'],
+  ['__cascade-invalid-vars'], ['__cascade-stylesheet']];
 const measureSource = measureLayoutShorthands.toString();
 
 try {
