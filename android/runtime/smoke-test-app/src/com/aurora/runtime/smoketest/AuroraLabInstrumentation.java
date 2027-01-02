@@ -2719,6 +2719,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if(node!=null){Rect b=new Rect();node.getBoundsInScreen(b);node.recycle();require(!b.isEmpty(),"DOM action has screen bounds");touchScreen(b.centerX(),b.centerY());return;}
             SystemClock.sleep(100);
         }
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-menu-failure");SystemClock.sleep(1200);
+        try{contextScreenshot("devtools-dom-menu-failure");}catch(Exception ignored){}
         throw new AssertionError("DOM action missing: "+label);
     }
     private void domField(String description,String value){
@@ -2774,6 +2776,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         longPressContext(p[0],p[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
         waitForUi("Reselected actual paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
     }
+    private void openDomMenu(Activity activity,Button edit)throws Exception {
+        waitForUi("DOM edit dialog fully returned focus",()->activity.getWindow().getDecorView().hasWindowFocus());
+        onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(edit.getWindowToken(),0));
+        waitForUi("DOM edit IME cleared before opening menu",()->{android.view.WindowInsets i=edit.getRootWindowInsets();return i!=null&&!i.isVisible(android.view.WindowInsets.Type.ime())&&activity.getWindow().getDecorView().hasWindowFocus()&&edit.isShown()&&edit.isEnabled();});
+        tapView(edit);
+    }
     private void verifyNativeDomEdit(Activity activity,View surface,String page)throws Exception{
         Button edit=view(activity,"Edit selected DOM node",Button.class);
         require(edit!=null&&edit.isShown()&&edit.isEnabled(),"DOM editor unavailable");
@@ -2786,27 +2794,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         // local data attribute and require a computed style change.
         String before=computedStyle(activity,"background-color");require(before!=null,"Original background absent");
         contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-before");
-        tapView(edit);domRow("Añadir atributo");domField("DOM edit name","data-state");domField("DOM edit value","changed");domRow("Aplicar");
+        openDomMenu(activity,edit);domRow("Añadir atributo");domField("DOM edit name","data-state");domField("DOM edit value","changed");domRow("Aplicar");
         waitForUi("Real attribute selector updated style",()->!before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-state=\"changed\""));
         phase("DOM_INSPECTOR_SCREEN devtools-dom-edited");SystemClock.sleep(1200);contextScreenshot("devtools-dom-edited");
         contextDomPixelAndReselect(activity,surface,0xff0000,"devtools-dom-pixel-edited");
-        tapView(edit);domRow("data-state = changed");domField("DOM edit name","data-note");domRow("Aplicar");
+        openDomMenu(activity,edit);domRow("data-state = changed");domField("DOM edit name","data-note");domRow("Aplicar");
         waitForUi("Attribute rename restored selector state",()->before.equals(computedStyle(activity,"background-color"))&&nativeTreeHas((ListView)tree,"data-note=\"changed\""));
-        tapView(edit);domRow("data-note = changed");domRow("Eliminar atributo");
+        openDomMenu(activity,edit);domRow("data-note = changed");domRow("Eliminar atributo");
         waitForUi("Actual attribute deletion restored style",()->before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"data-state=\"changed\""));
         contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-pixel-restored");
-        tapView(edit);domRow("Añadir atributo");domField("DOM edit name","onclick");domField("DOM edit value","alert(1)");domRow("Aplicar");
+        openDomMenu(activity,edit);domRow("Añadir atributo");domField("DOM edit name","onclick");domField("DOM edit value","alert(1)");domRow("Aplicar");
         SystemClock.sleep(300);
         require(awaitDialogNode(getUiAutomation(),"DOM edit name",false)!=null,"Protected edit should remain rejected");
         onMainBounded(()->require(before.equals(computedStyle(activity,"background-color"))&&!nativeTreeHas((ListView)tree,"onclick="),"Protected event attribute was not added"));
         domRow("Cancelar");
-        tapView(edit);domRow("id = context-target");domField("DOM edit value","context-updated");domRow("Aplicar");
+        openDomMenu(activity,edit);domRow("id = context-target");domField("DOM edit value","context-updated");domRow("Aplicar");
         waitForUi("Direct ID edit updated actual tree",()->nativeTreeHas((ListView)tree,"id=\"context-updated\""));
-        tapView(edit);domRow("id = context-updated");domField("DOM edit value","context-target");domRow("Aplicar");
+        openDomMenu(activity,edit);domRow("id = context-updated");domField("DOM edit value","context-target");domRow("Aplicar");
         waitForUi("ID restored",()->nativeTreeHas((ListView)tree,"id=\"context-target\""));
-        tapView(edit);domRow("Cambiar etiqueta");domField("DOM edit name","span");domRow("Aplicar");
+        openDomMenu(activity,edit);domRow("Cambiar etiqueta");domField("DOM edit name","span");domRow("Aplicar");
         waitForUi("Actual passive tag changed",()->selectedStyle(activity)!=null&&"span".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
-        tapView(edit);domRow("Cambiar etiqueta");domField("DOM edit name","p");domRow("Aplicar");
+        openDomMenu(activity,edit);domRow("Cambiar etiqueta");domField("DOM edit name","p");domRow("Aplicar");
         waitForUi("Actual passive tag restored",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
         org.json.JSONObject prior=selectedStyle(activity);long staleGeneration=prior.getLong("generation"),staleId=prior.getJSONObject("selected").getLong("id");
         tapView(view(activity,"Close Aurora DevTools",Button.class));
