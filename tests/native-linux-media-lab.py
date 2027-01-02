@@ -48,22 +48,33 @@ with log.open("w") as output:
         assert Path("decoded.f32").read_bytes()==Path("ref.f32").read_bytes(),"decoded PCM differs from independent reference"
         assert Path("decoded.f32").stat().st_size == 4*pcm_ticks
         def screenshot(name,index):
-            time.sleep(.08)
-            subprocess.run(["import","-window",wid,name],check=True)
-            img=Image.open(name).convert("RGB")
-            assert img.width>=384 and img.height>=280,img.size
+            # Observe pixels from the actual X server root, crop only to the
+            # reported mapped native window geometry, and require matching
+            # decoded pixels. GTK draw callback can precede frame presentation.
+            geometry=dict(line.split("=",1) for line in
+                          xdo("getwindowgeometry","--shell",wid).splitlines() if "=" in line)
+            wx,wy,ww,wh=(int(geometry[k]) for k in ("X","Y","WIDTH","HEIGHT"))
+            assert ww>=384 and wh>=280,(wx,wy,ww,wh)
             frame=raw[index*96*64*4:(index+1)*96*64*4]
-            # Compare actual native pixels throughout the image, not a mock
-            # image loaded into another viewer. Sample center of scaled texels.
-            checked=0
-            for y in range(1,63,3):
-                for x in range(1,95,3):
-                    off=(y*96+x)*4
-                    expected=(frame[off+2],frame[off+1],frame[off])
-                    got=img.getpixel((x*3+1,y*3+1))
-                    assert got==expected,(name,index,x,y,got,expected)
-                    checked+=1
-            return checked
+            deadline=time.monotonic()+3
+            root_name=name.replace(".png","-root.png")
+            while True:
+                subprocess.run(["import","-window","root",root_name],check=True)
+                with Image.open(root_name) as root_img:
+                    img=root_img.convert("RGB").crop((wx,wy,wx+ww,wy+wh))
+                img.save(name)
+                mismatches=[];checked=0
+                for y in range(1,63,3):
+                    for x in range(1,95,3):
+                        off=(y*96+x)*4
+                        expected=(frame[off+2],frame[off+1],frame[off])
+                        got=img.getpixel((x*3+1,y*3+1))
+                        if got!=expected:mismatches.append((x,y,got,expected))
+                        checked+=1
+                if not mismatches:return checked
+                if time.monotonic()>=deadline:
+                    raise AssertionError((name,index,"screen pixels differ",len(mismatches),mismatches[:5],geometry))
+                time.sleep(.05)
         pixels=screenshot("gtk-initial.png",0)
         start=len(lines()); click(42,220)
         wait(r"^STATE action=play state=playing ",start)

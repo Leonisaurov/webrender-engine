@@ -26,7 +26,7 @@ cmake -S linux/native/media-lab -B "$out/build" -DCMAKE_BUILD_TYPE=Release \
   -DQUICKJS_NG_SOURCE_DIR="$QUICKJS_NG_SOURCE_DIR" \
   -DAURORA_MEDIA_FIXTURE_SHA="$fixture_sha" -DAURORA_MEDIA_BUNDLE_SHA="$bundle_sha"
 cmake --build "$out/build" --target aurora-native-media-lab --parallel 2
-export GDK_BACKEND=x11 GDK_SCALE=1
+export GDK_BACKEND=x11 GDK_SCALE=1 GSK_RENDERER=cairo GTK_A11Y=none
 cd "$out"
 # Disabled or altered local content must fail before GTK/decoders run.
 if env -u AURORA_LINUX_MEDIA_LAB ./build/aurora-native-media-lab > default-denied.txt 2>&1; then echo 'unexpected default admission'; exit 1; fi
