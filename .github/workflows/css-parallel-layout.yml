@@ -102,7 +102,10 @@ jobs:
           FLOAT_TABLE_ASSERT: '1'
         run: |
           set -euo pipefail
-          node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/candidate-table.log 2>&1
+          if ! node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/candidate-table.log 2>&1; then
+            cat css-fidelity/parallel-layout/candidate-table.log
+            exit 1
+          fi
       - name: Run assertion-enabled paired float exclusion regression
         env:
           BASE_URL: http://127.0.0.1:3000
@@ -110,7 +113,10 @@ jobs:
           FLOAT_BFC_ASSERT: '1'
         run: |
           set -euo pipefail
-          node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout/candidate-floats.log 2>&1
+          if ! node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout/candidate-floats.log 2>&1; then
+            cat css-fidelity/parallel-layout/candidate-floats.log
+            exit 1
+          fi
       - name: Run focused existing controls and full npm suite
         env:
           BASE_URL: http://127.0.0.1:3000
