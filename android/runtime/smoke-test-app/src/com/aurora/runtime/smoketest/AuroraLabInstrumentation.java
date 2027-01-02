@@ -36,7 +36,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         phase("create:"+suite);
         start();
     }
+    private float[] contextPoint(Activity owner,View surface,float x,float y){
+        waitForUi("Context native surface and window focused",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown()&&surface.getWidth()>100&&surface.getHeight()>200);
+        final Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));
+        float d=owner.getResources().getDisplayMetrics().density;
+        require(x*d<b.width()&&y*d<b.height(),"Context fixture point inside viewport: "+b);
+        return new float[]{b.left+x*d,b.top+y*d};
+    }
     private void longPressContext(float x,float y){
+        require(Float.isFinite(x)&&Float.isFinite(y),"Finite measured context target");
         long down=SystemClock.uptimeMillis();
         MotionEvent e=MotionEvent.obtain(down,down,MotionEvent.ACTION_DOWN,x,y,0);
         try{e.setSource(InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(e);}finally{e.recycle();}
@@ -74,7 +82,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
             String root="http://127.0.0.1:"+server.getLocalPort();
             java.util.concurrent.atomic.AtomicInteger next=new java.util.concurrent.atomic.AtomicInteger();
-            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input{display:block;margin:12px;height:35px;width:220px}input{position:absolute;left:0;top:100px}input[type=password]{top:155px}p{margin-top:140px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
             Thread host=localFixtureHost(server,stopped,path->{
                 if("/page".equals(path))return new LocalReply("text/html",page);
                 if("/next".equals(path)){next.incrementAndGet();return new LocalReply("text/html","<h1>Context destination</h1>");}
@@ -86,7 +94,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 waitForSurface(surface,"Local HTML fixture",15);
                 navigateNative(owner,root+"/page","Context fixture");
                 Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
-                float[] link=awaitRenderedText(surface,"Context link",15);
+                onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+                float[] link=contextPoint(activity,surface,55,64);
                 longPressContext(link[0],link[1]);awaitDialogNode(getUiAutomation(),"Copiar enlace",true);
                 require(contextHas("Abrir enlace en nueva pestaña"),"Real link actions");contextScreenshot("context-link");
                 contextRow("Cancelar");waitForUi("Context dismissed without click through",()->activity.getWindow().getDecorView().hasWindowFocus());
@@ -100,32 +109,31 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 require(next.get()==1,"Only explicit new-tab action navigates");
                 openTabs(activity);tapMeasuredTabAction(activity,"Select browser tab 1");
                 waitForUi("Original native tab reattached",()->view(activity,"Native Android Canvas surface",View.class)==surface);
-                float[] input=awaitRenderedText(surface,"sample text",15);
+                float[] input=contextPoint(activity,surface,55,115);
                 touchScreen(input[0],input[1]);waitForUi("Focused real text field",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
                 onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
-                input=awaitRenderedText(surface,"sample text",15);
+                input=contextPoint(activity,surface,55,115);
                 longPressContext(input[0],input[1]);contextRow("Seleccionar todo el campo");
                 waitForUi("Actual field selection",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"selectionStart\":0")&&String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"selectionEnd\":11"));
                 longPressContext(input[0],input[1]);awaitDialogNode(getUiAutomation(),"Copiar selección",true);
                 require(contextHas("Buscar texto seleccionado"),"Search should require explicit selected text");
                 contextScreenshot("context-selection");
                 contextRow("Copiar selección");waitForUi("Actual clipboard selection",()->"sample text".equals(contextClipboard(activity)));
-                Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
-                float density=activity.getResources().getDisplayMetrics().density;
-                float px=bounds.left+70*density,py=bounds.top+180*density;
+                float[] password=contextPoint(activity,surface,70,170);
+                float px=password[0],py=password[1];
                 touchScreen(px,py);
                 waitForUi("Password genuinely focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
                 onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
-                onMainBounded(()->setScreenBounds(surface,bounds));px=bounds.left+70*density;py=bounds.top+180*density;
+                password=contextPoint(activity,surface,70,170);px=password[0];py=password[1];
                 longPressContext(px,py);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar selección")&&!contextHas("Buscar texto seleccionado")&&!contextHas("Seleccionar todo el campo"),"Sensitive control never exposes selection actions");
                 contextScreenshot("context-password");contextRow("Cancelar");
                 require("sample text".equals(contextClipboard(activity)),"No password clipboard mutation");
-                float[] unsafe=awaitRenderedText(surface,"Unsafe link",15);
+                float[] unsafe=contextPoint(activity,surface,55,294);
                 longPressContext(unsafe[0],unsafe[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar enlace")&&!contextHas("Abrir enlace en nueva pestaña"),"Non HTTP link refused");
                 contextRow("Cancelar");
-                float[] plain=awaitRenderedText(surface,"Context plain",15);
+                float[] plain=contextPoint(activity,surface,55,244);
                 longPressContext(plain[0],plain[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar selección")&&!contextHas("Seleccionar todo el campo"),"No fictitious browser-wide selection");
                 contextRow("Inspeccionar elemento");
