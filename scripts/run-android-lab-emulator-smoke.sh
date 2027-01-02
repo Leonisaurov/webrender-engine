@@ -62,6 +62,7 @@ cleanup() {
     done
   fi
   if [[ "$suite" == context-menu ]]; then
+    timeout 10s adb pull /data/local/tmp/aurora-dark-context-startup-window.png "${artifact_prefix}-startup-window.png" >/dev/null 2>&1 || rm -f "${artifact_prefix}-startup-window.png"
     for name in context-link context-selection context-password; do
       target="${artifact_prefix}-${name}.png"
       [[ -s "$target" ]] && continue

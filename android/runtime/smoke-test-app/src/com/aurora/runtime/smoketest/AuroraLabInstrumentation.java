@@ -146,6 +146,28 @@ public final class AuroraLabInstrumentation extends Instrumentation {
           if(clip!=null&&clip.getItemCount()>0)value[0]=String.valueOf(clip.getItemAt(0).getText());
         });return value[0];
     }
+    private void awaitContextInitialWindow(Activity owner,View surface)throws Exception{
+        long deadline=SystemClock.uptimeMillis()+25000L;
+        String activePackage="",activeClass="";boolean windowReady=false;
+        while(SystemClock.uptimeMillis()<deadline){
+            final boolean[] ready={false};
+            onMainBounded(()->ready[0]=owner.getWindow().getDecorView().hasWindowFocus()
+                    &&surface!=null&&surface.isAttachedToWindow()&&surface.isShown()&&surface.getWidth()>0&&surface.getHeight()>0);
+            windowReady=ready[0];
+            android.view.accessibility.AccessibilityNodeInfo active=getUiAutomation().getRootInActiveWindow();
+            activePackage=active==null?"none":String.valueOf(active.getPackageName());
+            activeClass=active==null?"none":String.valueOf(active.getClassName());
+            if(active!=null)active.recycle();
+            if(windowReady&&PACKAGE.equals(activePackage)){
+                phase("CONTEXT_INITIAL_WINDOW_READY package="+activePackage+" class="+activeClass);
+                return;
+            }
+            SystemClock.sleep(100);
+        }
+        phase("CONTEXT_INITIAL_WINDOW_FAILURE focus="+windowReady+" package="+activePackage+" class="+activeClass);
+        contextScreenshot("context-startup-window");
+        throw new AssertionError("Actual focused MainActivity window unavailable: "+activePackage+" "+activeClass);
+    }
     private void runContextMenuSuite(boolean domOnly){
         Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
         java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
@@ -162,8 +184,19 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             try{
                 owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+                if(!domOnly)awaitContextInitialWindow(owner,surface);
                 waitForSurface(surface,"Local HTML fixture",15);
-                navigateNative(owner,root+"/page","Context fixture");
+                if(!domOnly)awaitContextInitialWindow(owner,surface);
+                try{navigateNative(owner,root+"/page","Context fixture");}
+                catch(Throwable startupFailure){
+                    if(!domOnly){
+                        android.view.accessibility.AccessibilityNodeInfo active=getUiAutomation().getRootInActiveWindow();
+                        phase("CONTEXT_INITIAL_NAVIGATION_FAILURE active="+(active==null?"none":String.valueOf(active.getPackageName())+" "+String.valueOf(active.getClassName())));
+                        if(active!=null)active.recycle();
+                        contextScreenshot("context-startup-window");
+                    }
+                    throw startupFailure;
+                }
                 Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
                 onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
                 if(domOnly){
