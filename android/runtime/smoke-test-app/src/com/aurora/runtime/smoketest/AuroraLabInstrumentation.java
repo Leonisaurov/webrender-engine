@@ -373,6 +373,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if(comparisonOnly)waitForUi("Comparison uses hardware-accelerated View",canvas::isHardwareAccelerated);
             require(view(comparison, "Android WebView reference", WebView.class) == null,
                     "Aurora-only mode must not instantiate the reference");
+            // The actual native visible CSS media swatch follows Android's system preference, not fixed browser chrome.
+            int systemNight=comparison.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            final int schemeColor=systemNight==android.content.res.Configuration.UI_MODE_NIGHT_YES?0xabcdef:0x123456;
+            assertActualSchemePixel(canvas,schemeColor);
             phase("comparison-aurora-only-ok");
 
             tapView(view(comparison, "Comparison mode Reference", Button.class));
@@ -394,6 +398,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 SystemClock.sleep(100);
             }
             require(refText[0] != null && refText[0].contains("Aurora vs WebView"), "WebView reference did not render identical local fixture");
+            assertActualSchemePixel(web,schemeColor);
             phase("comparison-reference-only-ok");
 
             tapView(view(comparison, "Comparison mode Side", Button.class));
@@ -938,6 +943,24 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes);bitmap.recycle();return bytes.toByteArray();
     }
 
+    private void assertActualSchemePixel(View view,int expected) throws Exception {
+        long deadline=SystemClock.uptimeMillis()+8000;
+        int actual=-1;
+        while(SystemClock.uptimeMillis()<deadline){
+            int[] location=new int[2];onMainBounded(()->view.getLocationOnScreen(location));
+            int offset=Math.max(2,Math.round(5*view.getResources().getDisplayMetrics().density));
+            android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();
+            if(shot!=null){
+                try{
+                    int px=location[0]+offset,py=location[1]+offset;
+                    if(px>=0&&py>=0&&px<shot.getWidth()&&py<shot.getHeight())actual=shot.getPixel(px,py)&0xffffff;
+                }finally{shot.recycle();}
+            }
+            if(actual==expected){phase("actual-guest-scheme:"+Integer.toHexString(actual));return;}
+            SystemClock.sleep(100);
+        }
+        require(actual==expected,"Actual guest CSS scheme expected "+Integer.toHexString(expected)+" actual "+Integer.toHexString(actual));
+    }
     private boolean tapNativeImeDone(){
         android.app.UiAutomation automation=getUiAutomation();
         android.accessibilityservice.AccessibilityServiceInfo service=automation.getServiceInfo();

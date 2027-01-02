@@ -195,6 +195,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     /** Local document text is rendered natively; luaOnly disables the page's JavaScript. */
+    private String systemColorScheme() {
+        int night=appContext.getResources().getConfiguration().uiMode &
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        return night==android.content.res.Configuration.UI_MODE_NIGHT_YES?"dark":"light";
+    }
+
     void loadHtml(String html, float widthCssPx, float heightCssPx, String url,
                   boolean luaOnly, Callback callback) {
         if (html == null || html.length() > 300_000 || !isSafeHttpAddress(url)) {
@@ -255,7 +261,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
-                        + JSONObject.quote(documentUrl) + "," + luaOnly + ")";
+                        + JSONObject.quote(documentUrl) + "," + luaOnly + ","
+                        + JSONObject.quote(systemColorScheme()) + ")";
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
                 if (json == null || !json.trim().startsWith("[")) {

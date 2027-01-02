@@ -942,7 +942,7 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 }
 
 host.AuroraAndroid = Object.freeze({
-  async load(html: string | null, width: number, height: number, url: string, luaOnly = false): Promise<string> {
+  async load(html: string | null, width: number, height: number, url: string, luaOnly = false, colorScheme: "light" | "dark" = "light"): Promise<string> {
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
@@ -991,7 +991,7 @@ host.AuroraAndroid = Object.freeze({
         lua: typeof nativeLuaModuleFactory === 'function',
       },
       showScrollbars: false,
-      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function') ? 'enabled' : 'none', displayMode: 'standalone' },
+      mediaFeatures: { colorScheme: colorScheme === 'dark' ? 'dark' : 'light', pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function') ? 'enabled' : 'none', displayMode: 'standalone' },
     });
     registerLuaCanvasBackend(engine,document=>androidLuaCanvasBackend(engine,document,nativeCanvasRead?.bind(host)));
     lastNativeTapTarget = null;

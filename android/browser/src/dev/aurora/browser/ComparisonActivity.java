@@ -43,8 +43,8 @@ public final class ComparisonActivity extends Activity {
             + "<style>body{margin:0;padding:18px;background:#eaf1fa;color:#16304f;font:16px sans-serif}"
             + "main{padding:18px;background:#fff;border:2px solid #527da4;border-radius:12px}"
             + "h1{font-size:24px} .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}"
-            + ".grid div{background:#d3e5f8;padding:10px;border-radius:6px}</style></head>"
-            + "<body><main><h1>Aurora vs WebView</h1><p>Local fixture · same HTML and CSS.</p>"
+            + ".grid div{background:#d3e5f8;padding:10px;border-radius:6px}#scheme-probe{position:fixed;left:0;top:0;width:12px;height:12px;background:#123456;z-index:9999}@media(prefers-color-scheme:dark){#scheme-probe{background:#abcdef}}</style></head>"
+            + "<body><div id=\"scheme-probe\"></div><main><h1>Aurora vs WebView</h1><p>Local fixture · same HTML and CSS.</p>"
             + "<div class=\"grid\"><div>Grid A</div><div>Grid B</div><div>Grid C</div><div>Grid D</div></div>"
             + "</main><section id=\"scroll-proof\">" + fixtureRows() + "</section></body></html>";
     private static String fixtureRows() {
@@ -407,7 +407,10 @@ public final class ComparisonActivity extends Activity {
     }
 
     private void createReference() {
-        reference = new LinkedWebView(this);
+        int night=getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        int referenceTheme=night==android.content.res.Configuration.UI_MODE_NIGHT_YES
+                ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar;
+        reference = new LinkedWebView(new android.view.ContextThemeWrapper(this,referenceTheme));
         referenceReady=false;
         reference.setContentDescription("Android WebView reference");
         reference.setBackgroundColor(Color.WHITE);
