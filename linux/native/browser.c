@@ -236,7 +236,8 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     if(!html){net_free(r);goto fail;}
     if(a->evidence){char*body=g_ascii_strdown(html,html_len);gboolean challenge=strstr(body,"bots use duckduckgo")||strstr(body,"complete the following challenge")||strstr(body,"anomaly-modal")||strstr(body,"our systems have detected unusual traffic")||strstr(body,"verify you are human");
         char*mime=g_strescape(r->mime,NULL);g_print("DOCUMENT_HTTP status=%ld bytes=%u challenge=%d\n",r->status,r->body->len,challenge);
-        g_print("DOCUMENT_ENCODING mime=%.200s decoded=%zu method=%s\n",mime,html_len,r->response_post?"POST":"GET");g_free(mime);fflush(stdout);g_free(body);}
+        g_print("DOCUMENT_ENCODING mime=%.200s decoded=%zu method=%s\n",mime,html_len,r->response_post?"POST":"GET");g_free(mime);fflush(stdout);g_free(body);
+        if(challenge&&!g_strcmp0(g_getenv("AURORA_SINGLE_ROOT_OBSERVATION"),"1")){*error=g_strdup("Root observation stopped at verification response");net_free(r);goto fail;}}
     p->total_bytes=r->body->len;p->url=g_strdup(r->url);p->response_post=r->response_post;
     *stage="Engine runtime initialization";h->rt=JS_NewRuntime();if(!h->rt){*error=g_strdup("Runtime allocation failed");net_free(r);goto fail;}
     JS_SetMemoryLimit(h->rt,192u*1024u*1024u);JS_SetMaxStackSize(h->rt,2u*1024u*1024u);JS_SetInterruptHandler(h->rt,interrupted,h);
