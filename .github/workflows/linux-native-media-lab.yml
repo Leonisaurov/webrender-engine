@@ -1,0 +1,52 @@
+name: Linux finite native GTK media lab
+on:
+  push:
+    branches: [diagnostic/linux-native-media-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-native-media-lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install and verify pinned dependencies
+        run: |
+          set -euxo pipefail
+          bun install --frozen-lockfile
+          test "$(git hash-object src/engine/media/fragmented-iso-bmff.ts)" = 6d8eaa99668a0ceb1cb4b928d83b1d596f37cf99
+          test "$(git hash-object src/engine/media/portable-playback-clock.ts)" = 619e2844f8b104a700f8a02ae65977422790ef83
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-4-dev libjson-glib-dev libavcodec-dev libavutil-dev libswscale-dev ffmpeg xvfb xauth xdotool imagemagick python3-pil
+          git clone --no-checkout https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
+          git -C "$RUNNER_TEMP/quickjs" checkout 6ec23107805f2bec02cd06d70eceee037c6095b9
+          test "$(git -C "$RUNNER_TEMP/quickjs" rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
+          python3 -c 'import ast;ast.parse(open("tests/native-linux-media-lab.py").read())'
+          bun run typecheck
+      - name: Actual QuickJS portable demux, native decoder and physical GTK lifecycle
+        env:
+          QUICKJS_NG_SOURCE_DIR: ${{ runner.temp }}/quickjs
+        run: bash tests/native-linux-media-lab.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-media-lab-${{ github.sha }}
+          path: |
+            artifacts/linux-native-media-lab/*.json
+            artifacts/linux-native-media-lab/*.txt
+            artifacts/linux-native-media-lab/*.log
+            artifacts/linux-native-media-lab/*.png
+            artifacts/linux-native-media-lab/*.mp4
+            artifacts/linux-native-media-lab/*.yuv
+            artifacts/linux-native-media-lab/*.f32
+            artifacts/linux-native-media-lab/*.bgra
