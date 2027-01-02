@@ -1713,7 +1713,7 @@
       "instrumentedWarmSamplesPerRoute": 42,
       "uninstrumentedWarmSamplesPerRoute": 42,
       "totalWarmSamples": 168,
-      "order": "shared \u2192 legacy \u2192 legacy \u2192 shared",
+      "order": "shared → legacy → legacy → shared",
       "runtimeSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
       "limitations": "Artifact is present and downloadable from the Actions run; this session received HTTP 403 when attempting gh run download. Detailed raw-resource records remain in the uploaded artifact."
     },
@@ -1733,5 +1733,90 @@
     },
     "qualificationToolRevision": "8259eaaed47094ee5f87db7b390567a27c317b60",
     "documentaryEvidenceRevision": "cf14044a34ae2aa908f72891f7d918a68df4fdfc"
+  },
+  "finalLifecycleContinuation": {
+    "verifiedRemoteStartingHead": "29b4bbe06fb85bf225744bbd94569ff350992783",
+    "runtimeCandidate": "a193850c6770bb1c04838dc99abc1456e12a5a2b",
+    "latestDocumentaryHeadBeforeEvidence": "8bd71a382c1cf5de976c7e4435472a8e315ebcca",
+    "currentRemoteHeadAtEvidenceStart": "8bd71a382c1cf5de976c7e4435472a8e315ebcca",
+    "integrationCheckout": "0b88c3716c7b198a26b4cb9f3bec1e94e3db8aa0",
+    "integrationRuntimeSourceEquivalent": true,
+    "fetchPendingTeardown": {
+      "prefxRun": "53251742411",
+      "job": "164910371039",
+      "candidate": "01a850276470ecf2e2e3a264d217e81c7fbc29aa",
+      "result": "deterministic pending response started, navigation abort observed, late rejection issued, replacement loaded; old context destruction completed but runtime destruction failed at QuickJS gc_obj_list assertion; host refs before context destruction=4741.",
+      "invalidEarlierAttempts": [
+        "53250566734",
+        "53251065094"
+      ],
+      "invalidAttemptReason": "backend did not route request; started=0",
+      "afterFixRun": "53251866898",
+      "jobAfterFix": "164910769420",
+      "artifactAfterFix": "18446548005",
+      "afterFixArtifactSha256": "ccc1db5e453a69a879f8153c88c829001af0561f25e95fc26b63b90733218be8",
+      "afterFixResult": "full Media passed; pending Fetch record and deferred handles released before destruction; context and runtime destroyed; late host rejection inert; replacement present; repeated disposal stable."
+    },
+    "matchMedia": {
+      "rootCause": "QuickJS ctx.newFunction host callback does not bind guest method receiver as host this; closure-only capture retained a callback-scoped weak handle that expired. Guest receiver-forwarding wrappers now pass target handle explicitly during live method calls.",
+      "failedIntermediate": "a211cd90 SameValue-only listener comparison did not recover delivery; closure-only attempt failed with QuickJSUseAfterFree.",
+      "passingEvidence": "187/187 feature assertions; modern, legacy, onchange and object listener transitions true then false; once count=1; removals [2,2,2]; no setup page errors.",
+      "currentHeadRuns": [
+        "53256038589",
+        "53256624393"
+      ]
+    },
+    "freshProductionWasmPair": {
+      "run": "53256624393",
+      "job": "164925897963",
+      "artifact": "18449486391",
+      "artifactBytes": 22489,
+      "artifactSha256": "7e39f9944bb51ba315ca0d87a0ebe6956444cd9ad1042cd5d73a07b593db417a",
+      "integrationCheckout": "0b88c3716c7b198a26b4cb9f3bec1e94e3db8aa0",
+      "routes": "shared → legacy → legacy → shared",
+      "blocks": "4/4",
+      "warmSamples": "168/168",
+      "samplePlan": "42 instrumented and 42 uninstrumented samples per route; 3 warmups and 21 batches per mode per block; 80 classList toggles plus one geometry read per batch.",
+      "runtimeSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "qualification": "collector and validator passed; runtime disposal successful in all four blocks; 187/187 feature checks and interactions passed.",
+      "artifactAccess": "Actions artifact exists; gh artifact download returned HTTP 403 in this session."
+    },
+    "exactCandidateGates": {
+      "js1dRun": "53256624393",
+      "job": "164926607634",
+      "result": "passed.",
+      "js1cRun": "53256624345",
+      "inventoryRun": "53256624382",
+      "mediaRun": "53256624351",
+      "graphicsRun": "53256624335",
+      "test262Run": "53256624401",
+      "artifact": "18449144035",
+      "artifactSha256": "20c4bb8f8d6053b4a905063e71b05cb1e29abb50f2c11f017a3c8574350198d0",
+      "test262Denominator": "272 selected files; 536/536 executed; 507 pass, 29 fail; zero timeouts, interruptions, unsupported harness cases or omissions. The accepted normative failures remain red and unchanged.",
+      "wptRun": "53256846024",
+      "wptDenominator": "35 selected and executed; 34 measured; 119 assertions; 101 pass, 18 fail, one unsupported prerequisite; no execution failures, omissions or timeouts. Existing failure set preserved.",
+      "coreLuaRun": "53256624371",
+      "jobsExpected": 31,
+      "statusAtEvidence": "in progress; 21 completed, one lua-modules test job failed and remaining jobs queued/running; not claimed qualified.",
+      "npm": "152/152 was already verified by an alternate same-source run; exact final Core/Lua matrix still outstanding.",
+      "androidRun": "53256624380",
+      "jobOriginal": "164925897885",
+      "androidOriginalResult": "build succeeded; instrumentation emitted expected page API, visibility, render completion, multi-touch and DOMTokenList markers but ended with INSTRUMENTATION_CODE -1. Emulator log showed adb unavailable/device offline during boot. Failed-job rerun is queued; no pass is claimed yet."
+    },
+    "stackBoundary": {
+      "quickjs": "quickjs-emscripten 0.32.0",
+      "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "productionStackBytes": 262144,
+      "priorQualifiedStackBytes": 1048576,
+      "memoryLimitBytes": 268435456,
+      "interruptBudgetMs": 2000,
+      "observed": "64/128/256 KiB finite recursion yielded guest stack overflow and both context/runtime destruction succeeded; 512 KiB/1 MiB overflowed the WASM host stack with RangeError and runtime destruction assertion. Heap-only OOM at 256 KiB disposed normally.",
+      "ownerRatification": "pending; reduced stack is provisional and closure blocker."
+    },
+    "acceptedLimitations": {
+      "rendererRss": "unavailable: Chromium SystemInfo.getProcessInfo supplied no memory field; QuickJS memory, WASM capacity, browser JS heap and CDP CPU/task metrics recorded separately.",
+      "postDestructionGuestOwnership": "structurally unavailable after native runtime destruction; accepted bounded pilot disposition, not zero and not universal leak freedom."
+    },
+    "status": "incomplete: pending stack-limit owner ratification, exact Core/Lua completion, and Android rerun disposition; historical Test262/WPT normative failures retained."
   }
 }
