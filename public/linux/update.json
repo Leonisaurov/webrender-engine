@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 16,
-  "versionName": "0.1.16",
-  "sourceRevision": "0ed9e2a033feb1314a746ff7feaf729071f4d96b",
-  "size": 2280329,
-  "sha256": "2381d7d89bfdb470290a2850db6f5be7e93617165e777967f897fc46ebafb7a1",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-16.tar.gz",
-  "notes": "Selector CSS optimizado: menos trabajo repetido al localizar hermanos y calcular posiciones estructurales. Mejoras medidas en pruebas controladas, sin cambiar límites ni semántica. Corrige el cursor nativo (mano para enlaces y botones, texto y estados de CSS). Mantiene DevTools, diagnósticos y bytecode local; el sitio GitHub.com todavía puede superar el plazo del motor."
+  "versionCode": 17,
+  "versionName": "0.1.17",
+  "sourceRevision": "421cb988099f9521c30535f30f1a660659ad98b0",
+  "size": 2298936,
+  "sha256": "0c4ddde5364f2691baadaddd917723783731ee801ea784ad077c647f76dce539",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-17.tar.gz",
+  "notes": "Interfaz Zen más limpia: pestañas verticales, controles flotantes y ajustes compactos; actualizaciones y cursores accesibles. DevTools permite explorar DOM, reglas, estilos calculados, red y rendimiento. Conserva bytecode local y JavaScript remoto desactivado."
 }
