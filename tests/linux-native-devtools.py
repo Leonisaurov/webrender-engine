@@ -86,7 +86,8 @@ def reveal_tree(win,name,offset=0):
             hits=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',tree_layout(offset),re.M)
             if hits:
                 x,y,w,h=map(int,hits[-1])
-                if w>=20 and h>=20:return offset
+                minimum=(4,10) if name.startswith('dom-') else (20,20)
+                if w>=minimum[0] and h>=minimum[1]:return offset
             positions=re.findall(r'^DEVTOOLS_TREE_SCROLL (\d+) (\d+) (\d+)$',tree_layout(),re.M)
             if positions:
                 y,upper,page=map(int,positions[-1])
@@ -145,9 +146,13 @@ def inspect_editor(main,document,previous=None):
     return win,int(m[1])
 def dom_double(win,node,field,attr=None):
     control='dom-'+field+'-'+str(node)+(('-'+attr) if attr else '')
-    off=len(read());x,y=rect(control);xd('mousemove','--window',win,x,y);time.sleep(.15);xd('click','--repeat',2,'--delay',100,1)
+    reveal=reveal_tree(win,control);off=len(read());x,y=rect(control,reveal)
+    xd('mousemove','--window',win,x,y);time.sleep(.2)
+    print('PHYSICAL_DOM',control,x,y,tree_layout().splitlines()[0],flush=True)
+    xd('mousedown',1);time.sleep(.055);xd('mouseup',1);time.sleep(.09);xd('mousedown',1);time.sleep(.055);xd('mouseup',1)
     code={'tag':1,'name':2,'value':3}[field]
-    wait(r'^DEVTOOLS_DOM_EDITOR_OPEN id='+str(node)+r' field='+str(code)+'$',off)
+    try:wait(r'^DEVTOOLS_DOM_EDITOR_OPEN id='+str(node)+r' field='+str(code)+'$',off)
+    except Exception:shot(win,'failed-dom-'+field+'-'+str(node));raise
     return off
 def dom_add(win,node):
     off=len(read());named(win,'dom-add');wait(r'^DEVTOOLS_DOM_EDITOR_OPEN id='+str(node)+r' field=2$',off);return off
@@ -157,6 +162,10 @@ def dom_apply(win,operation,expected,editor_offset,control='dom-editor-apply'):
     off=len(read());named(win,control,editor_offset);wait(r'^DEVTOOLS_DOM_APPLIED operation='+re.escape(operation)+r' tab=1$',off)
     assert 'DEVTOOLS_EDIT_FRAME' in read()[off:]
     pix=Image.open(out/'devtools-edit.png').convert('RGB').getpixel((405,265));assert pix==expected,(operation,expected,pix)
+    # The apply receipt precedes tree rebuilding and native layout. Never
+    # click a token in the preceding layout revision after an attribute edit.
+    revision=wait(r'^DEVTOOLS_TREE_REVISION (\d+)$',off)
+    wait(r'^DEVTOOLS_TREE_LAYOUT revision='+revision[1]+r'$',off)
     return off
 def dom_denied(win,node,name):
     editor=dom_add(win,node);dom_entry(win,'name',name,editor);dom_entry(win,'value','test',editor)

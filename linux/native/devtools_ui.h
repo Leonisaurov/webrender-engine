@@ -43,7 +43,8 @@ static void devtools_edit(GtkButton*b,gpointer opaque){
     g_free(payload);g_object_unref(g);json_node_free(n);g_object_unref(j);
 }
 typedef struct { guint start,end;int field;char*name,*value; } DomEditToken;
-static gboolean dt_dom_token_bounds(GtkWidget*w,DomEditToken*t,graphene_rect_t*rect);
+static gboolean dt_dom_token_bounds(GtkWidget*w,DomEditToken*t,const graphene_rect_t*visible,graphene_rect_t*rect);
+static gboolean dt_dom_token_hit(GtkWidget*w,DomEditToken*t,const graphene_point_t*point);
 static gboolean dt_evidence_layout(gpointer opaque);
 static void dt_tree_scroll_changed(GtkAdjustment*adjustment,gpointer opaque){(void)adjustment;App*a=opaque;if(a->evidence&&devtools_opened(a)&&!a->dt_rebuilding)g_timeout_add(180,dt_evidence_layout,app_ref(a));}
 static void dt_rule_apply(GtkButton*b,gpointer opaque){
@@ -293,9 +294,10 @@ static gboolean dt_evidence_layout(gpointer opaque){
                     GtkWidget*l=gtk_button_get_child(GTK_BUTTON(select)),*root=a->devtools_window?a->devtools_window:a->window;GPtrArray*tokens=g_object_get_data(G_OBJECT(l),"dom-tokens");
                     for(guint i=0;tokens&&i<tokens->len;i++){
                         DomEditToken*t=g_ptr_array_index(tokens,i);graphene_rect_t token,parent,viewport,clipped;
-                        if(!dt_dom_token_bounds(l,t,&token)||!gtk_widget_compute_bounds(l,root,&parent)||!gtk_widget_compute_bounds(tree_surface,root,&viewport))continue;
-                        token.origin.x+=parent.origin.x;token.origin.y+=parent.origin.y;
-                        if(!graphene_rect_intersection(&token,&viewport,&clipped)||clipped.size.width<4||clipped.size.height<10)continue;
+                        if(!gtk_widget_compute_bounds(l,root,&parent)||!gtk_widget_compute_bounds(tree_surface,root,&viewport))continue;
+                        viewport.origin.x-=parent.origin.x;viewport.origin.y-=parent.origin.y;
+                        if(!dt_dom_token_bounds(l,t,&viewport,&token))continue;
+                        clipped=token;clipped.origin.x+=parent.origin.x;clipped.origin.y+=parent.origin.y;
                         if(t->field==1)g_snprintf(name,sizeof(name),"dom-tag-%u",id);else g_snprintf(name,sizeof(name),"dom-%s-%u-%s",t->field==2?"name":"value",id,t->name);
                         g_print("DEVTOOLS_CONTROL %s %.0f %.0f %.0f %.0f\n",name,clipped.origin.x,clipped.origin.y,clipped.size.width,clipped.size.height);
                     }
@@ -506,24 +508,44 @@ static GtkWidget*dt_tree_label(App*a,JsonObject*n,gboolean selected,gboolean can
     }
     g_string_append(markup,"</span>");
     GtkWidget*l=gtk_label_new(NULL);gtk_label_set_markup(GTK_LABEL(l),markup->str);g_string_free(markup,TRUE);g_string_free(plain,TRUE);g_object_set_data_full(G_OBJECT(l),"dom-tokens",tokens,(GDestroyNotify)g_ptr_array_unref);
-    gtk_label_set_xalign(GTK_LABEL(l),0);gtk_label_set_ellipsize(GTK_LABEL(l),selected&&name[0]!='#'?PANGO_ELLIPSIZE_NONE:PANGO_ELLIPSIZE_END);gtk_label_set_single_line_mode(GTK_LABEL(l),TRUE);gtk_label_set_max_width_chars(GTK_LABEL(l),selected&&name[0]!='#'?-1:90);gtk_widget_set_hexpand(l,TRUE);
+    gboolean edit_row=selected&&name[0]!='#';
+    gtk_label_set_xalign(GTK_LABEL(l),0);gtk_label_set_ellipsize(GTK_LABEL(l),edit_row?PANGO_ELLIPSIZE_NONE:PANGO_ELLIPSIZE_END);
+    // Keep the selected row readable and every token reachable, including
+    // appended attributes, rather than cropping the end of a long tag.
+    gtk_label_set_single_line_mode(GTK_LABEL(l),!edit_row);gtk_label_set_wrap(GTK_LABEL(l),edit_row);
+    if(edit_row)gtk_label_set_wrap_mode(GTK_LABEL(l),PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_max_width_chars(GTK_LABEL(l),edit_row?42:90);gtk_widget_set_hexpand(l,TRUE);
     return l;
 }
 static void dt_tree_button_data(App*a,GtkWidget*b,guint id){
     g_object_set_data(G_OBJECT(b),"node-id",GUINT_TO_POINTER(id));g_object_set_data(G_OBJECT(b),"generation",GUINT_TO_POINTER(a->devtools_generation));
 }
-static gboolean dt_dom_token_bounds(GtkWidget*w,DomEditToken*t,graphene_rect_t*rect){
-    PangoLayout*layout=gtk_label_get_layout(GTK_LABEL(w));int ox=0,oy=0;gtk_label_get_layout_offsets(GTK_LABEL(w),&ox,&oy);
-    PangoLayoutLine*line=pango_layout_get_line_readonly(layout,0);
-    for(GSList*it=line?line->runs:NULL;it;it=it->next){
-        PangoGlyphItem*run=it->data;int start=run->item->offset,end=start+run->item->length;
-        if((run->item->analysis.flags&PANGO_ANALYSIS_FLAG_IS_ELLIPSIS)&&t->start<(guint)end&&t->end>(guint)start)return FALSE;
+// Pango's UTF-8 byte index comes from the actual wrapped glyph layout rather
+// than a union between token endpoints (which is wrong across line breaks).
+static gboolean dt_dom_token_hit(GtkWidget*w,DomEditToken*t,const graphene_point_t*point){
+    if(point->x<0||point->y<0||point->x>=gtk_widget_get_width(w)||point->y>=gtk_widget_get_height(w))return FALSE;
+    PangoLayout*layout=gtk_label_get_layout(GTK_LABEL(w));int ox=0,oy=0,index=0,trailing=0;
+    gtk_label_get_layout_offsets(GTK_LABEL(w),&ox,&oy);
+    if(!pango_layout_xy_to_index(layout,(int)((point->x-ox)*PANGO_SCALE),(int)((point->y-oy)*PANGO_SCALE),&index,&trailing))return FALSE;
+    return index>=0&&(guint)index>=t->start&&(guint)index<t->end;
+}
+static gboolean dt_dom_token_bounds(GtkWidget*w,DomEditToken*t,const graphene_rect_t*visible,graphene_rect_t*rect){
+    PangoLayout*layout=gtk_label_get_layout(GTK_LABEL(w));const char*plain=pango_layout_get_text(layout);gsize length=strlen(plain);int ox=0,oy=0;
+    if(t->start>=t->end||t->end>length)return FALSE;
+    gtk_label_get_layout_offsets(GTK_LABEL(w),&ox,&oy);
+    graphene_rect_t widget,clip;graphene_rect_init(&widget,0,0,gtk_widget_get_width(w),gtk_widget_get_height(w));
+    if(!graphene_rect_intersection(&widget,visible,&clip))return FALSE;
+    double best=0;
+    for(const char*p=plain+t->start;p<plain+t->end;p=g_utf8_next_char(p)){
+        PangoRectangle glyph;pango_layout_index_to_pos(layout,(int)(p-plain),&glyph);
+        double left=ox+(double)MIN(glyph.x,glyph.x+glyph.width)/PANGO_SCALE,top=oy+(double)glyph.y/PANGO_SCALE;
+        graphene_rect_t box,part;graphene_rect_init(&box,(float)left,(float)top,(float)ABS(glyph.width)/PANGO_SCALE,(float)glyph.height/PANGO_SCALE);
+        if(!graphene_rect_intersection(&box,&clip,&part)||part.size.width<4||part.size.height<10)continue;
+        graphene_point_t center;graphene_point_init(&center,part.origin.x+part.size.width/2,part.origin.y+part.size.height/2);
+        double area=(double)part.size.width*part.size.height;
+        if(area>best&&dt_dom_token_hit(w,t,&center)){best=area;*rect=part;}
     }
-    PangoRectangle first,last;pango_layout_index_to_pos(layout,(int)t->start,&first);pango_layout_index_to_pos(layout,(int)t->end,&last);
-    double left=ox+(double)MIN(first.x,last.x)/PANGO_SCALE,right=ox+(double)MAX(first.x,last.x)/PANGO_SCALE;
-    double top=oy+(double)MIN(first.y,last.y)/PANGO_SCALE,bottom=oy+(double)MAX(first.y+first.height,last.y+last.height)/PANGO_SCALE;
-    if(right-left<4||bottom-top<10||left<0||right>gtk_widget_get_width(w)+1)return FALSE;
-    graphene_rect_init(rect,(float)left,(float)top,(float)(right-left),(float)(bottom-top));return TRUE;
+    return best>0;
 }
 static void dt_dom_status(App*a,const char*message,gboolean error){
     GtkWidget*l=devtools_opened(a)?g_object_get_data(G_OBJECT(a->devtools_panel),"dom-status"):NULL;if(!l)return;
@@ -583,8 +605,8 @@ static void dt_dom_double_click(GtkGestureClick*gesture,int count,double x,doubl
     if(!dt_tree_admitted(a,b)||GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(b),"node-id"))!=a->devtools_target)return;
     GtkWidget*l=gtk_button_get_child(GTK_BUTTON(b)),*stack=g_object_get_data(G_OBJECT(b),"dom-stack");GPtrArray*tokens=g_object_get_data(G_OBJECT(l),"dom-tokens");graphene_point_t point,mapped;graphene_point_init(&point,(float)x,(float)y);
     if(!stack||!tokens||!gtk_widget_compute_point(b,l,&point,&mapped))return;
-    for(guint i=0;i<tokens->len;i++){DomEditToken*t=g_ptr_array_index(tokens,i);graphene_rect_t rect;
-        if(dt_dom_token_bounds(l,t,&rect)&&graphene_rect_contains_point(&rect,&mapped)){
+    for(guint i=0;i<tokens->len;i++){DomEditToken*t=g_ptr_array_index(tokens,i);
+        if(dt_dom_token_hit(l,t,&mapped)){
             gtk_gesture_set_state(GTK_GESTURE(gesture),GTK_EVENT_SEQUENCE_CLAIMED);dt_dom_open(a,stack,t->field,t->name,t->value);return;
         }
     }
