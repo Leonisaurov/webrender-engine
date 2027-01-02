@@ -115,6 +115,13 @@ try {
     const supports = aurora.supportsConditionText;
     assert(supports.validPair[0] && supports.validPair[1] && supports.validPair[2], 'CSS.supports must accept declaration conditions with and without parentheses');
     assert(supports.invalidThree.every(value => !value) && supports.invalidSyntax.every(value => !value), 'CSS.supports must reject invalid declaration conditions and malformed condition text');
+    assert(aurora.reverseLtr.marginLeft === '3px' && aurora.reverseLtr.inlineStart === '7px' &&
+      aurora.reverseRtl.marginRight === '3px' && aurora.reverseRtl.inlineStart === '7px', 'physical and logical declarations must retain the measured source-order mapping in LTR and RTL');
+    assert(aurora.importantOrder.marginLeft === '3px' && aurora.importantOrder.inlineStart === '7px', 'physical !important must outrank a later normal logical declaration on their shared side');
+    assert(aurora.mixedPriorityRemoval.before.inlinePriority === 'important' &&
+      aurora.mixedPriorityRemoval.removed === '4px' && aurora.mixedPriorityRemoval.after.inlineEnd === '8px' &&
+      aurora.mixedPriorityRemoval.after.color === 'red', 'mixed priorities and constituent removal must preserve the remaining side and unrelated declaration');
+    assert(aurora.removeShorthand.before.marginInline === '4px 8px', 'representable logical constituents must reconstruct the shorthand before removal');
     assert(aurora.removeShorthand.returned === '4px 8px', 'removeProperty must return the serialized shorthand value before removing it');
     assert(aurora.removeShorthand.after.cssText === 'color: red;', 'removing a shorthand must preserve unrelated declarations');
     assert(aurora.removeConstituent.returned === '4px' && aurora.removeConstituent.after.inlineEnd === '8px', 'removing a constituent must return its value and preserve its sibling');
