@@ -27,7 +27,18 @@ typedef struct {
 } LinuxGuestPilot;
 
 static gint pilot_serial_counter;
+/* Mixed-language fixture has one admission contract: both build/runtime
+ * gates are mandatory, rather than allowing a partial language grant. */
+#define POLYGLOT_FIXTURE PILOT_ORIGIN "/aurora-js1d-linux/polyglot.html"
+static gboolean linux_polyglot_requested(const char *url) {
+#if defined(AURORA_ENABLE_JS1D_PILOT) && defined(AURORA_ENABLE_LUA_PILOT)
+    return url&&!strcmp(url,POLYGLOT_FIXTURE)&&!g_strcmp0(g_getenv("AURORA_LINUX_JS1D_PILOT"),"1")&&!g_strcmp0(g_getenv("AURORA_LINUX_LUA_PILOT"),"1");
+#else
+    (void)url;return FALSE;
+#endif
+}
 static gboolean linux_pilot_requested(const char *url) {
+    if(linux_polyglot_requested(url))return TRUE;
 #ifdef AURORA_ENABLE_JS1D_PILOT
     const char *flag=g_getenv("AURORA_LINUX_JS1D_PILOT");
     if(!flag||strcmp(flag,"1")||!url)return FALSE;
