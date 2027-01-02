@@ -1,0 +1,105 @@
+name: Android signed release-only projection proof (no deployment)
+on:
+  push:
+    branches: [diagnostic/android-release-fastpath-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-release-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Immutable source and retrospective projection classification
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 0bb9b03639bed951ac10c6a4612572ac940cb0d8 27e29d1cddbc02219287b5211a707509488643f6 8dcabdf4d458c3945e9ec8fd79e7bde48b536638 d94a5a820694c4a92b7f176314f45f8746aef09a
+          test "$(git rev-parse 0bb9b03639bed951ac10c6a4612572ac940cb0d8^{tree})" = 11657d9b22cb58f8a6febe81ba1f58a83200f67c
+          test "$(git rev-parse d94a5a820694c4a92b7f176314f45f8746aef09a^{tree})" = fb6129eaea12c9cf1f081018f884afbfe0eff8d5
+          test "$(git rev-parse 8dcabdf4d458c3945e9ec8fd79e7bde48b536638:qualification/android/verify-v11-source.py)" = 5b1d16f3072a92b42dfa193a255f58d15d2bc114
+          test "$(git rev-parse 8dcabdf4d458c3945e9ec8fd79e7bde48b536638:.github/workflows/android-signed-v11-update.yml)" = 38584920a32a2a165d3b10d3c1d47076d4ef418b
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';import {execFileSync} from 'node:child_process';import {classify} from './scripts/native-release-overlay.mjs';
+          const receipt={platform:'android',versionCode:11,sourceRevision:'d94a5a820694c4a92b7f176314f45f8746aef09a',packageSha256:'86c5ee3a59d665488c9d557f6f2f44e2ee24912e4ba679e09d9978ad1bc1c661',nativeRunId:53241716578,nativeArtifactId:18443875411,nativeArtifactSha256:'41108b43b1563e2aed780edabcd05974e8bd74e0f2a1aee7f203460b9fecb640',migrationHeadSha:'8dcabdf4d458c3945e9ec8fd79e7bde48b536638',migrationRunId:53251448984,signerSha256:'58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df'};
+          const actual=execFileSync('git',['diff','--name-status','--no-renames','0bb9b03639bed951ac10c6a4612572ac940cb0d8','27e29d1cddbc02219287b5211a707509488643f6'],{encoding:'utf8'}).trim().split('\n').map(x=>{const [status,path]=x.split('\t');return {status,path}});
+          assert.throws(()=>classify(actual,receipt),/full Pages qualification/);
+          const projection=actual.filter(x=>x.path.startsWith('public/android/'));
+          assert.equal(classify(projection,receipt).packageName,'aurora-11.apk');
+          assert.throws(()=>classify(projection,{...receipt,migrationRunId:undefined}),/missing reviewed signed Android/);
+          assert.throws(()=>classify(projection,{...receipt,signerSha256:'1'.repeat(64)}),/missing reviewed signed Android/);
+          console.log('ANDROID_HISTORICAL_DIFF_REJECTED_CONTROLLED_PROJECTION_ONLY_OK',JSON.stringify(actual));
+          JS
+      - name: Verify exact official prior Pages, native payload and signed migration provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/android-release-proof"; mkdir -p "$d"
+          api=https://api.github.com/repos/Leonisaurov/webrender-engine/actions
+          get() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" "$api/$1" -o "$d/$2"; }
+          get runs/53251451586 web-run.json
+          get runs/53251451586/jobs web-jobs.json
+          get artifacts/18447550771 web-artifact.json
+          get runs/53241716578 native-run.json
+          get artifacts/18443875411 native-artifact.json
+          get runs/53251448984 migration-run.json
+          get jobs/164909438526 migration-job.json
+          get artifacts/18446239112 migration-artifact.json
+          python3 - "$d" <<'PY'
+          import json,sys,pathlib
+          d=pathlib.Path(sys.argv[1]);load=lambda n:json.loads((d/n).read_text())
+          web=load('web-run.json');native=load('native-run.json');migration=load('migration-run.json');mj=load('migration-job.json')
+          for r,id,head in [(web,53251451586,'0bb9b03639bed951ac10c6a4612572ac940cb0d8'),(native,53241716578,'d94a5a820694c4a92b7f176314f45f8746aef09a'),(migration,53251448984,'8dcabdf4d458c3945e9ec8fd79e7bde48b536638')]:
+              assert r['id']==id and r['head_sha']==head and r['repository']['id']==1478474112 and r['head_repository']['id']==1478474112 and r['event']=='push'
+          assert web['workflow_id']==473796773 and web['head_branch']=='preview/github-pages' and web['conclusion']=='success'
+          assert any(j['name']=='deploy' and j['conclusion']=='success' for j in load('web-jobs.json')['jobs'])
+          # Preserve the failed broad run; the successful migration job verified
+          # the exact separately qualified replays and payload itself.
+          assert native['conclusion']=='failure'
+          assert migration['workflow_id']==477449523 and migration['conclusion']=='success' and mj['id']==164909438526 and mj['run_id']==migration['id'] and mj['conclusion']=='success'
+          for name in ['Verify immutable evidence provenance and actual combined source qualification','Checkout exact qualified source read-only','Verify candidate commit/tree and manifest version','Verify both signed archives and exact current/proposed feeds','Actual same-signer update, preserved preferences, downgrade and native sample','Require complete actual signed migration']:assert any(s['name']==name and s['conclusion']=='success' for s in mj['steps']),name
+          for file,id,run,expected in [('web-artifact.json',18447550771,web,'b6962afd2ee9d7dbac9baa5d6aa9354e40af00f7e4fcecce1773029eab1e1ae1'),('native-artifact.json',18443875411,native,'41108b43b1563e2aed780edabcd05974e8bd74e0f2a1aee7f203460b9fecb640'),('migration-artifact.json',18446239112,migration,'1b6ec2d245ce8c8eb9fe0d3f2a066017719603b16ff3f02e2a161c1d290ee967')]:
+              a=load(file);assert a['id']==id and not a['expired'] and a['digest']=='sha256:'+expected and a['workflow_run']['id']==run['id'] and a['workflow_run']['head_sha']==run['head_sha']
+          print('ANDROID_OFFICIAL_DEPLOY_NATIVE_PAYLOAD_AND_SIGNED_MIGRATION_PROVENANCE_OK')
+          PY
+          get artifacts/18447550771/zip web.zip
+          get artifacts/18443875411/zip native.zip
+          get artifacts/18446239112/zip migration.zip
+          echo "b6962afd2ee9d7dbac9baa5d6aa9354e40af00f7e4fcecce1773029eab1e1ae1  $d/web.zip" | sha256sum -c -
+          echo "41108b43b1563e2aed780edabcd05974e8bd74e0f2a1aee7f203460b9fecb640  $d/native.zip" | sha256sum -c -
+          echo "1b6ec2d245ce8c8eb9fe0d3f2a066017719603b16ff3f02e2a161c1d290ee967  $d/migration.zip" | sha256sum -c -
+          python3 qualification/release/safe-release-artifact.py pages "$d/web.zip" dist b6962afd2ee9d7dbac9baa5d6aa9354e40af00f7e4fcecce1773029eab1e1ae1
+      - name: Select isolated official Android SDK for certificate and package checks only
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "build-tools;36.1.0"
+      - name: Verify exact signed package and controlled distribution-only overlay
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/android-release-proof"
+          python3 qualification/release/android-release-projection-proof.py dist "$d/native.zip" "$d/migration.zip" "$ANDROID_SDK_ROOT/build-tools/36.1.0" "$d" | tee "$d/overlay.log"
+          node tests/native-release-served-smoke.mjs 0bb9b03639bed951ac10c6a4612572ac940cb0d8 | tee "$d/served.log"
+      - name: Preserve proof only; never upload Pages deployment artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-android-release-only-projection-proof
+          path: |
+            ${{ runner.temp }}/android-release-proof/*.json
+            ${{ runner.temp }}/android-release-proof/*.log
+          if-no-files-found: warn
