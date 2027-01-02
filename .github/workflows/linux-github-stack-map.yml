@@ -1,0 +1,26 @@
+name: Map exact generated GitHub failure stack
+on:
+  push:
+    branches: [diagnostic/github-rule-index-stack-map]
+permissions:
+  contents: read
+jobs:
+  source-map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          mkdir -p artifacts/stack-map
+          node scripts/build-linux-engine.mjs artifacts/stack-map/aurora-engine.js
+          sha256sum artifacts/stack-map/aurora-engine.js
+          awk 'NR<=56540 && /\/\/ (src|android|linux)\// {module=$0; at=NR} END {print "TRUSTED_STACK_SOURCE",at,module}' artifacts/stack-map/aurora-engine.js
+          nl -ba artifacts/stack-map/aurora-engine.js | sed -n '56520,56555p'
