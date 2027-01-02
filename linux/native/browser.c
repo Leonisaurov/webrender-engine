@@ -16,7 +16,7 @@ typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
 static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g_ptr_array_index(history,at);if(e->requires_repost){*err=g_strdup("Form result cannot be reloaded or restored without a new explicit submission");return NULL;}return g_strdup(e->url);}
-typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,CURSOR_QUERY,QUIT } Kind;
+typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,CURSOR_QUERY,MOUSE_DOWN,MOUSE_MOVE,MOUSE_CANCEL,QUIT } Kind;
 typedef enum { ICON_TABS,ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_SEARCH,ICON_COUNT } ChromeIcon;
 static const char*icon_names[]={"Tabs","Back","Forward","Home","Reload","Search"};
 typedef struct { Kind type; gint epoch; guint64 document_id,focus_serial; int w,h; double x,y,dx,dy; char *text; NetResponse*icon_response; guint icon_index; } Command;
@@ -30,7 +30,8 @@ typedef struct {
 struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*reload_stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
-    GMutex resize_lock; Command *queued_resize;
+    GMutex resize_lock; Command *queued_resize,*queued_mouse_move;
+    gboolean mouse_down; guint mouse_count; gint mouse_epoch; guint64 mouse_doc; gint64 mouse_allocation;
     guint resize_source; gint64 resize_first_us,resize_allocation_us; int resize_admitted_w,resize_admitted_h; gboolean resize_burst_admitted; int viewport_draw_w,viewport_draw_h,viewport_source_w,viewport_source_h; gboolean resize_unsupported;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     Shell*shell; GtkWidget*root,*bar,*bar_box,*footer,*toast,*toast_button,*error_popover,*error_detail,*tab_row,*tab_label,*tab_open,*tab_icon,*suggestion_popup,*suggestion_list,*suggestion_scroll; GPtrArray*suggestion_urls; guint suggestion_source,suggestion_probe_source,suggestion_probe_attempts; gboolean blank,suppress_suggestions; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
@@ -59,7 +60,7 @@ static void shell_title(App*a){
     if(a->tab_label){gtk_label_set_text(GTK_LABEL(a->tab_label),title);gtk_widget_set_tooltip_text(a->tab_label,a->committed_url?a->committed_url:title);}
     if(a->shell->active==a){char*name=g_strdup_printf("Aurora — %s",title);gtk_window_set_title(GTK_WINDOW(a->window),name);g_free(name);}
 }
-static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","devtools","cursor-query","quit"};return names[type];}
+static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","devtools","cursor-query","mouse-down","mouse-move","mouse-cancel","quit"};return names[type];}
 /* Exceptions may include author-controlled strings. Retain only recognized
  * error class/cause and locations in the trusted bundled engine. */
 static char* safe_engine_error(JSContext*ctx,JSValueConst e){
@@ -647,7 +648,7 @@ static char* native_timers(Page*p,gint epoch,char**error){
 }
 static char* native_control(Page*p,Command*c,Result*r){
     Host*h=&p->host;h->epoch=c->epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
-    const char*action=c->type==FOCUS?"focus":c->type==BLUR?"blur":c->type==SELECT_ALL?"select":c->type==COPY_SELECTION?"copy":c->type==CUT_QUERY?"cut-query":c->type==CUT_COMMIT?"cut-commit":"paste";
+    const char*action=c->type==MOUSE_CANCEL?"mouse-cancel":c->type==MOUSE_DOWN||c->type==MOUSE_MOVE||c->type==TAP?"mouse":c->type==KEY?"modified-key":c->type==FOCUS?"focus":c->type==BLUR?"blur":c->type==SELECT_ALL?"select":c->type==COPY_SELECTION?"copy":c->type==CUT_QUERY?"cut-query":c->type==CUT_COMMIT?"cut-commit":"paste";
     char*response=linux_action(p,action,c->text,&r->error);gboolean paint=(c->type==FOCUS||c->type==BLUR)&&response&&!strcmp(response,"1");
     if(c->type==COPY_SELECTION||c->type==CUT_QUERY)r->clipboard_reply=TRUE;
     if(response&&response[0]=='{'){
@@ -675,7 +676,7 @@ static gpointer worker(gpointer data){
         }else c=g_async_queue_pop(a->queue);
         /* Synchronize handoff of the last adjacent resize before reading any
          * command fields. GTK may still be updating a pending resize. */
-        g_mutex_lock(&a->resize_lock);if(a->queued_resize==c)a->queued_resize=NULL;g_mutex_unlock(&a->resize_lock);
+        g_mutex_lock(&a->resize_lock);if(a->queued_resize==c)a->queued_resize=NULL;if(a->queued_mouse_move==c)a->queued_mouse_move=NULL;g_mutex_unlock(&a->resize_lock);
         if(c->type==QUIT){free_command(c);break;}
         if(c->type==CURSOR_QUERY){Result*r=g_new0(Result,1);r->app=a;r->action=CURSOR_QUERY;r->epoch=c->epoch;r->document_id=document_id;r->focus_serial=c->focus_serial;if(p&&c->epoch==g_atomic_int_get(&a->epoch)&&c->document_id==document_id){p->host.deadline=g_get_monotonic_time()+200000;p->host.epoch=c->epoch;p->host.calls=0;r->cursor=linux_action(p,"cursor",c->text,NULL);}send_result(r);free_command(c);continue;}
         if(c->type==COLOR_SCHEME)g_atomic_int_set(&a->scheme_queued,0);
@@ -707,13 +708,15 @@ static gpointer worker(gpointer data){
             }
             send_result(r);free_command(c);continue;
         }
-        gboolean page_input=c->type==TAP||c->type==SCROLL||c->type==KEY||c->type==TEXT||c->type==TIMER||c->type==FOCUS||c->type==BLUR||c->type==SELECT_ALL||c->type==COPY_SELECTION||c->type==CUT_QUERY||c->type==CUT_COMMIT||c->type==PASTE_TEXT;
+        gboolean page_input=c->type==TAP||c->type==MOUSE_DOWN||c->type==MOUSE_MOVE||c->type==MOUSE_CANCEL||c->type==SCROLL||c->type==KEY||c->type==TEXT||c->type==TIMER||c->type==FOCUS||c->type==BLUR||c->type==SELECT_ALL||c->type==COPY_SELECTION||c->type==CUT_QUERY||c->type==CUT_COMMIT||c->type==PASTE_TEXT;
         if(c->type==SETTLE&&(!p||c->document_id!=document_id)){free_command(c);continue;}
         if(c->type==RESIZE&&p&&p->width==c->w&&p->height==c->h&&p->last_surface&&cairo_image_surface_get_width(p->last_surface)==c->w&&cairo_image_surface_get_height(p->last_surface)==c->h){free_command(c);continue;}
         if(p&&c->type!=SETTLE)p->settle_rounds=0;
         if(page_input&&(!p||c->document_id!=document_id)){if(a->evidence){g_print("STALE_INPUT_DISCARDED action=%s\n",kind_name(c->type));fflush(stdout);}free_command(c);continue;}
+        if(p&&(c->type==MOUSE_DOWN||c->type==MOUSE_MOVE||(c->type==TAP&&c->text))&&(p->width!=c->w||p->height!=c->h)){linux_action(p,"mouse-cancel",NULL,NULL);if(a->evidence){g_print("STALE_MOUSE_VIEWPORT_REFUSED action=%s\n",kind_name(c->type));fflush(stdout);}free_command(c);continue;}
         Result*r=g_new0(Result,1);r->app=a;r->epoch=c->epoch;r->action=c->type;r->focus_serial=c->focus_serial;gint64 start=g_get_monotonic_time();
         char*display=NULL,*target=NULL,*post_body=NULL;gboolean changed_page=FALSE;int new_history=at;gint64 resize_eval_us=0;
+        if(p&&(c->type==NAV||c->type==BACK||c->type==FORWARD||c->type==RELOAD||c->type==HARD_RELOAD)){p->host.epoch=c->epoch;p->host.deadline=g_get_monotonic_time()+2000000;p->host.calls=0;char*cancel=linux_action(p,"mouse-cancel",NULL,NULL);g_free(cancel);}
         if(c->type==NAV)target=g_strdup(c->text);
         else if(c->type==BACK&&at>0){new_history=at-1;target=history_target(history,new_history,&r->error);}
         else if(c->type==FORWARD&&at+1<(int)history->len){new_history=at+1;target=history_target(history,new_history,&r->error);}
@@ -729,19 +732,21 @@ static gpointer worker(gpointer data){
         }
         else if(p&&c->type==SETTLE){p->settle_queued=FALSE;p->settle_rounds++;display=settle_page(p,c->epoch,a->evidence!=NULL,&r->error);}
         else if(p&&c->type==TIMER)display=native_timers(p,c->epoch,&r->error);
-        else if(p&&(c->type==FOCUS||c->type==BLUR||c->type==SELECT_ALL||c->type==COPY_SELECTION||c->type==CUT_QUERY||c->type==CUT_COMMIT||c->type==PASTE_TEXT))display=native_control(p,c,r);
+        else if(p&&(c->type==MOUSE_DOWN||c->type==MOUSE_MOVE||c->type==MOUSE_CANCEL||c->type==FOCUS||c->type==BLUR||c->type==SELECT_ALL||c->type==COPY_SELECTION||c->type==CUT_QUERY||c->type==CUT_COMMIT||c->type==PASTE_TEXT))display=native_control(p,c,r);
         else if(p&&(c->type==TAP||c->type==SCROLL||c->type==KEY||c->type==TEXT||c->type==RESIZE)){
             Host*h=&p->host;JSContext*ctx=h->ctx;h->epoch=c->epoch;h->deadline=g_get_monotonic_time()+5000000;h->calls=0;
             JSValue args[4];const char*method=NULL;int n=0;
-            if(c->type==TAP){method="tapAt";args[0]=JS_NewFloat64(ctx,c->x);args[1]=JS_NewFloat64(ctx,c->y);n=2;}
+            if(c->type==TAP&&c->text){display=native_control(p,c,r);}
+            else if(c->type==KEY&&c->dx!=0){display=native_control(p,c,r);}
+            else if(c->type==TAP){method="tapAt";args[0]=JS_NewFloat64(ctx,c->x);args[1]=JS_NewFloat64(ctx,c->y);n=2;}
             else if(c->type==SCROLL){method="scrollAt";args[0]=JS_NewFloat64(ctx,c->x);args[1]=JS_NewFloat64(ctx,c->y);args[2]=JS_NewFloat64(ctx,c->dx);args[3]=JS_NewFloat64(ctx,c->dy);n=4;}
             else if(c->type==RESIZE){method="setViewport";args[0]=JS_NewInt32(ctx,c->w);args[1]=JS_NewInt32(ctx,c->h);n=2;p->width=c->w;p->height=c->h;}
             else {method=c->type==KEY?"dispatchKey":"commitText";args[0]=JS_NewString(ctx,c->text);n=1;}
-            JSValue v=await_value(p,invoke(p,method,n,args),&r->error);if(!JS_IsException(v)){display=js_string(ctx,v);JS_FreeValue(ctx,v);}
+            if(method){JSValue v=await_value(p,invoke(p,method,n,args),&r->error);if(!JS_IsException(v)){display=js_string(ctx,v);JS_FreeValue(ctx,v);}}
             if(c->type==RESIZE)resize_eval_us=g_get_monotonic_time()-start;
-            if(c->type==TAP&&display){target=navigation_target(display);if(target){g_clear_pointer(&display,g_free);changed_page=TRUE;}
+            if(c->type==TAP&&display&&!c->text){target=navigation_target(display);if(target){g_clear_pointer(&display,g_free);changed_page=TRUE;}
                 else if(g_str_has_prefix(display,"null\n")){char*tail=g_strdup(display+5);g_free(display);display=tail;}}
-            else if(c->type==KEY&&display){JSValue nav=invoke(p,"consumeNavigation",0,NULL);if(!JS_IsException(nav)){char*address=js_string(ctx,nav);if(address&&*address){target=address;changed_page=TRUE;g_clear_pointer(&display,g_free);}else g_free(address);JS_FreeValue(ctx,nav);}}
+            else if((c->type==KEY||(c->type==TAP&&c->text))&&!r->error){JSValue nav=invoke(p,"consumeNavigation",0,NULL);if(!JS_IsException(nav)){char*address=js_string(ctx,nav);if(address&&*address){target=address;changed_page=TRUE;g_clear_pointer(&display,g_free);}else g_free(address);JS_FreeValue(ctx,nav);}}
 
             if(c->type==TAP||c->type==KEY){
                 char*post_target=NULL;
@@ -785,8 +790,8 @@ static gpointer worker(gpointer data){
 static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,double dy){
     gboolean nav=type==NAV||type==BACK||type==FORWARD||type==RELOAD||type==HARD_RELOAD;
     if(a->closing)return;
-    if(nav)resize_cancel(a);else if(type!=RESIZE)resize_flush(a);
-    if(type!=RESIZE&&g_async_queue_length(a->queue)>32){chrome_status(a,"error","Input queue busy",NULL);return;}
+    if(nav){a->mouse_down=FALSE;resize_cancel(a);}else if(type!=RESIZE)resize_flush(a);
+    if(type!=RESIZE&&type!=MOUSE_CANCEL&&!(type==TAP&&text)&&g_async_queue_length(a->queue)>32){chrome_status(a,"error","Input queue busy",NULL);return;}
     if(type!=CUT_COMMIT){a->focus_serial++;if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}}
     Command*c=g_new0(Command,1);c->type=type;c->document_id=a->document_id;c->focus_serial=a->focus_serial;c->w=a->w;c->h=a->h;c->text=g_strdup(text);c->x=x;c->y=y;c->dx=dx;c->dy=dy;
     if(type==DEVTOOLS)a->devtools_serial=c->focus_serial;
@@ -808,7 +813,8 @@ static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,
         if(a->evidence){g_print("RESIZE_COALESCED id=%u size=%dx%d\n",a->tab_id,c->w,c->h);fflush(stdout);}
         g_mutex_unlock(&a->resize_lock);free_command(c);return;
     }
-    a->queued_resize=type==RESIZE?c:NULL;
+    if(type==MOUSE_MOVE&&a->queued_mouse_move&&a->queued_mouse_move->epoch==c->epoch&&a->queued_mouse_move->document_id==c->document_id){Command*latest=a->queued_mouse_move;g_free(latest->text);latest->text=g_strdup(c->text);latest->focus_serial=c->focus_serial;latest->x=c->x;latest->y=c->y;g_mutex_unlock(&a->resize_lock);free_command(c);return;}
+    a->queued_resize=type==RESIZE?c:NULL;a->queued_mouse_move=type==MOUSE_MOVE?c:NULL;
     /* One geometry command is admitted even when input is saturated; otherwise
      * the final GTK allocation can be lost forever. Later adjacent geometry
      * updates replace this command, not grow the queue. */
@@ -851,14 +857,44 @@ static void reload(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(a->docum
 static void hard_reload(App*a){if(a->document_id)enqueue(a,HARD_RELOAD,NULL,0,0,0,0);}
 static void stop(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;g_atomic_int_inc(&a->epoch);chrome_status(a,"stopped","Stopped",NULL);if(a->evidence){g_print("STOP_REQUESTED\n");fflush(stdout);}}
 static void reload_or_stop(GtkButton*b,gpointer opaque){App*a=opaque;if(a->busy)stop(b,a);else reload(b,a);}
-static void click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){(void)g;(void)count;App*a=opaque;if(a->context_menu)g_object_set_data(G_OBJECT(a->context_menu),"context-pending",NULL);if(resize_preview_pending(a)){resize_flush(a);if(a->evidence){g_print("RESIZE_PREVIEW_INPUT_REFUSED action=tap\n");fflush(stdout);}return;}gtk_widget_grab_focus(a->area);enqueue(a,TAP,NULL,x,y,0,0);}
-static void motion(GtkEventControllerMotion*c,double x,double y,gpointer opaque){(void)c;App*a=opaque;a->mx=x;a->my=y;a->cursor_inside=TRUE;if(resize_preview_pending(a)){cursor_apply(a,"wait");return;}cursor_refresh(a);}
+static gboolean mouse_geometry_valid(App*a){
+    return !a->closing&&a->shell->active==a&&!resize_preview_pending(a)&&a->mouse_epoch==g_atomic_int_get(&a->epoch)&&a->mouse_doc==a->document_id&&a->mouse_allocation==a->resize_allocation_us;
+}
+static void mouse_cancel(App*a){
+    if(!a->mouse_down)return;a->mouse_down=FALSE;
+    enqueue(a,MOUSE_CANCEL,NULL,0,0,0,0);
+}
+static void mouse_dispatch(App*a,Kind type,const char*phase,double x,double y,GdkModifierType mods){
+    char a_x[G_ASCII_DTOSTR_BUF_SIZE],a_y[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_formatd(a_x,sizeof a_x,"%.4f",CLAMP(x,-4096,4096));g_ascii_formatd(a_y,sizeof a_y,"%.4f",CLAMP(y,-4096,4096));
+    char*payload=g_strdup_printf("%s,%s,%s,%u,%d",phase,a_x,a_y,a->mouse_count,(mods&GDK_SHIFT_MASK)!=0);
+    enqueue(a,type,payload,x,y,0,0);g_free(payload);
+}
+static void pressed(GtkGestureClick*g,int count,double x,double y,gpointer opaque){
+    App*a=opaque;if(a->context_menu)g_object_set_data(G_OBJECT(a->context_menu),"context-pending",NULL);
+    if(resize_preview_pending(a)){resize_flush(a);if(a->evidence){g_print("RESIZE_PREVIEW_INPUT_REFUSED action=tap\n");fflush(stdout);}return;}
+    mouse_cancel(a);gtk_widget_grab_focus(a->area);
+    a->mouse_down=TRUE;a->mouse_count=CLAMP(count,1,2);a->mouse_epoch=g_atomic_int_get(&a->epoch);a->mouse_doc=a->document_id;a->mouse_allocation=a->resize_allocation_us;
+    mouse_dispatch(a,MOUSE_DOWN,"down",x,y,gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)));
+}
+static void click(GtkGestureClick*g,int count,double x,double y,gpointer opaque){
+    (void)count;App*a=opaque;
+    if(!a->mouse_down)return;
+    if(!mouse_geometry_valid(a)){mouse_cancel(a);if(a->evidence){g_print("RESIZE_PREVIEW_INPUT_REFUSED action=tap\n");fflush(stdout);}return;}
+    a->mouse_down=FALSE;mouse_dispatch(a,TAP,"up",x,y,gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)));
+}
+static void unpaired_release(GtkGestureClick*g,double x,double y,guint button,GdkEventSequence*sequence,gpointer opaque){(void)sequence;if(button==1)click(g,1,x,y,opaque);}
+static void motion(GtkEventControllerMotion*c,double x,double y,gpointer opaque){
+    App*a=opaque;a->mx=x;a->my=y;a->cursor_inside=TRUE;
+    if(a->mouse_down){GdkModifierType mods=gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(c));if(!mouse_geometry_valid(a)||!(mods&GDK_BUTTON1_MASK))mouse_cancel(a);else mouse_dispatch(a,MOUSE_MOVE,"move",x,y,mods);}
+    if(resize_preview_pending(a)){cursor_apply(a,"wait");return;}cursor_refresh(a);
+}
 static void cursor_leave(GtkEventControllerMotion*c,gpointer opaque){(void)c;App*a=opaque;a->cursor_inside=FALSE;cursor_reset(a);}
 static gboolean scroll(GtkEventControllerScroll*c,double dx,double dy,gpointer opaque){(void)c;App*a=opaque;if(resize_preview_pending(a)){resize_flush(a);if(a->evidence){g_print("RESIZE_PREVIEW_INPUT_REFUSED action=scroll\n");fflush(stdout);}return TRUE;}enqueue(a,SCROLL,NULL,a->mx,a->my,dx*80,dy*80);return TRUE;}
 static gboolean key(GtkEventControllerKey*c,guint val,guint code,GdkModifierType mods,gpointer opaque){
     (void)c;(void)code;App*a=opaque;if(mods&(GDK_CONTROL_MASK|GDK_ALT_MASK|GDK_SUPER_MASK))return FALSE;
     const char*name=NULL;switch(val){case GDK_KEY_BackSpace:name="Backspace";break;case GDK_KEY_Delete:name="Delete";break;case GDK_KEY_Return:name="Enter";break;case GDK_KEY_Tab:name="Tab";break;case GDK_KEY_Left:name="ArrowLeft";break;case GDK_KEY_Right:name="ArrowRight";break;case GDK_KEY_Up:name="ArrowUp";break;case GDK_KEY_Down:name="ArrowDown";break;case GDK_KEY_Home:name="Home";break;case GDK_KEY_End:name="End";break;}
-    if(name){enqueue(a,KEY,name,0,0,0,0);return TRUE;}gunichar cp=gdk_keyval_to_unicode(val);if(cp&&g_unichar_isprint(cp)){char s[8]={0};g_unichar_to_utf8(cp,s);enqueue(a,TEXT,s,0,0,0,0);return TRUE;}return FALSE;
+    if(name){gboolean shift=(mods&GDK_SHIFT_MASK)&&(!strncmp(name,"Arrow",5)||!strcmp(name,"Home")||!strcmp(name,"End")||!strcmp(name,"Tab"));enqueue(a,KEY,name,0,0,shift?1:0,0);return TRUE;}gunichar cp=gdk_keyval_to_unicode(val);if(cp&&g_unichar_isprint(cp)){char s[8]={0};g_unichar_to_utf8(cp,s);enqueue(a,TEXT,s,0,0,0,0);return TRUE;}return FALSE;
 }
 typedef struct {App*a;GCancellable*cancel;gint epoch;guint64 document_id,focus_serial;} NativePaste;
 static void clipboard_text_ready(GObject*object,GAsyncResult*result,gpointer opaque){
@@ -876,7 +912,7 @@ static void native_paste(App*a){
     gdk_clipboard_read_text_async(gtk_widget_get_clipboard(a->area),p->cancel,clipboard_text_ready,p);
 }
 static void page_focus_enter(GtkEventControllerFocus*c,gpointer opaque){(void)c;App*a=opaque;suggestions_hide(a);enqueue(a,FOCUS,NULL,0,0,0,0);}
-static void page_focus_leave(GtkEventControllerFocus*c,gpointer opaque){(void)c;enqueue(opaque,BLUR,NULL,0,0,0,0);}
+static void page_focus_leave(GtkEventControllerFocus*c,gpointer opaque){(void)c;App*a=opaque;mouse_cancel(a);enqueue(a,BLUR,NULL,0,0,0,0);}
 static void window_focus_changed(GObject*object,GParamSpec*pspec,gpointer opaque){(void)pspec;Shell*shell=opaque;App*a=shell->active;if(!a)return;if(!gtk_window_is_active(GTK_WINDOW(object)))enqueue(a,BLUR,NULL,0,0,0,0);else if(gtk_widget_has_focus(a->area))enqueue(a,FOCUS,NULL,0,0,0,0);}
 static void shell_new_tab(Shell*s,const char*initial);
 static void shell_close_tab(Shell*s,App*a);
@@ -933,6 +969,7 @@ static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModi
 }
 static void resize(GtkDrawingArea*area,int w,int h,gpointer opaque){
     App*a=opaque;if(a->closing||w<100||h<100)return;
+    if(a->mouse_down&&(w!=a->w||h!=a->h))mouse_cancel(a);
     if(w>2048||h>2048){resize_cancel(a);if(!a->resize_unsupported&&a->evidence){g_print("RESIZE_UNSUPPORTED size=%dx%d max=2048\n",w,h);fflush(stdout);}a->resize_unsupported=TRUE;gtk_widget_queue_draw(GTK_WIDGET(area));return;}
     gboolean was_unsupported=a->resize_unsupported;a->resize_unsupported=FALSE;
     if(w==a->w&&h==a->h){if(was_unsupported){gtk_widget_queue_draw(GTK_WIDGET(area));cursor_reset(a);cursor_refresh(a);}return;}
@@ -1222,7 +1259,7 @@ static void shell_move_updater(Shell*s,App*a){
 }
 static void shell_activate(Shell*s,App*a){
     if(!a||a->closing||s->active==a)return;
-    if(s->active){s->active->cursor_inside=FALSE;cursor_reset(s->active);devtools_close(s->active);suggestions_hide(s->active);enqueue(s->active,BLUR,NULL,0,0,0,0);gtk_widget_remove_css_class(s->active->tab_row,"selected");gtk_revealer_set_reveal_child(GTK_REVEALER(s->active->bar),FALSE);}
+    if(s->active){mouse_cancel(s->active);s->active->cursor_inside=FALSE;cursor_reset(s->active);devtools_close(s->active);suggestions_hide(s->active);enqueue(s->active,BLUR,NULL,0,0,0,0);gtk_widget_remove_css_class(s->active->tab_row,"selected");gtk_revealer_set_reveal_child(GTK_REVEALER(s->active->bar),FALSE);}
     s->active=a;cursor_reset(a);gtk_stack_set_visible_child(GTK_STACK(s->stack),a->root);gtk_widget_add_css_class(a->tab_row,"selected");shell_move_updater(s,a);
     shell_show_chrome(s,s->chrome_revealed||a->blank);shell_title(a);
     if(a->blank)shell_address_focus(s,a,TRUE);else gtk_widget_grab_focus(a->area);
@@ -1236,7 +1273,7 @@ static void app_stop(App*a){
     if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}
     g_atomic_int_inc(&a->epoch);Command*quit=g_new0(Command,1);quit->type=QUIT;g_async_queue_push_front(a->queue,quit);
     g_thread_join(a->worker);a->worker=NULL;
-    a->queued_resize=NULL;Command*left;while((left=g_async_queue_try_pop(a->queue)))free_command(left);g_async_queue_unref(a->queue);a->queue=NULL;
+    a->queued_resize=NULL;a->queued_mouse_move=NULL;Command*left;while((left=g_async_queue_try_pop(a->queue)))free_command(left);g_async_queue_unref(a->queue);a->queue=NULL;
     if(a->surface){cairo_surface_destroy(a->surface);a->surface=NULL;}
 }
 static void shell_close_tab(Shell*s,App*a){
@@ -1283,7 +1320,7 @@ static void shell_new_tab(Shell*s,const char*initial){
     a->area=gtk_drawing_area_new();gtk_widget_set_hexpand(a->area,TRUE);gtk_widget_set_vexpand(a->area,TRUE);gtk_widget_set_focusable(a->area,TRUE);
     GtkEventController*focus=gtk_event_controller_focus_new();g_signal_connect(focus,"enter",G_CALLBACK(page_focus_enter),a);g_signal_connect(focus,"leave",G_CALLBACK(page_focus_leave),a);gtk_widget_add_controller(a->area,focus);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a->area),draw_browser,a,NULL);g_signal_connect(a->area,"resize",G_CALLBACK(resize),a);
-    GtkGesture*gesture=gtk_gesture_click_new();g_signal_connect(gesture,"released",G_CALLBACK(click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(gesture));
+    GtkGesture*gesture=gtk_gesture_click_new();gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gesture),1);g_signal_connect(gesture,"pressed",G_CALLBACK(pressed),a);g_signal_connect(gesture,"released",G_CALLBACK(click),a);g_signal_connect(gesture,"unpaired-release",G_CALLBACK(unpaired_release),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(gesture));
     a->context_menu=gtk_popover_new();gtk_widget_set_name(a->context_menu,"aurora-context-menu");gtk_popover_set_has_arrow(GTK_POPOVER(a->context_menu),FALSE);gtk_widget_set_parent(a->context_menu,a->area);g_signal_connect(a->context_menu,"closed",G_CALLBACK(context_closed),a);
     GtkGesture*right=gtk_gesture_click_new();gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(right),3);g_signal_connect(right,"released",G_CALLBACK(context_click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(right));
     GtkEventController*m=gtk_event_controller_motion_new();g_signal_connect(m,"motion",G_CALLBACK(motion),a);g_signal_connect(m,"enter",G_CALLBACK(motion),a);g_signal_connect(m,"leave",G_CALLBACK(cursor_leave),a);gtk_widget_add_controller(a->area,m);
