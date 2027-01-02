@@ -54,20 +54,23 @@ function measureLogical(selected) {
     'scroll-margin-block-start:8px;scroll-margin-block-end:9px;scroll-margin-inline-start:10px;scroll-margin-inline-end:11px;' +
     'scroll-padding-block-start:12px;scroll-padding-block-end:13px;scroll-padding-inline-start:14px;scroll-padding-inline-end:15px;' +
     '--m:calc(2px + 3px) 8px;--b:3px solid blue';
-  const snapshot = (el, names, shorthand) => ({
-    cssText: el.style.cssText,
-    declared: Object.fromEntries(names.map(n => [n, el.style.getPropertyValue(n)])),
-    priorities: Object.fromEntries(names.map(n => [n, el.style.getPropertyPriority(n)])),
-    computed: Object.fromEntries(names.map(n => [n, getComputedStyle(el).getPropertyValue(n)])),
-    direct: Object.fromEntries(names.map(n => [n, String(el.style[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] ?? '')])),
-    shorthand: el.style.getPropertyValue(shorthand), priority: el.style.getPropertyPriority(shorthand),
-  });
+  const snapshot = (el, names, shorthand) => {
+    const computed = getComputedStyle(el);
+    return {
+      cssText: el.style.cssText,
+      declared: Object.fromEntries(names.map(n => [n, el.style.getPropertyValue(n)])),
+      priorities: Object.fromEntries(names.map(n => [n, el.style.getPropertyPriority(n)])),
+      computed: Object.fromEntries(names.map(n => [n, computed.getPropertyValue(n)])),
+      direct: Object.fromEntries(names.map(n => [n, String(el.style[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] ?? '')])),
+      shorthand: el.style.getPropertyValue(shorthand), priority: el.style.getPropertyPriority(shorthand),
+    };
+  };
   const result = {};
   for (const id of selected) {
     const [property, value] = cases[id];
     if (property === '__cascade') {
       const el = document.createElement('div'); el.style.cssText = value; document.body.appendChild(el);
-      const read = () => Object.fromEntries(['margin-left','margin-right','margin-top','margin-inline-start','margin-inline-end'].map(n => [n, getComputedStyle(el).getPropertyValue(n)]));
+      const read = () => { const computed = getComputedStyle(el); return Object.fromEntries(['margin-left','margin-right','margin-top','margin-inline-start','margin-inline-end'].map(n => [n, computed.getPropertyValue(n)])); };
       const before = read();
       if (id === 'cascadeDynamic') el.style.writingMode = 'vertical-rl';
       result[id] = { cssText: el.style.cssText, before, after: read() }; el.remove(); continue;
