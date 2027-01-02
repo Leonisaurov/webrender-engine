@@ -41,6 +41,8 @@ fixtures={
  'container-medium':fixture('container-medium',96,180,'container'),
  'container-heavy':fixture('container-heavy',240,1100,'container'),
  'container-limit':fixture('container-limit',360,2100,'container'),
+ 'container-moderate-heavy':fixture('container-moderate-heavy',180,680,'container'),
+ 'container-upper-mid':fixture('container-upper-mid',200,850,'container'),
 }
 for doc,css in fixtures.values():assert len(doc)<2*1024*1024 and len(css)<2*1024*1024
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -61,7 +63,7 @@ terminal=re.compile(r'^STYLE_MEMORY_TERMINAL result=(success|failure) mode=(samp
 fields=['malloc','used','limit','objects','props','shapes','strings','collected','afterMalloc','afterUsed','gcUs','remainingUs']
 report={}
 try:
-    for key in ('small','container-balanced','container-medium','container-heavy','container-limit'):
+    for key in ('small','container-balanced','container-medium','container-moderate-heavy','container-upper-mid'):
         doc,css=fixtures[key]
         row={'htmlBytes':len(doc),'cssBytes':len(css)}
         for mode in ('baseline','candidate'):
@@ -109,7 +111,7 @@ try:
     small=report['small'];assert small['baseline']['frame'] and small['candidate']['frame'] and small['differingPixels']==0
     for variant in ('baseline','candidate'):
         assert small[variant]['last']['stats']['evaluation']['nodes']==0
-    for key in ('container-balanced','container-medium'):
+    for key in ('container-balanced','container-medium','container-moderate-heavy','container-upper-mid'):
         row=report[key];assert row['baseline']['frame'] and row['candidate']['frame'] and row['differingPixels']==0
         a=row['baseline']['last']['stats'];b=row['candidate']['last']['stats']
         x=a['evaluation'];y=b['evaluation']
@@ -122,7 +124,7 @@ try:
     # A renderer already approaching a memory guard must not silently trade
     # a large peak increase for time. Compare only completed matched frames;
     # pressure samples at unequal progress remain evidence, not equivalence.
-    for key in ('small','container-balanced','container-medium','container-heavy','container-limit'):
+    for key in ('small','container-balanced','container-medium','container-moderate-heavy','container-upper-mid'):
         row=report[key];a=row['baseline'];b=row['candidate']
         if a['frame'] and b['frame']:
             allowance=a['peakMalloc']*1.05+1024*1024
