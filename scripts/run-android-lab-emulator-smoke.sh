@@ -32,7 +32,7 @@ cleanup() {
   timeout 10s adb exec-out screencap -p > "${artifact_prefix}-final-window.png" 2>/dev/null || true
   # Preserve valid captures from successful phases even if a later gate fails.
   if [[ "$suite" == regular || "$suite" == comparison ]]; then
-    for name in main main-navigation main-tabs main-tab-favicons playground comparison MainActivity-docked ComparisonActivity-docked LabActivity-docked main-floating BubbleLab-floating BubbleComparison-floating console-edit console-restore; do
+    for name in main main-navigation main-tabs main-tab-favicons playground comparison comparison-pixel-diff MainActivity-docked ComparisonActivity-docked LabActivity-docked main-floating BubbleLab-floating BubbleComparison-floating console-edit console-restore; do
       target="${artifact_prefix}-dark-${name}.png"
       [[ -s "$target" ]] && continue
       if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then
@@ -155,7 +155,7 @@ timeout --foreground 300s adb shell am instrument -w -r -e suite "$suite" \
 # partial phase status or a killed emulator is never sufficient.
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "${artifact_prefix}-instrumentation.log"
 if [[ "$suite" == regular || "$suite" == comparison ]]; then
-  for name in main main-navigation main-tabs main-tab-favicons playground comparison MainActivity-docked ComparisonActivity-docked LabActivity-docked main-floating BubbleLab-floating BubbleComparison-floating console-edit console-restore; do
+  for name in main main-navigation main-tabs main-tab-favicons playground comparison comparison-pixel-diff MainActivity-docked ComparisonActivity-docked LabActivity-docked main-floating BubbleLab-floating BubbleComparison-floating console-edit console-restore; do
     target="${artifact_prefix}-dark-${name}.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"

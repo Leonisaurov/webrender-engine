@@ -36,6 +36,73 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         phase("create:"+suite);
         start();
     }
+    private boolean actualClipboardWindowVisible(android.app.UiAutomation automation)throws Exception{
+        boolean clipboard=false,hasSurface=false,viewVisible=false;
+        android.os.ParcelFileDescriptor pipe=automation.executeShellCommand("dumpsys window windows");
+        try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)))){
+            for(String line;(line=reader.readLine())!=null;){
+                if(line.trim().startsWith("Window #")){
+                    if(clipboard&&hasSurface&&viewVisible)return true;
+                    clipboard=line.contains("ClipboardOverlay");hasSurface=false;viewVisible=false;
+                }else if(clipboard){
+                    if(line.contains("isOnScreen=true")||line.contains("isVisible=true"))return true;
+                    if(line.contains("mHasSurface=true"))hasSurface=true;
+                    if(line.contains("mViewVisibility=0x0"))viewVisible=true;
+                }
+            }
+        }
+        return clipboard&&hasSurface&&viewVisible;
+    }
+    private void dismissContextClipboardOverlay(Activity owner)throws Exception{
+        android.app.UiAutomation automation=getUiAutomation();
+        android.accessibilityservice.AccessibilityServiceInfo service=automation.getServiceInfo();
+        int flags=service.flags;
+        service.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS|android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        automation.setServiceInfo(service);
+        boolean seen=false,dismissed=false;
+        try{
+            SystemClock.sleep(500); // wait for the real SystemUI notification window to surface
+            long deadline=SystemClock.uptimeMillis()+16000;
+            // Clipboard confirmation belongs to SystemUI, not Aurora. Never
+            // route a targeted app input into this separate UID's window.
+            while(SystemClock.uptimeMillis()<deadline){
+                android.view.accessibility.AccessibilityWindowInfo overlay=null;
+                android.view.accessibility.AccessibilityNodeInfo root=null;
+                for(android.view.accessibility.AccessibilityWindowInfo window:automation.getWindows()){
+                    android.view.accessibility.AccessibilityNodeInfo candidate=window.getRoot();
+                    String title=String.valueOf(window.getTitle());
+                    if(title.contains("ClipboardOverlay")||
+                        candidate!=null&&"com.android.systemui".contentEquals(candidate.getPackageName())
+                        &&(candidate.findAccessibilityNodeInfosByViewId("com.android.systemui:id/clipboard_preview").size()>0||
+                           candidate.findAccessibilityNodeInfosByViewId("com.android.systemui:id/dismiss_button").size()>0)){
+                        overlay=window;root=candidate;break;
+                    }
+                }
+                if(overlay==null){
+                    if(actualClipboardWindowVisible(automation)){seen=true;SystemClock.sleep(200);continue;}
+                    if(seen)phase("context-system-clipboard-overlay-gone:"+ (dismissed?"physical-dismiss":"expiry"));
+                    break;
+                }
+                seen=true;
+                if(root!=null&&!dismissed){
+                    java.util.List<android.view.accessibility.AccessibilityNodeInfo> nodes=root.findAccessibilityNodeInfosByViewId("com.android.systemui:id/dismiss_button");
+                    for(android.view.accessibility.AccessibilityNodeInfo node:nodes){
+                        if(!node.isVisibleToUser()||!node.isClickable())continue;
+                        Rect b=new Rect(),windowBounds=new Rect();node.getBoundsInScreen(b);overlay.getBoundsInScreen(windowBounds);
+                        if(b.isEmpty()||!windowBounds.contains(b))continue;
+                        long time=SystemClock.uptimeMillis();
+                        MotionEvent down=MotionEvent.obtain(time,time,MotionEvent.ACTION_DOWN,b.centerX(),b.centerY(),0);
+                        MotionEvent up=MotionEvent.obtain(time,time+50,MotionEvent.ACTION_UP,b.centerX(),b.centerY(),0);
+                        try{down.setSource(InputDevice.SOURCE_TOUCHSCREEN);up.setSource(InputDevice.SOURCE_TOUCHSCREEN);require(automation.injectInputEvent(down,true),"Physical SystemUI dismiss down");SystemClock.sleep(50);require(automation.injectInputEvent(up,true),"Physical SystemUI dismiss up");dismissed=true;}finally{down.recycle();up.recycle();}
+                        break;
+                    }
+                }
+                SystemClock.sleep(150);
+            }
+            require(SystemClock.uptimeMillis()<deadline,"Clipboard overlay did not disappear");
+            waitForUi("Aurora focused after SystemUI clipboard overlay",()->owner.getWindow().getDecorView().hasWindowFocus()&&!owner.isFinishing()&&!owner.isDestroyed());
+        }finally{service.flags=flags;automation.setServiceInfo(service);}
+    }
     private float[] contextPoint(Activity owner,View surface,float x,float y){
         waitForUi("Context native surface and window focused",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown()&&surface.getWidth()>100&&surface.getHeight()>200);
         onMainBounded(()->((android.view.inputmethod.InputMethodManager)owner.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
@@ -107,6 +174,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 waitForUi("Actual clipboard link",()->(root+"/next").equals(contextClipboard(activity)));
                 require(next.get()==0,"Copy must not navigate");
                 phase("context-link-copy-dismiss-ok");
+                dismissContextClipboardOverlay(activity);
                 longPressContext(link[0],link[1]);contextRow("Abrir enlace en nueva pestaña");
                 waitForUi("New native tab",()->view(activity,"Native Android Canvas surface",View.class)!=surface);
                 View second=view(activity,"Native Android Canvas surface",View.class);waitForSurface(second,"Context destination",15);
@@ -125,6 +193,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 contextScreenshot("context-selection");
                 contextRow("Copiar selección");waitForUi("Actual clipboard selection",()->"sample text".equals(contextClipboard(activity)));
                 phase("context-field-selection-copy-ok");
+                dismissContextClipboardOverlay(activity);
                 float[] password=contextPoint(activity,surface,70,170);
                 float px=password[0],py=password[1];
                 touchScreen(px,py);
@@ -138,6 +207,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 float[] blur=contextPoint(activity,surface,55,35);touchScreen(blur[0],blur[1]);
                 waitForUi("Actual password field blurred",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":false"));
                 phase("context-sensitive-password-no-copy-ok");
+                dismissContextClipboardOverlay(activity);
                 float[] unsafe=contextPoint(activity,surface,55,294);
                 longPressContext(unsafe[0],unsafe[1]);awaitDialogNode(getUiAutomation(),"Inspeccionar elemento",true);
                 require(!contextHas("Copiar enlace")&&!contextHas("Abrir enlace en nueva pestaña"),"Non HTTP link refused");
@@ -538,10 +608,18 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             final Button bubbleInSide=view(comparison,"Floating Aurora DevTools",Button.class);
             final boolean wasBubbleVisible=bubbleInSide!=null&&bubbleInSide.isShown();
             if(wasBubbleVisible)toggleBubbleMenu(comparison,"Ocultar burbuja DevTools","BubbleDiffBefore");
+            waitForUi("Bubble disabled and comparison owns input before pixel capture",()->
+                    (bubbleInSide==null||!bubbleInSide.isShown())&&comparisonActivity.getWindow().getDecorView().hasWindowFocus());
             waitLinkedScrollReady(comparisonActivity,canvas,web,"difference");
             tapView(capture);
             final android.widget.ImageView diffView=view(comparison,"Actual red white pixel difference",android.widget.ImageView.class);
-            waitForUi("Actual viewport capture available",()->diffView!=null&&diffView.isShown()&&diffView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+            try {
+                waitForUi("Actual viewport capture available",()->diffView!=null&&diffView.isShown()&&diffView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+            } catch (AssertionError failure) {
+                TextView note=view(comparisonActivity,"Comparison mode information",TextView.class);
+                phase("pixel-difference-diagnostic:"+String.valueOf(note==null?"no note":note.getText())+"; "+readScrollDiagnostic(comparisonActivity,canvas,web)+"; capture="+describeBounds(capture));
+                throw failure;
+            }
             onMainBounded(()->{
                 android.graphics.Bitmap map=((android.graphics.drawable.BitmapDrawable)diffView.getDrawable()).getBitmap();
                 require(map!=null&&map.getWidth()>0&&map.getHeight()>0,"Native rectangle difference dimensions");
@@ -554,9 +632,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 require(red>0&&white>0&&red+white==map.getWidth()*map.getHeight(),"Actual reference and engine pixels must produce both exact mask values");
                 phase("comparison-pixel-difference: red="+red+" white="+white);
             });
+            checkDarkAppearance(comparisonActivity,null,"comparison-pixel-diff");
             tapView(capture);
             waitForUi("Return to side views",()->!diffView.isShown());
-            if(wasBubbleVisible)toggleBubbleMenu(comparison,"Mostrar burbuja DevTools","BubbleDiffAfter");
+            if(wasBubbleVisible){
+                toggleBubbleMenu(comparison,"Mostrar burbuja DevTools","BubbleDiffAfter");
+                waitForUi("Bubble restored and comparison owns input before Slider",()->
+                        bubbleInSide.isShown()&&comparisonActivity.getWindow().getDecorView().hasWindowFocus());
+            }
             result.putString("comparisonDiff","AURORA_ANDROID_ACTUAL_PIXEL_DIFF_OK equal native/WebView viewports at linked middle scroll");
 
 
@@ -1673,11 +1756,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void submitNativeAddress(Activity owner,String url){
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
+        require(address!=null,"Native address input missing");
         tapView(address);
-        onMainBounded(()->address.setText(url));
+        waitForUi("Native address owns focus",()->address.hasFocus()&&address.hasWindowFocus());
+        onMainBounded(()->{address.setText(url);address.setSelection(address.getText().length());});
+        waitForUi("Exact focused address before IME",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+        final View panel=view(owner,"Browser navigation panel",View.class);
+        require(panel!=null&&panel.isShown(),"Browser address controls visible before physical submission");
         boolean physicalIme=tapNativeImeDone();
-        if(!physicalIme)sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
-        phase("native-address-submit:"+(physicalIme?"physical-ime-go":"physical-enter-key"));
+        if(physicalIme){
+            long deadline=SystemClock.uptimeMillis()+2000;
+            while(panel.isShown()&&SystemClock.uptimeMillis()<deadline)SystemClock.sleep(50);
+            if(panel.isShown()){
+                waitForUi("Unadmitted IME still leaves exact address focused",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+                phase("native-address-ime-unadmitted:physical hardware Enter fallback");
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            }else phase("native-address-submit:physical-ime-go");
+        }else{
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            phase("native-address-submit:physical-enter-key");
+        }
+        waitForUi("Physical address navigation admitted (chrome closes)",()->!panel.isShown());
     }
     private void requireNativeHttpError(Activity owner,int status){
         waitForUi("Native visible HTTP "+status,()->{
@@ -1839,11 +1938,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void navigateNative(Activity owner,String url,String expected)throws Exception{
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
+        require(address!=null,"Native address input missing");
         tapView(address);
-        onMainBounded(()->address.setText(url));
+        waitForUi("Native address owns focus",()->address.hasFocus()&&address.hasWindowFocus());
+        onMainBounded(()->{address.setText(url);address.setSelection(address.getText().length());});
+        waitForUi("Exact focused address before IME",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+        final View panel=view(owner,"Browser navigation panel",View.class);
+        require(panel!=null&&panel.isShown(),"Browser address controls visible before physical submission");
         boolean physicalIme=tapNativeImeDone();
-        if(!physicalIme)sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
-        phase("native-address-submit:"+(physicalIme?"physical-ime-go":"physical-enter-key"));
+        if(physicalIme){
+            long deadline=SystemClock.uptimeMillis()+2000;
+            while(panel.isShown()&&SystemClock.uptimeMillis()<deadline)SystemClock.sleep(50);
+            if(panel.isShown()){
+                waitForUi("Unadmitted IME still leaves exact address focused",()->address.hasFocus()&&address.hasWindowFocus()&&url.equals(address.getText().toString()));
+                phase("native-address-ime-unadmitted:physical hardware Enter fallback");
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            }else phase("native-address-submit:physical-ime-go");
+        }else{
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER);
+            phase("native-address-submit:physical-enter-key");
+        }
+        waitForUi("Physical address navigation admitted (chrome closes)",()->!panel.isShown());
         waitForSurface(view(owner,"Native Android Canvas surface",View.class),expected,15);
     }
     private void openTabs(Activity owner){
@@ -2649,6 +2764,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         return "";
     }
     private void applyNativeStyleDialog(Activity lab,android.app.UiAutomation automation,String property,String value) throws Exception {
+        waitForUi("Actual direct rule edit affordance absent: "+property,()-> {
+            TextView candidate=view(lab,"Edit declaration "+property,TextView.class);
+            return candidate!=null&&candidate.isShown();
+        });
         TextView edit=view(lab,"Edit declaration "+property,TextView.class);
         require(edit!=null,"Actual direct rule edit affordance absent: "+property);
         onMainBounded(()->{require(edit.performClick(),"Native declaration tap did not respond");});
