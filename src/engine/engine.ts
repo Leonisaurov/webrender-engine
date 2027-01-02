@@ -113,11 +113,9 @@ function removeContainerStyleFunctions(source: string): { source: string; found:
   return { source: output, found };
 }
 
-function containerQueryAxes(query: string, style: ComputedStyle): Set<'x' | 'y'> {
+function containerQueryAxes(query: string, vertical: boolean): Set<'x' | 'y'> {
   const axes = new Set<'x' | 'y'>();
-  query = removeContainerStyleFunctions(query).source;
   const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
-  const vertical = verticalWritingMode(style);
   for (const match of query.matchAll(featurePattern)) {
     const feature = match[1].toLowerCase();
     if (feature === 'width' || feature === 'height') axes.add(feature === 'width' ? 'x' : 'y');
@@ -254,11 +252,60 @@ function isContainerNameMatch(rawNames: string, queryName: string | null): boole
   return names.some(name => name === queryName);
 }
 
+type ContainerBooleanSyntax = Array<string | number>;
+// Postfix tokens: leaf string, 0 unknown, 1 not, then 2+2*n for
+// n-child AND and 3+2*n for OR. No runtime result lives in the cache.
+function parseContainerBooleanSyntax(raw: string,
+  output: ContainerBooleanSyntax = []): ContainerBooleanSyntax {
+  const query = raw.trim();
+  if (!query) { output.push(0); return output; }
+  if (/^not\s+/i.test(query)) {
+    parseContainerBooleanSyntax(query.replace(/^not\s+/i, ''), output); output.push(1); return output;
+  }
+  const orParts = splitContainerOperator(query, 'or');
+  if (orParts) {
+    for (const part of orParts) parseContainerBooleanSyntax(part, output);
+    output.push(3 + 2 * orParts.length); return output;
+  }
+  const andParts = splitContainerOperator(query, 'and');
+  if (andParts) {
+    for (const part of andParts) parseContainerBooleanSyntax(part, output);
+    output.push(2 + 2 * andParts.length); return output;
+  }
+  const inner = stripContainerParens(query);
+  if (inner !== null) return parseContainerBooleanSyntax(inner, output);
+  output.push(query); return output;
+}
 function evaluateContainerSizeQuery(
   source: string,
   resolveContainer: (query: string) => Element | null,
   viewport: { width: number; height: number },
+  syntax?: ContainerBooleanSyntax,
 ): boolean {
+  if (syntax) {
+    const stack: Array<boolean | null> = [];
+    // All leaves are still evaluated, in original lexical order. A single
+    // per-call stack replaces recursive closures and per-group result arrays.
+    for (const token of syntax) {
+      if (typeof token === 'string') { stack.push(evaluateContainerLeaf(token, resolveContainer, viewport)); continue; }
+      if (token === 0) { stack.push(null); continue; }
+      if (token === 1) {
+        const i=stack.length-1, value=stack[i];
+        stack[i] = value === null ? null : !value; continue;
+      }
+      const count = Math.floor((token - 2) / 2), from = stack.length - count, or = token % 2 === 1;
+      let unknown = false, decisive = false;
+      for (let i = from; i < stack.length; i++) {
+        const value = stack[i];
+        if (value === null) unknown = true;
+        else if (value === or) decisive = true;
+      }
+      stack.length = from;
+      stack.push(decisive ? or : unknown ? null : !or);
+    }
+    return stack[0] ?? false;
+  }
+  // The old recursive path is retained for nonadmitted keys.
   const evaluate = (raw: string): boolean | null => {
     const query = raw.trim();
     if (!query) return null;
@@ -280,8 +327,14 @@ function evaluateContainerSizeQuery(
     }
     const inner = stripContainerParens(query);
     if (inner !== null) return evaluate(inner);
-
-    const condition = query.trim();
+    return evaluateContainerLeaf(query.trim(), resolveContainer, viewport);
+  };
+  return evaluate(source) ?? false;
+}
+function evaluateContainerLeaf(
+  condition: string, resolveContainer: (query: string) => Element | null,
+  viewport: { width: number; height: number },
+): boolean | null {
     const container = resolveContainer(condition);
     if (!container) return null;
     const style = container._computedStyle as ComputedStyle | undefined;
@@ -341,8 +394,6 @@ function evaluateContainerSizeQuery(
     return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
   }
     return false;
-  };
-  return evaluate(source) ?? false;
 }
 
 function containerQueryParts(source: string): string[] {
@@ -580,6 +631,23 @@ export class RenderEngine {
   partialCanvasPaint = true;
   private pendingTransitionSnapshots: Map<Element, Map<string, string>> | null = null;
   private pendingTransitionSnapshotsComplete = false;
+  private containerSyntaxMemo = new Map<string, {
+    parts?: string[];
+    classification?: { stripped: { source: string; found: boolean }; scroll: boolean };
+    horizontal?: Set<'x' | 'y'>; vertical?: Set<'x' | 'y'>;
+    evaluation?: ContainerBooleanSyntax;
+  }>();
+  /** Admit only bounded immutable query syntax. No style, element, box,
+   * viewport or evaluation result is retained here. */
+  private memoContainerSyntax(query: string) {
+    if (query.length > 1024) return undefined;
+    let cached = this.containerSyntaxMemo.get(query);
+    if (!cached && this.containerSyntaxMemo.size < 256) {
+      cached = {};
+      this.containerSyntaxMemo.set(query, cached);
+    }
+    return cached;
+  }
   private containerQueryRulesCache: StyleRule[] | null = null;
   private containerQuerySheetRefs: StyleSheet[] = [];
   private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
@@ -947,6 +1015,7 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
+    this.containerSyntaxMemo.clear();
     this.documentGeneration++;
     this.luaPilotMicrotasks?.advanceGeneration();
     this.scriptRuntimeInitialization = null;
@@ -2000,6 +2069,37 @@ export class RenderEngine {
     return this.containerQueryRulesCache!;
   }
 
+  private readQueryParts(query: string): string[] {
+    const cached = this.memoContainerSyntax(query);
+    if (cached?.parts) return cached.parts;
+    const parts = containerQueryParts(query);
+    if (cached) cached.parts = parts;
+    return parts;
+  }
+
+  private readQueryClassification(query: string): { stripped: { source: string; found: boolean }; scroll: boolean } {
+    const cached = this.memoContainerSyntax(query);
+    if (cached?.classification) return cached.classification;
+    const classification = { stripped: removeContainerStyleFunctions(query), scroll: hasScrollStateQuery(query) };
+    if (cached) cached.classification = classification;
+    return classification;
+  }
+
+  private readQueryAxes(query: string, stripped: string, vertical: boolean): Set<'x' | 'y'> {
+    const cached = this.memoContainerSyntax(query);
+    const key = vertical ? 'vertical' : 'horizontal';
+    if (cached?.[key]) return cached[key]!;
+    const axes = containerQueryAxes(stripped, vertical);
+    if (cached) cached[key] = axes;
+    return axes;
+  }
+
+  private readQueryEvaluation(query: string): ContainerBooleanSyntax | undefined {
+    const cached = this.memoContainerSyntax(query);
+    if (!cached) return undefined;
+    return cached.evaluation ??= parseContainerBooleanSyntax(query);
+  }
+
   private containerQuerySignature(): string {
     if (!this.document?.documentElement) return '';
     const rules = this.containerQueryRules();
@@ -2011,7 +2111,7 @@ export class RenderEngine {
         return;
       }
       if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) return;
-      for (const part of containerQueryParts(condition.query)) {
+      for (const part of this.readQueryParts(condition.query)) {
         const container = this.findContainerForQuery(condition, target, part);
         if (!container) continue;
         let byContainer = groupedStates.get(condition);
@@ -2058,10 +2158,11 @@ export class RenderEngine {
     if (!condition) return true;
     if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
     if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) return false;
-    const parts = containerQueryParts(condition.query);
+    const parts = this.readQueryParts(condition.query);
     const cacheContainer = parts.length === 1 ? this.findContainerForQuery(condition, target, parts[0]) : null;
-    const styleQuery = removeContainerStyleFunctions(condition.query).found;
-    const scrollQuery = hasScrollStateQuery(condition.query);
+    const classification = this.readQueryClassification(condition.query);
+    const styleQuery = classification.stripped.found;
+    const scrollQuery = classification.scroll;
     const canCache = !!cacheContainer && !styleQuery && !scrollQuery && parts.length === 1;
     const style = cacheContainer?._computedStyle as ComputedStyle | undefined;
     const box = (cacheContainer as any)?._primaryBox as Box | undefined;
@@ -2075,7 +2176,7 @@ export class RenderEngine {
       return prior.result;
     }
     const result = evaluateContainerSizeQuery(condition.query,
-      query => this.findContainerForQuery(condition, target, query), this.viewport);
+      query => this.findContainerForQuery(condition, target, query), this.viewport, this.readQueryEvaluation(condition.query));
     if (canCache && cacheContainer && style) {
       byContainer.set(cacheContainer, {
         width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
@@ -2090,16 +2191,24 @@ export class RenderEngine {
   private findContainerForQuery(condition: ContainerCondition, target: Element, query?: string): Element | null {
     if (condition.kind !== 'query') return null;
     query ??= condition.query;
-    const hasStyleQuery = removeContainerStyleFunctions(query).found;
-    const hasScrollQuery = hasScrollStateQuery(query);
+    const classification = this.readQueryClassification(query);
+    const stripped = classification.stripped;
+    const hasStyleQuery = stripped.found;
+    const hasScrollQuery = classification.scroll;
     const hasSizeQuery = /\b(?:min-|max-)?(?:width|height|inline-size|block-size|aspect-ratio|orientation)\b/i
-      .test(removeContainerStyleFunctions(query).source);
+      .test(stripped.source);
     if (!hasSizeQuery && !hasStyleQuery && !hasScrollQuery) return null;
+    // Axes depend only on the stripped immutable syntax and the ancestor's
+    // live writing-mode orientation. Do not retain its style or box.
+    let horizontalAxes: Set<'x' | 'y'> | undefined;
+    let verticalAxes: Set<'x' | 'y'> | undefined;
     let ancestor = target.parentElement;
     while (ancestor) {
       const style = ancestor._computedStyle as ComputedStyle | undefined;
       const box = (ancestor as any)._primaryBox as Box | undefined;
-      const axes = style ? containerQueryAxes(query, style) : new Set<'x' | 'y'>();
+      const axes = style ? (verticalWritingMode(style)
+        ? (verticalAxes ??= this.readQueryAxes(query, stripped.source, true))
+        : (horizontalAxes ??= this.readQueryAxes(query, stripped.source, false))) : new Set<'x' | 'y'>();
       if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
           (hasScrollQuery
             ? axes.size === 0 && style.containerType === 'scroll-state'
@@ -3403,6 +3512,7 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.containerSyntaxMemo.clear();
     this.stopCaretBlink();
     this.documentGeneration++;
     this.luaPilotMicrotasks?.dispose();
