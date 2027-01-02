@@ -74,6 +74,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("shared-perf".equals(suite)){runSharedPerf();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
         if("focused-search".equals(suite)||"focused-search-baseline".equals(suite)){runFocusedSearchSuite("focused-search-baseline".equals(suite));return;}
@@ -1306,7 +1307,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 paths.computeIfAbsent(path,key->new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
                 byte[] body;String type="text/html; charset=ISO-8859-1",extra="";int status=200;
                 String html="";
-                if("/start".equals(path)){status=302;extra="Location: /html/\r\n";}
+                if(path.startsWith("/perf/")){
+                    String[] parts=path.split("/");
+                    if(parts.length!=4||!parts[2].matches("ordinal|siblings|parser")||!parts[3].matches("[0-9]{1,2}"))throw new java.io.IOException("invalid perf fixture");
+                    html=sharedPerfHtml(parts[2],parts[3]);
+                }else if("/start".equals(path)){status=302;extra="Location: /html/\r\n";}
                 else if("/html/".equals(path)){
                     status=202;
                     html="<!doctype html><html><head><title>Native Search</title><link rel='stylesheet' href='site.css'></head><body><h1>HTTP 202 SEARCH CAFÉ</h1><img src='green.png' width='32' height='32'><form action='search/entry' method='get'><input id='query' aria-label='Query' type='search' name='q' value='seed'><button type='submit'>Submit</button></form></body></html>";
@@ -1747,6 +1752,66 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         if(reveal!=null&&reveal.isShown())tapView(reveal);
         waitForUi("Browser chrome visible",()->{View panel=view(owner,"Browser navigation panel",View.class);return panel!=null&&panel.isShown()&&panel.getHeight()>0;});
     }
+    private static String sharedPerfHtml(String scene,String serial) {
+        int count="ordinal".equals(scene)?220:"siblings".equals(scene)?350:600;
+        StringBuilder b=new StringBuilder("<!doctype html><style>html,body{margin:0;background:white}h1{font:16px sans-serif;margin:0;height:24px}main>div{height:3px;background:#f00000}main>div:nth-child(even){background:#00ff00}");
+        if(!"parser".equals(scene)){
+            String selector="ordinal".equals(scene)?".row:nth-child(2n)":".a + .b";
+            for(int i=0;i<24;i++)b.append(selector).append("{--probe-").append(i).append(":").append(i).append(";}");
+        }
+        b.append("</style><h1>Perf ").append(scene).append(' ').append(serial).append("</h1><main>");
+        for(int i=0;i<count;i++){
+            b.append("<div class='row ").append(i%2==0?"a":"b").append("' data-i='").append(i).append("'>");
+            if("parser".equals(scene))b.append("<span data-empty=''><i></i></span>");
+            b.append("</div><!--marker-->");
+        }
+        return b.append("</main>").toString();
+    }
+    private void runSharedPerf(){
+        Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            EditText address=view(owner,"Web address",EditText.class);
+            require(surface!=null&&address!=null,"Actual native Activity navigation");
+            waitForSurface(surface,"Local HTML fixture",20);
+            final int[] dims={0,0};onMainBounded(()->{dims[0]=surface.getWidth();dims[1]=surface.getHeight();});
+            int serial=0;
+            // One discarded warmup per scene, then five interleaved observations.
+            for(int round=-1;round<5;round++)for(String scene:new String[]{"ordinal","siblings","parser"}){
+                String s=String.valueOf(++serial),url=fixture.url("/perf/"+scene+"/"+s),marker="Perf "+scene+" "+s;
+                long start=SystemClock.elapsedRealtimeNanos();
+                onMainBounded(()->{address.setText(url);address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);});
+                waitForSurface(surface,marker,45);
+                double ms=(SystemClock.elapsedRealtimeNanos()-start)/1e6;
+                long pss=Debug.getPss();
+                SystemClock.sleep(200);
+                final int[] loc=new int[2];onMainBounded(()->{
+                    require(surface.getWidth()==dims[0]&&surface.getHeight()==dims[1],"Matched unchanged native viewport");
+                    surface.getLocationOnScreen(loc);
+                });
+                android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();
+                require(shot!=null,"Actual native screenshot");
+                java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");int red=0,green=0;
+                try{
+                    for(int yy=loc[1]+70;yy<loc[1]+dims[1]-8;yy++)for(int xx=loc[0]+8;xx<loc[0]+dims[0]-8;xx++){
+                        int rgb=shot.getPixel(xx,yy)&0xffffff;
+                        digest.update((byte)(rgb>>16));digest.update((byte)(rgb>>8));digest.update((byte)rgb);
+                        if(rgb==0xf00000)red++;if(rgb==0x00ff00)green++;
+                    }
+                }finally{shot.recycle();}
+                require(red>0&&green>0,"Expected actual authored red/green viewport pixels "+scene);
+                StringBuilder hex=new StringBuilder();for(byte v:digest.digest())hex.append(String.format(java.util.Locale.ROOT,"%02x",v&255));
+                phase("NATIVE_RULE_PARSER_PERF round="+round+" scene="+scene+" ms="+String.format(java.util.Locale.ROOT,"%.3f",ms)+" pssKiB="+pss+" width="+dims[0]+" height="+dims[1]+" red="+red+" green="+green+" sha="+hex);
+            }
+            result.putString("performance","NATIVE_RULE_PARSER_PERF_OK 3 warmups 15 actual Activity navigations");
+            code=Activity.RESULT_OK;
+        }catch(Throwable failure){
+            phase("perf-failure:"+failure.getMessage());result.putString("failure",android.util.Log.getStackTraceString(failure));
+        }finally{if(owner!=null){Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(code,result);}
+    }
+
     private void navigateNative(Activity owner,String url,String expected)throws Exception{
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
