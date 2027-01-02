@@ -1,7 +1,7 @@
 name: Native DevTools polish qualification
 on:
   push:
-    branches: [diagnostic/linux-devtools-contrast, preview/linux-v18-index-resize-devtools-qualification]
+    branches: [diagnostic/linux-devtools-contrast, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-devtools-tree-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
           bun install --frozen-lockfile
           npm run typecheck
           AURORA_LINUX_EMBED_BUNDLE=1 AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-      - name: Physical inspector context, CSS edit, dock and diagnostics
+      - name: Physical continuous DOM tree, context, author CSS, request receipts and diagnostics
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -49,5 +49,6 @@ jobs:
             artifacts/aurora-linux/devtools/*.log
             artifacts/aurora-linux/devtools/report.json
             artifacts/aurora-linux/devtools/syntax-contrast.json
+            artifacts/aurora-linux/devtools/tree-contrast.json
             artifacts/aurora-linux/errors/*.png
             artifacts/aurora-linux/errors/*.log

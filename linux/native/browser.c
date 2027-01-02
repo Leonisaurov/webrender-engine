@@ -123,7 +123,14 @@ static char* svg_descriptor(Page*p,NetResponse*r,gboolean*terminal,Host*h){
 /* A bounded per-document resource receipt, never raw URLs, cookies or bodies. */
 static void dt_network_receipt(Page*p,const char*kind,const char*method,NetResponse*r,gint64 started){
     if(!p->network_log||p->network_log->len>=24576)return;
-    g_string_append_printf(p->network_log,"%s  %s  %ld  %u B  %lld ms\n",method,kind,r?r->status:0L,r?r->body->len:0u,(long long)((g_get_monotonic_time()-started)/1000));
+    /* Only a tokenized media type (no parameters, URL, headers or payload) is
+     * retained. The redirect flag is from the actual successful response. */
+    char mime[80]="unavailable";
+    if(r&&r->mime){size_t n=strcspn(r->mime,"; \t\r\n");gboolean safe=n>0&&n<sizeof(mime);gboolean slash=FALSE;
+        for(size_t i=0;safe&&i<n;i++){unsigned char c=r->mime[i];if(c=='/')slash=TRUE;else if(!g_ascii_isalnum(c)&&c!='-'&&c!='.'&&c!='+'&&c!='_')safe=FALSE;}
+        if(safe&&slash){memcpy(mime,r->mime,n);mime[n]=0;}
+    }
+    g_string_append_printf(p->network_log,"%s  %s  %ld  %u B  %lld ms | %s | %s\n",method,kind,r?r->status:0L,r?r->body->len:0u,(long long)((g_get_monotonic_time()-started)/1000),mime,r?(r->redirected?"yes":"no"):"unknown");
 }
 static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
@@ -1072,6 +1079,16 @@ static void style_chrome(void){
       "#aurora-sidebar button.sidebar-collapse { padding:5px; border:1px solid #40536b; color:#a6bace; }"
       "#aurora-sidebar button { background: transparent; color:#dce7f6; border: 0; border-radius: 8px; box-shadow: none; padding: 5px 7px; }"
       "#aurora-devtools { background: #172337; border:1px solid #40536b; border-radius:10px; padding:6px; color:#e4edf9; }"
+      ".dom-tree-surface {background:#172337;border-radius:6px;color:#e4edf9;}"
+      ".dom-tree-surface .dom-tree-row {border-radius:4px;color:#e4edf9;}"
+      ".dom-tree-surface .dom-node,.dom-tree-surface .dom-disclosure,.dom-tree-surface .dom-page {padding:2px 5px;min-height:24px;border:0;box-shadow:none;background:transparent;color:#e4edf9;}"
+      ".dom-tree-surface .dom-tree-selected {background:#29415d;}"
+      ".dom-tree-surface .dom-node:hover,.dom-tree-surface .dom-disclosure:hover,.dom-tree-surface .dom-page:hover {background:#354d68;}"
+      ".dom-tree-surface.dom-tree-light {background:#f6f8fb;color:#243447;}"
+      ".dom-tree-surface.dom-tree-light .dom-tree-row {color:#243447;}"
+      ".dom-tree-surface.dom-tree-light .dom-tree-selected {background:#dbeafe;}"
+      ".dom-tree-surface.dom-tree-light .dom-node,.dom-tree-surface.dom-tree-light .dom-disclosure,.dom-tree-surface.dom-tree-light .dom-page {color:#243447;}"
+      ".dom-tree-surface.dom-tree-light .dom-node:hover,.dom-tree-surface.dom-tree-light .dom-disclosure:hover,.dom-tree-surface.dom-tree-light .dom-page:hover {background:#e2e8f0;}"
       "#aurora-sidebar button:hover, #aurora-sidebar .aurora-tab:hover { background: #283a52; }"
       "#aurora-sidebar button:focus-visible { outline:2px solid #7ee5c5; outline-offset:-2px; }"
       "#aurora-sidebar .aurora-tab { padding: 2px; border:1px solid transparent; border-radius:9px; }"

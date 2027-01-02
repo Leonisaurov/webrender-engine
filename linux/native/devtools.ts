@@ -12,19 +12,24 @@ const MAX_DEPTH = 128;
 const MAX_STYLE_DECLARATIONS = 512;
 const MAX_STYLE_CHARS = 32768;
 
-type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string; textOnly?: boolean };
+type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string; textOnly?: boolean; attributes?: Array<{name:string;value:string}>; attributesTruncated?: boolean };
+type TreeRow = (InspectorNode & {kind:'node';depth:number;expanded:boolean}) | {kind:'page';depth:number;parentId:number;offset:number;label:string};
+const MAX_TREE_ROWS=384;
+const MAX_EXPANDED=128;
 const cut = (value: unknown, max = 256): string => typeof value === 'string' ? value.slice(0, max).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ') : '';
 
 /** Trusted document projection and bounded CSS editing; never exposed as page globals. */
 export class LinuxInspector {
   private consoleSince = 0;
+  private expanded = new Map<number,number>();
+  private selectedId = 0;
   private generation = 0;
   private ruleIds=new WeakMap<StyleRule,number>();
   private nextRuleId=1;
   private disabledRules=new WeakMap<StyleRule,{item:StyleRule['declarations'][number];index:number;remaining:StyleRule['declarations']}>();
   private ruleId(rule:StyleRule){let id=this.ruleIds.get(rule);if(!id){id=this.nextRuleId++;this.ruleIds.set(rule,id);}return id;}
   constructor(private readonly engine: () => RenderEngine | null) {}
-  reset(): void { this.generation++; this.consoleSince = 0;this.ruleIds=new WeakMap();this.disabledRules=new WeakMap();this.nextRuleId=1; }
+  reset(): void { this.generation++; this.consoleSince = 0;this.expanded.clear();this.selectedId=0;this.ruleIds=new WeakMap();this.disabledRules=new WeakMap();this.nextRuleId=1; }
 
   private root(expected: number = this.generation): Element | null {
     if (!Number.isSafeInteger(expected) || expected !== this.generation) return null;
@@ -53,7 +58,7 @@ export class LinuxInspector {
       const tag = node.nodeType === 3 ? '#text' : node.nodeType === 8 ? '#comment' : '#node';
       const text = cut(node.nodeValue, 512);
       const label = node.nodeType === 8 ? '<!-- '+text+' -->' : tag + ' ' + JSON.stringify(text.length === 512 ? text + '…' : text);
-      return { id: node.uid, tag, label, hasChildren: node.childNodes.length > 0, index };
+      return { id: node.uid, tag, label, text, hasChildren: node.childNodes.length > 0, index };
     }
     const el = node as Element;
     let directText = '';
@@ -64,14 +69,18 @@ export class LinuxInspector {
     const textOnly = el.childNodes.length > 0 && el.childNodes.length <= 64 && el.childNodes.every(child => child.nodeType === 3);
     const tag = cut(el.tagName, 64);
     let attrs = '';
+    const attributes: Array<{name:string;value:string}>=[];
+    let attributesTruncated=false;
     let count = 0;
     for(const [name,value] of el._attrs) {
-      if(count++>=12||attrs.length>=512){attrs+=' …';break;}
+      if(count++>=12||attrs.length>=512){attrs+=' …';attributesTruncated=true;break;}
       const redacted=/^(?:value|nonce|integrity|authorization|cookie)$/i.test(name)||/token|password|secret|credential/i.test(name);
-      attrs+=' '+cut(name,64)+'='+JSON.stringify(redacted?'[redacted]':cut(value,128));
+      const safeName=cut(name,64),safeValue=redacted?'[redacted]':cut(value,128);
+      attributes.push({name:safeName,value:safeValue});
+      attrs+=' '+safeName+'='+JSON.stringify(safeValue);
     }
     return { id: el.uid, tag, label: '<'+tag+attrs+'>',
-      hasChildren: el.childNodes.length > 0, index, text: directText, textOnly };
+      hasChildren: el.childNodes.length > 0, index, text: directText, textOnly, attributes, attributesTruncated };
   }
 
   tree(expected = this.generation, parentId = 0, offset = 0) {
@@ -85,6 +94,74 @@ export class LinuxInspector {
       nextOffset: offset + nodes.length < children.length ? offset + nodes.length : null };
   }
 
+  // Expansion state holds numeric ids only, never live guest node references.
+  private rememberExpanded(id:number,offset:number) {
+    if(!this.expanded.has(id)&&this.expanded.size>=MAX_EXPANDED) {
+      const root=this.root();
+      for(const key of this.expanded.keys()) {if(key!==root?.uid){this.expanded.delete(key);break;}}
+    }
+    this.expanded.set(id,offset);
+  }
+  private path(root:Element,target:DomNode):DomNode[] {
+    const nodes:DomNode[]=[];
+    let cursor:DomNode|null=target;
+    while(cursor&&nodes.length<MAX_DEPTH){nodes.unshift(cursor);if(cursor===root)return nodes;cursor=cursor.parentNode;}
+    return [];
+  }
+  private revealPath(path:DomNode[]) {
+    for(let i=0;i+1<path.length;i++){
+      const parent=path[i],child=path[i+1],idx=parent.childNodes.indexOf(child);
+      const current=this.expanded.get(parent.uid);
+      if(idx>=0&&(current===undefined||idx<current||idx>=current+PAGE_SIZE))
+        this.rememberExpanded(parent.uid,Math.floor(idx/PAGE_SIZE)*PAGE_SIZE);
+    }
+  }
+  private visibleRows(root:Element,path:DomNode[]):{rows:TreeRow[];limited:boolean} {
+    const render=(onlyPath:boolean)=>{
+      const rows:TreeRow[]=[];let limited=false;
+      const selectedPath=new Set(path.map(n=>n.uid));
+      const visit=(node:DomNode,depth:number,index:number)=>{
+        if(onlyPath&&!selectedPath.has(node.uid)){limited=true;return;}
+        if(rows.length>=MAX_TREE_ROWS||depth>=MAX_DEPTH){limited=true;return;}
+        const expanded=node.childNodes.length>0&&this.expanded.has(node.uid)&&(!onlyPath||selectedPath.has(node.uid));
+        rows.push({...this.describe(node,index),kind:'node',depth,expanded});
+        if(!expanded)return;
+        const raw=this.expanded.get(node.uid)??0;
+        const start=Math.min(raw,Math.floor((node.childNodes.length-1)/PAGE_SIZE)*PAGE_SIZE);
+        this.expanded.set(node.uid,start);
+        if(start>0&&rows.length<MAX_TREE_ROWS) rows.push({kind:'page',depth:depth+1,parentId:node.uid,offset:Math.max(0,start-PAGE_SIZE),label:'Earlier children'});
+        const end=Math.min(node.childNodes.length,start+PAGE_SIZE);
+        for(let i=start;i<end;i++)visit(node.childNodes[i],depth+1,i);
+        if(end<node.childNodes.length&&rows.length<MAX_TREE_ROWS)rows.push({kind:'page',depth:depth+1,parentId:node.uid,offset:end,label:'More children ('+(node.childNodes.length-end)+')'});
+      };
+      visit(root,0,0);return {rows,limited};
+    };
+    let result=render(false);
+    if(!result.rows.some(row=>row.kind==='node'&&row.id===this.selectedId)){
+      // Reveal an already selected deep branch even when wide expanded siblings
+      // would consume the visual budget; restore only path pages as needed.
+      const ids=new Set(path.map(n=>n.uid));
+      for(const id of this.expanded.keys())if(!ids.has(id))this.expanded.delete(id);
+      result=render(true);
+    }
+    return result;
+  }
+  toggle(expected:number,id:number){
+    const root=this.root(expected),target=root&&this.find(root,id);
+    if(!root||!target||target.childNodes.length===0)return null;
+    let selection=this.find(root,this.selectedId)??root;
+    if(this.expanded.has(id)){
+      this.expanded.delete(id);
+      if(this.path(root,selection).some(n=>n.uid===id))selection=target;
+    }else this.rememberExpanded(id,0);
+    return this.snapshot(expected,selection.uid,0,false);
+  }
+  pageChildren(expected:number,id:number,offset:number){
+    const root=this.root(expected),node=root&&this.find(root,id);
+    if(!root||!node||!this.expanded.has(id)||!Number.isSafeInteger(offset)||offset<0||offset%PAGE_SIZE!==0||offset>=node.childNodes.length)return null;
+    this.rememberExpanded(id,offset);
+    return this.snapshot(expected,id,0,false);
+  }
 
   private bounds(engine: RenderEngine, el: DomNode) {
     if(el.nodeType!==1)return null;
@@ -175,6 +252,12 @@ export class LinuxInspector {
     const parentId = parent && target !== root ? parent.uid : 0;
     const tree = this.tree(expected, target.uid, offset);
     if (!tree) return null;
+    this.selectedId=target.uid;
+    const path=this.path(root,target);
+    if(!path.length)return null;
+    if(!this.expanded.has(root.uid)&&id===0)this.rememberExpanded(root.uid,0);
+    this.revealPath(path);
+    const view=this.visibleRows(root,path);
     const selected = this.describe(target, 0);
     const el = target.nodeType === 1 ? target as Element : null;
     const styles: string[] = [];
@@ -228,15 +311,12 @@ export class LinuxInspector {
       if(computed.length>=384||computedChars+line.length>MAX_STYLE_CHARS){computed.push('… bounded output truncated');break;}
       computed.push(line);computedChars+=line.length;
     }
-    const crumbs:string[]=[];
-    let ancestor:DomNode|null=target;
-    while(ancestor&&crumbs.length<12){
+    const crumbs=path.map(ancestor=>{
       const element=ancestor.nodeType===1?ancestor as Element:null;
-      const id=element?cut(element.getAttribute('id'),60):'';
-      crumbs.unshift(element?cut(element.tagName,64)+(id?'#'+id:''):ancestor.nodeType===8?'#comment':'#text');
-      if(ancestor===root)break;ancestor=ancestor.parentNode;
-    }
-    return { ...tree, selected, rules, breadcrumb:crumbs.join(' › '), computed:computed.join('\n'), parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
+      const name=element?cut(element.getAttribute('id'),60):'';
+      return {id:ancestor.uid,label:element?cut(element.tagName,64)+(name?'#'+name:''):ancestor.nodeType===8?'#comment':'#text'};
+    });
+    return { ...tree, selected, rules, breadcrumbs:crumbs, treeRows:view.rows, treeLimited:view.limited, computed:computed.join('\n'), parentId, targetId: target.uid, bounds:this.bounds(engine,target), editable:!!el, styles: styles.join('\n'),
       console: this.console().map(e => '['+e.level+' / '+e.source+'] '+e.message).join('\n') };
   }
   currentGeneration() { return this.generation; }
