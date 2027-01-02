@@ -272,8 +272,8 @@ static void update_fit_popup(LinuxUpdater*u){
     gtk_popover_set_offset(GTK_POPOVER(u->popover),(int)(target-center),0);
 }
 static gboolean update_reveal_popup(gpointer opaque){LinuxUpdater*u=opaque;u->reveal_source=0;if(!u->closing){update_fit_popup(u);gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));}return G_SOURCE_REMOVE;}
-static void update_show_popup(LinuxUpdater*u){
-    if(u->closing)return;gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),"updates");update_render(u);if(u->reveal){u->reveal(u->reveal_data);if(u->reveal_source)g_source_remove(u->reveal_source);u->reveal_source=g_timeout_add(220,update_reveal_popup,u);}
+static void update_show_popup(LinuxUpdater*u,gboolean passive){
+    if(u->closing)return;gtk_popover_set_autohide(GTK_POPOVER(u->popover),!passive);gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),"updates");update_render(u);if(u->reveal){u->reveal(u->reveal_data);if(u->reveal_source)g_source_remove(u->reveal_source);u->reveal_source=g_timeout_add(220,update_reveal_popup,u);}
     else {update_fit_popup(u);gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));}
 }
 static gboolean update_publish(gpointer opaque){
@@ -289,7 +289,7 @@ static gboolean update_publish(gpointer opaque){
         gtk_widget_get_visible(u->link),u->manifest?u->manifest->source:"-");
         if(u->state==UPDATE_NEW)g_print("UPDATE_LINK uri=%s sha256=%s size=%"G_GINT64_FORMAT"\n",gtk_link_button_get_uri(GTK_LINK_BUTTON(u->link)),u->manifest->sha256,u->manifest->size);
         fflush(stdout);}
-    if(u->state==UPDATE_NEW)update_show_popup(u); /* non-modal; no link activation */
+    if(u->state==UPDATE_NEW&&!gtk_widget_get_mapped(u->popover))update_show_popup(u,!r->manual); /* automatic notice non-modal, explicit settings modal */
     return G_SOURCE_REMOVE;
 }
 static gpointer update_worker(gpointer opaque){
@@ -308,12 +308,12 @@ static gpointer update_worker(gpointer opaque){
 }
 static void update_start(LinuxUpdater*u,gboolean manual){
     if(u->closing||u->restart_pending)return;
-    if(u->busy){if(manual&&!gtk_widget_get_mapped(u->popover))update_show_popup(u);return;}
+    if(u->busy){if(manual&&!gtk_widget_get_mapped(u->popover))update_show_popup(u,FALSE);return;}
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
     u->busy=TRUE;u->state=UPDATE_CHECKING;g_atomic_int_set(&u->cancelled,0);
     update_manifest_free(u->manifest);u->manifest=NULL;g_clear_pointer(&u->reason,g_free);
     update_render(u);
-    if(manual&&!gtk_widget_get_mapped(u->popover))update_show_popup(u);
+    if(manual&&!gtk_widget_get_mapped(u->popover))update_show_popup(u,FALSE);
     if(u->evidence){g_print("UPDATE_STARTED mode=%s installed=%d\n",manual?"manual":"automatic",AURORA_LINUX_VERSION_CODE);fflush(stdout);}
     UpdateResult*r=g_new0(UpdateResult,1);r->updater=u;r->manual=manual;
     GError*thread_error=NULL;u->worker=g_thread_try_new("aurora-update-check",update_worker,r,&thread_error);
@@ -361,7 +361,7 @@ static void update_restart_clicked(GtkButton*b,gpointer opaque){
     if(ok){if(u->evidence){g_print("MANAGED_RESTART_LAUNCHED code=%"G_GINT64_FORMAT"\n",code);fflush(stdout);}GtkRoot*root=gtk_widget_get_root(u->button);if(GTK_IS_WINDOW(root))gtk_window_close(GTK_WINDOW(root));}
     else{g_clear_error(&err);g_free(u->reason);u->reason=g_strdup("No se pudo reiniciar. Usa el lanzador administrado.");u->state=UPDATE_MANAGED_ERROR;update_render(u);}
 }
-static void update_check_clicked(GtkButton*b,gpointer opaque){(void)b;update_start(opaque,TRUE);}
+static void update_check_clicked(GtkButton*b,gpointer opaque){(void)b;LinuxUpdater*u=opaque;gtk_popover_set_autohide(GTK_POPOVER(u->popover),TRUE);update_start(u,TRUE);}
 static void update_cancel(LinuxUpdater*u){
     if(!u->busy)return;
     g_atomic_int_set(&u->cancelled,1);gtk_widget_set_sensitive(u->cancel,FALSE);
@@ -395,7 +395,7 @@ static gboolean update_popup_bounds(gpointer opaque){
     if(gtk_widget_get_mapped(u->desktop_button))update_widget_bounds(u,u->desktop_button,"UPDATE_DESKTOP_BOUNDS");
     fflush(stdout);return G_SOURCE_REMOVE;
 }
-static void update_popup_unmapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;if(u->evidence){g_print("SETTINGS_POPOVER_CLOSED\n");fflush(stdout);}}
+static void update_popup_unmapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;gtk_popover_set_autohide(GTK_POPOVER(u->popover),TRUE);if(u->evidence){g_print("SETTINGS_POPOVER_CLOSED\n");fflush(stdout);}}
 static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;update_fit_popup(u);if(u->evidence){
     g_print("UPDATE_POPOVER_MAPPED\n");fflush(stdout);
     if(u->popup_source)g_source_remove(u->popup_source);
@@ -405,7 +405,7 @@ static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdate
      * or the existing opt-in automatic check can contact the feed. */
 }
 static void settings_change_page(LinuxUpdater*u,const char*page){
-    if(u->closing)return;gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),page);update_render(u);update_fit_popup(u);
+    if(u->closing)return;gtk_popover_set_autohide(GTK_POPOVER(u->popover),TRUE);gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),page);update_render(u);update_fit_popup(u);
     if(u->evidence){g_print("SETTINGS_PAGE %s\n",page);fflush(stdout);}
 }
 static void settings_updates_clicked(GtkButton*b,gpointer opaque){(void)b;settings_change_page(opaque,"updates");}
