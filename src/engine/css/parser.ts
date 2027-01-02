@@ -24,6 +24,8 @@ export type MediaCondition =
   | { kind: 'feature'; feature: MediaFeature }
   | { kind: 'range'; feature: string; comparisons: MediaComparison[] }
   | { kind: 'mediaType'; type: string }
+  | { kind: 'invalid' }
+  | { kind: 'unknown' }
   | { kind: 'always' };
 
 export type ContainerCondition =
@@ -128,10 +130,13 @@ export interface StyleSheet {
   mediaText?: string;
   /** Capas nombradas en orden de primera declaración dentro de la hoja. */
   layerOrder: string[];
+  /** First-effective-order layer registrations, including global media guards. */
+  layerRegistrations?: Array<{ name: string; media: MediaCondition | null }>;
 }
 
 interface ParseState {
   layerOrder: string[];
+  layerRegistrations?: Array<{ name: string; media: MediaCondition | null }>;
 }
 
 let anonymousLayerSequence = 0;
@@ -470,25 +475,43 @@ export function parseMediaCondition(condition: string): MediaCondition {
   const grouped = unwrapMediaGroup(source);
   if (grouped !== null) return parseMediaCondition(grouped);
   const commaParts = splitMediaTop(source, ',');
-  if (commaParts.length > 1) return { kind: 'or', of: commaParts.map(parseMediaCondition) };
-  if (source.startsWith('not(')) return { kind: 'not', of: parseMediaCondition(source.slice(4, -1)) };
-  if (source.startsWith('not ')) return { kind: 'not', of: parseMediaCondition(source.slice(4)) };
+  if (commaParts.length > 1) {
+    const of = commaParts.map(parseMediaCondition);
+    return of.some(condition => condition.kind === 'invalid') ? { kind: 'invalid' } : { kind: 'or', of };
+  }
+  if (source.startsWith('not(') || source.startsWith('not ')) {
+    const inner = parseMediaCondition(source.startsWith('not(') ? source.slice(4, -1) : source.slice(4));
+    return inner.kind === 'invalid' ? { kind: 'invalid' } : { kind: 'not', of: inner };
+  }
   const orParts = splitMediaTop(source, ' or ');
-  if (orParts.length > 1) return { kind: 'or', of: orParts.map(parseMediaCondition) };
   const andParts = splitMediaTop(source, ' and ');
-  if (andParts.length > 1) return { kind: 'and', of: andParts.map(parseMediaCondition) };
+  if (orParts.length > 1 && andParts.length > 1) return { kind: 'invalid' };
+  if (orParts.length > 1) {
+    const of = orParts.map(parseMediaCondition);
+    return of.some(condition => condition.kind === 'invalid') ? { kind: 'invalid' } : { kind: 'or', of };
+  }
+  if (andParts.length > 1) {
+    const of = andParts.map(parseMediaCondition);
+    return of.some(condition => condition.kind === 'invalid') ? { kind: 'invalid' } : { kind: 'and', of };
+  }
   const range = parseMediaRange(source);
   if (range) return range;
   const feature = source.match(/^([\w-]+)(?::\s*([\s\S]+))?$/);
   if (feature) {
     const name = feature[1].trim();
     const value = (feature[2] ?? '').trim();
-    if (!value && /^(?:all|screen|print|speech)$/.test(name)) {
+    if (!value && !source.includes(':')) {
       return name === 'all' || name === 'screen' ? { kind: 'always' } : { kind: 'mediaType', type: name };
     }
+    if (!value) return { kind: 'invalid' };
+    if (!isKnownMediaFeature(name)) return { kind: 'unknown' };
     return { kind: 'feature', feature: { name, value } };
   }
-  return { kind: 'mediaType', type: '__invalid__' };
+  return { kind: 'invalid' };
+}
+
+function isKnownMediaFeature(name: string): boolean {
+  return /^(?:width|height|device-width|device-height|min-width|max-width|min-height|max-height|min-device-width|max-device-width|min-device-height|max-device-height|aspect-ratio|resolution|min-resolution|max-resolution|color|color-index|monochrome|orientation|prefers-color-scheme|hover|any-hover|pointer|any-pointer|display-mode|prefers-reduced-motion|prefers-contrast|forced-colors|inverted-colors|update|scripting)$/.test(name);
 }
 
 export function parseStylesheet(
@@ -502,6 +525,7 @@ export function parseStylesheet(
   namespaces: NamespaceBindings = { prefixes: Object.create(null) },
   allowNamespaceRules = true,
   parentSelectorText: string | null = null,
+  currentMedia: MediaCondition | null = null,
 ): StyleSheet {
   const rules: CssRule[] = [];
   let order = 0;
@@ -603,7 +627,7 @@ export function parseStylesheet(
         flushDeclarations();
         if (prelude.startsWith('@')) {
           const nestedSheet = parseStylesheet(`${prelude}{${nested.content}}`, url, state, currentLayer,
-            currentContainer, currentScopes, false, cloneNamespaces(namespaces), false, selectorText);
+            currentContainer, currentScopes, false, cloneNamespaces(namespaces), false, selectorText, currentMedia);
           for (const rule of nestedSheet.rules) {
             if ('selectorText' in rule) rule.order = order++;
             rules.push(rule);
@@ -717,6 +741,10 @@ export function parseStylesheet(
     for (let i = 0; i < parts.length; i++) {
       const prefix = parts.slice(0, i + 1).join('.');
       if (!state.layerOrder.includes(prefix)) state.layerOrder.push(prefix);
+      const registrations = state.layerRegistrations ?? (state.layerRegistrations = []);
+      if (!registrations.some(registration => registration.name === prefix && registration.media === currentMedia)) {
+        registrations.push({ name: prefix, media: currentMedia });
+      }
     }
     return path;
   }
@@ -831,9 +859,10 @@ export function parseStylesheet(
         // Recursivo: parsear el bloque interno como hoja con condición de medio.
         // IMPORTANTE: renumerar el orden para que las reglas de @media conserven
         // su posición relativa dentro del documento (cascada correcta).
-        const inner = parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
-          cloneNamespaces(namespaces), false, parentSelectorText);
         const media = parseMediaCondition(atArgs);
+        const combinedMedia = currentMedia ? { kind: 'and' as const, of: [currentMedia, media] } : media;
+        const inner = parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
+          cloneNamespaces(namespaces), false, parentSelectorText, combinedMedia);
         for (const r of inner.rules) {
           if ('media' in r) {
             r.media = r.media ? { kind: 'and', of: [media, r.media] } : media;
@@ -856,7 +885,7 @@ export function parseStylesheet(
       } else if (atName === 'supports') {
         if (supportsCondition(atArgs, namespaces)) {
           for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer, currentScopes, false,
-            cloneNamespaces(namespaces), false, parentSelectorText).rules) {
+            cloneNamespaces(namespaces), false, parentSelectorText, currentMedia).rules) {
             if ('selectorText' in rule) rule.order = order++;
             rules.push(rule);
           }
@@ -874,7 +903,7 @@ export function parseStylesheet(
         const name = atArgs || `__anonymous_${anonymousLayerSequence++}`;
         const layer = registerLayer(name);
         for (const rule of parseStylesheet(content, url, state, layer, currentContainer, currentScopes, false,
-          cloneNamespaces(namespaces), false, parentSelectorText).rules) {
+          cloneNamespaces(namespaces), false, parentSelectorText, currentMedia).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -892,7 +921,7 @@ export function parseStylesheet(
           ? { kind: 'and' as const, of: [currentContainer, condition] }
           : condition;
         for (const rule of parseStylesheet(content, url, state, currentLayer, combined, currentScopes, false,
-          cloneNamespaces(namespaces), false, parentSelectorText).rules) {
+          cloneNamespaces(namespaces), false, parentSelectorText, currentMedia).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -900,7 +929,7 @@ export function parseStylesheet(
         const scope = parseScopePrelude(atArgs, cloneNamespaces(namespaces));
         if (!scope) continue;
         for (const rule of parseStylesheet(content, url, state, currentLayer, currentContainer,
-          [...currentScopes, scope], false, cloneNamespaces(namespaces), false, parentSelectorText).rules) {
+          [...currentScopes, scope], false, cloneNamespaces(namespaces), false, parentSelectorText, currentMedia).rules) {
           if ('selectorText' in rule) rule.order = order++;
           rules.push(rule);
         }
@@ -915,7 +944,7 @@ export function parseStylesheet(
     parseNestedBlock(selectorText, content);
   }
 
-  return { rules, url, layerOrder: state.layerOrder };
+  return { rules, url, layerOrder: state.layerOrder, layerRegistrations: state.layerRegistrations };
 }
 
 /** Parse the optional start selector and `to (limit)` in an @scope prelude. */

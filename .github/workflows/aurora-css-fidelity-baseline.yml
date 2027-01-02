@@ -155,17 +155,18 @@ jobs:
           grep -F 'MEASURED CSS logical supplemental controls: 9 paired cases' css-fidelity/case-results.log
           grep -F 'PASS CSS logical supplemental CSSOM and supports assertions' css-fidelity/case-results.log
           echo 'OUTCOME=PASS CASE=tests/css-logical-shorthand-supplemental.mjs' | tee -a css-fidelity/case-results.log
-      - name: Measure CSS-wide and conditional cascade paths
+      - name: Assert CSS-wide and conditional cascade paths
         shell: bash
         env:
           BASE_URL: http://127.0.0.1:3000
         run: |
           set -euo pipefail
-          echo 'CASE=tests/css-cascade-wide-layers-fidelity.mjs pre-fix measurement' | tee -a css-fidelity/case-results.log
-          node tests/css-cascade-wide-layers-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          echo 'CASE=tests/css-cascade-wide-layers-fidelity.mjs assertion-enabled candidate' | tee -a css-fidelity/case-results.log
+          CSS_CASCADE_1S_ASSERT=1 node tests/css-cascade-wide-layers-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'CSS_CASCADE_1S_MEASUREMENT=' css-fidelity/case-results.log
-          grep -F 'MEASURED CSS cascade and conditional layers: 40 paired cases in 20 two-case batches plus two paired viewport-change controls' css-fidelity/case-results.log
-          echo 'OUTCOME=MEASURED CASE=tests/css-cascade-wide-layers-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          grep -F 'MEASURED CSS cascade and conditional layers: 41 paired cases in 21 two-case batches plus two paired viewport-change controls' css-fidelity/case-results.log
+          grep -F 'ASSERTED CSS cascade and conditional layers: 38 normative checks' css-fidelity/case-results.log
+          echo 'OUTCOME=ASSERTED CASE=tests/css-cascade-wide-layers-fidelity.mjs' | tee -a css-fidelity/case-results.log
       - name: Measure text alignment and repeating gradient production paths
         shell: bash
         env:

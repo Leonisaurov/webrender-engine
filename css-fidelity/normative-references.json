@@ -966,6 +966,81 @@
       ],
       "usedFor": "Existing border width, style, color component grammars and shorthand initial/reset values.",
       "execution": "reference-only"
+    },
+    {
+      "id": "css-conditional-3-cascade-1s",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-conditional-3/Overview.bs",
+      "anchors": [
+        "#at-supports",
+        "#the-css-interface"
+      ],
+      "usedFor": "Stylesheet @supports condition evaluation and condition-text grammar; distinct from the single-argument CSS.supports API.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "mediaqueries-4-conditional-cascade-1s",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "mediaqueries-4/Overview.bs",
+      "anchors": [
+        "#mq-syntax",
+        "#mq-boolean",
+        "#unknown"
+      ],
+      "usedFor": "Media query syntax, three-valued boolean evaluation, invalid conditions, and unknown media features.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-layer-basic-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/layer-basic.html",
+      "blob": "e214bffc25f5fc3b56480ec9c8704a80bf109c17",
+      "usedFor": "Selected cascade layer ordering, anonymous layer, and parent/child precedence cases.",
+      "execution": "adapted-execution",
+      "adaptation": "Equivalent selected layer ordering cases execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; the upstream testharness file was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-layer-media-query-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/layer-media-query.html",
+      "blob": "92a0f55a6a0132deaccbf72b9fcc9a4e7f40bfad",
+      "usedFor": "Selected conditional layer registration behavior under viewport-dependent media queries.",
+      "execution": "adapted-execution",
+      "adaptation": "The selected inactive/active global media layer-order cases execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; the upstream testharness and iframe layout were not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-revert-layer-006-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-cascade/revert-layer-006.html",
+      "blob": "678c3e1e9bce6b18b2b56b634e728cb15aa550b3",
+      "usedFor": "Selected revert-layer fallback behavior when no lower-precedence declaration remains in the same origin.",
+      "execution": "adapted-execution",
+      "adaptation": "The selected rollback cases execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; the upstream rendering reference test was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-supports-009-css1s",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-conditional/at-supports-009.html",
+      "blob": "2d53fd8a5a65b0e44c2d69d24499897269608b9e",
+      "usedFor": "Selected stylesheet @supports boolean-condition behavior and invalid condition interaction.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected true, false, boolean, and invalid stylesheet supports conditions execute in tests/css-cascade-wide-layers-fidelity.mjs through Aurora production QuickJS and Chromium; WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]
 }

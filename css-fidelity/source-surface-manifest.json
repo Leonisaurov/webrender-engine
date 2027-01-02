@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "e906f9a72ca5e4aff6476ab781226f802e4392353a2f4037b29b632c7d59b85c",
+  "sourceDigest": "64be6283f2db10e313204d10fa1502923e52d90e22ed10e1db6e4ce65a0f1b31",
   "groups": [
     {
       "id": "property-registry",
@@ -15,8 +15,8 @@
         },
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "587bfb51e0129c22b10103d33aa42801177aed82793938e1df7badabf31a7ae0",
-          "bytes": 158595
+          "sha256": "1d0e16ab4f7342cde0e2bb8a8f3dca7381bee3a09df8ed1bf1bd935e407bb3de",
+          "bytes": 159937
         },
         {
           "path": "src/engine/css/font-shorthand.ts",
@@ -69,7 +69,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "340812700440bd1cdaff1707614e9cdfb473f74e9d242ebcd74c56e18f02dd0d"
+      "fingerprint": "e010e56023d6d9e4f6b4c1064917c52faa42dc76913da019ec53f5eca16cc5a7"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -99,8 +99,8 @@
         },
         {
           "path": "src/engine/css/parser.ts",
-          "sha256": "894346062b1fc60c9440904c1c29f86aa0b2c6c75e16c18c3801ddf059004a2a",
-          "bytes": 41448
+          "sha256": "7a8104d546f72ed68c44baf29a101ba08c3900d674ed3921c0ad898f62cb7965",
+          "bytes": 43291
         },
         {
           "path": "src/engine/css/selector.ts",
@@ -118,7 +118,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "6efe6975ecb767e14852d4dc3ca7512c808d236bf4815614763dd63d976b2f6f"
+      "fingerprint": "9174d39139e40ad8d7f3393d6c0e06b6ee29d7227674f16ff111f89dfb949e0d"
     },
     {
       "id": "value-grammars",
@@ -363,8 +363,8 @@
       "files": [
         {
           "path": "src/engine/css/parser.ts",
-          "sha256": "894346062b1fc60c9440904c1c29f86aa0b2c6c75e16c18c3801ddf059004a2a",
-          "bytes": 41448
+          "sha256": "7a8104d546f72ed68c44baf29a101ba08c3900d674ed3921c0ad898f62cb7965",
+          "bytes": 43291
         },
         {
           "path": "src/engine/paint/painter.ts",
@@ -387,7 +387,7 @@
           "bytes": 7630
         }
       ],
-      "fingerprint": "b1378f200b50b5fa4d122fbf432fb27bc99560e52ab4047aa6c7b72638510c70"
+      "fingerprint": "95a9c4b1a6dd561ac4ab98918509886ff3085f84bbcb67dfc6c6be588274ff62"
     }
   ],
   "coverageVerdict": "partial: primary parse, selector, property, value and API entry points are identified; per-property consumer paths and some nested grammar branches remain unaudited"

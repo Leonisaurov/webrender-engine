@@ -1961,7 +1961,12 @@ export class StyleEngine {
     const children = new Map<string, string[]>();
     this.hasStartingStyleRules = false;
     for (const sheet of sheets) {
-      for (const name of sheet.layerOrder ?? []) {
+      const registrations = sheet.layerRegistrations ?? (sheet.layerOrder ?? []).map(name => ({ name, media: null }));
+      const activeNames = new Set<string>();
+      for (const registration of registrations) {
+        if (!this.ctx.mediaActive(registration.media) || activeNames.has(registration.name)) continue;
+        activeNames.add(registration.name);
+        const name = registration.name;
         const parts = name.split('.');
         let parent = '';
         for (let i = 0; i < parts.length; i++) {
@@ -1977,8 +1982,10 @@ export class StyleEngine {
     let nextLayerRank = 0;
     const rankLayers = (parent: string) => {
       for (const name of children.get(parent) ?? []) {
-        this.layerRanks.set(name, nextLayerRank++);
         rankLayers(name);
+        // Direct declarations in a parent layer occupy its implicit final
+        // sublayer, after all explicitly nested child layers.
+        this.layerRanks.set(name, nextLayerRank++);
       }
     };
     rankLayers('');
@@ -2524,7 +2531,7 @@ function cascadeOriginGroup(origin: CascadeCandidate['origin']): number {
 /**
  * Selects the winning value while honoring the cascade rollback keywords.
  * `revert` removes the current origin. `revert-layer` removes the current
- * layer and all later layers in source layer order, then resumes the cascade.
+ * layer across its normal and important levels, then resumes the cascade.
  */
 function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidate | null {
   // Most computed longhands have a single non-rollback declaration. Avoid
@@ -2542,12 +2549,15 @@ function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidat
       continue;
     }
     if (keyword === 'revert-layer') {
-      const group = cascadeOriginGroup(best.origin);
-      const cutoff = best.layerIndex ?? Number.POSITIVE_INFINITY;
       remaining = remaining.filter(candidate => {
-        if (cascadeOriginGroup(candidate.origin) !== group) return true;
-        const candidateLayer = candidate.layerIndex ?? Number.POSITIVE_INFINITY;
-        return candidateLayer < cutoff;
+        // Element-attached declarations form their own rollback scope. They
+        // roll back to stylesheet author declarations without hiding them.
+        if (best.origin === 'inline') return candidate.origin !== 'inline';
+        if (best.origin !== 'author' || candidate.origin !== 'author') return true;
+        // A layer rollback removes the entire current author layer across
+        // normal and important declarations. Other author layers and origins,
+        // including presentation hints, remain available to the cascade.
+        return candidate.layerIndex !== best.layerIndex;
       });
       continue;
     }
@@ -3142,12 +3152,29 @@ function compareMediaValues(actual: number, operator: '<' | '<=' | '=' | '>=' | 
 
 /** Evalúa una condición @media contra el viewport actual. */
 export function evaluateMedia(cond: MediaCondition | null, viewport: MediaViewport): boolean {
+  const result = evaluateMediaResult(cond, viewport);
+  return result === true;
+}
+
+function evaluateMediaResult(cond: MediaCondition | null, viewport: MediaViewport): boolean | null {
   if (!cond) return true;
   switch (cond.kind) {
     case 'always': return true;
-    case 'and': return cond.of.every(c => evaluateMedia(c, viewport));
-    case 'or': return cond.of.some(c => evaluateMedia(c, viewport));
-    case 'not': return !evaluateMedia(cond.of, viewport);
+    case 'and': {
+      const values = cond.of.map(c => evaluateMediaResult(c, viewport));
+      return values.includes(false) ? false : values.includes(null) ? null : true;
+    }
+    case 'or': {
+      const values = cond.of.map(c => evaluateMediaResult(c, viewport));
+      return values.includes(true) ? true : values.includes(null) ? null : false;
+    }
+    case 'not': {
+      if (!cond.of) return false;
+      const value = evaluateMediaResult(cond.of, viewport);
+      return value === null ? null : !value;
+    }
+    case 'invalid': return false;
+    case 'unknown': return null;
     case 'mediaType': return cond.type === 'screen';
     case 'range': {
       const actual = mediaFeatureValue(cond.feature, viewport);
@@ -3188,7 +3215,7 @@ export function evaluateMedia(cond: MediaCondition | null, viewport: MediaViewpo
         case 'inverted-colors': return value === (viewport.invertedColors ?? 'none');
         case 'update': return value === (viewport.update ?? 'fast');
         case 'scripting': return value === (viewport.scripting ?? 'enabled');
-        default: return false;
+        default: return null;
       }
     }
   }
