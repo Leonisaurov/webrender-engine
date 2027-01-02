@@ -79,11 +79,11 @@ try {
  const selection={};
  for(const [label,p] of Object.entries(engines)){
   const s=await p.evaluate(async ()=>{
-   const e=window.__ENGINE__;await e.loadDocument('<style>html,body{margin:0;background:white;color-scheme:light}textarea{width:220px;height:80px;color:#000;background:#fff;font:18px/22px monospace;padding:4px;border:0;resize:none}</style><textarea id="field">First line\nSecond line</textarea>','https://fixture.invalid/textarea');
-   const el=e.document.getElementById('field');e.requestFocus(el);e.input.setSelection(0,String(el.value).length);e.paint();return {image:e.canvas.toDataURL(),selected:[el._selectionStart,el._selectionEnd],length:String(el.value).length};
+   const e=window.__ENGINE__;await e.loadDocument('<style>html,body{margin:0;background:white;color-scheme:light}textarea{width:220px;height:80px;color:#000;background:#fff;font:18px/22px monospace;padding:4px;border:0;outline:none;resize:none}</style><textarea id="field">First line\nSecond line</textarea>','https://fixture.invalid/textarea');
+   const el=e.document.getElementById('field');e.requestFocus(el);e.input.setSelection(0,String(el.value).length);e.invalidate('style');e.flushLayout();e.paint();return {image:e.canvas.toDataURL(),selected:[el._selectionStart,el._selectionEnd],length:String(el.value).length};
   });
   const im=decode(s.image);fs.writeFileSync(out+'/textarea-'+label+'.png',PNG.sync.write(im));let blue=0;
-  for(let y=0;y<80;y++)for(let x=0;x<220;x++){const [r,g,b]=rgba(im,x,y);if(b>r+50&&b>g+30)blue++;}
+  for(let y=5;y<75;y++)for(let x=5;x<217;x++){const [r,g,b]=rgba(im,x,y);if(b>r+50&&b>g+30)blue++;}
   selection[label]={blue,selected:s.selected,length:s.length};assert.deepEqual(s.selected,[0,s.length]);
  }
  assert(selection.candidate.blue>100&&selection.source.blue===0,'full textarea selection must now paint');

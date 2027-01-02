@@ -1,7 +1,7 @@
 name: Web shared Linux corrections qualification
 on:
   push:
-    branches: [preview/web-shared-core-parity]
+    branches: [preview/web-shared-core-parity, preview/web-shared-core-parity-focused]
 permissions:
   contents: read
 jobs:
