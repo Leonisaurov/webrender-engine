@@ -818,7 +818,7 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   // Layout de un elemento
   // -----------------------------------------------------------------------
-  layoutElement(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean }): Box {
+  layoutElement(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean; widthPercentageBasis?: number }): Box {
     const display = cs.display;
     if (display === 'none') {
       const b = new Box(el, cs);
@@ -878,7 +878,7 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   // Bloque
   // -----------------------------------------------------------------------
-  layoutBlock(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { knownWidth?: number; marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean }): Box {
+  layoutBlock(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { knownWidth?: number; marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean; widthPercentageBasis?: number }): Box {
     const box = new Box(el, cs);
     box.y = absY;
     box.display = cs.display;
@@ -914,9 +914,10 @@ export class LayoutEngine {
       width = opts.knownWidth;
     } else {
       const widthRaw = cs.get('width');
-      const explicitWidth = this.resolveInlineSize(el, cs, widthRaw, containerW);
-      const minWidth = this.resolveInlineSize(el, cs, cs.get('min-width'), containerW);
-      const maxWidth = this.resolveInlineSize(el, cs, cs.get('max-width'), containerW);
+      const widthPercentageBasis = opts?.widthPercentageBasis ?? containerW;
+      const explicitWidth = this.resolveInlineSize(el, cs, widthRaw, widthPercentageBasis);
+      const minWidth = this.resolveInlineSize(el, cs, cs.get('min-width'), widthPercentageBasis);
+      const maxWidth = this.resolveInlineSize(el, cs, cs.get('max-width'), widthPercentageBasis);
       if (explicitWidth !== null) {
         width = cs.boxSizing === 'border-box' ? Math.max(0, explicitWidth - borderW - padW) : explicitWidth;
       } else {
@@ -1033,8 +1034,8 @@ export class LayoutEngine {
     } else if (flow.inlineRun.length > 0 || flow.seq.some(s => s.kind === 'inlinerun' && s.run.length > 0)) {
       contentH = this.layoutInlineRun(box, el, cs, flow.inlineRun, {
         x: contentX, y: contentY, width: flowWidth, blockWidth: verticalInlineFlow ? innerW : undefined,
-        cbHeight: ownDefiniteHeight, cb,
-        lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth,
+        cbHeight: ownDefiniteHeight, cb: { ...cb, floats: blockFloats },
+        lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(blockFloats, contentX, contentY, flowWidth,
           cs.lineHeight ?? fontMetrics(this.fontStyleOf(cs), this.textBackend).lineHeight),
       });
     } else {
@@ -1308,6 +1309,24 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   // Flujo de bloques con colapso de márgenes y contenido mixto
   // -----------------------------------------------------------------------
+  private widestFloatFreeBand(floats: FloatExclusion[], x: number, width: number, y: number): { x: number; width: number } {
+    const right = x + width;
+    const blocked = floats
+      .filter(float => y >= float.y - 0.01 && y < float.y + float.height - 0.01)
+      .map(float => ({ left: Math.max(x, float.x), right: Math.min(right, float.x + float.width) }))
+      .filter(interval => interval.right > interval.left + 0.01)
+      .sort((a, b) => a.left - b.left || a.right - b.right);
+    const bands: Array<{ x: number; width: number }> = [];
+    let cursor = x;
+    for (const interval of blocked) {
+      if (interval.left > cursor + 0.01) bands.push({ x: cursor, width: interval.left - cursor });
+      cursor = Math.max(cursor, interval.right);
+    }
+    if (cursor < right - 0.01) bands.push({ x: cursor, width: right - cursor });
+    if (bands.length === 0 && blocked.length === 0) bands.push({ x, width });
+    return bands.sort((a, b) => b.width - a.width || a.x - b.x)[0] ?? { x, width: 0 };
+  }
+
   private layoutBlockChildrenFull(box: Box, el: Element, flow: FlowItems, geom: {
     x: number; y: number; width: number; columnContentWidth?: number; cbHeight: number | null; cb: ContainingBlock;
     isFormattingContextRoot?: boolean;
@@ -1578,20 +1597,104 @@ export class LayoutEngine {
           }
         }
 
-        const childBox = this.layoutElement(child.element, cs, {
-          width: childWidth, height: geom.cbHeight, availableHeight: geom.cb.availableHeight,
-          x: geom.x, y: childY, box: box, isInitial: false,
-          floats: floatExclusions,
-        }, geom.x, childY, {
-          marginTopApplied,
-          collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
-        });
+        const parentWritingMode = parentCs.get('writing-mode') || 'horizontal-tb';
+        const childWritingMode = cs.get('writing-mode') || 'horizontal-tb';
+        const horizontalFlow = !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
+          !/^(?:vertical|sideways)-/.test(childWritingMode);
+        const isFloatAvoidingBfc = horizontalFlow && (
+          cs.display === 'flow-root' || overflowEstablishesFormattingContext(cs) ||
+          cs.containerType !== 'normal' || cs.hasContainment('layout') || cs.hasContainment('paint') ||
+          cs.get('column-count') !== 'auto' || cs.get('column-width') !== 'auto'
+        );
+        const percentageBasis = geom.cb.boxModelPercentageBasis ?? childWidth;
+        let childBox: Box | null = null;
+        let childPlacementX = geom.x;
+        let childPlacementWidth = childWidth;
+        if (isFloatAvoidingBfc && floatExclusions.length > 0) {
+          const originalChildY = childY;
+          let placementY = childY;
+          let placed = false;
+          for (let attempt = 0; attempt < 256; attempt++) {
+            const activeFloats = floatExclusions.filter(float =>
+              placementY >= float.y - 0.01 && placementY < float.y + float.height - 0.01,
+            );
+            const band = this.widestFloatFreeBand(activeFloats, geom.x, childWidth, placementY);
+            if (band.width > 0.01) {
+              const bfcCb: ContainingBlock = {
+                ...geom.cb, width: band.width, height: geom.cbHeight,
+                x: band.x, y: placementY, box, floats: floatExclusions,
+                boxModelPercentageBasis: percentageBasis,
+              };
+              const candidate = this.layoutElement(child.element, cs, bfcCb, band.x, placementY, {
+                marginTopApplied: placementY !== originalChildY || marginTopApplied,
+                collapsedTopMarginHandled: (placementY !== originalChildY || marginTopApplied) && topMargin.nested,
+                widthPercentageBasis: percentageBasis,
+              });
+              const overlappingFloats = floatExclusions.filter(float =>
+                candidate.x - candidate.marginLeft < float.x + float.width - 0.01 &&
+                candidate.x + candidate.width + candidate.marginRight > float.x + 0.01 &&
+                candidate.y - candidate.marginTop < float.y + float.height - 0.01 &&
+                candidate.y + candidate.height + candidate.marginBottom > float.y + 0.01,
+              );
+              if (candidate.marginBoxW <= band.width + 0.01 && overlappingFloats.length === 0) {
+                childBox = candidate;
+                childPlacementX = band.x;
+                childPlacementWidth = band.width;
+                childY = placementY;
+                marginTopApplied = placementY !== originalChildY || marginTopApplied;
+                placed = true;
+                break;
+              }
+            }
+            const nextBottom = (activeFloats.length > 0 ? activeFloats : floatExclusions)
+              .map(float => float.y + float.height)
+              .filter(bottom => bottom > placementY + 0.01)
+              .reduce((next, bottom) => Math.min(next, bottom), Infinity);
+            if (Number.isFinite(nextBottom)) {
+              placementY = nextBottom;
+              continue;
+            }
+            break;
+          }
+          if (!placed) {
+            const fullCb: ContainingBlock = {
+              ...geom.cb, width: childWidth, height: geom.cbHeight,
+              x: geom.x, y: placementY, box, floats: floatExclusions,
+              boxModelPercentageBasis: percentageBasis,
+            };
+            childY = placementY;
+            marginTopApplied = placementY !== originalChildY || marginTopApplied;
+            childBox = this.layoutElement(child.element, cs, fullCb, geom.x, childY, {
+              marginTopApplied,
+              collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
+              widthPercentageBasis: percentageBasis,
+            });
+            childPlacementWidth = childWidth;
+          }
+        } else {
+          childBox = this.layoutElement(child.element, cs, {
+            width: childWidth, height: geom.cbHeight, availableHeight: geom.cb.availableHeight,
+            x: geom.x, y: childY, box: box, isInitial: false,
+            floats: floatExclusions,
+          }, geom.x, childY, {
+            marginTopApplied,
+            collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
+          });
+        }
+        if (!childBox) {
+          childBox = this.layoutElement(child.element, cs, {
+            width: childWidth, height: geom.cbHeight, availableHeight: geom.cb.availableHeight,
+            x: geom.x, y: childY, box, isInitial: false, floats: floatExclusions,
+          }, geom.x, childY, {
+            marginTopApplied,
+            collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
+          });
+        }
         const { mode: justifyMode, safe } = blockInlineAlignment(cs, parentCs.get('justify-items'));
         const hasAutoInlineMargin = cs.get('margin-left') === 'auto' || cs.get('margin-right') === 'auto';
-        const parentWritingMode = parentCs.get('writing-mode') || 'horizontal-tb';
         if (cs.display === 'block' && !hasAutoInlineMargin && !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
             blockInlinePositions.has(justifyMode)) {
-          const freeInline = geom.width - childBox.marginBoxW;
+          const freeInline = childPlacementWidth - childBox.marginBoxW;
           const safeOverflow = safe && freeInline < -0.01;
           const parentRtl = parentCs.get('direction') === 'rtl';
           const childWritingMode = cs.get('writing-mode') || 'horizontal-tb';
@@ -1608,8 +1711,8 @@ export class LayoutEngine {
           if (inlineOffset !== 0) this.shiftBox(childBox, inlineOffset, 0);
         }
         // <center>: -webkit-center también centra las CAJAS bloque hijas
-        if (parentCs.get('text-align') === '-aurora-center' && childBox.marginBoxW < geom.width - 1) {
-          const dx = (geom.width - childBox.marginBoxW) / 2;
+        if (parentCs.get('text-align') === '-aurora-center' && childBox.marginBoxW < childPlacementWidth - 1) {
+          const dx = (childPlacementWidth - childBox.marginBoxW) / 2;
           if (dx > 0) this.shiftBox(childBox, dx, 0);
         }
         (child.element as any)._primaryBox = childBox;
