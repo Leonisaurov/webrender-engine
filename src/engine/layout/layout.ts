@@ -3966,13 +3966,18 @@ export class LayoutEngine {
   /** Crea un elemento virtual para texto anónimo en flex/grid. */
   /** Propiedades CSS que SÍ se heredan (las anónimas solo heredan estas). */
   static INHERITED_PROPS = new Set([
-    'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-kerning',
+    'color', 'color-scheme', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch', 'font-kerning',
     'font-variant', 'font-variant-caps', 'font-variant-numeric', 'text-rendering',
     'text-wrap-mode', 'text-wrap-style', 'line-height', 'letter-spacing', 'word-spacing', 'text-align',
     'text-transform', 'text-decoration-line', 'text-decoration-color', 'text-shadow',
-    'text-indent', 'white-space', 'word-break', 'overflow-wrap', 'word-wrap',
-    'direction', 'visibility', 'cursor', 'quotes', 'list-style-type',
+    'text-decoration-skip-ink', 'text-indent', 'white-space', 'white-space-collapse', 'word-break', 'overflow-wrap', 'word-wrap', 'line-break',
+    'text-align-last', 'text-justify', 'direction', 'visibility', 'pointer-events', 'cursor', 'quotes', 'list-style-type',
     'list-style-position', 'list-style-image', 'orphans', 'widows',
+    'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'flood-color', 'flood-opacity',
+    'lighting-color', 'color-interpolation-filters', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
+    'stroke-dasharray', 'stroke-dashoffset', 'clip-rule', 'paint-order', 'marker-start', 'marker-mid', 'marker-end',
+    'border-collapse', 'border-spacing', 'empty-cells', 'caption-side', 'user-select', 'accent-color',
+    'writing-mode', 'text-orientation', 'image-rendering',
   ]);
 
   isFlexContainerStyle(style: ComputedStyle): boolean {

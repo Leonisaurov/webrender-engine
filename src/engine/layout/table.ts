@@ -54,23 +54,9 @@ export function createTableLayout(engine: LayoutEngine) {
   // inherited properties from their parent while keeping non-inherited box
   // styling at its initial value. Reuse the computed values so generated
   // wrappers do not run through the cascade or become observable DOM nodes.
-  const anonymousInherited = new Set([
-    'color', 'color-scheme', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width',
-    'flood-color', 'flood-opacity', 'lighting-color', 'color-interpolation-filters',
-    'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'clip-rule',
-    'paint-order', 'marker-start', 'marker-mid', 'marker-end',
-    'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch',
-    'font-kerning', 'font-variant-caps', 'font-variant-numeric', 'text-rendering', 'line-height',
-    'letter-spacing', 'word-spacing', 'text-align', 'text-align-last', 'text-justify', 'text-transform',
-    'text-indent', 'white-space', 'white-space-collapse', 'text-wrap-mode', 'text-wrap-style', 'word-break',
-    'overflow-wrap', 'word-wrap', 'line-break', 'quotes', 'visibility', 'pointer-events', 'list-style-type',
-    'list-style-position', 'list-style-image', 'cursor', 'direction', 'border-collapse', 'border-spacing',
-    'empty-cells', 'caption-side', 'user-select', 'text-decoration-skip-ink', 'accent-color', 'writing-mode',
-    'text-orientation', 'image-rendering',
-  ]);
   const anonymousStyle = (element: Element, parent: ComputedStyle, display: string): ComputedStyle => {
     const longhands = new Map<string, string>();
-    for (const property of anonymousInherited) {
+    for (const property of LayoutEngine.INHERITED_PROPS) {
       const value = parent.get(property);
       if (value !== '') longhands.set(property, value);
     }
