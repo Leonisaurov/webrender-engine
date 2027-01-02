@@ -87,7 +87,7 @@ function measureLogical(selected) {
 }
 
 const ids = ['marginBlockOne','marginBlockTwo','marginInlineCalc','marginInlineExtra','marginNegative','paddingBlockOne','paddingInlineCalc','paddingNegative','paddingExtra','insetBlockAuto','insetInlineCalc','insetExtra','borderBlockOrder','borderInlineOrder','borderBlockStart','borderInlineEnd','borderBlockWidthPair','borderInlineStylePair','borderBlockColorPair','borderWidthInvalid','borderStyleInvalid','borderDuplicate','borderBadColor','borderBadCalc','borderCssWide','scrollMarginBlock','scrollPaddingInline','scrollMarginCalc','scrollPaddingNegative','marginVarValid','paddingVarInvalid','borderVarValid','insetWide','logicalBoxRecovery','borderColorOne','borderWidthKeyword','marginZero','paddingPercent','insetNegative','borderSideWide','borderWidthCalc','cascadeLtr','cascadeRtl','cascadeVertical','cascadeDynamic'];
-const groups = Array.from({length: Math.ceil(ids.length / 4)}, (_, i) => ids.slice(i * 4, i * 4 + 4));
+const groups = Array.from({length: Math.ceil(ids.length / 2)}, (_, i) => ids.slice(i * 2, i * 2 + 2));
 const source = measureLogical.toString();
 try {
   const auroraPage = await browser.newPage();
