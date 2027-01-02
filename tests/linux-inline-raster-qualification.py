@@ -16,7 +16,7 @@ def encode(im,fmt,**opts):
 base=square(colour);other=square(second)
 png=encode(base,'PNG');ico=encode(base,'ICO',sizes=[(32,32)]);jpeg=encode(base.convert('RGB'),'JPEG',quality=95);gif=encode(base,'GIF')
 webp=encode(base,'WEBP',lossless=True)
-animatedGif=encode(base,'GIF',save_all=True,append_images=[other],duration=[10000,10000],loop=0)
+animatedGif=encode(base,'GIF',save_all=True,append_images=[other],duration=[1500,10000],loop=0)
 animatedWebp=encode(base,'WEBP',save_all=True,append_images=[other],duration=[10000,10000],loop=0,lossless=True)
 oversize=Image.new('RGB',(1025,32),colour)
 fixtures={
