@@ -1458,7 +1458,20 @@ export class PaintEngine {
       }
       ctx.clip();
     }
-    if (box.scroll) ctx.translate(-box.scroll.x, -box.scroll.y);
+    // Child paint bounds are measured in layout coordinates. Track the
+    // actual nested scroll translation separately from root scroll (which
+    // is also used to anchor fixed content). The overflow clip above is
+    // intentionally in unscrolled coordinates.
+    const transformedCull = !!(pctx.transformedCull || box.transform || box.transform3D ||
+      parentPerspective || transform3DAlreadyApplied || groupAlreadyApplied);
+    if (box.scroll) {
+      ctx.translate(-box.scroll.x, -box.scroll.y);
+      if (box.scroll.x || box.scroll.y) {
+        pctx = { ...pctx, nestedCullX: (pctx.nestedCullX ?? 0) - box.scroll.x,
+          nestedCullY: (pctx.nestedCullY ?? 0) - box.scroll.y, transformedCull };
+      }
+    }
+    if (transformedCull && !pctx.transformedCull) pctx = { ...pctx, transformedCull };
     if (!hiddenContents) {
       const columnsOnTop = box.columnRules.length && box.rowRules?.length && box.style.get('rule-overlap') === 'column-over-row';
       if (box.columnRules.length && !columnsOnTop) this.paintGapRules(box, pctx, 'column', box.columnRules);
@@ -1881,13 +1894,21 @@ export class PaintEngine {
       const isFixed = child.positioned === 'fixed';
       const fixedToViewport = isFixed && !establishesFixedContainingBlock(parent);
       const pb = (child as any)._paintBounds as { x: number; y: number; w: number; h: number } | undefined;
-      let vx = fixedToViewport ? child.x : (pb ? pb.x : child.x) + pctx.scrollX;
-      let vy = fixedToViewport ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
+      const nestedX = pctx.nestedCullX ?? 0;
+      const nestedY = pctx.nestedCullY ?? 0;
+      const nested = nestedX !== 0 || nestedY !== 0;
+      // A translated scroll inside a transform or fixed subtree cannot
+      // safely use simple document-space bounds. Retain actual canvas
+      // clipping instead of dropping visible pixels.
+      const safeCull = !nested || (!pctx.transformedCull && !perspective3D &&
+        !fixedToViewport && !(child as any)._subtreeHasFixed);
+      const vx = fixedToViewport ? child.x : (pb ? pb.x : child.x) + pctx.scrollX + nestedX;
+      const vy = fixedToViewport ? child.y : (pb ? pb.y : child.y) + pctx.scrollY + nestedY;
       const vw = fixedToViewport ? child.width : (pb ? pb.w : child.width);
       const vh = fixedToViewport ? child.height : (pb ? pb.h : child.height);
-      if (pctx.opts.damageRects && pb && !touchesDamage({ x: vx, y: vy, w: vw, h: vh }, pctx.opts.damageRects, 2)) return;
+      if (safeCull && pctx.opts.damageRects && pb && !touchesDamage({ x: vx, y: vy, w: vw, h: vh }, pctx.opts.damageRects, 2)) return;
       const M = 160;
-      if (!perspective3D && (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
+      if (safeCull && !perspective3D && (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
           vx + vw < -M || vy + vh < -M)) {
         if (!(child as any)._subtreeHasFixed) return;
       }
@@ -3432,10 +3453,18 @@ export class PaintEngine {
     // `frag.y` y `box.y` están en coordenadas del documento; la cámara del
     // canvas se desplaza hacia arriba al hacer scroll, así que la coordenada
     // visible es y - scrollY (los fixed permanecen en el viewport).
-    const offsetY = fixed ? 0 : -sy;
+    // The inline-fragment fast path must use the same nested scroll
+    // translation as the enclosing box cull. Otherwise a box can reach
+    // the painter with its background visible while every glyph is skipped.
+    const nestedX = pctx.nestedCullX ?? 0;
+    const nestedY = pctx.nestedCullY ?? 0;
+    const nested = nestedX !== 0 || nestedY !== 0;
+    const canCull = !nested || (!fixed && !pctx.transformedCull);
+    const offsetY = fixed ? 0 : -sy + nestedY;
     const h = box.height || 0;
-    // Un box cuyo rango vertical no toca la ventana no tiene fragmentos visibles
-    const boxVisible = box.y + h + offsetY >= -4 && box.y + offsetY <= vh + 4;
+    // Retain real ancestor clipping when a transformed nested coordinate
+    // space cannot be represented by a simple translation.
+    const boxVisible = !canCull || (box.y + h + offsetY >= -4 && box.y + offsetY <= vh + 4);
     void sx; void vw;
     const overflowPlans = this.textOverflowPlans(box);
     for (const frag of box.fragments) {
@@ -4469,6 +4498,9 @@ interface PaintCtx {
   opts: PaintOptions;
   scrollX: number;
   scrollY: number;
+  nestedCullX?: number;
+  nestedCullY?: number;
+  transformedCull?: boolean;
   transformStack: Matrix2D[];
   filterFrames: Array<{ inherited: string; own: string; composed: string }>;
   filterIsolationRoot: Box | null;
