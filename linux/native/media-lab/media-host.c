@@ -84,10 +84,21 @@ MediaHost *media_owner_open(void){
 }
 char *media_owner_command(MediaHost *host,const char *action,int64_t target){
     if(!host||host->disposed)return NULL;
-    if(strcmp(action,"snapshot")&&strcmp(action,"play")&&strcmp(action,"pause")&&strcmp(action,"seek"))return NULL;
     Lab *l=&host->lab;
-    if(target<0||target>l->duration_us)return NULL;
-    step(l,action,target,strcmp(action,"snapshot")!=0);
+    if(!strcmp(action,"volume")||!strcmp(action,"muted")){
+        const gboolean volume=!strcmp(action,"volume");
+        if(target<0||target>(volume?1000000:1))return NULL;
+        /* Account for the current interval with the previous mix. A paused
+         * adjustment never submits samples or moves the portable clock. */
+        if(!strcmp(l->state,"playing"))step(l,"snapshot",0,FALSE);
+        if(!l->gain_configured){l->volume_ppm=1000000;l->gain_configured=TRUE;}
+        if(volume)l->volume_ppm=(int)target;else l->muted=(gboolean)target;
+        printf("AUDIO_GAIN volume_ppm=%d muted=%d cursor=%"PRId64" device_total=%"PRId64"\n",l->volume_ppm,l->muted,l->audio_cursor,l->device_frames);fflush(stdout);
+    }else{
+        if(strcmp(action,"snapshot")&&strcmp(action,"play")&&strcmp(action,"pause")&&strcmp(action,"seek"))return NULL;
+        if(target<0||target>l->duration_us)return NULL;
+        step(l,action,target,strcmp(action,"snapshot")!=0);
+    }
     if(l->drawn!=l->index){
         l->drawn=l->index;printf("MEDIA_DOM_FRAME index=%d pos=%"PRId64"\n",l->index,l->position_us);fflush(stdout);
     }

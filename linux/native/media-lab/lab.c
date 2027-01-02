@@ -46,6 +46,8 @@ typedef struct {
     snd_pcm_t *pcm;
     float *pcm_window;
     int64_t audio_cursor,device_frames;
+    gboolean gain_configured,muted;
+    int volume_ppm;
 #endif
 } Lab;
 
@@ -98,7 +100,15 @@ static void test_audio_due(Lab *l,int64_t due){
     const int64_t start=l->audio_cursor;
     while(l->audio_cursor<due){
         snd_pcm_uframes_t n=(snd_pcm_uframes_t)MIN(due-l->audio_cursor,512);
-        snd_pcm_sframes_t got=snd_pcm_writei(l->pcm,l->pcm_window+l->audio_cursor,n);
+        const float *samples=l->pcm_window+l->audio_cursor;
+        float mixed[512];
+        const int volume=l->gain_configured?l->volume_ppm:1000000;
+        if(l->muted||volume!=1000000){
+            const double gain=volume/1000000.0;
+            for(snd_pcm_uframes_t i=0;i<n;i++)mixed[i]=l->muted?0.0f:(float)((double)samples[i]*gain);
+            samples=mixed;
+        }
+        snd_pcm_sframes_t got=snd_pcm_writei(l->pcm,samples,n);
         if(got<0)alsacheck((int)got,"write test PCM");
         check(got>0&&(snd_pcm_uframes_t)got<=n,"progress of test PCM write");
         l->audio_cursor+=got;l->device_frames+=got;

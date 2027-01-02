@@ -1,8 +1,9 @@
 """Actual shared MediaController HTML video and Linux recorder/Cairo pixels."""
-import hashlib,json,os,re,subprocess,time
+import hashlib,json,os,re,struct,subprocess,time
 from pathlib import Path
 from PIL import Image
 log=Path("native-html-video.log")
+gain_test=os.environ.get("AURORA_MEDIA_GAIN_TEST")=="1"
 with log.open("w") as output:
     p=subprocess.Popen(["../aurora-browser-media-test","../aurora-engine.js","--media-dom-fixture","--evidence-dir","evidence"],stdout=output,stderr=subprocess.STDOUT,env={**os.environ,"AURORA_LINUX_MEDIA_LAB":"1"})
     def lines():return log.read_text(errors="replace")
@@ -70,11 +71,26 @@ with log.open("w") as output:
         start=len(lines());click(playx,controly)
         wait(r"^MEDIA_DOM_EVENT play$",start);wait(r"^MEDIA_DOM_EVENT playing$",start)
         wait(r"^MEDIA_DOM_FRAME index=[3-9] ",start)
+        if gain_test:
+            start=len(lines());click(ax+vx+vw-20,controly)
+            wait(r"^AUDIO_GAIN volume_ppm=1000000 muted=1 ",start)
+            wait(r"^MEDIA_DOM_EVENT volumechange$",start)
+            wait(r"^AUDIO_WRITE ",start);time.sleep(.18)
+            start=len(lines());click(ax+vx+vw-96+25,controly)
+            wait(r"^AUDIO_GAIN volume_ppm=500000 muted=1 ",start)
+            wait(r"^AUDIO_GAIN volume_ppm=500000 muted=0 ",start)
+            wait(r"^MEDIA_DOM_EVENT volumechange$[\s\S]*^MEDIA_DOM_EVENT volumechange$",start)
+            wait(r"^AUDIO_WRITE ",start);time.sleep(.20)
         start=len(lines());click(playx,controly)
         pause=wait(r"^STATE action=pause state=paused pos=(\d+) virtual_audio_tick=(\d+) index=(\d+)",start)
         pos,ptick,pidx=map(int,pause.groups())
         wait(r"^MEDIA_DOM_EVENT pause$",start);pixels+=screenshot("html-paused",pidx)
         quiet=len(lines());time.sleep(.3);assert "AUDIO_WRITE " not in lines()[quiet:]
+        if gain_test:
+            start=len(lines());click(ax+vx+vw-46,controly)
+            wait(r"^AUDIO_GAIN volume_ppm=1000000 muted=0 ",start)
+            wait(r"^MEDIA_DOM_EVENT volumechange$",start)
+            assert "AUDIO_WRITE " not in lines()[start:],"paused gain emitted audio"
         start=len(lines());click(ax+vx+98,controly)
         seek=wait(r"^STATE action=seek state=paused pos=(\d+) virtual_audio_tick=(\d+) index=(\d+)",start)
         spos,stick,sidx=map(int,seek.groups());assert 1100000<spos<1400000
@@ -96,12 +112,25 @@ with log.open("w") as output:
         assert p.poll() is None
         xdo("key","ctrl+q");assert p.wait(timeout=6)==0
         s=lines();accepted=bytearray();pcm=Path("ref.f32").read_bytes();total=0
-        for row in re.findall(r"^AUDIO_WRITE from=(\d+) to=(\d+) accepted=(\d+) device_total=(\d+)",s,re.M):
-            lo,hi,n,cum=map(int,row);assert hi-lo==n and total+n==cum;accepted+=pcm[lo*4:hi*4];total=cum
+        volume=1000000;muted=False;mix_counts={"unity":0,"mute":0,"half":0}
+        for line in s.splitlines():
+            gain=re.match(r"AUDIO_GAIN volume_ppm=(\d+) muted=(\d+) cursor=(\d+) device_total=(\d+)",line)
+            if gain:
+                volume,muted,cursor,receipt_total=map(int,gain.groups());assert receipt_total==total
+            row=re.match(r"AUDIO_WRITE from=(\d+) to=(\d+) accepted=(\d+) device_total=(\d+)",line)
+            if row:
+                lo,hi,n,cum=map(int,row.groups());assert hi-lo==n and total+n==cum
+                if muted:accepted+=bytes(n*4);mix_counts["mute"]+=n
+                elif volume==1000000:accepted+=pcm[lo*4:hi*4];mix_counts["unity"]+=n
+                else:
+                    accepted+=b"".join(struct.pack("<f",v[0]*(volume/1e6)) for v in struct.iter_unpack("<f",pcm[lo*4:hi*4]))
+                    if volume==500000:mix_counts["half"]+=n
+                total=cum
+        if gain_test:assert mix_counts["mute"]>3000 and mix_counts["half"]>3000 and mix_counts["unity"]>3000,mix_counts
         assert total>50000 and Path("audio-consumed.f32").read_bytes()==accepted
         assert re.search(rf"^AUDIO_DEVICE_CLOSED accepted_frames={total} pcm_owner=0 retained_pcm_bytes=0$",s,re.M)
         assert all(int(v)==0 for v in re.findall(r"^FRAME .* requests=(\d+)",s,re.M))
-        report={"actualHtmlVideo":True,"sharedMediaController":True,"displayListImageId":cmd["imageId"],"exactGtkPixels":pixels,"videoFrames":30,"decodedPcmTicks":134144,"audioDeviceFramesAccepted":total,"actualPcmExact":True,"audioSha256":sha("audio-consumed.f32"),"pauseUs":pos,"seekUs":spos,"durationUs":duration,"domEvents":re.findall(r"^MEDIA_DOM_EVENT (\w+)$",s,re.M),"networkRequests":0,"tabCloseReleasedOwner":True,"hardwareOutput":False,"unsupported":["mute","volume","rate change","arbitrary media","remote streaming"]}
+        report={"actualHtmlVideo":True,"sharedMediaController":True,"displayListImageId":cmd["imageId"],"exactGtkPixels":pixels,"videoFrames":30,"decodedPcmTicks":134144,"audioDeviceFramesAccepted":total,"actualPcmExact":True,"audioSha256":sha("audio-consumed.f32"),"pauseUs":pos,"seekUs":spos,"durationUs":duration,"domEvents":re.findall(r"^MEDIA_DOM_EVENT (\w+)$",s,re.M),"networkRequests":0,"tabCloseReleasedOwner":True,"hardwareOutput":False,"gainControlTest":gain_test,"mixFrames":mix_counts,"unsupported":["rate change","audio-only HTML","arbitrary media","remote streaming"]}
         Path("report.json").write_text(json.dumps(report,indent=2)+"\n")
         print("AURORA_NATIVE_HTML_VIDEO_OK "+json.dumps(report))
     finally:

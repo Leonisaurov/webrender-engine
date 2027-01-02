@@ -91,3 +91,14 @@ are refused in the fixture; ordinary targets have no native media hook.
 This is a single authenticated local AVC/AAC clip and fixed DOM; volume, mute,
 rate change, general media sources, live/remote streams and hardware audio
 remain outside this gate. Native audio still uses the file/null virtual PCM.
+
+## Actual HTML video volume and mute control qualification
+
+The worker-owned device adapter applies bounded gain only to the samples being
+submitted, retaining the original decoded reference. Each control change first
+accounts for samples due under the old gain, and paused changes submit nothing.
+Physical shared HTML controls exercise mute, half gain and full gain restoration,
+including real volumechange DOM events. CI reconstructs exact mixed PCM from
+independent FFmpeg PCM slices and native gain/write receipts. This does not
+qualify audio-only HTML, physical hardware audio, playback rate, arbitrary input
+or remote streaming; compile/runtime opt-in and authenticated fixture remain.

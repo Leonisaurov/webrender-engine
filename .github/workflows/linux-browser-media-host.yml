@@ -1,7 +1,7 @@
-name: Actual Linux browser HTML video fixture
+name: Actual Linux browser HTML video gain controls
 on:
   push:
-    branches: [diagnostic/linux-browser-html-video]
+    branches: [diagnostic/linux-browser-html-video-gain]
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,3 +68,8 @@ jobs:
             artifacts/linux-browser-media-host/html-video/*.f32
             artifacts/linux-browser-media-host/html-video/evidence/*.json
             artifacts/linux-browser-media-host/html-video/evidence/*.png
+
+            artifacts/linux-browser-media-host/html-video-gain/*.json
+            artifacts/linux-browser-media-host/html-video-gain/*.log
+            artifacts/linux-browser-media-host/html-video-gain/*.png
+            artifacts/linux-browser-media-host/html-video-gain/*.f32

@@ -8,13 +8,19 @@ const IMAGE_ID='aurora-native-media-fixture';
 class FixtureBackend implements MediaBackend {
   private snap:Snapshot|null=null;
   private dead=false;
+  private volumePpm=1000000;
+  private mutedState=false;
   private readonly listeners=new Map<string,Set<EventListener>>();
   readonly media:MediaPlayback;
   constructor(private readonly native:NativeHost, private readonly kind:'audio'|'video'){
     const self=this;
     const media={
-      src:'', playbackRate:1, defaultPlaybackRate:1, volume:1,
-      seeking:false, muted:false, defaultMuted:false,loop:false,autoplay:false,
+      src:'', playbackRate:1, defaultPlaybackRate:1,
+      seeking:false, defaultMuted:false,loop:false,autoplay:false,
+      get volume(){return self.volumePpm/1e6},
+      set volume(value:number){if(!Number.isFinite(value)||value<0||value>1)throw new RangeError('Volume outside [0,1]');const ppm=Math.round(value*1e6);if(ppm===self.volumePpm)return;if(self.snap)self.apply('volume',ppm);self.volumePpm=ppm;self.emit('volumechange');},
+      get muted(){return self.mutedState},
+      set muted(value:boolean){const flag=!!value;if(flag===self.mutedState)return;if(self.snap)self.apply('muted',flag?1:0);self.mutedState=flag;self.emit('volumechange');},
       get currentTime(){self.sync();return (self.snap?.positionUs??0)/1e6},
       set currentTime(t:number){if(self.snap&&Number.isFinite(t)){self.emit('seeking');self.apply('seek',Math.round(Math.max(0,Math.min(t,self.snap.durationUs/1e6))*1e6));self.emit('seeked');self.emit('timeupdate');}},
       get duration(){return self.snap?self.snap.durationUs/1e6:NaN},
@@ -29,9 +35,8 @@ class FixtureBackend implements MediaBackend {
       addEventListener(name:string,listener:EventListener){let group=self.listeners.get(name);if(!group)self.listeners.set(name,group=new Set());group.add(listener)},
       removeEventListener(name:string,listener:EventListener){self.listeners.get(name)?.delete(listener)}
     };
-    // Volume/rate/mute are intentionally refused rather than silently fake
-    // device mixing. This fixture only qualifies exact full-volume PCM.
-    for(const [name,value] of [['volume',1],['muted',false],['playbackRate',1],['defaultPlaybackRate',1]] as const)
+    // Playback-rate conversion is still unsupported; no fabricated rate.
+    for(const [name,value] of [['playbackRate',1],['defaultPlaybackRate',1]] as const)
       Object.defineProperty(media,name,{enumerable:true,get:()=>value,set:(v:unknown)=>{if(v!==value)self.native('unsupported',name)}});
     this.media=media;
   }
@@ -55,6 +60,8 @@ class FixtureBackend implements MediaBackend {
   async load(url:string,signal:AbortSignal){
     if(this.dead||signal.aborted||this.kind!=='video'||url!==URL_FIXTURE)throw new Error('Native fixture source refused');
     if(!this.snap){this.emit('loadstart');this.snap=JSON.parse(this.native('load',url));this.media.src=url;
+      if(this.volumePpm!==1000000)this.apply('volume',this.volumePpm);
+      if(this.mutedState)this.apply('muted',1);
       for(const event of ['loadedmetadata','durationchange','loadeddata','canplay','canplaythrough'])this.emit(event);}
   }
   get width(){return this.snap?96:0}get height(){return this.snap?64:0}

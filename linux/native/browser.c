@@ -239,12 +239,12 @@ static JSValue media_dom_command(JSContext*c,JSValueConst self,int argc,JSValueC
     else if((!strcmp(op,"event")||!strcmp(op,"unsupported"))&&argc==2){
         const char*name=JS_ToCString(c,argv[1]);
         if(name&&strlen(name)<=32){
-            if(!strcmp(op,"event")&&(!strcmp(name,"play")||!strcmp(name,"playing")||!strcmp(name,"pause")||!strcmp(name,"seeking")||!strcmp(name,"seeked")||!strcmp(name,"ended"))){g_print("MEDIA_DOM_EVENT %s\n",name);ok=TRUE;}
+            if(!strcmp(op,"event")&&(!strcmp(name,"play")||!strcmp(name,"playing")||!strcmp(name,"pause")||!strcmp(name,"seeking")||!strcmp(name,"seeked")||!strcmp(name,"ended")||!strcmp(name,"volumechange"))){g_print("MEDIA_DOM_EVENT %s\n",name);ok=TRUE;}
             if(!strcmp(op,"unsupported")&&(!strcmp(name,"volume")||!strcmp(name,"muted")||!strcmp(name,"playbackRate")||!strcmp(name,"defaultPlaybackRate"))){g_print("MEDIA_DOM_UNSUPPORTED %s\n",name);ok=TRUE;}
             fflush(stdout);
         }
         if(name)JS_FreeCString(c,name);
-    }else if(p->media_owner&&(!strcmp(op,"snapshot")||!strcmp(op,"play")||!strcmp(op,"pause")||!strcmp(op,"seek"))){
+    }else if(p->media_owner&&(!strcmp(op,"snapshot")||!strcmp(op,"play")||!strcmp(op,"pause")||!strcmp(op,"seek")||!strcmp(op,"volume")||!strcmp(op,"muted"))){
         int64_t target=0;if(argc==2&&JS_ToInt64(c,&target,argv[1]))target=-1;
         reply=media_owner_command(p->media_owner,op,target);
     }
