@@ -100,13 +100,13 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
             });
             runtime.evaluate(engine, "aurora-engine-benchmark.js", 30_000);
             long started = SystemClock.elapsedRealtimeNanos();
-            String bootstrap = load(runtime, bootstrapHtml(js));
+            String bootstrap = load(runtime, bootstrapHtml(js), js);
             double coldMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0;
             if (!bootstrap.contains("AURORA_GUEST_BOOTSTRAP_OK")) {
                 throw new AssertionError(language + " guest bootstrap result missing for pair " + pair + ": " + bootstrap);
             }
 
-            String output = load(runtime, benchmarkHtml(js));
+            String output = load(runtime, benchmarkHtml(js), js);
             String marker = "AURORA_BENCH_JSON=";
             JSONObject guest = extractGuestResult(output, marker, language, pair);
             if (!"ok".equals(guest.getString("result"))) throw new AssertionError(language + " guest results did not verify: " + guest);
@@ -116,9 +116,9 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
         }
     }
 
-    private String load(NativeQuickJsRuntime runtime, String html) {
+    private String load(NativeQuickJsRuntime runtime, String html, boolean js) {
         return runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(html)
-                + ",320,480,'https://aurora.local/runtime-benchmark.html')", "runtime-benchmark-load.js", 40_000);
+                + ",320,480,'https://aurora.local/runtime-benchmark.html'," + (js ? "false" : "true") + ")", "runtime-benchmark-load.js", 40_000);
     }
 
     private String bootstrapHtml(boolean js) {
