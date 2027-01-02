@@ -586,7 +586,7 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "Both same-source WASM routes build with the pinned production runtime, but the browser fixture has not passed its trusted-input timer lifecycle control. Run 53231595189/job 164845726652 timed out waiting for the guest timer marker before any benchmark samples (artifact 18437762910). The runner now captures host input markers, reported errors, QuickJS pending-job status and guest scheduler ownership without polling through guest evaluation; this exact failure must be diagnosed and corrected before the pair can run.",
+  "smallestRemainingBlocker": "Inventory source references now validate locally after rebasing against the correct prior metadata revision. The next exact-candidate Actions run must execute the trusted-input timer diagnostic, identify handler entry and timer delivery state, and then complete all four route blocks before a valid paired WASM artifact can exist.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -682,19 +682,22 @@
     "execution": {
       "firstRun": "53222697899",
       "firstJob": "164816925776",
-      "firstResult": "failed before build due stale inventory source references",
+      "firstResult": "stale inventory source references",
       "secondRun": "53223520941",
       "secondJob": "164819593064",
-      "secondResult": "build identities were lost between Actions steps; corrected",
+      "secondResult": "build identity handoff fixed",
       "thirdRun": "53231366702",
       "thirdJob": "164844993863",
-      "thirdResult": "both route builds passed; first browser block timed out awaiting trusted-input timer marker",
+      "thirdResult": "trusted-input timer did not deliver; 0/168 samples",
       "thirdArtifact": "18438840376",
       "fourthRun": "53231595189",
       "fourthJob": "164845726652",
-      "fourthResult": "same trusted-input timer timeout before workload samples",
+      "fourthResult": "same timer timeout before samples; host-only diagnostics added",
       "fourthArtifact": "18437762910",
-      "nextRun": "pending push after bounded host-only lifecycle diagnostics",
+      "fifthRun": "53232022297",
+      "fifthJob": "164847075126",
+      "fifthResult": "inventory references stale by diagnostic-only runtime insertion; mechanically rebased and locally validated",
+      "nextRun": "pending dispatch after inventory metadata correction",
       "nextJob": "pending",
       "artifact": "pending"
     },
@@ -785,6 +788,16 @@
       "artifactBytes": 4427,
       "interpretation": "Trusted-input timer completion is unresolved. The run did not establish whether the guest pointer callback entered or whether the timer registration/delivery failed; do not classify this as a shared DOMTokenList defect.",
       "nextInstrumentation": "Bounded host-only markers record pointer-handler entry and timer delivery; the timeout snapshot records trusted canvas events, guest timer ownership, QuickJS pending-job state, scheduler ownership and reported errors without evaluating the guest to provoke delivery."
+    },
+    {
+      "run": "53232022297",
+      "job": "164847075126",
+      "candidate": "f9a40c839ae299060280edeefbaec639e1a28642",
+      "status": "failed-before-build-due-source-inventory-metadata",
+      "failedStep": "node scripts/validate-js-fidelity-inventory.mjs",
+      "cause": "A diagnostic-only insertion of pending QuickJS job state shifted existing runtime.ts source references. Inventory source metadata was regenerated against the previous executable source rather than the exact previous metadata revision; corrected by rebasing from ffe89e6942d078ddf1289c18ad88786dbc4e4624 and regenerating the census.",
+      "scope": "2,072 inventory rows retained; no API or implementation classification changed.",
+      "pairedArtifact": "none; WASM build and browser step did not execute"
     }
   ]
 }
