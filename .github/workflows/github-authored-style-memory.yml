@@ -1,7 +1,7 @@
-name: Matched authored signature fingerprint and memory attribution
+name: Matched authored generic data attribute index memory attribution
 on:
   push:
-    branches: [diagnostic/github-signature-memory-pairs]
+    branches: [diagnostic/github-generic-data-attribute-memory-pairs]
 permissions:
   contents: read
 jobs:
@@ -32,7 +32,7 @@ jobs:
           bun install --frozen-lockfile
           npm run typecheck
           AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          baseline=ff8c6591974e3c9cfe9ab2bee62298ff1e2fec19
+          baseline=8e23e9ff56033121c186771a0322f1210cc396ac
           oldtree="$RUNNER_TEMP/authored-memory-baseline"
           git worktree add --detach "$oldtree" "$baseline"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
