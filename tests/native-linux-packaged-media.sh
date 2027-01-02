@@ -14,8 +14,11 @@ grep "source=$GITHUB_SHA$" "$out/browser-version.txt"
 printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_SHA"
 "$out/aurora-browser" --media-capability | grep -Fx 'AURORA-NATIVE-MEDIA-V1|contained-local-beta|END'
 # Use current production archive builder without changing member set or version policy.
-python3 scripts/prepare-linux-update.py "$out" "$out/distribution" --notes "Isolated candidate: bounded native media beta (not published)."
-python3 scripts/prepare-linux-update.py "$out" "$out/repeated" --previous-manifest "$out/distribution/update.json" --notes "Isolated candidate: bounded native media beta (not published)."
+previous_args=()
+if [ -n "${AURORA_PREVIOUS_PUBLIC_MANIFEST:-}" ]; then previous_args=(--previous-manifest "$AURORA_PREVIOUS_PUBLIC_MANIFEST"); fi
+notes="${AURORA_LINUX_RELEASE_NOTES:-Isolated candidate: bounded native media beta (not published).}"
+python3 scripts/prepare-linux-update.py "$out" "$out/distribution" "${previous_args[@]}" --notes "$notes"
+python3 scripts/prepare-linux-update.py "$out" "$out/repeated" --previous-manifest "$out/distribution/update.json" --notes "$notes"
 archive="$(find "$out/distribution" -maxdepth 1 -name '*.tar.gz' -print)"
 cmp "$archive" "$out/repeated/$(basename "$archive")"
 mkdir "$out/extracted";tar -xzf "$archive" -C "$out/extracted"

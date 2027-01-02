@@ -57,7 +57,7 @@ def main():
     identity=f'AURORA-LINUX-ID-V1|{CODE}|{NAME}|x86_64|{source}|END'.encode()+b'\x00'
     if identity not in browser:raise SystemExit('Missing embedded release identity')
     bundle_identity=None
-    if CODE in (14, 16, 17, 18, 19, 20, 21):
+    if CODE in (14, 16, 17, 18, 19, 20, 21, 22):
         matches=re.findall(rb'AURORA-LINUX-BUNDLE-V1\|quickjs-ng-6ec23107805f2bec02cd06d70eceee037c6095b9\|bytecode\+strip-source\|([0-9a-f]{64})\|([0-9a-f]{64})\|END\x00',browser)
         if len(matches)!=1 or matches[0][0].decode()!=sha(verified['aurora-engine.js']):raise SystemExit('Release embedded bundle does not identify the exact packaged source')
         bundle_identity=f'QuickJS pinned source SHA-256: {matches[0][0].decode()}\nEmbedded bytecode SHA-256: {matches[0][1].decode()}\nFlags: JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE (debug retained).\n'
@@ -70,9 +70,11 @@ def main():
         'Open Versiones and explicitly activate the managed installation once, then restart. Use ~/.local/share/aurora-linux/run.sh (or XDG_DATA_HOME) for subsequent launches. Updates require explicit Download/install and Restart. Use managed run.sh --rollback to restore the previous verified version. Optional desktop menu and terminal integration are offered after starting the managed version.\n'
         'The public feed includes the archive SHA-256. No separate release signature is claimed.\n').encode()
     if bundle_identity:readme+=(bundle_identity+'Bundled engine bytecode is default. Use AURORA_NATIVE_BUNDLE_MODE=source ./run.sh for diagnostic source evaluation. Source mismatch or deserialization refusal uses source; page scripting remains disabled by default.\n').encode()
-    if CODE==21:
+    if CODE in (21,22):
         readme+=('Experimental JS/Lua is off by default. For an ordinary page served by your own literal 127.0.0.1 HTTP(S) service on a port above 1023 (except reserved qualification ports 4189 and 4191), open the page normally, then use Settings > Ejecutar scripts locales una vez (experimental). No helper is required. Consent belongs to this displayed document only; navigation/reload revokes it. The scoped shared runtime supports bounded ordinary classic/Lua scripts and pre-declared same-origin resources. For ordinary trusted HTTPS DNS sites, Settings > Permitir scripts HTTPS (experimental) is OFF at startup; you can deliberately enable it for subsequent navigations and new tabs throughout this session. Disable revokes current HTTPS owners. Each eligible document receives an independent script-disabled preflight and exact document/source-byte checks. Redirected documents and changed bytes remain static. The current shared JS/Lua subset only: no unbounded network, storage, modules or complete Web API parity. This is experimental browser functionality; it is not complete JavaScript compatibility.\n').encode()
-    if b'AURORA-NATIVE-MEDIA-V1|contained-local-beta|END\x00' in browser:
+    media_capability=b'AURORA-NATIVE-MEDIA-V1|contained-local-beta|END\x00' in browser
+    if CODE==22 and not media_capability:raise SystemExit('Missing contained native media beta capability')
+    if media_capability:
         readme+=('Experimental native media is disabled by default. For a page on your own literal 127.0.0.1 HTTP service, with one explicit supported audio/video and declared same-origin fragment manifest plus SHA-256, use Settings > Activar multimedia local (experimental). No helper or approval file required. Only the bounded fragmented AVC/AAC or AAC-only subset is supported (96x64 video, mono 44.1 kHz audio, <=4s), not arbitrary MP4, remote websites or DRM. Requires system libavcodec, libavutil, libswscale and ALSA; system default PCM is used. The contained decoder process is cancelled on navigation/reload or tab close. Hardware audio has not been independently validated.\n').encode()
     files={'aurora-browser':(browser,0o755),'aurora-engine.js':(verified['aurora-engine.js'],0o644),
            'SOURCE_SHA':((source+'\n').encode(),0o644),'run.sh':(launcher,0o755),'README.txt':(readme,0o644)}
