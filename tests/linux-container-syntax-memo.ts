@@ -4,6 +4,8 @@ import { RenderEngine as After } from '../src/engine/engine-candidate-ci';
 import { CanvasRecorder } from '../android/engine/canvas-recorder';
 import { Document } from '../src/engine/dom/nodes';
 import { parseStylesheet } from '../src/engine/css/parser';
+// CanvasRecorder's Bun test host lacks the browser global read by full paint.
+(globalThis as any).window ??= {devicePixelRatio:1,addEventListener(){},removeEventListener(){}};
 const css=`
 html,body{margin:0}.outer{container-type:size;container-name:outer;width:240px;height:180px;--token:yes}
 .scroller{container-type:scroll-state;container-name:scroll;overflow:auto;width:100px;height:70px}
