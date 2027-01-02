@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, preview/web-shared-core-parity]
   workflow_dispatch:
 permissions:
   contents: read

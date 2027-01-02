@@ -1,0 +1,63 @@
+name: Web shared Linux corrections qualification
+on:
+  push:
+    branches: [preview/web-shared-core-parity]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Verify exact candidate and original matcher
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          test "$(git hash-object src/engine/css/matcher.ts)" = 4995297e2f64c935a44c8c5001fdfc95d0e7af2e
+          git fetch --no-tags origin 80127e15362ec43610037c8156100271df4ae15c
+          git show 80127e15362ec43610037c8156100271df4ae15c:src/engine/css/matcher.ts > src/engine/css/matcher-legacy.ts
+          bun tests/selector-ordinal-cost.ts
+          rm src/engine/css/matcher-legacy.ts
+          git diff --exit-code
+      - name: Exact baseline and candidate production bundle
+        run: |
+          set -euxo pipefail
+          git worktree add --detach "$RUNNER_TEMP/web-parity-base" 80127e15362ec43610037c8156100271df4ae15c
+          cmp bun.lock "$RUNNER_TEMP/web-parity-base/bun.lock"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/web-parity-base/node_modules"
+          (cd "$RUNNER_TEMP/web-parity-base" && npm run build)
+          npm run typecheck
+          npm run build
+      - name: Real Chromium comparison and matched candidate performance
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROMIUM_PATH"
+          mkdir -p artifacts/web-shared-parity
+          "$CHROMIUM_PATH" --version | tee artifacts/web-shared-parity/chromium.txt
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/web-shared-parity/candidate-server.log 2>&1 &
+          c=$!
+          (cd "$RUNNER_TEMP/web-parity-base" && exec node scripts/serve.mjs --port 3001 --dir dist) > artifacts/web-shared-parity/baseline-server.log 2>&1 &
+          b=$!
+          trap 'kill "$c" "$b" 2>/dev/null || true' EXIT
+          for n in $(seq 1 60); do if curl -fsS http://127.0.0.1:3000/ >/dev/null && curl -fsS http://127.0.0.1:3001/ >/dev/null; then break; fi; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          curl -fsS http://127.0.0.1:3001/ >/dev/null
+          BASE_URL=http://127.0.0.1:3000 PARITY_BASE_URL=http://127.0.0.1:3001 node tests/web-shared-parity.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: web-shared-core-parity
+          path: artifacts/web-shared-parity
+          if-no-files-found: warn
