@@ -1568,7 +1568,7 @@ export class StyleEngine {
   private scriptRegisteredProperties = new Map<string, PropertyRule>();
   private registrationVersion = 0;
   /** Diagnostic counter sink; only the controlled native lab enables it. */
-  memoryProfile: { candidateArrays: number; candidateEntries: number; indexBuilds: number } | null = null;
+  memoryProfile: { candidateArrays: number; candidateEntries: number; indexBuilds: number; fingerprintCalls: number; fingerprintChars: number } | null = null;
   memoryProfileIndex(): { buckets: number; entries: number; keyChars: number; registered: number } {
     const cache = this.ruleIndexCache;
     let entries = 0;
@@ -2042,7 +2042,9 @@ export class StyleEngine {
         .filter((rule): rule is StyleRule => 'selectorText' in rule)
         .map(rule => `${rule.selectorText}:${rule.startingStyle ? 'starting' : ''}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
         .join(';');
-      return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
+      const value = `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
+      if (this.memoryProfile) { this.memoryProfile.fingerprintCalls++; this.memoryProfile.fingerprintChars += value.length; }
+      return value;
     };
     const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|` +
       fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
