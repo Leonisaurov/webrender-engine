@@ -100,6 +100,7 @@ static NetResponse *fetch_url_bounded(Host*h,const char*input,gboolean document,
         curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_getinfo(c,CURLINFO_EFFECTIVE_URL,&effective);curl_easy_getinfo(c,CURLINFO_REDIRECT_URL,&redirect);curl_easy_getinfo(c,CURLINFO_CONTENT_TYPE,&mime);curl_slist_free_all(headers);
         if(code!=CURLE_OK||cancelled(h)){*err=g_strdup(cancelled(h)?"Request cancelled or deadline reached":t.too_large?"Response exceeds byte budget":curl_easy_strerror(code));curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
         if(hop<5&&(status==301||status==302||status==303||status==307||status==308)&&redirect){
+            if(document&&!g_strcmp0(g_getenv("AURORA_SINGLE_ROOT_OBSERVATION"),"1")){curl_easy_cleanup(c);g_byte_array_unref(t.body);*err=g_strdup("Root observation stopped at redirect");break;}
             char*next=g_strdup(redirect);gboolean allowed=network_url(next)&&(!secure_url(url)||secure_url(next))&&(!origin||!secure_url(origin)||secure_url(next))&&(!same_origin_only||same_origin(origin,next));
             curl_easy_cleanup(c);g_byte_array_unref(t.body);if(!allowed){g_free(next);*err=g_strdup("Redirect violates scheme or TLS policy");break;}
             if(posting&&(status==307||status==308)&&!same_origin(url,next)){g_free(next);*err=g_strdup("Cross-origin POST-preserving redirect refused");break;}
