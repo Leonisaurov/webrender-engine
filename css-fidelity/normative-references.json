@@ -929,6 +929,46 @@
       "execution": "adapted-execution",
       "adaptation": "The upstream anonymous-table-box relation is reduced to deterministic paired production-path assertions. The WPT testharness and reftest are not executed directly; Chromium is a differential reference.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css2-bfc-float-avoidance-width",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css2/Overview.bs",
+      "anchors": [
+        "#block-formatting",
+        "#bfc-next-to-float",
+        "#blockwidth",
+        "#min-max-widths",
+        "#clearance"
+      ],
+      "usedFor": "CSS 2.2 \u00a7\u00a79.4.1, 9.5, 10.3.3 and 10.4: BFC root placement beside floats, width equations, min/max constraints, and clearance.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-css2-float-avoider-next-to-float-empty-margin",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/CSS2/floats/float-avoider-next-to-float-with-empty-margin-box.html",
+      "blob": "53f15f1576ba9394ddf49a49bb4a09fcc18a0cde",
+      "usedFor": "Adapted BFC external-float non-overlap controls in tests/css-bfc-external-float-avoidance.mjs.",
+      "execution": "adapted-execution",
+      "adaptation": "The zero and negative margin float relationship is exercised in a reduced paired production-path fixture. The upstream testharness is not executed directly; Chromium is a differential renderer.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-css2-bfc-dynamic-float-intrusion",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/CSS2/floats/float-stops-intruding-formatting-context-root-dynamic.html",
+      "blob": "ddb55e8f37f19be2f777353372d24e2b3d4dfa21",
+      "usedFor": "Adapted stable repeated layout, viewport change, and external-float isolation controls in tests/css-bfc-external-float-avoidance.mjs.",
+      "execution": "adapted-execution",
+      "adaptation": "The dynamic formatting-context and float-isolation behavior is asserted through Aurora QuickJS after viewport changes. The upstream testharness is not executed directly; Chromium is a differential renderer.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]
 }

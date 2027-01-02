@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "d7fbab839292ced6f6ca8f0bbd44a1d6044ecbea18affaa8c3d77df9a31adbfd",
+  "sourceDigest": "d8a42519ec84396c59ba3fa56a559667549866b35555e74155f3ab8a3e795cba",
   "evidenceCaseCount": 65,
   "assertionCount": 186,
   "dimensions": [
@@ -12540,23 +12540,8 @@
     {
       "inventoryId": "canonical-longhand:clear",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "float.same-side-occupied-band-placement",
-          "caseId": "parallel-layout-integration:residual-float-placement",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
-          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
-          "limitations": [
-            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
-            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
-            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
-          ]
-        }
-      ],
+      "status": "UNTESTED",
+      "currentSubcases": [],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -12582,6 +12567,20 @@
           "observed": "Candidate flow-root and overflow boundary assertions passed, along with clear and wrapping controls.",
           "limitations": [
             "Overflow behavior is tested only for the fixture cases."
+          ]
+        },
+        {
+          "assertionId": "float.same-side-occupied-band-placement",
+          "caseId": "parallel-layout-integration:residual-float-placement",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
+          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
+          "limitations": [
+            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
+            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
+            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
           ]
         }
       ],
@@ -15579,23 +15578,8 @@
     {
       "inventoryId": "canonical-longhand:display",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "float.same-side-occupied-band-placement",
-          "caseId": "parallel-layout-integration:residual-float-placement",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
-          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
-          "limitations": [
-            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
-            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
-            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
-          ]
-        }
-      ],
+      "status": "UNTESTED",
+      "currentSubcases": [],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -15634,6 +15618,20 @@
           "observed": "Candidate flow-root and overflow boundary assertions passed, along with clear and wrapping controls.",
           "limitations": [
             "Overflow behavior is tested only for the fixture cases."
+          ]
+        },
+        {
+          "assertionId": "float.same-side-occupied-band-placement",
+          "caseId": "parallel-layout-integration:residual-float-placement",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
+          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
+          "limitations": [
+            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
+            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
+            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
           ]
         }
       ],
@@ -16765,23 +16763,8 @@
     {
       "inventoryId": "canonical-longhand:float",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "float.same-side-occupied-band-placement",
-          "caseId": "parallel-layout-integration:residual-float-placement",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
-          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
-          "limitations": [
-            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
-            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
-            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
-          ]
-        }
-      ],
+      "status": "UNTESTED",
+      "currentSubcases": [],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -16820,6 +16803,20 @@
           "observed": "Candidate flow-root and overflow boundary assertions passed, along with clear and wrapping controls.",
           "limitations": [
             "Overflow behavior is tested only for the fixture cases."
+          ]
+        },
+        {
+          "assertionId": "float.same-side-occupied-band-placement",
+          "caseId": "parallel-layout-integration:residual-float-placement",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
+          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
+          "limitations": [
+            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
+            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
+            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
           ]
         }
       ],
@@ -39048,23 +39045,8 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "float.same-side-occupied-band-placement",
-          "caseId": "parallel-layout-integration:residual-float-placement",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
-          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
-          "limitations": [
-            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
-            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
-            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
-          ]
-        }
-      ],
+      "status": "UNTESTED",
+      "currentSubcases": [],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -39497,6 +39479,20 @@
           "limitations": [
             "The fixture does not establish full automatic table layout conformance.",
             "Some downstream float placement differs from Chromium."
+          ]
+        },
+        {
+          "assertionId": "float.same-side-occupied-band-placement",
+          "caseId": "parallel-layout-integration:residual-float-placement",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
+          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
+          "limitations": [
+            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
+            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
+            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
           ]
         }
       ],

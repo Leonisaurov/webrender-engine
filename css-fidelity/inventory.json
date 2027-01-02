@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "d7fbab839292ced6f6ca8f0bbd44a1d6044ecbea18affaa8c3d77df9a31adbfd",
+  "sourceDigest": "d8a42519ec84396c59ba3fa56a559667549866b35555e74155f3ab8a3e795cba",
   "sourceGroups": [
     {
       "id": "property-registry",
@@ -22,7 +22,7 @@
     },
     {
       "id": "layout-consumers",
-      "fingerprint": "a4facea6ba95566578b591c884fa953ecc33001edfeebe96babcfd9363180cd8"
+      "fingerprint": "fdd45817663f8f8cca0e1ec95d50952125470d283b35237824bacf0fa4f90400"
     },
     {
       "id": "painting-svg-consumers",
