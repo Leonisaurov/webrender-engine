@@ -88,6 +88,7 @@ public final class ComparisonActivity extends Activity {
     private boolean restoringPicker;
     private boolean closed;
     private String loadedUrl = "";
+    private String referenceColorScheme="";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -204,6 +205,7 @@ public final class ComparisonActivity extends Activity {
             }
         });
         viewportFrame = new AuroraViewportFrame(this,preview.view);
+        viewportFrame.setPageThemeAction(()->AuroraPageTheme.show(this,this::applyPageTheme));
         stage = new ComparisonStage(this, viewportFrame);
         stage.setSplit(divider.getProgress());
         stage.setSplitListener(percent -> divider.setProgress(percent));
@@ -407,8 +409,8 @@ public final class ComparisonActivity extends Activity {
     }
 
     private void createReference() {
-        int night=getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-        int referenceTheme=night==android.content.res.Configuration.UI_MODE_NIGHT_YES
+        referenceColorScheme=AuroraPageTheme.effective(this);
+        int referenceTheme="dark".equals(referenceColorScheme)
                 ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar;
         reference = new LinkedWebView(new android.view.ContextThemeWrapper(this,referenceTheme));
         referenceReady=false;
@@ -458,6 +460,20 @@ public final class ComparisonActivity extends Activity {
         stage.setReference(reference);
     }
 
+    private void applyPageTheme(){
+        if(closed||preview==null)return;
+        if(mode!=ComparisonStage.REFERENCE)preview.updatePageTheme();
+        if(reference!=null&&!referenceColorScheme.equals(AuroraPageTheme.effective(this))){
+            // WebView derives prefers-color-scheme from its actual context theme;
+            // replace only the independent reference, never the Aurora document.
+            clearDifference();
+            String current=reference.getUrl();
+            releaseReference();createReference();
+            if(!linkedMode()&&safeAddress(current)&&!current.equals(loadedUrl)){
+                referenceReady=false;reference.loadUrl(current);
+            }else if(!loadedUrl.isEmpty())loadCurrentReference();
+        }
+    }
     private void releaseReference() {
         WebView old = reference;
         reference = null;referenceReady=false;
@@ -634,6 +650,7 @@ public final class ComparisonActivity extends Activity {
         activityResumed=true;
         if (devTools != null) devTools.setHostActive(true);
         if (preview != null) preview.setActive(mode != ComparisonStage.REFERENCE);
+        applyPageTheme();
         if (reference != null) reference.onResume();
         updateScrollLink();
     }

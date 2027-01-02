@@ -195,10 +195,25 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     /** Local document text is rendered natively; luaOnly disables the page's JavaScript. */
-    private String systemColorScheme() {
-        int night=appContext.getResources().getConfiguration().uiMode &
-                android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-        return night==android.content.res.Configuration.UI_MODE_NIGHT_YES?"dark":"light";
+    // Runtime-thread-owned effective scheme for the current loaded document.
+    private String appliedPageColorScheme="";
+    void applyPageColorScheme(Callback callback) {
+        if(closed.get())return;
+        final long generation=pageGeneration.get();
+        executeTask(callback,()->{
+            if(closed.get()||generation!=pageGeneration.get()||!pageLoaded||runtime==null)return;
+            final String scheme=AuroraPageTheme.effective(appContext);
+            if(scheme.equals(appliedPageColorScheme))return;
+            try{
+                String json=runtime.evaluate("AuroraAndroid.setPageColorScheme("+JSONObject.quote(scheme)+")","android-page-color-scheme.js",EVALUATION_BUDGET_MS);
+                if(closed.get()||generation!=pageGeneration.get())return;
+                if(json==null||!json.trim().startsWith("["))throw new IllegalStateException("Invalid page theme display list");
+                appliedPageColorScheme=scheme;
+                if(dispatchPendingNavigation(callback,generation,false))return;
+                callback.onDisplayList(DisplayList.parse(json));
+                reportRootScroll(true,0);
+            }catch(Exception|LinkageError error){callback.onError(withMemoryDiagnostic("android-page-color-scheme.js",error));}
+        });
     }
 
     void loadHtml(String html, float widthCssPx, float heightCssPx, String url,
@@ -259,10 +274,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     callback.onFormResponseAddress(documentUrl, generation);
                 }
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
+                final String loadedColorScheme=AuroraPageTheme.effective(appContext);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
                         + JSONObject.quote(documentUrl) + "," + luaOnly + ","
-                        + JSONObject.quote(systemColorScheme()) + ")";
+                        + JSONObject.quote(loadedColorScheme) + ")";
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
                 if (json == null || !json.trim().startsWith("[")) {
@@ -270,6 +286,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 }
                 DisplayList displayList = DisplayList.parse(json);
                 pageLoaded = true;
+                appliedPageColorScheme=loadedColorScheme;
                 if (generation == pageGeneration.get()) {
                     callback.onDisplayList(displayList);
                     callback.onTextInputState(runtime.evaluate(

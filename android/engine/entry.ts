@@ -1101,6 +1101,11 @@ host.AuroraAndroid = Object.freeze({
   inspectSelect(generation: number, id: number) { return inspector.select(generation, id); },
   inspectTree(generation?: number, parentId = 0, offset = 0) { return inspector.tree(generation, parentId, offset); },
   inspectMetadata() { return inspector.metadata(); },
+  setPageColorScheme(scheme:string) {
+    if(!activeEngine||!activeRecorder||!(scheme==='light'||scheme==='dark'))throw new Error('Invalid page color scheme');
+    activeEngine.setMediaFeatures({colorScheme:scheme});
+    return repaintActivePage('page color scheme');
+  },
   inspectClear() { return inspector.clear(); },
   inspectConsole() { return inspector.console(); },
   inspectEdit(generation: number, nodeId: number, ruleId: number, name: string, value: string, important: boolean, original?: {index:number;name:string;value:string;important:boolean}) {

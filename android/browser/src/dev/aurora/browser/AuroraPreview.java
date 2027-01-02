@@ -170,8 +170,9 @@ final class AuroraPreview implements AutoCloseable {
         return bounded.replace('\n', ' ').replace('\r', ' ');
     }
 
+    void updatePageTheme(){if(!closed)loader.applyPageColorScheme(callback(false));}
     void setActive(boolean active) {
-        if (!closed) loader.setFrameSchedulingEnabled(active);
+        if (!closed){loader.setFrameSchedulingEnabled(active);if(active)updatePageTheme();}
     }
 
     @Override public void close() {

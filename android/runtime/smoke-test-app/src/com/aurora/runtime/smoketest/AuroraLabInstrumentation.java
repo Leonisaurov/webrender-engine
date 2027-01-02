@@ -223,6 +223,88 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
     }
+    private void pickPageTheme(Activity owner,boolean main,String label)throws Exception{
+        if(main)tapOverflow(owner,"Tema de página",PACKAGE+".PageTheme");
+        else tapAnchoredMenu(owner,viewport(owner),"bubbleMenu","Aurora floating menu","Tema de página",PACKAGE+".PageTheme");
+        android.view.accessibility.AccessibilityNodeInfo n=awaitDialogNode(getUiAutomation(),label,true);
+        Rect bounds=new Rect();n.getBoundsInScreen(bounds);require(bounds.width()>0&&bounds.height()>0,"Measured actual theme choice");
+        touchScreen(bounds.centerX(),bounds.centerY());n.recycle();
+        waitForUi("Theme chooser dismissed",()->owner.getWindow().getDecorView().hasWindowFocus());
+    }
+    private void runPageThemeSuite(){
+        Bundle result=new Bundle();Activity main=null,comparison=null,lab=null;int code=Activity.RESULT_CANCELED;
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
+            final java.util.concurrent.atomic.AtomicInteger loads=new java.util.concurrent.atomic.AtomicInteger();
+            String root="http://127.0.0.1:"+server.getLocalPort();
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>#probe{position:fixed;left:0;top:0;width:12px;height:12px;background:#123456;z-index:9999}@media(prefers-color-scheme:dark){#probe{background:#abcdef}}body{margin:20px}button{height:40px}</style><div id='probe'></div><h1 id='state'>State 0</h1><button id='inc'>Increment</button><p id='scheme'>Scheme pending</p><script>let count=0;let mq=matchMedia('(prefers-color-scheme:dark)');let report=()=>document.getElementById('scheme').textContent=mq.matches?'Scheme dark':'Scheme light';report();mq.addEventListener('change',report);document.getElementById('inc').addEventListener('click',()=>document.getElementById('state').textContent='State '+(++count));</script>";
+            Thread host=localFixtureHost(server,stopped,path->{if("/page".equals(path)){loads.incrementAndGet();return new LocalReply("text/html",page);}return null;});
+            try{
+                main=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final Activity owner=main;
+                View surface=view(main,"Native Android Canvas surface",View.class);waitForSurface(surface,"Local HTML fixture",15);
+                int night=owner.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                boolean systemDark=night==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                phase("PAGE_THEME_SYSTEM_MODE="+night);
+                navigateNative(main,root+"/page","State 0");
+                Button close=view(main,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                assertActualSchemePixel(surface,systemDark?0xabcdef:0x123456);
+                waitForSurface(surface,systemDark?"Scheme dark":"Scheme light",10);
+                tapRenderedText(surface,"Increment");waitForSurface(surface,"State 1",10);
+                int initialLoads=loads.get();
+                pickPageTheme(main,true,systemDark?"Claro":"Oscuro");
+                assertActualSchemePixel(surface,systemDark?0x123456:0xabcdef);
+                waitForSurface(surface,systemDark?"Scheme light":"Scheme dark",10);
+                waitForSurface(surface,"State 1",10);require(loads.get()==initialLoads,"Live theme must not reload native document");
+                checkDarkAppearance(main,null,"theme-native-override");
+                pickPageTheme(main,true,systemDark?"Oscuro":"Claro");
+                assertActualSchemePixel(surface,systemDark?0xabcdef:0x123456);
+                waitForSurface(surface,systemDark?"Scheme dark":"Scheme light",10);
+                waitForSurface(surface,"State 1",10);require(loads.get()==initialLoads,"Native state retained on second switch");
+                pickPageTheme(main,true,"Sistema");
+                assertActualSchemePixel(surface,systemDark?0xabcdef:0x123456);require(loads.get()==initialLoads,"System preference restores without reload");
+                phase("AURORA_NATIVE_PAGE_THEME_LIVE_OK");
+                comparison=openMenu(main,"Comparison",PACKAGE+".ComparisonActivity");
+                final Activity compare=comparison;
+                View canvas=view(compare,"Aurora native renderer",View.class);waitForSurface(canvas,"Aurora vs WebView",25);
+                tapView(view(compare,"Comparison mode Side",Button.class));
+                waitForUi("Actual reference in side mode",()->view(compare,"Android WebView reference",WebView.class)!=null&&view(compare,"Android WebView reference",WebView.class).isShown()&&canvas.isShown());
+                WebView reference=view(compare,"Android WebView reference",WebView.class);
+                assertActualSchemePixel(canvas,systemDark?0xabcdef:0x123456);assertActualSchemePixel(reference,systemDark?0xabcdef:0x123456);
+                pickPageTheme(compare,false,systemDark?"Claro":"Oscuro");
+                waitForUi("Actual reference replaced to match selected context theme",()->view(compare,"Android WebView reference",WebView.class)!=null&&view(compare,"Android WebView reference",WebView.class)!=reference&&view(compare,"Android WebView reference",WebView.class).isShown());
+                WebView newReference=view(compare,"Android WebView reference",WebView.class);
+                assertActualSchemePixel(canvas,systemDark?0x123456:0xabcdef);assertActualSchemePixel(newReference,systemDark?0x123456:0xabcdef);
+                checkDarkAppearance(compare,null,"theme-comparison-override");
+                onMainBounded(compare::finish);
+                waitForUi("Native browser resumed with original document",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown());
+                assertActualSchemePixel(surface,systemDark?0x123456:0xabcdef);
+                waitForSurface(surface,systemDark?"Scheme light":"Scheme dark",10);waitForSurface(surface,"State 1",10);
+                require(loads.get()==initialLoads,"Native tab retained after comparison preference");
+                phase("AURORA_NATIVE_PAGE_THEME_COMPARISON_AND_RESUME_OK");
+                lab=openMenu(main,"Lua Playground",PACKAGE+".LabActivity");
+                final Activity labOwner=lab;
+                View labSurface=view(lab,"Aurora native renderer",View.class);
+                Spinner examples=view(lab,"Lua examples",Spinner.class);choose(examples,"Mi código");
+                Button show=view(lab,"Show editor",Button.class);if(show!=null&&show.isShown())tapView(show);
+                EditText html=view(lab,"HTML editor",EditText.class),css=view(lab,"CSS editor",EditText.class),lua=view(lab,"Lua editor",EditText.class);
+                Button execute=view(lab,"Run Lua example",Button.class);
+                require(html!=null&&css!=null&&lua!=null&&execute!=null,"Actual custom Lua editors");
+                onMainBounded(()->{html.setText("<div id=\"probe\"></div><h1 id=\"state\">Waiting</h1>");css.setText("#probe{position:fixed;left:0;top:0;width:12px;height:12px;background:#123456;z-index:9999}@media(prefers-color-scheme:dark){#probe{background:#abcdef}}body{margin:20px}");lua.setText("document:getElementById(\"state\").textContent=\"LUA_THEME_STATE\"");execute.performClick();});
+                waitForSurface(labSurface,"LUA_THEME_STATE",25);
+                Button expand=view(lab,"Expand preview",Button.class);if(expand!=null&&expand.isShown())tapView(expand);
+                assertActualSchemePixel(labSurface,systemDark?0x123456:0xabcdef);
+                pickPageTheme(lab,false,"Sistema");assertActualSchemePixel(labSurface,systemDark?0xabcdef:0x123456);
+                waitForSurface(labSurface,"LUA_THEME_STATE",10);
+                pickPageTheme(lab,false,systemDark?"Claro":"Oscuro");assertActualSchemePixel(labSurface,systemDark?0x123456:0xabcdef);
+                waitForSurface(labSurface,"LUA_THEME_STATE",10);
+                checkDarkAppearance(labOwner,null,"theme-lab-override");
+                phase("AURORA_NATIVE_PAGE_THEME_LUA_LAB_OK");
+                result.putString("result","AURORA_NATIVE_PAGE_THEME_OK");code=Activity.RESULT_OK;
+            }finally{stopped.set(true);server.close();host.join(1000);}
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(lab!=null){Activity owner=lab;onMainBounded(owner::finish);}if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}if(main!=null){Activity owner=main;onMainBounded(owner::finish);}finish(code,result);}
+    }
     private void runNavigationHintUiOnly(){
         Bundle result=new Bundle();Activity comparison=null;int code=Activity.RESULT_CANCELED;
         try{
@@ -262,6 +344,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
+        if("page-theme".equals(suite)){runPageThemeSuite();return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
