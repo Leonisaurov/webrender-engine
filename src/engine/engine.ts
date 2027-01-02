@@ -2024,7 +2024,8 @@ export class RenderEngine {
       }
       for (const child of el.children) walk(child);
     };
-    walk(this.document.documentElement);
+    const root = this.document.documentElement;
+    this.styleEngine.withRuleIndexPass(() => walk(root));
     const states: string[] = [];
     for (const [condition, containers] of groupedStates) {
       let id = this.containerConditionIds.get(condition);
