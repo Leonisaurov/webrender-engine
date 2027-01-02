@@ -548,6 +548,20 @@ export class RenderEngine {
   /** Bounded scalar diagnostics for a failed style pass; no DOM references retained. */
   styleElementsVisited = 0;
   styleElementsComputed = 0;
+  private memoryObservation: ((phase: string, stats: string) => void) | null = null;
+  private memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
+  private memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0 };
+  private observeStyleMemory(phase: string) {
+    if (!this.memoryObservation) return;
+    this.memoryObservation(phase, JSON.stringify({ version: this.styleVersion, visited: this.styleElementsVisited, computed: this.styleElementsComputed,
+      maps: this.memoryMaps, candidates: this.styleEngine.memoryProfile, index: this.styleEngine.memoryProfileIndex(), containers: this.memoryContainers, sheets: this.styleSheets.length }));
+  }
+  private observeComputedStyleMemory(style: ComputedStyle) {
+    if (!this.memoryObservation) return;
+    const counts = style.memoryProfileCounts();
+    this.memoryMaps.explicit += counts.explicit; this.memoryMaps.custom += counts.custom;
+    this.memoryMaps.winners += counts.winners; this.memoryMaps.declared += counts.declared;
+  }
   private dialogModalSequence = 0;
   private styleVersion = 0;
   private backdropRevision = 0;
@@ -920,7 +934,12 @@ export class RenderEngine {
     return true;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
+  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; memoryObservation?: (phase: string, stats: string) => void } = {}): Promise<void> {
+    this.memoryObservation = options.memoryObservation ?? null;
+    this.styleEngine.memoryProfile = this.memoryObservation ? { candidateArrays: 0, candidateEntries: 0, indexBuilds: 0 } : null;
+    this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0 };
+    this.memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
+    this.observeStyleMemory('before-parse');
     this.documentGeneration++;
     this.scriptRuntimeInitialization = null;
     this.media.clear();
@@ -959,6 +978,7 @@ export class RenderEngine {
     const parser = HTMLParser.parseDocument(html);
     this.document = parser.getDocument();
     console.log('[aurora] parse ok, scripts:', parser.scripts.length);
+    this.observeStyleMemory('after-parse');
     this.document._engine = this;
     for (const e of parser.errors.slice(0, 10)) {
       this.log(`[parser] ${e}`, 'warn', 'engine');
@@ -1018,6 +1038,7 @@ export class RenderEngine {
     this.invalidate('style');
 
     console.log('[aurora] stylesheets ok:', this.styleSheets.length);
+    this.observeStyleMemory('after-sheets');
     // 3. Fuentes @font-face
     this.status = 'cargando fuentes';
     await this.loadApplicableFontFaces();
@@ -1025,15 +1046,19 @@ export class RenderEngine {
     // 4. Estilos + layout + primer paint
     console.log('[aurora] fuentes ok');
     this.status = 'calculando estilos';
+    this.observeStyleMemory('before-style');
     this.computeAllStyles();
+    this.observeStyleMemory('after-style');
     console.log('[aurora] estilos ok');
     this.status = 'calculando layout';
     this.layoutDocument();
     this.scrollToInitialFragment();
     console.log('[aurora] layout ok, docH=', Math.round(this.documentHeight));
+    this.observeStyleMemory('after-layout');
     this.status = 'pintando';
     this.paint();
     console.log('[aurora] paint ok');
+    this.observeStyleMemory('after-paint');
 
     // 5. Scripts
     console.log('[aurora] fase: scripts');
@@ -1262,6 +1287,7 @@ export class RenderEngine {
     const adaptiveBackgrounds = this.ready ? new Set<string>() : null;
     this.styleElementsVisited = 0;
     this.styleElementsComputed = 0;
+    if (this.memoryObservation) this.memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
     this.styleVersion++;
     this.layoutEngine.invalidateIntrinsicMeasurements();
     const engine = this.styleEngine;
@@ -1321,9 +1347,11 @@ export class RenderEngine {
         (el as any)._absChildren = undefined;
         // pseudo-elementos
         this.applyPseudoElements(el, selfCs);
+        this.observeComputedStyleMemory(selfCs);
         changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
         (el as any)._cascadeDirty = false;
         if (this.styleElementsComputed % 16 === 0) {
+          this.observeStyleMemory('style-batch');
           onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
         }
       } else {
@@ -1346,6 +1374,7 @@ export class RenderEngine {
     (htmlEl as any)._styleVersion = this.styleVersion;
     (htmlEl as any)._cascadeDirty = false;
     this.applyPseudoElements(htmlEl, htmlCs);
+    this.observeComputedStyleMemory(htmlCs);
     if (adaptiveBackgrounds) collectAdaptiveBackgroundUrls(htmlCs, adaptiveBackgrounds);
     if (this.styleElementsComputed % 16 === 0) {
       onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
@@ -2003,6 +2032,7 @@ export class RenderEngine {
 
   private evaluateContainerCondition(condition: ContainerCondition | null, target: Element): boolean {
     if (!condition) return true;
+    if (this.memoryObservation) this.memoryContainers.queries++;
     if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
     const parts = containerQueryParts(condition.query);
     const cacheContainer = parts.length === 1 ? this.findContainerForQuery(condition, target, parts[0]) : null;
@@ -2018,11 +2048,13 @@ export class RenderEngine {
         prior.containerType === style.containerType && prior.names === style.get('container-name') &&
         prior.fontSize === style.fontSizePx && prior.rootFontSize === (style.rootFontSizeRef ?? 16) &&
         prior.viewportWidth === this.viewport.width && prior.viewportHeight === this.viewport.height) {
+      if (this.memoryObservation) this.memoryContainers.cacheHits++;
       return prior.result;
     }
     const result = evaluateContainerSizeQuery(condition.query,
       query => this.findContainerForQuery(condition, target, query), this.viewport);
     if (canCache && cacheContainer && style) {
+      if (this.memoryObservation) this.memoryContainers.cacheWrites++;
       byContainer.set(cacheContainer, {
         width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
         names: style.get('container-name'), fontSize: style.fontSizePx,
@@ -2034,6 +2066,7 @@ export class RenderEngine {
   }
 
   private findContainerForQuery(condition: ContainerCondition, target: Element, query?: string): Element | null {
+    if (this.memoryObservation) this.memoryContainers.lookups++;
     if (condition.kind !== 'query') return null;
     query ??= condition.query;
     const stripped = removeContainerStyleFunctions(query);
