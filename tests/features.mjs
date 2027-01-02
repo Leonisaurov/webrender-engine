@@ -5449,6 +5449,7 @@ const check = (name, ok, info = '') => {
     const engine = window.__ENGINE__;
     const { width, height } = engine.viewport;
     engine.setViewport(600, height);
+    const errorsBefore = engine.consoleEntries.length;
     engine.scriptRuntime.evalScript(`
       globalThis.__mql = matchMedia('(min-width: 700px)');
       globalThis.__mqlEvents = [];
@@ -5472,6 +5473,10 @@ const check = (name, ok, info = '') => {
       __mql.addListener(__mqlLegacyHandler);
       __mql.onchange = event => __mqlOnchangeEvents.push(event.matches);
     `);
+    const setupErrors = engine.consoleEntries.slice(errorsBefore)
+      .filter(entry => entry.level === 'error' && entry.source === 'page')
+      .slice(-8)
+      .map(entry => entry.parts.map(String).join(' '));
     const initial = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify([__mql.matches, __mql.media])`));
     const transitionTrace = [];
     const guestArrayLength = name => {
@@ -5489,7 +5494,10 @@ const check = (name, ok, info = '') => {
         evaluatedMatches: engine.evaluateMediaQuery('(min-width: 700px)'),
         recordedLastMatches: record?.lastMatches ?? null,
         registeredRecords: engine.scriptRuntime.mediaQueryLists.size,
+        listenerCount: record?.listeners.length ?? null,
+        hasOnchange: !!record?.onchange,
         eventCounts: ['__mqlEvents', '__mqlLegacyEvents', '__mqlOnchangeEvents', '__mqlObjectEvents'].map(guestArrayLength),
+        recentPageErrors: setupErrors,
       });
     };
     snapshot('registered');
