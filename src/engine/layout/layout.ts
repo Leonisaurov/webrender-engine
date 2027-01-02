@@ -997,8 +997,18 @@ export class LayoutEngine {
       (cb.availableHeight ?? cb.height ?? this.viewport.height) - padH - borderH);
     const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW, height0);
     const flowWidth = multiColumns?.columnWidth ?? (verticalInlineFlow ? verticalInlineExtent : innerW);
-    const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' ||
-      cs.hasContainment('layout') || !!multiColumns;
+    const formattingContextRoot = opts?.isFormattingContextRoot || cs.display === 'flow-root' ||
+      containerType !== 'normal' || cs.hasContainment('layout') || cs.hasContainment('paint') || !!multiColumns;
+    // Floats belong to a block formatting context, not to the immediate
+    // parent box. Normal block descendants share the same absolute-coordinate
+    // exclusion list so a float remains active across sibling block boxes.
+    // Roots that establish a new BFC get an isolated list; their floats cannot
+    // escape to following outer siblings.
+    const startsFloatContext = formattingContextRoot ||
+      physicalInlineSide(cs, cs.get('float')) === 'left' || physicalInlineSide(cs, cs.get('float')) === 'right' ||
+      cs.position === 'absolute' || cs.position === 'fixed' || overflowEstablishesFormattingContext(cs) ||
+      cs.display === 'inline-block' || cs.display === 'table-cell' || cs.display === 'table-caption';
+    const blockFloats = startsFloatContext ? [] : (cb.floats ?? []);
     // Registrar hijos absolutos para la segunda fase
     if (flow.absolute.length > 0) {
       // Sella la versión de layout: la limpieza de la pasada siguiente solo
@@ -1016,7 +1026,7 @@ export class LayoutEngine {
     if (flow.seq.some(s => s.kind === 'block')) {
       contentH = this.layoutBlockChildrenFull(box, el, flow, {
         x: contentX, y: contentY, width: flowWidth, columnContentWidth: innerW, cbHeight: ownDefiniteHeight,
-        cb: { ...cb, availableHeight: hasVerticalWriting ? verticalInlineExtent : undefined },
+        cb: { ...cb, availableHeight: hasVerticalWriting ? verticalInlineExtent : undefined, floats: blockFloats },
         isFormattingContextRoot: formattingContextRoot,
         collapsedTopMarginHandled: opts?.collapsedTopMarginHandled,
       });
@@ -1314,6 +1324,7 @@ export class LayoutEngine {
 
     let cursorY = geom.y;
     const floatRects: FloatExclusion[] = [];
+    const floatExclusions = geom.cb.floats ?? [];
     let floatBottom = geom.y;
     // Si la cadena de márgenes iniciales se aplicó al colocar este bloque,
     // el primer descendiente ya no debe sumar el margen por segunda vez.
@@ -1337,8 +1348,7 @@ export class LayoutEngine {
           // also preserves the pending margin when an empty inline run between
           // the block and float creates no line box.
           let floatY = cursorY + ((box as any)._pendingMarginBottom ?? 0) + marginTop;
-          const inheritedFloats = geom.cb.floats ?? [];
-          const allFloats = [...inheritedFloats, ...floatRects];
+          const allFloats = floatExclusions;
           let leftUsed = 0, rightUsed = 0, availableW = geom.width;
           let childBox: Box | null = null;
           // Floats may share a row only when their outer widths fit between
@@ -1394,6 +1404,7 @@ export class LayoutEngine {
             height: childBox.marginBoxH,
             side: floatSide,
           };
+          floatExclusions.push(floatRect);
           const shapeOutside = cs.get('shape-outside');
           if (shapeOutside && shapeOutside !== 'none') {
             const shapeMargin = Math.max(0, this.resolveLen(cs, cs.get('shape-margin'), geom.width, geom.cbHeight ?? undefined, 'x') ?? 0);
@@ -1541,7 +1552,7 @@ export class LayoutEngine {
 
         const clearSide = physicalInlineSide(cs, cs.get('clear'));
         if (clearSide === 'left' || clearSide === 'right' || clearSide === 'both') {
-          const floatsToClear = [...(geom.cb.floats ?? []), ...floatRects]
+          const floatsToClear = floatExclusions
             .filter(f => clearSide === 'both' || f.side === clearSide);
           const floatBottom = floatsToClear.reduce((bottom, f) => Math.max(bottom, f.y + f.height), -Infinity);
           if (Number.isFinite(floatBottom) && childY < floatBottom) {
@@ -1556,7 +1567,7 @@ export class LayoutEngine {
         const childBox = this.layoutElement(child.element, cs, {
           width: childWidth, height: geom.cbHeight, availableHeight: geom.cb.availableHeight,
           x: geom.x, y: childY, box: box, isInitial: false,
-          floats: [...(geom.cb.floats ?? []), ...floatRects],
+          floats: floatExclusions,
         }, geom.x, childY, {
           marginTopApplied,
           collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
@@ -1621,7 +1632,7 @@ export class LayoutEngine {
         anonBox.x = geom.x;
         anonBox.y = runY;
         anonBox.display = 'block';
-        const lineRegion = this.floatLineRegion([...(geom.cb.floats ?? []), ...floatRects], geom.x, runY, geom.width,
+        const lineRegion = this.floatLineRegion(floatExclusions, geom.x, runY, geom.width,
           parentCs.lineHeight ?? fontMetrics(this.fontStyleOf(parentCs), this.textBackend).lineHeight);
         const nextBlock = flow.seq[seqIndex + 1];
         const runH = this.layoutInlineRun(anonBox, el, el._computedStyle as ComputedStyle, run, {
@@ -2510,6 +2521,7 @@ export class LayoutEngine {
     lineRegion?: (lineYOffset: number) => { offsetX: number; maxWidth: number };
   }): number {
     const lineItems: LayoutItemInput[] = [];
+    let pendingCollapsedInlineSpace = 0;
     const vertical = geom.blockWidth !== undefined;
     const inlineReversed = vertical && (cs.get('direction') === 'rtl') !== (cs.get('writing-mode') === 'sideways-lr');
     const firstLetterStyle = (containerEl as any)._pseudoFirstLetterStyle as ComputedStyle | undefined;
@@ -2529,6 +2541,7 @@ export class LayoutEngine {
     const buildItems = (nodes: FlowInlineItem[], inheritedDecorationSources: ComputedStyle[], inheritedEl: Element, shift = 0, parentFont = this.fontStyleOf(cs)) => {
       for (const item of nodes) {
         if (item.itemType === 'break') {
+          pendingCollapsedInlineSpace = 0;
           lineItems.push({
             kind: 'break',
             style: this.fontStyleOf(item.style),
@@ -2547,8 +2560,17 @@ export class LayoutEngine {
           const mappedText = transformedTextSourceMap(node.data.slice(trimRange.start, trimRange.end), item.style.textTransform, ws, trimRange.start);
           const transformed = mappedText.text;
           const words = segmentText(transformed, fontStyle, ws, this.textBackend);
+          if (words.length === 0 && /[\t\n\r ]/.test(node.data) && lineItems.length > 0 &&
+              lineItems[lineItems.length - 1].kind !== 'break') {
+            pendingCollapsedInlineSpace = measureText(' ', fontStyle, false, this.textBackend);
+          }
           let sourceCursor = 0;
-          for (const w of words) {
+          for (let wordIndex = 0; wordIndex < words.length; wordIndex++) {
+            const originalWord = words[wordIndex];
+            const w = wordIndex === 0 && pendingCollapsedInlineSpace > 0
+              ? { ...originalWord, spaceBefore: Math.max(originalWord.spaceBefore, pendingCollapsedInlineSpace) }
+              : originalWord;
+            if (wordIndex === 0) pendingCollapsedInlineSpace = 0;
             const transformedStart = w.text ? transformed.indexOf(w.text, sourceCursor) : sourceCursor;
             const safeStart = transformedStart >= 0 ? transformedStart : sourceCursor;
             const sourceMap = mappedText.offsets.slice(safeStart, safeStart + w.text.length);

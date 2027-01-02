@@ -138,23 +138,31 @@ export function createTableLayout(engine: LayoutEngine) {
       parentStyle: ComputedStyle = container._computedStyle as ComputedStyle | undefined ?? cs): DomNode[] => {
       const nodes: DomNode[] = [];
       for (const child of container.childNodes) {
-        // Whitespace-only text nodes do not generate table boxes. HTML table
-        // markup commonly places them between row/group elements.
+        // Keep text nodes until the surrounding run is known: whitespace
+        // between inline children inside an anonymous cell must participate
+        // in normal whitespace collapsing, while a whitespace-only run at a
+        // table boundary does not generate an anonymous table box.
         if (child.nodeType === TEXT_NODE) {
-          if ((child as any).data.trim() !== '') {
-            // Preserve the inherited values of the actual text parent (which
-            // may be display:contents) without moving or wrapping its DOM node.
-            const textOwner = new Element('span');
-            textOwner.ownerDocument = el.ownerDocument;
-            textOwner._engine = engine;
-            textOwner.parentNode = container;
-            textOwner.childNodes = [child];
-            textOwner._elChildren = null;
-            textOwner._computedStyle = anonymousStyle(textOwner, parentStyle, 'inline');
-            (textOwner as any)._isAnonymousText = true;
-            (textOwner as any)._owner = container;
-            nodes.push(textOwner);
+          if (!/\S/.test((child as any).data ?? '')) {
+            // Keep collapsible whitespace as a text node in the anonymous
+            // cell's inline stream. Wrapping it in its own inline owner would
+            // make it a leading/trailing inline whitespace run and drop the
+            // space between adjacent author inline children.
+            nodes.push(child);
+            continue;
           }
+          // Preserve the inherited values of the actual text parent (which
+          // may be display:contents) without moving or wrapping its DOM node.
+          const textOwner = new Element('span');
+          textOwner.ownerDocument = el.ownerDocument;
+          textOwner._engine = engine;
+          textOwner.parentNode = container;
+          textOwner.childNodes = [child];
+          textOwner._elChildren = null;
+          textOwner._computedStyle = anonymousStyle(textOwner, parentStyle, 'inline');
+          (textOwner as any)._isAnonymousText = true;
+          (textOwner as any)._owner = container;
+          nodes.push(textOwner);
           continue;
         }
         if (child.nodeType !== ELEMENT_NODE) continue;
@@ -170,6 +178,11 @@ export function createTableLayout(engine: LayoutEngine) {
     const nodeStyle = (node: DomNode, parent: ComputedStyle): ComputedStyle | null =>
       node.nodeType === ELEMENT_NODE ? (node as Element)._computedStyle as ComputedStyle | undefined ?? null
         : node.nodeType === TEXT_NODE ? parent : null;
+    const isWhitespaceOnly = (node: DomNode): boolean => {
+      if (node.nodeType === TEXT_NODE) return !/\S/.test((node as any).data ?? '');
+      if (node.nodeType !== ELEMENT_NODE || !(node as any)._isAnonymousText) return false;
+      return !(node as Element).childNodes.some(child => child.nodeType === TEXT_NODE && /\S/.test((child as any).data ?? ''));
+    };
     const role = (node: DomNode, parent: ComputedStyle): string => nodeStyle(node, parent)?.display ?? '';
     const captions = tableChildren.flatMap(child => {
       if (child.nodeType !== ELEMENT_NODE) return [];
@@ -227,7 +240,7 @@ export function createTableLayout(engine: LayoutEngine) {
           run.push(candidate);
           index++;
         }
-        cells.push(makeAnonymousCell(run, row, rowStyle));
+        if (!run.every(isWhitespaceOnly)) cells.push(makeAnonymousCell(run, row, rowStyle));
       }
       return cells;
     };
@@ -278,8 +291,9 @@ export function createTableLayout(engine: LayoutEngine) {
             content.push(run[cursor]);
             cursor++;
           }
-          cells.push(makeAnonymousCell(content, container, parentStyle));
+          if (!content.every(isWhitespaceOnly)) cells.push(makeAnonymousCell(content, container, parentStyle));
         }
+        if (cells.length === 0) continue;
         const rowStyle = anonymousStyle(container, parentStyle, 'table-row');
         rows.push({ cells, element: null, group, style: rowStyle, anonymous: true });
       }
