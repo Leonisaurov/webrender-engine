@@ -1,5 +1,20 @@
 // Native Linux host only. Reuse the actual shared Aurora SVG parser/painter.
 import '../../android/engine/entry';
+import { setNativeMediaBackendFactory } from '../../android/engine/entry';
+import { nativeBoundedMediaFactory,installNativeMediaHostPrimitives,type NativeHost,type NativeMediaAdmission } from './media-backend-native';
+const nativeMediaHost=(globalThis as any).__auroraLinuxNativeMedia as NativeHost|undefined;
+let mediaAdmission:NativeMediaAdmission|undefined;
+if(typeof nativeMediaHost==='function'){
+  delete (globalThis as any).__auroraLinuxNativeMedia;
+  mediaAdmission=JSON.parse(nativeMediaHost('config')) as NativeMediaAdmission;
+  installNativeMediaHostPrimitives(mediaAdmission);
+  setNativeMediaBackendFactory(nativeBoundedMediaFactory(nativeMediaHost,mediaAdmission));
+}else{
+  // Native has no host DOM media element. Disabled playback must render
+  // as unsupported without attempting host DOM or network operations.
+  installNativeMediaHostPrimitives();
+  setNativeMediaBackendFactory(nativeBoundedMediaFactory(()=>{throw new Error('Native media is disabled');}));
+}
 import { CanvasRecorder } from '../../android/engine/canvas-recorder';
 import { HTMLParser } from '../../src/engine/html/parser';
 import { Element } from '../../src/engine/dom/nodes';
@@ -41,6 +56,7 @@ let pageIconHrefs:string[]=[];
 let pageIconBase:string|null=null;
 let pageScriptDeclarations:Array<{url:string,language:'js'|'lua'}>=[];
 let activeLinuxEngine: RenderEngine|null=null;
+let lastAudioClock=-1;
 import { LinuxInspector } from './devtools';
 const inspector = new LinuxInspector(() => activeLinuxEngine);
 let nativeColorScheme: 'light'|'dark'='light';
@@ -51,7 +67,13 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
   pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;inspector.reset();pageIconHrefs=[];pageIconBase=null;pageScriptDeclarations=[];
   this.setMediaFeatures({colorScheme:nativeColorScheme});
   await loadDocument.apply(this, args);
-  activeLinuxEngine=this;
+  activeLinuxEngine=this;lastAudioClock=-1;
+  if(nativeMediaHost&&mediaAdmission){
+    for(const tag of ['audio','video'])for(const node of this.document?.getElementsByTagName(tag)??[]){
+      for(const event of ['play','playing','waiting','pause','seeking','seeked','ended','volumechange'])
+        node.addEventListener(event,()=>nativeMediaHost('event',event));
+    }
+  }
   // The carrier exists only in this script-disabled Linux host. It is drained
   // by C after a real native TAP or KEY action; no guest storage or API.
   if(this.input)this.input.nativeMouseSelection=true;
@@ -155,6 +177,11 @@ const hostAction=(action:string,payload=''):string=>{
     return JSON.stringify(inspector.snapshot(generation || inspector.currentGeneration(), Number(request[2]), Number(request[3]), request[4]==='1'));
   }
   if(!engine)return JSON.stringify({ok:false});
+  if(action==='media-pulse'&&nativeMediaHost){
+    engine.media.tick(performance.now());
+    for(const audio of engine.document?.getElementsByTagName('audio')??[]){const session=engine.media.get(audio);if(!session||!mediaAdmission||session.currentSrc!==mediaAdmission.source)continue;const t=session.media.currentTime;if(t!==lastAudioClock){lastAudioClock=t;engine.requestPaint();}}
+    return '1';
+  }
   if(action==='mouse-cancel'){const changed=engine.input?.cancelNativeMousePress()??false;if(changed)engine.requestPaint();return JSON.stringify({ok:true,paint:changed});}
   if(action==='mouse'||action==='modified-key'){
     const input=engine.input;if(!input)return JSON.stringify({ok:false});
@@ -209,7 +236,7 @@ const hostAction=(action:string,payload=''):string=>{
     const native=id===null?0:(engine as any).timers.get(id);
     return Number.isSafeInteger(native)&&native>0?String(native):'0';
   }
-  if(action==='blur'){pendingCut=null;engine.input?.cancelNativeMousePress();const visible=(engine as any).caretBlinkTimer!==null;engine.stopCaretBlink();return visible?'1':'0';}
+  if(action==='blur'){if(nativeMediaHost)for(const tag of ['audio','video'])for(const node of engine.document?.getElementsByTagName(tag)??[]){const session=engine.media.get(node);if(session&&mediaAdmission&&session.currentSrc===mediaAdmission.source)session.pause();}pendingCut=null;engine.input?.cancelNativeMousePress();const visible=(engine as any).caretBlinkTimer!==null;engine.stopCaretBlink();return visible?'1':'0';}
   if(action==='focus'){engine.resetCaretBlink();return (engine as any).caretBlinkTimer!==null?'1':'0';}
   const input=engine.input;
   const target=engine.focusedElement;

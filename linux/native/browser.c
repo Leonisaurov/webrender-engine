@@ -3,6 +3,12 @@
 #include "http_host.h"
 #include "guest-pilot.h"
 #include "updater.h"
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+#include "media-lab/media-host.h"
+#define NORMAL_MEDIA_IMAGE_ID "aurora-native-media-fixture"
+typedef struct {char*document,*document_sha,*source,*manifest,*manifest_sha,*origin;gboolean audio_only;gint used;} NormalMediaPermission;
+typedef struct {GThread*thread;gint stop,done;unsigned attempts;gint64 start;char*url,*document;char sha[65];gsize size;NetResponse*response;} NormalMediaJob;
+#endif
 #ifdef AURORA_EMBEDDED_BUNDLE
 #include "embedded_bundle.h"
 #include "embedded_bundle_validate.h"
@@ -57,7 +63,11 @@ static gboolean script_test_auto(const char*evidence){
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; LinuxGuestPilot pilot; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post,ordinary_https_candidate; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; gint lua_pilot_id; gboolean external_lua_admitted; char*document_hash; GHashTable*observed_scripts,*observed_resources,*granted_scripts,*granted_resources,*granted_script_hashes; } Page;
+typedef struct { Host host; LinuxGuestPilot pilot;
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    NormalMediaPermission*media_grant;MediaHost*media_owner;NormalMediaJob*media_job;JsonParser*media_manifest;gboolean media_closed;unsigned media_pulses,media_part_index;gsize media_cumulative;
+#endif
+ JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post,ordinary_https_candidate; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; gint lua_pilot_id; gboolean external_lua_admitted; char*document_hash; GHashTable*observed_scripts,*observed_resources,*granted_scripts,*granted_resources,*granted_script_hashes; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
@@ -87,6 +97,9 @@ struct App {
     gint epoch,color_dark,scheme_queued,remote_script_enabled; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon,smoke_settings,smoke_resize,smoke_resize_sent; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
 };
 struct Shell {
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    NormalMediaPermission*media_permission;
+#endif
     GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*tab_add,*tab_hide,*tab_hide_icon,*side_options[2];
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater; GThreadPool*icon_pool; GdkTexture*brand_icon; GPtrArray*local_history;
     GtkWidget*theme_options[3],*theme_status,*script_control,*remote_script_switch; GSettings*desktop_settings; GDBusConnection*portal_bus; guint portal_subscription; int theme_mode,portal_scheme,effective_dark;
@@ -293,8 +306,14 @@ static JSValue native_pilot_dispose(JSContext*c,JSValueConst self,int argc,JSVal
     if(argc!=0||!p->pilot.enabled||p->pilot.owner!=g_thread_self())return JS_ThrowTypeError(c,"Invalid Linux guest disposal");
     pilot_destroy_runtime(&p->pilot);return JS_UNDEFINED;
 }
+ #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+#include "normal-media.h"
+#endif
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    if(p->media_grant)normal_media_close(p);
+#endif
     guint pilot_id=p->pilot.serial,pilot_pending=p->timers->len;
     if(p->pilot.enabled)pilot_destroy_runtime(&p->pilot);
     if(h->ctx)JS_FreeValue(h->ctx,p->pilot.dispatch);
@@ -394,6 +413,17 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
 #ifdef AURORA_ENABLE_LUA_PILOT
     const gboolean lua_candidate=consent&&((p->pilot.enabled&&(linux_polyglot_url(p->url)||p->pilot.ordinary_local))||((cmd->script_opt_in||!g_strcmp0(g_getenv("AURORA_LINUX_LUA_PILOT"),"1"))&&lua_pilot_fixture(url,p->url,html,html_len,r->redirected,post_body!=NULL,r->status)));
 #endif
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    NormalMediaPermission*grant=a->shell->media_permission;
+    const char*media_mode=g_getenv("AURORA_NATIVE_BUNDLE_MODE");
+    gboolean media_bundle_ok=FALSE;
+#ifdef AURORA_EMBEDDED_BUNDLE
+    media_bundle_ok=(!media_mode||!*media_mode||!strcmp(media_mode,"auto")||!strcmp(media_mode,"bytecode"))&&aurora_embedded_matches(a->bundle,strlen(a->bundle),aurora_embedded_bundle,sizeof aurora_embedded_bundle,aurora_embedded_source_sha,aurora_embedded_bytecode_sha);
+#endif
+    if(grant&&media_bundle_ok&&!consent&&!p->pilot.enabled&&!g_atomic_int_get(&a->remote_script_enabled)&&!post_body&&!r->redirected&&r->status==200&&!strcmp(url,r->url)&&!strcmp(url,grant->document)&&media_digest(r->body->data,r->body->len,grant->document_sha)&&g_atomic_int_compare_and_exchange(&grant->used,0,1)){
+        p->media_grant=grant;g_print("MEDIA_DOCUMENT_ADMITTED exact_document=1 same_origin=1 one_use=1\n");fflush(stdout);
+    }
+#endif
     *stage="Engine runtime initialization";h->rt=JS_NewRuntime();if(!h->rt){*error=g_strdup("Runtime allocation failed");net_free(r);goto fail;}
     JS_SetMemoryLimit(h->rt,192u*1024u*1024u);JS_SetMaxStackSize(h->rt,2u*1024u*1024u);JS_SetInterruptHandler(h->rt,interrupted,h);
     h->ctx=JS_NewContext(h->rt);if(!h->ctx){*error=g_strdup("Context allocation failed");net_free(r);goto fail;}JSContext*c=h->ctx;
@@ -406,6 +436,9 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
         JS_SetPropertyStr(c,global,"__auroraNativeGuestEval",JS_NewCFunction(c,native_pilot_eval,"__auroraNativeGuestEval",4));
         JS_SetPropertyStr(c,global,"__auroraNativeGuestDispose",JS_NewCFunction(c,native_pilot_dispose,"__auroraNativeGuestDispose",0));
     }
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    if(p->media_grant)JS_SetPropertyStr(c,global,"__auroraLinuxNativeMedia",JS_NewCFunction(c,native_normal_media,"nativeMedia",2));
+#endif
     *stage="Trusted engine bundle evaluation";gint64 bundle_start=g_get_monotonic_time();
     const char *bundle_mode="source";size_t embedded_size=0;
 #ifdef AURORA_EMBEDDED_BUNDLE
@@ -427,7 +460,11 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
                 }
 #endif
                 eval=JS_EvalFunction(c,obj); /* never retry after execution begins */
-            }else if(p->pilot.enabled){eval=JS_EXCEPTION;}else{
+            }else if(p->pilot.enabled
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+                     ||p->media_grant
+#endif
+                    ){eval=JS_EXCEPTION;}else{
                 JSValue ex=JS_GetException(c);JS_FreeValue(c,ex);
                 eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
             }
@@ -846,6 +883,9 @@ static gint64 next_timer_due(Page*p){gint i=eligible_timer_index(p);return i>=0?
 static char* native_timers(Page*p,gint epoch,char**error){
     Host*h=&p->host;JSContext*c=h->ctx;h->epoch=epoch;h->deadline=g_get_monotonic_time()+2000000;h->calls=0;
     char*display=NULL;
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    if(p->media_grant&&!p->media_closed){if(!normal_media_poll(p)){*error=g_strdup("Approved media fragment refused");return NULL;}p->media_pulses++;char*reply=linux_action(p,"media-pulse","",error);g_free(reply);if(error&&*error)return NULL;}
+#endif
     /* Ordinary pages remain caret-only. Only the authenticated local Lua
      * fixture can schedule a document-owned task, and only one due task is
      * dispatched per worker iteration. Existing epoch/job/deadline caps hold. */
@@ -904,8 +944,12 @@ static gpointer worker(gpointer data){
     App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(history_free);int at=-1;guint64 document_id=0;
     while(TRUE){
         Command*c=NULL;
-        if(p&&next_timer_due(p)!=G_MAXINT64&&p->host.epoch==g_atomic_int_get(&a->epoch)){
-            gint64 wait=MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
+        gboolean media_tick=FALSE;
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+        media_tick=p&&p->media_grant&&!p->media_closed&&((!p->media_owner&&p->media_pulses<25)||p->media_job||media_owner_playing(p->media_owner)||p->frames->len);
+#endif
+        if(p&&(media_tick||next_timer_due(p)!=G_MAXINT64)&&p->host.epoch==g_atomic_int_get(&a->epoch)){
+            gint64 wait=media_tick?40000:MAX(1,next_timer_due(p)-g_get_monotonic_time());c=g_async_queue_timeout_pop(a->queue,(guint64)wait);
             if(!c){c=g_new0(Command,1);c->type=TIMER;c->epoch=p->host.epoch;c->document_id=document_id;}
         }else c=g_async_queue_pop(a->queue);
         /* Synchronize handoff of the last adjacent resize before reading any
@@ -990,6 +1034,9 @@ static gpointer worker(gpointer data){
                 }
             }
         }
+        #ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+        if(p&&p->media_grant&&!p->media_closed&&((target&&!r->error)||c->type==NAV||c->type==BACK||c->type==FORWARD||c->type==RELOAD||c->type==HARD_RELOAD))normal_media_close(p);
+        #endif
         if((!target||r->error)&&p&&(p->pilot.enabled||p->lua_pilot_id)&&!script_test_auto(a->evidence)
            &&(c->type==NAV||c->type==BACK||c->type==FORWARD||c->type==RELOAD||c->type==HARD_RELOAD)){
             page_free(p);p=NULL;r->script_consent_known=TRUE;r->script_consent=FALSE;
@@ -1016,7 +1063,11 @@ static gpointer worker(gpointer data){
              * ordinary HTTPS navigation still starts in the disabled renderer,
              * builds its own fresh inventory, and binds the second load to the
              * exact document and source bytes. No old Page authority is reused. */
-            if(next&&next->ordinary_https_candidate&&!next->pilot.enabled&&!next->lua_pilot_id&&!post_body&&g_atomic_int_get(&a->remote_script_enabled)&&c->epoch==g_atomic_int_get(&a->epoch)){
+            if(next
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+               &&!next->media_grant
+#endif
+               &&next->ordinary_https_candidate&&!next->pilot.enabled&&!next->lua_pilot_id&&!post_body&&g_atomic_int_get(&a->remote_script_enabled)&&c->epoch==g_atomic_int_get(&a->epoch)){
                 c->script_opt_in=TRUE;c->remote_admission=TRUE;
                 g_clear_pointer(&c->script_document_hash,g_free);c->script_document_hash=g_strdup(next->document_hash);
                 if(c->script_sources)g_hash_table_unref(c->script_sources);c->script_sources=g_hash_table_ref(next->observed_scripts);
@@ -1799,12 +1850,18 @@ int main(int argc,char**argv){
     if(argc<2){fprintf(stderr,"usage: %s bundle.js [http(s)://url] [evidence-dir | --evidence-dir PATH] [--smoke] [--no-update-check]\n",argv[0]);return 2;}
     const char*initial=AURORA_HOME,*evidence=NULL,*update_feed=AURORA_LINUX_UPDATE_ORIGIN AURORA_LINUX_UPDATE_PATH,*update_origin=AURORA_LINUX_UPDATE_ORIGIN,*test_ca=NULL;
     gboolean smoke=FALSE,explicit_url=FALSE,no_update=FALSE;
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    const char*media_spec=NULL;NormalMediaPermission*media_permission=NULL;
+#endif
 #ifdef AURORA_UPDATE_TESTING
     char*owned_origin=NULL;gboolean test_feed=FALSE,test_chrome=FALSE,test_icon=FALSE,test_settings=FALSE,test_resize=FALSE;
 #endif
     for(int i=2;i<argc;i++){
         if(!strcmp(argv[i],"--smoke"))smoke=TRUE;
         else if(!strcmp(argv[i],"--no-update-check"))no_update=TRUE;
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+        else if(!strcmp(argv[i],"--experimental-media-spec")&&i+1<argc&&!media_spec)media_spec=argv[++i];
+#endif
 #ifdef AURORA_UPDATE_TESTING
         else if(!strcmp(argv[i],"--smoke-resize")){smoke=TRUE;test_resize=TRUE;}
         else if(!strcmp(argv[i],"--smoke-chrome")){smoke=TRUE;test_chrome=TRUE;}
@@ -1822,7 +1879,17 @@ int main(int argc,char**argv){
     if(test_ca&&!test_feed){fprintf(stderr,"Test CA requires a loopback test feed\n");g_free(owned_origin);return 2;}
 #endif
     char*bundle=NULL;gsize len;if(!read_bounded(argv[1],&bundle,&len,AURORA_MAX_INPUT))return 2;
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    if(media_spec){
+        if(smoke||!evidence||g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")||!(media_permission=media_permission_load(media_spec))||!explicit_url||strcmp(initial,media_permission->document)){
+            media_permission_free(media_permission);g_free(bundle);fprintf(stderr,"Explicit matching normal-media document/spec and diagnostic output required\n");return 2;
+        }no_update=TRUE;
+    }
+#endif
     Shell s={.bundle=bundle,.evidence=evidence};
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    s.media_permission=media_permission;
+#endif
     if(s.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);
     if(s.evidence&&g_mkdir_with_parents(s.evidence,0700)){g_free(bundle);return 2;}
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}g_set_prgname(DESKTOP_ID);g_set_application_name("Aurora");gtk_init();setlocale(LC_NUMERIC,"C");s.loop=g_main_loop_new(NULL,FALSE);
@@ -1849,5 +1916,9 @@ int main(int argc,char**argv){
     if(s.icon_pool){g_thread_pool_free(s.icon_pool,FALSE,TRUE);s.icon_pool=NULL;}
     update_shutdown(&s.updater);while(g_main_context_pending(NULL))g_main_context_iteration(NULL,FALSE);
     gtk_window_destroy(GTK_WINDOW(s.window));for(guint i=0;i<s.tabs->len;i++)app_unref(g_ptr_array_index(s.tabs,i));g_ptr_array_unref(s.tabs);g_ptr_array_unref(s.local_history);app_unref(a);g_clear_object(&s.brand_icon);
-    g_main_loop_unref(s.loop);curl_global_cleanup();g_free(bundle);return result_code;
+    g_main_loop_unref(s.loop);curl_global_cleanup();g_free(bundle);
+#ifdef AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT
+    media_permission_free(media_permission);
+#endif
+    return result_code;
 }

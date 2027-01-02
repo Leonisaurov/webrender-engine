@@ -1,3 +1,4 @@
+import type { MediaBackendFactory } from '../../src/engine/media/backend';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
@@ -10,6 +11,10 @@ import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 import { installAndroidLuaHostPrimitives } from './lua-platform';
 
 declare const globalThis: any;
+
+let nativeMediaBackendFactory:MediaBackendFactory|undefined;
+/** Trusted native host adapter, never a guest global. */
+export function setNativeMediaBackendFactory(factory:MediaBackendFactory){nativeMediaBackendFactory=factory;}
 
 const host = globalThis as any;
 const nativeResourceRequest = host.__auroraNativeResourceRequest;
@@ -895,6 +900,7 @@ host.AuroraAndroid = Object.freeze({
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,
+      mediaBackendFactory:nativeMediaBackendFactory,
       luaModuleFactory: typeof nativeLuaModuleFactory === 'function' ? nativeLuaModuleFactory.bind(host) : undefined,
       luaPilotLocalOnly: typeof nativeLuaModuleFactory === 'function',
       pageScripting: {

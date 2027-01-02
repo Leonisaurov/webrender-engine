@@ -21,10 +21,17 @@ lua_pilot_args=(-DAURORA_ENABLE_LUA_PILOT=OFF)
 if [ "${AURORA_LINUX_BUILD_LUA_PILOT:-0}" = 1 ]; then
   lua_pilot_args=(-DAURORA_ENABLE_LUA_PILOT=ON "-DLUA_SOURCE_DIR=${LUA_SOURCE_DIR:?set verified Lua source directory}" "-DLUA_PATCHED_STRING_SOURCE=${LUA_PATCHED_STRING_SOURCE:?set patched string source}")
 fi
-cmake -S linux/native -B "$out/build" "${embedded[@]}" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update" "${lua_pilot_args[@]}" -DAURORA_ENABLE_JS1D_PILOT="$pilot" -DAURORA_SCRIPT_AUTOMATED_QUALIFICATION="$script_auto"
+media_args=(-DAURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT=OFF)
+if [ "${AURORA_LINUX_NATIVE_MEDIA_QUALIFICATION:-0}" = 1 ]; then
+  node_modules/.bin/esbuild linux/native/media-lab/entry.ts --bundle --format=iife --platform=neutral --target=es2020 --outfile="$out/media-bundle.js"
+  media_sha="$(sha256sum "$out/media-bundle.js" | cut -d' ' -f1)"
+  media_args=(-DAURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT=ON "-DAURORA_MEDIA_BUNDLE_SHA=$media_sha")
+fi
+cmake -S linux/native -B "$out/build" "${media_args[@]}" "${embedded[@]}" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update" "${lua_pilot_args[@]}" -DAURORA_ENABLE_JS1D_PILOT="$pilot" -DAURORA_SCRIPT_AUTOMATED_QUALIFICATION="$script_auto"
 cmake --build "$out/build" --target "${targets[@]}" --parallel 2
 cp "$out/build/aurora-linux" "$out/aurora-linux"
 cp "$out/build/aurora-browser" "$out/aurora-browser"
 if [ "$test_update" = ON ]; then cp "$out/build/aurora-browser-update-test" "$out/aurora-browser-update-test";cp "$out/build/aurora-browser-update-test-next" "$out/aurora-browser-update-test-next";fi
 cd "$out"
 sha256sum aurora-linux aurora-browser aurora-engine.js > SHA256SUMS
+if [ "${AURORA_LINUX_NATIVE_MEDIA_QUALIFICATION:-0}" = 1 ]; then sha256sum media-bundle.js >> SHA256SUMS; fi

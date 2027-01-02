@@ -94,3 +94,21 @@ if(AURORA_EMBEDDED_ENGINE)
     endif()
   endforeach()
 endif()
+
+# Qualification-only normal browser media prerequisite, deliberately not a
+# distributable feature flag. Same portable decoder and virtual PCM adapter
+# as the isolated host experiment; the normal native browser parses the page.
+option(AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT "Enable explicit normal-page media qualification" OFF)
+if(AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT)
+  if(NOT AURORA_EMBEDDED_ENGINE)
+    message(FATAL_ERROR "Native media qualification requires source-matched embedded renderer")
+  endif()
+  string(LENGTH "${AURORA_MEDIA_BUNDLE_SHA}" digest_length)
+  if(NOT digest_length EQUAL 64 OR NOT "${AURORA_MEDIA_BUNDLE_SHA}" MATCHES "^[0-9a-f]+$")
+    message(FATAL_ERROR "Invalid authenticated native media bundle SHA")
+  endif()
+  pkg_check_modules(MEDIA_EXPERIMENT REQUIRED IMPORTED_TARGET libavcodec libavutil libswscale alsa)
+  target_sources(aurora-browser PRIVATE media-lab/media-host.c)
+  target_compile_definitions(aurora-browser PRIVATE AURORA_ENABLE_NATIVE_MEDIA_EXPERIMENT=1 AURORA_MEDIA_TEST_AUDIO=1 AURORA_MEDIA_FIXTURE_SHA="0000000000000000000000000000000000000000000000000000000000000000" AURORA_MEDIA_BUNDLE_SHA="${AURORA_MEDIA_BUNDLE_SHA}")
+  target_link_libraries(aurora-browser PRIVATE PkgConfig::MEDIA_EXPERIMENT)
+endif()
