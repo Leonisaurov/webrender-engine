@@ -3445,28 +3445,66 @@ export class LayoutEngine {
     const borders = this.readBorders(style, undefined);
     const bw = borders[1].width + borders[3].width;
     let maxW = 0;
-    const flow = this.flowItemsOf(el);
-    for (const s of flow.seq) {
-      if (s.kind === 'block') {
-        maxW = Math.max(maxW, this.measureIntrinsicWidth(s.element));
-      }
-    }
-    let textW = 0;
-    const font = this.fontStyleOf(style);
+    let lineW = 0;
     let pending = 0;
-    for (const item of flow.inlineRun) {
-      if (item.itemType === 'text') {
-        const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
-        for (const w of words) {
-          textW += Math.max(w.spaceBefore, pending) + w.width;
-          pending = w.spaceAfter ?? 0;
+    const finishLine = () => {
+      maxW = Math.max(maxW, lineW);
+      lineW = 0;
+      pending = 0;
+    };
+    // Max-content avoids soft wrapping, but explicit BR and preserved LF
+    // are still mandatory line boundaries. Inline wrappers that cross a
+    // mandatory break must stay in the same measuring line as their siblings.
+    const containsHardBoundary = (owner: Element): boolean => {
+      const flow = this.flowItemsOf(owner);
+      if (flow.hasBlocks) return true;
+      return flow.inlineRun.some(item => {
+        if (item.itemType === 'break') return true;
+        if (item.itemType === 'text') {
+          const mode = this.whiteSpaceMode(item.style);
+          return (mode === 'pre' || mode === 'pre-wrap' || mode === 'pre-line' || mode === 'break-spaces')
+            && /[\r\n]/.test((item.node as Text).data);
         }
-      } else if (item.itemType === 'atomic' || item.itemType === 'element') {
-        textW += pending + this.measureIntrinsicWidth(item.node as Element);
-        pending = 0;
+        return item.itemType === 'element' && containsHardBoundary(item.node as Element);
+      });
+    };
+    const measureFlow = (owner: Element, ownerStyle: ComputedStyle) => {
+      const font = this.fontStyleOf(ownerStyle);
+      for (const part of this.flowItemsOf(owner).seq) {
+        if (part.kind === 'block') {
+          finishLine();
+          maxW = Math.max(maxW, this.measureIntrinsicWidth(part.element));
+          continue;
+        }
+        for (const item of part.run) {
+          if (item.itemType === 'break') {
+            finishLine();
+          } else if (item.itemType === 'text') {
+            const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle), this.textBackend);
+            for (const w of words) {
+              if (w.text === '\n') { finishLine(); continue; }
+              lineW += Math.max(w.spaceBefore, pending) + w.width;
+              pending = w.spaceAfter ?? 0;
+            }
+          } else if (item.itemType === 'element' && containsHardBoundary(item.node as Element)) {
+            const child = item.node as Element;
+            const childStyle = item.style;
+            const margins = this.readMargins(childStyle, undefined);
+            const padding = this.resolveSideLengths(childStyle, 'padding', undefined);
+            const borders = this.readBorders(childStyle, undefined);
+            lineW += pending + margins.left + padding[3] + borders[3].width;
+            pending = 0;
+            measureFlow(child, childStyle);
+            lineW += margins.right + padding[1] + borders[1].width;
+          } else if (item.itemType === 'atomic' || item.itemType === 'element') {
+            lineW += pending + this.measureIntrinsicWidth(item.node as Element);
+            pending = 0;
+          }
+        }
       }
-    }
-    maxW = Math.max(maxW, textW);
+    };
+    measureFlow(el, style);
+    finishLine();
     return maxW + pw[1] + pw[3] + bw;
   }
 

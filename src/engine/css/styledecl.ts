@@ -3,10 +3,11 @@
 // y provoca invalidación del render en el motor.
 
 import { Element } from '../dom/nodes';
+import { acceptsBackgroundValue, containsBackgroundVarFunction, expandBackgroundShorthand, serializeBackgroundShorthand, type BackgroundLonghand } from './background';
 import { environmentSyntax } from './environment';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
-import { isCssPosition, isCssTransformOrigin, splitTopLevel } from './values';
+import { isCssPosition, isCssTransformOrigin, isValidVarSubstitutionSyntax, splitTopLevel } from './values';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -19,10 +20,16 @@ function kebabToCamel(name: string): string {
 const gapLonghands = ['row-gap', 'column-gap'] as const;
 const cssWide = /^(inherit|initial|unset|revert|revert-layer)$/i;
 const importantSuffix = /\s*!\s*important\s*$/i;
+const backgroundDeclarationProperties = new Set(['background', 'background-color', 'background-image', 'background-position',
+  'background-size', 'background-repeat', 'background-attachment', 'background-origin', 'background-clip']);
 
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
   if (environment === 'invalid') return false;
+  if (backgroundDeclarationProperties.has(property)) {
+    if (environment === 'valid' || containsBackgroundVarFunction(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsBackgroundValue(property, value);
+  }
   if (isGapRuleProperty(property)) {
     return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);
   }
@@ -66,7 +73,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = canonicalGapProperty(decl.slice(0, idx).trim().toLowerCase());
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = backgroundDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(/\s*!\s*important\s*$/i, '') : value;
         if (name && value && isValidDeclarationValue(name, grammarValue)) {
@@ -95,13 +102,15 @@ export class InlineStyleDeclaration {
     const norm = canonicalGapProperty(name.toLowerCase());
     if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
-             !isValidDeclarationValue(norm, String(value))) return;
+             !isValidDeclarationValue(norm, backgroundDeclarationProperties.has(norm) ? String(value).replace(importantSuffix, '') : String(value))) return;
     else this._writeProperty(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
   }
   removeProperty(name: string): string {
     const key = canonicalGapProperty(name.toLowerCase());
-    const prev = this.getPropertyValue(key);
+    const prev = backgroundDeclarationProperties.has(key) && key !== 'background'
+      ? (this._props.get(key) ?? '').replace(importantSuffix, '')
+      : this.getPropertyValue(key);
     const previous = this.cssText;
     this._deleteProperty(key);
     this._invalidate(previous);
@@ -132,6 +141,39 @@ export class InlineStyleDeclaration {
 
   private _rawProperty(name: string): string | undefined {
     name = canonicalGapProperty(name);
+    if (name === 'background' && this._props.has('background')) {
+      const directComponents = [...this._props.keys()].some(property => backgroundDeclarationProperties.has(property) && property !== 'background');
+      if (directComponents) {
+        const values = new Map<BackgroundLonghand, { value: string; important: boolean }>();
+        for (const [property, source] of this._props) {
+          const important = importantSuffix.test(source);
+          const raw = source.replace(importantSuffix, '').trim();
+          const declarations: Array<[BackgroundLonghand, string]> = property === 'background'
+            ? expandBackgroundShorthand(raw) ?? []
+            : backgroundDeclarationProperties.has(property) && property !== 'background' ? [[property as BackgroundLonghand, raw]] : [];
+          for (const [longhand, value] of declarations) {
+            const current = values.get(longhand);
+            if (!current || important && !current.important || important === current.important) values.set(longhand, { value, important });
+          }
+        }
+        if (values.size !== 8 || new Set([...values.values()].map(item => item.important)).size !== 1) return undefined;
+        const serialized = serializeBackgroundShorthand(Object.fromEntries([...values.entries()].map(([key, item]) => [key, item.value])) as Record<BackgroundLonghand, string>);
+        return serialized === null ? undefined : serialized + (values.values().next().value?.important ? ' !important' : '');
+      }
+    }
+    if (backgroundDeclarationProperties.has(name) && !this._props.has(name) && name !== 'background') {
+      let winner: { value: string; important: boolean } | undefined;
+      for (const [property, source] of this._props) {
+        if (property !== 'background') continue;
+        const important = importantSuffix.test(source);
+        const raw = source.replace(importantSuffix, '').trim();
+        if (containsBackgroundVarFunction(raw)) continue;
+        const component = expandBackgroundShorthand(raw)?.find(([longhand]) => longhand === name)?.[1];
+        if (component === undefined) continue;
+        if (!winner || important && !winner.important || important === winner.important) winner = { value: component, important };
+      }
+      if (winner) return winner.value + (winner.important ? ' !important' : '');
+    }
     if (name === 'gap' && !this._props.has(name)) {
       const row = this._props.get('row-gap'), column = this._props.get('column-gap');
       if (!row || !column) return undefined;
@@ -156,6 +198,22 @@ export class InlineStyleDeclaration {
 
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
+    if (fromCssText && backgroundDeclarationProperties.has(name) && this.getPropertyPriority(name) && !important) return;
+    const backgroundLonghands = ['background-color', 'background-image', 'background-position', 'background-size',
+      'background-repeat', 'background-attachment', 'background-origin', 'background-clip'];
+    if (name === 'background') {
+      if (fromCssText && !important && backgroundLonghands.some(longhand => importantSuffix.test(this._props.get(longhand) ?? ''))) {
+        for (const longhand of backgroundLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && !importantSuffix.test(old)) this._props.delete(longhand);
+        }
+      } else {
+        for (const longhand of backgroundLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && (important || !importantSuffix.test(old))) this._props.delete(longhand);
+        }
+      }
+    }
     if (name === 'gap') {
       if (fromCssText && !important && /!\s*important\s*$/i.test(this._props.get('gap') ?? '')) return;
       const raw = value.replace(/\s*!\s*important\s*$/i, '').trim();
@@ -192,10 +250,39 @@ export class InlineStyleDeclaration {
       if (!value.includes('(')) value = value.toLowerCase();
       this._props.delete(name);
     }
+    if (backgroundDeclarationProperties.has(name)) this._props.delete(name);
     this._props.set(name, value);
   }
 
   private _deleteProperty(name: string): void {
+    const backgroundLonghands = ['background-color', 'background-image', 'background-position', 'background-size',
+      'background-repeat', 'background-attachment', 'background-origin', 'background-clip'];
+    if (backgroundDeclarationProperties.has(name)) {
+      if (name === 'background') {
+        this._props.delete(name);
+        for (const longhand of backgroundLonghands) this._props.delete(longhand);
+        return;
+      }
+      const prior = [...this._props.entries()];
+      const next: Array<[string, string]> = [];
+      for (const [property, source] of prior) {
+        if (property === name) continue;
+        const raw = source.replace(importantSuffix, '').trim();
+        if (property !== 'background' || containsBackgroundVarFunction(raw)) {
+          next.push([property, source]);
+          continue;
+        }
+        const expanded = expandBackgroundShorthand(raw);
+        if (!expanded?.some(([longhand]) => longhand === name)) {
+          next.push([property, source]);
+          continue;
+        }
+        const priority = importantSuffix.test(source) ? ' !important' : '';
+        for (const [longhand, value] of expanded) if (longhand !== name) next.push([longhand, value + priority]);
+      }
+      this._props = new Map(next);
+      return;
+    }
     this._props.delete(name);
     const longhands = name === 'gap' ? gapLonghands : gapRuleShorthands.get(name);
     if (longhands) for (const longhand of longhands) this._props.delete(longhand);

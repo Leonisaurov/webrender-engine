@@ -655,6 +655,7 @@ export class RenderEngine {
       containerActive: (c, el) => this.evaluateContainerCondition(c, el),
       queryContainerSizes: (el) => this.queryContainerSizesForElement(el),
       environmentValue: (name) => this.environmentValue(name),
+      colorSchemeDark: this.mediaFeatures.colorScheme === 'dark',
     });
     this.animationEngine = new AnimationEngine();
     this.animationEngine.engine = this;
@@ -3210,6 +3211,16 @@ export class RenderEngine {
     this.applyMediaFeatures(features);
   }
 
+  /** Auto restores host tracking; explicit choices pin only the guest preference. */
+  setColorSchemePreference(preference: 'auto' | 'light' | 'dark') {
+    if (preference === 'auto') {
+      this.mediaFeatureOverrides.delete('colorScheme');
+      this.applyMediaFeatures({ colorScheme: detectMediaFeatures().colorScheme });
+    } else if (preference === 'light' || preference === 'dark') {
+      this.setMediaFeatures({ colorScheme: preference });
+    }
+  }
+
   /** Set or remove CSS environment values and recascade styles that use env(). */
   setEnvironmentVariables(values: Record<string, string | number | null>) {
     let changed = false;
@@ -3241,6 +3252,7 @@ export class RenderEngine {
     const next = { ...this.mediaFeatures, ...features };
     if (JSON.stringify(next) === JSON.stringify(this.mediaFeatures)) return;
     this.mediaFeatures = next;
+    this.styleEngine.ctx.colorSchemeDark = next.colorScheme === 'dark';
     this.invalidate('style');
     this.scriptRuntime?.fireMediaQueryChanges();
     this.luaRuntime?.fireMediaQueryChanges();

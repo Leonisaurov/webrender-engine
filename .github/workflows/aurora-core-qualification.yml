@@ -11,6 +11,7 @@ on:
       - preview/android-v6-cumulative-qualification
       - preview/android-v7-cumulative-qualification
       - preview/android-v8-search-qualification
+      - preview/android-v9-shared-parity
   workflow_dispatch:
 
 permissions:

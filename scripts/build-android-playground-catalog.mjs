@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 // The Pages branch carries the live catalog. Pin its exact revision so APKs
 // are reproducible and do not rely on whichever commit happens to be latest.
-export const SOURCE_COMMIT = 'cc973f15517fd8142350bc81ff9ea72fb8d9356f';
+export const SOURCE_COMMIT = '80127e15362ec43610037c8156100271df4ae15c';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const maxSource = 100_000;
 const canonical = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)Leonisaurov\/webrender-engine(?:\.git)?$/i;

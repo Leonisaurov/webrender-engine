@@ -13,12 +13,13 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
+import { expandBackgroundShorthand } from './background';
 import { environmentFunctions } from './environment';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  parseColor, resolveUsedColorScheme, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
@@ -593,63 +594,11 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'background': {
-      // background: color? image? position/size? repeat? … — por capas.
-      // Los gradientes con funciones anidadas (rgba, calc) requieren
-      // extracción con paréntesis balanceados.
-      const layers = splitTopLevelSafe(s);
-      const images: string[] = [];
-      const repeats: string[] = [];
-      const positions: string[] = [];
-      const sizes: string[] = [];
-      const attachments: string[] = [];
-      const origins: string[] = [];
-      const clips: string[] = [];
-      let color = 'rgba(0, 0, 0, 0)';
-      for (let li = 0; li < layers.length; li++) {
-        const layer = layers[li];
-        const fnMatch = matchBalancedImageFn(layer);
-        let rest = layer;
-        if (fnMatch) {
-          images.push(fnMatch);
-          rest = layer.replace(fnMatch, ' ').trim();
-        }
-        const isLast = li === layers.length - 1;
-        let position = '0% 0%';
-        let size = 'auto';
-        let repeat = 'repeat';
-        let attachment = 'scroll';
-        const visualBoxes: string[] = [];
-        let foundSize = false;
-        const restToks = splitWhitespaceTopLevel(rest.replace(/\s*\/\s*/g, ' / '));
-        for (const t of restToks) {
-          if (/^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(t)) repeat = t;
-          else if (/^(scroll|fixed|local)$/.test(t)) attachment = t;
-          else if (/^(border|padding|content)-box$/.test(t)) visualBoxes.push(t);
-          else if (t === '/') { foundSize = true; }
-          else if (/^(cover|contain)$/.test(t) || (foundSize && /^auto$/.test(t))) { size = t; foundSize = true; }
-          else if (foundSize && (/^[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)$/.test(t) || /^calc\(/.test(t) || /^auto$/.test(t))) { size = size === 'auto' ? t : size + ' ' + t; }
-          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t) || /^-?[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)?$/.test(t) || /^calc\(/.test(t)) {
-            position = position === '0% 0%' ? t : position + ' ' + t;
-          } else if (isLast && isColorToken(t)) { color = t; }
-        }
-        const origin = visualBoxes[0] ? visualBoxes[0].replace('-box', '') + '-box' : 'padding-box';
-        const clip = visualBoxes[1] ? visualBoxes[1] : visualBoxes[0] ?? 'border-box';
-        origins.push(origin);
-        clips.push(clip);
-        attachments.push(attachment);
-        repeats.push(repeat);
-        positions.push(position);
-        sizes.push(size);
-      }
-      out.push(['background-color', color]);
-      out.push(['background-image', images.length > 0 ? images.join(', ') : 'none']);
-      out.push(['background-repeat', repeats.join(', ')]);
-      out.push(['background-position', positions.join(', ')]);
-      out.push(['background-size', sizes.join(', ')]);
-      out.push(['background-attachment', attachments.join(', ')]);
-      out.push(['background-origin', origins.join(', ')]);
-      out.push(['background-clip', clips.join(', ')]);
-      break;
+      return expandBackgroundShorthand(s) ?? [
+        ['background-color', 'unset'], ['background-image', 'unset'], ['background-position', 'unset'],
+        ['background-size', 'unset'], ['background-repeat', 'unset'], ['background-attachment', 'unset'],
+        ['background-origin', 'unset'], ['background-clip', 'unset'],
+      ];
     }
     case 'transition': {
       const entries = splitTopLevel(s, ',').map(entry => {
@@ -1024,11 +973,6 @@ function isCssTime(token: string): boolean {
   return /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:ms|s)$/i.test(token);
 }
 
-function isColorToken(t: string): boolean {
-  return /^#|^rgb|^rgba|^hsl|^hsla|^transparent$|^currentColor$|^[a-z]+$/i.test(t) &&
-    !/^(none|inherit|initial|unset|repeat|no-repeat|repeat-x|repeat-y|cover|contain|auto|solid|dashed|dotted|top|bottom|left|right|center|normal|scroll|fixed|local|border-box|padding-box|content-box|round|space)$/.test(t);
-}
-
 /** top right bottom left → 1-4 valores CSS */
 function expandBoxValues(s: string): [string, string, string, string] {
   const parts = splitWhitespaceTopLevel(s);
@@ -1174,6 +1118,12 @@ export class ComputedStyle {
       return `${modernBase} ${trim}`;
     }
     return this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? '';
+  }
+  /** Keep the declared/computed color-scheme list observable; resolve its used
+   * scheme for painting using the owning document's current guest preference. */
+  get usedColorScheme(): 'light' | 'dark' {
+    const preferred = this.element.ownerDocument?._engine?.mediaFeatures?.colorScheme;
+    return resolveUsedColorScheme(this.get('color-scheme'), preferred === 'dark' ? 'dark' : 'light');
   }
   /** Used border width after Chromium's CSS-pixel quantization. */
   borderWidthPx(side: 'top' | 'right' | 'bottom' | 'left'): number {
@@ -1369,18 +1319,21 @@ export class ComputedStyle {
     return this._cache('bg-images', () => {
       const raw = this.get('background-image');
       if (!raw || raw === 'none') return [];
-      // Android has an explicit URL resolver and cannot rely on the host
-      // browser's stylesheet URL handling. Use the winning declaration's
-      // stylesheet base for both resource loading and painter lookup.
+      // Resource-valued declarations retain their winning stylesheet URL.
+      // Resolve through the existing platform-aware resource dispatcher so
+      // document scanning and painter lookups agree across web/native/WISP.
       const resourceBase = this._resourceBases.get('background-image');
-      const platformNetwork = this.element.ownerDocument?._engine?.networkBackend;
-      const resolveImageUrl = (url: string): string => resourceBase && platformNetwork?.resolveUrl
-        ? platformNetwork.resolveUrl(url, resourceBase) : url;
+      const engine = this.element.ownerDocument?._engine;
+      const resolveImageUrl = (url: string): string => {
+        if (!resourceBase || url.startsWith('#')) return url;
+        if (engine?.resources?.resolveUrl) return engine.resources.resolveUrl(url, resourceBase);
+        return engine?.networkBackend?.resolveUrl?.(url, resourceBase) ?? url;
+      };
       const resolveCandidates = (items: ImageSetCandidate[]): ImageSetCandidate[] =>
         items.map(item => item.kind === 'url' ? { ...item, url: resolveImageUrl(item.url) } : item);
       const out: Array<GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: ImageSetCandidate[] } | { type: 'cross-fade'; source: string; inputs: CrossFadeInput[] }> = [];
       for (const part of splitImageList(raw)) {
-        const grad = parseGradient(part, this.color, this.get('color-scheme'), 'background-image');
+        const grad = parseGradient(part, this.color, this.usedColorScheme, 'background-image');
         if (grad) { out.push(grad); continue; }
         const imageSet = parseImageSet(part);
         if (imageSet) { out.push({ type: 'image-set', candidates: resolveCandidates(imageSet) }); continue; }
@@ -1389,7 +1342,7 @@ export class ComputedStyle {
           out.push({ type: 'cross-fade', source: part, inputs: crossFade.map(input => ({
             ...input, image: input.image.kind === 'url' ? { ...input.image, url: resolveImageUrl(input.image.url) }
               : input.image.kind === 'image-set' ? { ...input.image, candidates: resolveCandidates(input.image.candidates) }
-              : input.image,
+                : input.image,
           })) });
           continue;
         }
@@ -1442,7 +1395,7 @@ export class ComputedStyle {
         viewportH: this.viewportRef?.height ?? 800,
         ...queryContainerResolveContext(this.queryContainerSizes),
       };
-      const colorScheme = this.get('color-scheme');
+      const colorScheme = this.usedColorScheme;
       const currentColor = parseColor(this.get('color'), undefined, colorScheme) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
         const inset = /(^|\s)inset(\s|$)/.test(shadowStr);
@@ -1481,7 +1434,7 @@ export class ComputedStyle {
         viewportH: this.viewportRef?.height ?? 800,
         ...queryContainerResolveContext(this.queryContainerSizes),
       };
-      const colorScheme = this.get('color-scheme');
+      const colorScheme = this.usedColorScheme;
       const currentColor = parseColor(this.get('color'), undefined, colorScheme) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
         let color = currentColor;
@@ -1869,34 +1822,25 @@ export class StyleEngine {
 
   private substituteVariables(source: string, customProps: Map<string, string>, seen: Set<string>): string | null {
     const value = this.resolveEnvironment(source, customProps, seen);
-    if (value === null || !value.includes('var(')) return value;
+    if (value === null) return null;
     let out = '';
     let i = 0;
     while (i < value.length) {
-      const idx = value.indexOf('var(', i);
-      if (idx < 0) { out += value.slice(i); break; }
-      out += value.slice(i, idx);
-      // Encontrar el paréntesis de cierre
-      let depth = 0;
-      let j = idx + 4;
-      for (; j < value.length; j++) {
-        if (value[j] === '(') depth++;
-        else if (value[j] === ')') {
-          if (depth === 0) break;
-          depth--;
-        }
-      }
-      const inner = value.slice(idx + 4, j);
+      const call = findVarFunction(value, i);
+      if (!call) { out += value.slice(i); break; }
+      out += value.slice(i, call.start);
+      const inner = value.slice(call.open + 1, call.close);
       const commaIdx = findTopLevelComma(inner);
       const name = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim();
       const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : null;
+      if (!name.startsWith('--')) return null;
       const candidate = !seen.has(name) ? customProps.get(name) : undefined;
       const nextSeen = new Set([...seen, name]);
       let replacement = candidate === undefined ? null : this.substituteVariables(candidate, customProps, nextSeen);
       if (replacement === null && fallback !== null) replacement = this.substituteVariables(fallback, customProps, nextSeen);
-      if (replacement === null && (candidate !== undefined || fallback !== null)) return null;
-      out += replacement ?? '';
-      i = j + 1;
+      if (replacement === null) return null;
+      out += replacement;
+      i = call.close + 1;
     }
     return out;
   }
@@ -1959,7 +1903,7 @@ export class StyleEngine {
       if (value === 'currentColor' && !gapListEntry) return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
       if (value === 'transparent') return 'rgba(0, 0, 0, 0)';
       // memorización: los mismos pocos colores se repiten cientos de veces
-      const colorScheme = computed.get('color-scheme') ?? parentStyle?.get('color-scheme') ?? 'normal';
+      const colorScheme = resolveUsedColorScheme(computed.get('color-scheme') ?? parentStyle?.get('color-scheme') ?? 'normal', this.ctx.colorSchemeDark ? 'dark' : 'light');
       const hasContextualColor = /\b(?:currentcolor|accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext|light-dark)\b/i.test(value);
       const memo = hasContextualColor ? undefined : COLOR_MEMO.get(value);
       if (memo !== undefined) return memo;
@@ -2266,6 +2210,20 @@ export class StyleEngine {
       out.push({
         prop: 'margin-bottom', value: '1em', important: false, origin: 'ua',
         specificity: [0, 0, 1], order: Number.MAX_SAFE_INTEGER, inlineOrder: 0, layerIndex: null, pseudo: null,
+      });
+    }
+    // HTML's color-scheme meta participates below author CSS on the root only.
+    // It is a hint, not a forced dark mode, and does not mutate the document.
+    if (!startingStyleOnly && pseudo === null && el === el.ownerDocument?.documentElement) {
+      // An explicit head can be retained in the parsed tree even when the
+      // Document.head pointer has not been populated by the HTML parser.
+      const head = el.ownerDocument?.head ?? el.querySelector('head');
+      const meta = head?.querySelectorAll('meta').find(candidate =>
+        candidate.getAttribute('name')?.trim().toLowerCase() === 'color-scheme');
+      const value = normalizeColorScheme(meta?.getAttribute('content') ?? '');
+      if (value) out.push({
+        prop: 'color-scheme', value, important: false, origin: 'presentational',
+        specificity: [0, 0, 0], order: -1001, inlineOrder: 0, layerIndex: null, pseudo: null,
       });
     }
     // Pistas de presentación del HTML (width/height en <img>, bgcolor, align…).
@@ -2896,12 +2854,47 @@ export const SHORTHANDS = new Set([
 
 function findTopLevelComma(s: string): number {
   let depth = 0;
+  let quote = '';
+  let escaped = false;
   for (let i = 0; i < s.length; i++) {
+    if (escaped) { escaped = false; continue; }
+    if (s[i] === '\\') { escaped = true; continue; }
+    if (quote) { if (s[i] === quote) quote = ''; continue; }
+    if (s[i] === '"' || s[i] === "'") { quote = s[i]; continue; }
     if (s[i] === '(') depth++;
     else if (s[i] === ')') depth--;
     else if (s[i] === ',' && depth === 0) return i;
   }
   return -1;
+}
+
+function findVarFunction(source: string, from: number): { start: number; open: number; close: number } | null {
+  let quote = '';
+  let escaped = false;
+  for (let i = from; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (source.slice(i, i + 4).toLowerCase() !== 'var(') continue;
+    if (i > 0 && /[\w-]/.test(source[i - 1])) continue;
+    let depth = 0, innerQuote = '', innerEscape = false;
+    for (let j = i + 4; j < source.length; j++) {
+      const inner = source[j];
+      if (innerEscape) { innerEscape = false; continue; }
+      if (inner === '\\') { innerEscape = true; continue; }
+      if (innerQuote) { if (inner === innerQuote) innerQuote = ''; continue; }
+      if (inner === '"' || inner === "'") { innerQuote = inner; continue; }
+      if (inner === '(') depth++;
+      else if (inner === ')') {
+        if (depth === 0) return { start: i, open: i + 3, close: j };
+        depth--;
+      }
+    }
+    return null;
+  }
+  return null;
 }
 
 function rgbaStr(c: Color): string {
@@ -3103,18 +3096,3 @@ export function evaluateMediaQueryString(query: string, viewport: MediaViewport)
 export const evaluateMediaQuerySyntax = evaluateMedia;
 export const evaluateMediaConditionString = evaluateMediaQueryString;
 
-/** Busca una función de imagen (gradiente/url) con paréntesis balanceados. */
-function matchBalancedImageFn(s: string): string | null {
-  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|image\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|url\(/i;
-  const m = re.exec(s);
-  if (!m) return null;
-  let depth = 0;
-  for (let i = m.index; i < s.length; i++) {
-    if (s[i] === '(') depth++;
-    else if (s[i] === ')') {
-      depth--;
-      if (depth === 0) return s.slice(m.index, i + 1);
-    }
-  }
-  return null;
-}

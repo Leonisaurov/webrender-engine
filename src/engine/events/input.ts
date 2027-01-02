@@ -486,7 +486,7 @@ export class InputController {
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
         // acciones de teclado por defecto: espacio activa botón enfocado
-        if (e.key === ' ' && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
+        if ((e.key === ' ' || (this.nativeFormPost && e.key === 'Enter')) && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
           const clickEv = new EngineEvent('click', {});
           const ok = dispatchEvent(focused, clickEv);
           if (ok) this.defaultClickAction(focused, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, true);
@@ -567,7 +567,7 @@ export class InputController {
         // envío implícito del formulario
         const form = input.form;
         if (form) {
-          const submitBtn = form.querySelector('button[type=submit], input[type=submit]');
+          const submitBtn = this.nativeFormPost ? this.formControls(form,'button, input').find(control => !this.isDisabledFormControl(control) && ((control.tagName==='button' && (!control.getAttribute('type') || control.type==='submit')) || (control.tagName==='input' && control.type==='submit'))) ?? null : form.querySelector('button[type=submit], input[type=submit]');
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
@@ -614,6 +614,13 @@ export class InputController {
 
   /** Acciones por defecto tras un click no prevenido. */
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }, userInitiated = false) {
+    // A real click on a nested icon/text inside a submit button activates it.
+    if (this.nativeFormPost && userInitiated) {
+      let parent:Element|null=el;
+      while(parent && parent.tagName!=='button') parent=parent.parentElement;
+      if(parent)el=parent;
+      if (this.isDisabledFormControl(el)) return;
+    }
     const tag = el.tagName;
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
       const hit = this.hit(p);

@@ -192,7 +192,7 @@ export class PaintEngine {
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
-  stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0 };
+  stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0, backdropFallbacks: 0, backdropFallbackReason: '' };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
   probePoint: { x: number; y: number } | null = null;
   /** caché de capas difuminadas (filter: blur) — key uid|w|h|blur|ver */
@@ -486,7 +486,7 @@ export class PaintEngine {
       ctx.restore();
     } else {
       ctx.save();
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = colorToCss(parseColor('Canvas', undefined, htmlStyle.usedColorScheme, 'background-color') ?? { r: 255, g: 255, b: 255, a: 1 });
       ctx.fillRect(0, 0, opts.viewportWidth, opts.viewportHeight);
       ctx.restore();
     }
@@ -494,6 +494,8 @@ export class PaintEngine {
     this.paintedRunsWithStyle = [];
     this.stats.boxes = 0;
     this.stats.runs = 0;
+    this.stats.backdropFallbacks = 0;
+    this.stats.backdropFallbackReason = '';
 
     const paintCtx: PaintCtx = {
       ctx,
@@ -1226,7 +1228,7 @@ export class PaintEngine {
       const maskImages = splitTopLevel(maskRaw, ',').map(raw => {
         const value = raw.trim();
         if (value === 'none') return null;
-        const gradient = parseGradient(value, box.style.color, box.style.get('color-scheme'), 'mask-image');
+        const gradient = parseGradient(value, box.style.color, box.style.usedColorScheme, 'mask-image');
         if (gradient) return gradient;
         const imageSet = parseImageSet(value);
         if (imageSet) return { type: 'image-set' as const, candidates: imageSet };
@@ -1954,6 +1956,7 @@ export class PaintEngine {
     const width = right - left, height = bottom - top;
     if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || width * height > 16_000_000) return;
 
+    let stateUnrestored = false;
     try {
       // Los radios amplios ya eliminan el detalle fino; muestrear a un octavo
       // reduce el trabajo de la capa sin cambiar el radio CSS al recomponer.
@@ -1997,16 +2000,29 @@ export class PaintEngine {
       }
 
       ctx.save();
-      ctx.beginPath();
-      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
-      ctx.clip();
-      // La captura está en píxeles físicos; dibujar con identidad conserva sus
-      // coordenadas aunque el contexto principal tenga scroll, DPR o transforms.
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(blurred, 0, 0, layerWidth, layerHeight, left, top, width, height);
-      ctx.restore();
-    } catch {
+      stateUnrestored = true;
+      try {
+        ctx.beginPath();
+        roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
+        ctx.clip();
+        // La captura está en píxeles físicos; dibujar con identidad conserva sus
+        // coordenadas aunque el contexto principal tenga scroll, DPR o transforms.
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(blurred, 0, 0, layerWidth, layerHeight, left, top, width, height);
+      } finally {
+        ctx.restore();
+        stateUnrestored = false;
+      }
+    } catch (error) {
+      // El fallback no puede ocultar un restore fallido: dejar que el error
+      // de estado se propague, en vez de presentar un frame desequilibrado.
+      if (stateUnrestored) throw error;
       // Canvas no legible: dejar que el color translúcido de la caja pinte.
+      this.stats.backdropFallbacks++;
+      if (!this.stats.backdropFallbackReason) {
+        const reason = error instanceof Error ? error.message : 'Backdrop filter could not be rendered';
+        this.stats.backdropFallbackReason = reason.slice(0, 160);
+      }
     }
   }
 
@@ -3021,7 +3037,7 @@ export class PaintEngine {
     const url = cssImageUrl(source);
     const imageSet = url ? null : parseImageSet(source);
     const crossFade = url || imageSet ? null : parseBorderImageCrossFade(source);
-    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color, box.style.get('color-scheme'), 'border-image-source');
+    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color, box.style.usedColorScheme, 'border-image-source');
     if (!url && !imageSet && !gradient && !crossFade) return false;
     let image: CanvasImageSource | null = null;
     let imageWidth = 0, imageHeight = 0, sourceScaleX = 1, sourceScaleY = 1;
@@ -3632,13 +3648,13 @@ export class PaintEngine {
       if(selection&&bottom>top){
         const a=geometry.xAt(selection.start),b=geometry.xAt(selection.end);
         const left=Math.max(geometry.left,Math.min(a,b)),right=Math.min(geometry.right,Math.max(a,b));
-        if(right>left){selectionRect={left,right};ctx.fillStyle=colorToCss(parseColor('Highlight',undefined,cs.get('color-scheme'),'color')??cs.color);ctx.fillRect(left,top,right-left,bottom-top);}
+        if(right>left){selectionRect={left,right};ctx.fillStyle=colorToCss(parseColor('Highlight',undefined,cs.usedColorScheme,'color')??cs.color);ctx.fillRect(left,top,right-left,bottom-top);}
       }
       if(displayed){
         const text=value?geometry.display:applyTextTransform(displayed,textStyle.textTransform);
         const textGeometry=value?geometry:singleLineCaretGeometry(box,text,this.textBackend,textStyle,true);
         ctx.save();
-        const defaultTextColor=(name:string)=>colorToCss(parseColor(name,undefined,cs.get('color-scheme'),'color')??cs.color);
+        const defaultTextColor=(name:string)=>colorToCss(parseColor(name,undefined,cs.usedColorScheme,'color')??cs.color);
         ctx.fillStyle=value?(el.disabled?defaultTextColor('GrayText'):colorToCss(cs.color)):
           (placeholderStyle?colorToCss(placeholderStyle.color):defaultTextColor('GrayText'));
         if(!value){
@@ -3647,11 +3663,11 @@ export class PaintEngine {
         }
         ctx.fillText(text,textGeometry.textX,textY);
         ctx.restore();
-        if(selectionRect){ctx.save();ctx.beginPath();ctx.rect(selectionRect.left,top,selectionRect.right-selectionRect.left,bottom-top);ctx.clip();ctx.fillStyle=colorToCss(parseColor('HighlightText',undefined,cs.get('color-scheme'),'color')??cs.color);ctx.fillText(text,textGeometry.textX,textY);ctx.restore();}
+        if(selectionRect){ctx.save();ctx.beginPath();ctx.rect(selectionRect.left,top,selectionRect.right-selectionRect.left,bottom-top);ctx.clip();ctx.fillStyle=colorToCss(parseColor('HighlightText',undefined,cs.usedColorScheme,'color')??cs.color);ctx.fillText(text,textGeometry.textX,textY);ctx.restore();}
       }
       if(showCaret){
         const raw=cs.get('caret-color');
-        const color=!raw||raw==='auto'||raw==='currentcolor'?cs.color:parseColor(raw,cs.color,cs.get('color-scheme'),'color')??cs.color;
+        const color=!raw||raw==='auto'||raw==='currentcolor'?cs.color:parseColor(raw,cs.color,cs.usedColorScheme,'color')??cs.color;
         ctx.fillStyle=colorToCss(color);
         if(bottom>top)ctx.fillRect(geometry.caretX,top,1,bottom-top);
       }
@@ -3659,7 +3675,7 @@ export class PaintEngine {
     }
     if (displayed) {
       const defaultTextColor = (name: string) =>
-        colorToCss(parseColor(name, undefined, cs.get('color-scheme'), 'color') ?? cs.color);
+        colorToCss(parseColor(name, undefined, cs.usedColorScheme, 'color') ?? cs.color);
       if (value) {
         ctx.fillStyle = el.disabled ? defaultTextColor('GrayText') : colorToCss(cs.color);
       } else {
@@ -3713,12 +3729,20 @@ export class PaintEngine {
     ctx.clip();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+    const el=box.element,selectionStart=Number((el as any)._selectionStart),selectionEnd=Number((el as any)._selectionEnd);
+    const fullSelected=el._state.focus&&String(el.value??'').length>0&&selectionStart===0&&selectionEnd===String(el.value??'').length;
+    const selectionBackground=colorToCss(parseColor('Highlight',undefined,cs.get('color-scheme'),'background-color')??{r:0,g:95,b:204,a:1});
+    const selectionText=colorToCss(parseColor('HighlightText',undefined,cs.get('color-scheme'),'color')??{r:255,g:255,b:255,a:1});
     let y = box.contentY;
     for (const line of lines) {
       if (y >= clipY + box.contentH) break;
       if (y + line.height > clipY) {
         for (const item of line.items) {
-          if (item.word?.text) ctx.fillText(item.word.text, box.contentX + item.x, y + line.baseline);
+          if (item.word?.text) {
+            if(fullSelected){ctx.save();ctx.fillStyle=selectionBackground;ctx.fillRect(box.contentX+item.x,y,measureText(item.word.text,font,false,this.textBackend),line.height);ctx.fillStyle=selectionText;}
+            ctx.fillText(item.word.text, box.contentX + item.x, y + line.baseline);
+            if(fullSelected)ctx.restore();
+          }
         }
       }
       y += line.height;
@@ -3735,7 +3759,7 @@ export class PaintEngine {
     if (!(size > 3)) return; // control sin tamaño aún
     const cx = box.x + size / 2;
     const cy = box.y + size / 2;
-    const colorScheme = box.style.get('color-scheme');
+    const colorScheme = box.style.usedColorScheme;
     const accentValue = box.style.get('accent-color');
     const prefersDark = isDarkColorScheme(colorScheme);
     const autoAccent = prefersDark ? 'color-mix(in srgb, AccentColor 40%, CanvasText)' : 'AccentColor';
