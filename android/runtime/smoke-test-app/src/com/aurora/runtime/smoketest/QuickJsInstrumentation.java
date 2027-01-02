@@ -1387,16 +1387,67 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("multi-touch-page-loaded");
             result.putString("memoryBoundaryAfterMultiTouchNavigation",
                     memoryBoundary("multi-touch-navigation", browserActivity));
-            dispatchMultiTouchSequence(surface);
-            boolean multiTouchPassed = waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_OK", 30);
+            result.putString("multiTouchSurfaceBefore",
+                    "width=" + surface.getWidth() + ",height=" + surface.getHeight()
+                            + ",density=" + surface.getResources().getDisplayMetrics().density);
+            result.putString("multiTouchGenerationBefore", js1dSchedulerDiagnostics(browserActivity));
+            List<String> multiTouchAttempts = new ArrayList<>();
+            boolean multiTouchPassed = true;
+            final int multiTouchTrialCount = 5;
+            for (int trial = 1; trial <= multiTouchTrialCount; trial++) {
+                if (trial > 1) {
+                    String trialUrl = multiTouchUrl + "?js1dTrial=" + trial;
+                    phase("multi-touch-trial-" + trial + "-navigation-start");
+                    runOnMainSync(() -> {
+                        address.setText(trialUrl);
+                        load.performClick();
+                    });
+                    activityStatus = waitForStatus(status, "Aurora rendered " + trialUrl, 120);
+                    if (!("Aurora rendered " + trialUrl).equals(activityStatus)) {
+                        String failure = "trial=" + trial + " navigationStatus=" + activityStatus;
+                        multiTouchAttempts.add(failure);
+                        multiTouchPassed = false;
+                        continue;
+                    }
+                }
+                String generationBefore = js1dSchedulerDiagnostics(browserActivity);
+                boolean listenerReady = waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_READY", 20);
+                if (!listenerReady) {
+                    String failedTrial = "trial=" + trial + " listenerReady=false generation="
+                            + generationBefore + " surface=" + surfaceTextSummary(surface);
+                    multiTouchAttempts.add(failedTrial);
+                    multiTouchPassed = false;
+                    phase("multi-touch-trial-" + trial + "-not-ready");
+                    continue;
+                }
+                phase("multi-touch-trial-" + trial + "-listeners-ready generation=" + generationBefore);
+                List<String> hostTrace = dispatchMultiTouchSequence(surface);
+                String outcome = waitForSurfaceTextAny(surface,
+                        new String[] { "AURORA_MULTI_TOUCH_OK", "AURORA_MULTI_TOUCH_FAIL|" }, 5);
+                String guestTrace = surfaceTextSummary(surface);
+                boolean trialPassed = outcome.contains("AURORA_MULTI_TOUCH_OK");
+                String trialRecord = "trial=" + trial + " generationBefore=" + generationBefore
+                        + " generationAfter=" + js1dSchedulerDiagnostics(browserActivity)
+                        + " host=" + String.join(";", hostTrace)
+                        + " guest=" + guestTrace;
+                multiTouchAttempts.add(trialRecord.length() > 5000
+                        ? trialRecord.substring(0, 5000) : trialRecord);
+                if (!trialPassed) multiTouchPassed = false;
+                phase("multi-touch-trial-" + trial + (trialPassed ? "-complete" : "-failed"));
+            }
+            String multiTouchTrace = String.join("\n", multiTouchAttempts);
+            result.putString("multiTouchAttempts", multiTouchTrace.length() > 24_000
+                    ? multiTouchTrace.substring(0, 24_000) : multiTouchTrace);
+            result.putString("multiTouchGenerationAfter", js1dSchedulerDiagnostics(browserActivity));
             if (!multiTouchPassed) {
-                String failure = "Android second contact did not reach Aurora pointer and touch lists: "
-                        + surfaceTextSummary(surface);
+                String failure = "one or more of " + multiTouchTrialCount
+                        + " controlled Android MotionEvent trials failed; diagnostics=" + multiTouchAttempts;
                 deferredFailures.add(failure);
                 result.putString("multiTouch", "AURORA_MULTI_TOUCH_FAIL " + failure);
                 phase("multi-touch-failed");
             } else {
-                result.putString("multiTouch", "AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists");
+                result.putString("multiTouch", "AURORA_MULTI_TOUCH_OK " + multiTouchTrialCount
+                        + " controlled trials; two contacts, pointer identifiers and TouchLists");
                 phase("multi-touch-complete");
             }
 
@@ -2113,6 +2164,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
         return false;
     }
 
+    private String waitForSurfaceTextAny(View surface, String[] markers, int timeoutSeconds) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + timeoutSeconds * 1000L;
+        String latest = "";
+        while (SystemClock.uptimeMillis() < deadline) {
+            latest = surfaceTextSummary(surface);
+            for (String marker : markers) if (latest.contains(marker)) return latest;
+            SystemClock.sleep(50);
+        }
+        return latest;
+    }
+
     private String surfaceTextSummary(View surface) throws Exception {
         final String[] summary = { "" };
         runOnMainSync(() -> {
@@ -2316,31 +2378,56 @@ public final class QuickJsInstrumentation extends Instrumentation {
         });
     }
 
-    private void dispatchMultiTouchSequence(View surface) {
+    private List<String> dispatchMultiTouchSequence(View surface) throws Exception {
         long downTime = SystemClock.uptimeMillis();
-        runOnMainSync(() -> {
-            dispatchMultiTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 0,
-                    new int[] { 0 }, new float[] { 50f }, new float[] { 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 20, MotionEvent.ACTION_POINTER_DOWN, 1,
-                    new int[] { 0, 1 }, new float[] { 50f, 120f }, new float[] { 90f, 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 40, MotionEvent.ACTION_MOVE, 0,
-                    new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 60, MotionEvent.ACTION_POINTER_UP, 1,
-                    new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 80, MotionEvent.ACTION_MOVE, 0,
-                    new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 100, MotionEvent.ACTION_UP, 0,
-                    new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
-        });
+        List<String> trace = new ArrayList<>();
+        trace.add("surface=" + surface.getWidth() + "x" + surface.getHeight()
+                + " density=" + surface.getResources().getDisplayMetrics().density);
+        dispatchMultiTouchStep(surface, trace, downTime, 0, MotionEvent.ACTION_DOWN, 0,
+                new int[] { 0 }, new float[] { 50f }, new float[] { 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 20, MotionEvent.ACTION_POINTER_DOWN, 1,
+                new int[] { 0, 1 }, new float[] { 50f, 120f }, new float[] { 90f, 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 40, MotionEvent.ACTION_MOVE, 0,
+                new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 60, MotionEvent.ACTION_POINTER_UP, 1,
+                new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 80, MotionEvent.ACTION_MOVE, 0,
+                new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 100, MotionEvent.ACTION_UP, 0,
+                new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
+        return trace;
     }
 
-    private static void dispatchMultiTouch(View surface, long downTime, long eventTime, int action,
-                                           int actionIndex, int[] pointerIds, float[] xs, float[] ys) {
+    private void dispatchMultiTouchStep(View surface, List<String> trace, long downTime, long relativeEventTime,
+                                        int action, int actionIndex, int[] pointerIds,
+                                        float[] xs, float[] ys) {
+        final boolean[] dispatchAccepted = { false };
+        long eventTime = downTime + relativeEventTime;
+        runOnMainSync(() -> dispatchAccepted[0] = dispatchMultiTouch(
+                surface, downTime, eventTime, action, actionIndex, pointerIds, xs, ys));
+        int encodedAction = action;
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            encodedAction |= actionIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        }
+        String record = "action=" + MotionEvent.actionToString(encodedAction)
+                + ",masked=" + action + ",actionIndex=" + actionIndex
+                + ",downTime=" + downTime + ",eventTime=" + eventTime
+                + ",pointerCount=" + pointerIds.length
+                + ",pointerIds=" + java.util.Arrays.toString(pointerIds)
+                + ",x=" + java.util.Arrays.toString(xs)
+                + ",y=" + java.util.Arrays.toString(ys)
+                + ",dispatchAccepted=" + dispatchAccepted[0];
+        trace.add(record);
+        Log.i(TAG, "MULTITOUCH_HOST " + record);
+    }
+
+    private static boolean dispatchMultiTouch(View surface, long downTime, long eventTime, int action,
+                                              int actionIndex, int[] pointerIds, float[] xs, float[] ys) {
         MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[pointerIds.length];
         MotionEvent.PointerCoords[] coordinates = new MotionEvent.PointerCoords[pointerIds.length];
         for (int index = 0; index < pointerIds.length; index++) {
@@ -2365,7 +2452,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 pointerIds.length, properties, coordinates, 0, 0, 1f, 1f, 0, 0,
                 android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
         try {
-            surface.dispatchTouchEvent(event);
+            return surface.dispatchTouchEvent(event);
         } finally {
             event.recycle();
         }

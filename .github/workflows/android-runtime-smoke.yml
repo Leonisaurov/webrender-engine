@@ -104,6 +104,12 @@ on:
       - "package.json"
       - "bun.lock"
   workflow_dispatch:
+    inputs:
+      skip_js1d_paired_benchmark:
+        description: Run Android aggregate instrumentation while preserving previously accepted paired benchmark artifacts
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -318,7 +324,11 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
+          script: |
+            if [[ "${{ github.event_name == 'workflow_dispatch' && inputs.skip_js1d_paired_benchmark }}" == "true" ]]; then
+              export AURORA_SKIP_JS1D_PAIRED_BENCHMARK=true
+            fi
+            timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
 
       - name: Upload APKs and emulator results
         if: always()

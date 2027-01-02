@@ -154,6 +154,7 @@
     "test:js1d-production-web": "node tests/js1d-production-web.mjs",
     "test:js1d-benchmark-validator": "node tests/js1d-benchmark-validator.mjs",
     "test:js1d-android-paired-collector": "node tests/js1d-android-paired-collector.mjs",
+    "test:js1d-wasm-stack-boundary": "node tests/js1d-wasm-stack-boundary.mjs",
     "test:android-canvas-element": "node tests/android-canvas-element.mjs",
     "test:android-scripting-disabled": "node tests/android-scripting-disabled.mjs",
     "test:android-canvas-input": "node tests/android-canvas-input.mjs",
