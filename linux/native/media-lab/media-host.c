@@ -106,12 +106,12 @@ gboolean media_manifest_authenticated(const uint8_t*bytes,size_t size){
     char*sha=g_compute_checksum_for_data(G_CHECKSUM_SHA256,bytes,size);
     gboolean valid=sha&&!strcmp(sha,AURORA_MEDIA_FIXTURE_SHA);g_free(sha);return valid;
 }
-MediaHost *media_feed_open(const uint8_t*bytes,size_t size,gboolean progressive){
-    MediaHost*host=media_owner_alloc(FALSE);host->feeding=TRUE;host->progressive=progressive;host->feed_bytes=size;
+MediaHost *media_feed_open(const uint8_t*bytes,size_t size,gboolean progressive,gboolean audio_only){
+    MediaHost*host=media_owner_alloc(audio_only);host->feeding=TRUE;host->progressive=progressive;host->feed_bytes=size;
     Lab*l=&host->lab;open_vm(l);
     JSValue args[]={JS_NewArrayBufferCopy(l->ctx,bytes,size),JS_NewBool(l->ctx,progressive)};jsok(l,args[0]);
     JsonParser*p=host_call(l,"__auroraMediaFeedInit",2,args);JS_FreeValue(l->ctx,args[0]);JS_FreeValue(l->ctx,args[1]);
-    check(json_object_get_int_member(json_node_get_object(json_parser_get_root(p)),"tracks")==2,"incremental AVC/AAC pair");g_object_unref(p);
+    check(json_object_get_int_member(json_node_get_object(json_parser_get_root(p)),"tracks")==(audio_only?1:2),"incremental audio-only or AVC/AAC identity");g_object_unref(p);
     l->rawv=fopen("decoded.yuv","wb");l->rawa=fopen("decoded.f32","wb");l->rawrgb=fopen("decoded.bgra","wb");l->metadata=fopen("frames.txt","w");
     check(l->rawv&&l->rawa&&l->rawrgb&&l->metadata,"incremental evidence");
     return host;
@@ -123,10 +123,12 @@ void media_feed_append(MediaHost*host,const uint8_t*bytes,size_t size,gboolean f
     JSValue args[]={JS_NewArrayBufferCopy(l->ctx,bytes,size),JS_NewBool(l->ctx,final)};jsok(l,args[0]);
     JsonParser*p=host_call(l,"__auroraMediaFeedFragment",2,args);JS_FreeValue(l->ctx,args[0]);JS_FreeValue(l->ctx,args[1]);
     JsonObject*plan=json_node_get_object(json_parser_get_root(p));JsonArray*tracks=json_object_get_array_member(plan,"tracks");
-    check(json_array_get_length(tracks)==2,"incremental track count");
+    unsigned count=l->audio_only?1:2;
+    check(json_array_get_length(tracks)==count,"incremental track count");
     l->duration_us=json_object_get_int_member(plan,"durationUs");
-    for(unsigned i=0;i<2;i++){
+    for(unsigned i=0;i<count;i++){
         JsonObject*track=json_array_get_object_element(tracks,i);
+        check(!l->audio_only||!strcmp(json_object_get_string_member(track,"handler"),"soun"),"audio-only track identity");
         DecoderTrack*t=&host->feed_tracks[i];if(!t->codec)decoder_open(t,track);
         decoder_feed(l,t,bytes,size,track);
         printf("MEDIA_FEED_TRACK fragment=%u handler=%s packets=%u decoded=%d\n",host->feed_count,t->video?"vide":"soun",t->packets,t->frames);
@@ -136,7 +138,7 @@ void media_feed_append(MediaHost*host,const uint8_t*bytes,size_t size,gboolean f
     g_object_unref(p);
     if(host->progressive&&host->feed_count==1)media_owner_finish(host);
     if(final){
-        for(unsigned i=0;i<2;i++)decoder_finish(l,&host->feed_tracks[i]);
+        for(unsigned i=0;i<count;i++)decoder_finish(l,&host->feed_tracks[i]);
         check(fclose(l->rawv)==0&&fclose(l->rawa)==0&&fclose(l->rawrgb)==0&&fclose(l->metadata)==0,"close incremental evidence");
         l->rawv=l->rawa=l->rawrgb=l->metadata=NULL;host->feeding=FALSE;
         printf("MEDIA_FEED_FINAL video_frames=%d pcm_ticks=%"PRId64" duration_us=%"PRId64"\n",l->count,l->decoded_audio_ticks,l->duration_us);fflush(stdout);

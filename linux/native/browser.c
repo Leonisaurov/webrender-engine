@@ -309,7 +309,7 @@ static MediaHost*media_http_fragments(Page*p){
         if(!ok){net_free(r);goto refuse;}
         cumulative+=r->body->len;
         printf("MEDIA_PART_AUTH index=%u bytes=%u transport_us=%"G_GINT64_FORMAT"\n",i,r->body->len,g_get_monotonic_time()-start);fflush(stdout);
-        if(!i)owner=media_feed_open(r->body->data,r->body->len,p->media_progressive);
+        if(!i)owner=media_feed_open(r->body->data,r->body->len,p->media_progressive,p->media_audio);
         else media_feed_append(owner,r->body->data,r->body->len,i+1==n);
         net_free(r);
         if(cancelled(&p->host))goto refuse;
@@ -1658,6 +1658,7 @@ int main(int argc,char**argv){
         else if(!strcmp(argv[i],"--media-http-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_http_fixture=TRUE;}
         else if(!strcmp(argv[i],"--media-fragment-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_http_fixture=TRUE;media_fragment_fixture=TRUE;}
         else if(!strcmp(argv[i],"--media-progressive-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_http_fixture=TRUE;media_fragment_fixture=TRUE;media_progressive_fixture=TRUE;}
+        else if(!strcmp(argv[i],"--media-progressive-audio-fixture")){media_fixture=TRUE;media_dom_fixture=TRUE;media_audio_fixture=TRUE;media_http_fixture=TRUE;media_fragment_fixture=TRUE;media_progressive_fixture=TRUE;}
 #endif
 #ifdef AURORA_UPDATE_TESTING
         else if(!strcmp(argv[i],"--smoke-resize")){smoke=TRUE;test_resize=TRUE;}

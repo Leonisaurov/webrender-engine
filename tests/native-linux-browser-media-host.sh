@@ -144,3 +144,35 @@ for check in play close navigate corrupt; do
     sleep 4
 done
 cat "$out/http-server/server.log"
+
+# Distinct progressive audio-only admission using an independently authenticated
+# clip with no video track. The same decoder/clock/PCM and native HTML controls
+# must support actual pause+buffered seek+resume before the final fragment.
+cd "$out"
+kill "$server_pid"; wait "$server_pid" || true
+mkdir -p audio-http-server html-audio-fragments
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i 'aevalsrc=0.07*sin(2*PI*(410*t+17*t*t)):s=44100' \
+  -af 'atrim=end_sample=122880' -c:a aac -ac 1 -b:a 48k \
+  -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 850000 "$out/audio-http-server/fixture.mp4"
+ffmpeg -hide_banner -loglevel error -y -i "$out/audio-http-server/fixture.mp4" -map 0:a:0 -vn -acodec pcm_f32le -f f32le "$out/html-audio-fragments/ref.f32"
+python3 "$root/tests/split-native-media-fixture.py" "$out/audio-http-server"
+audio_manifest_sha="$(sha256sum "$out/audio-http-server/fragment-manifest.json"|cut -d' ' -f1)"
+cmake -S "$root/linux/native" -B "$out/build" -DCMAKE_BUILD_TYPE=Release \
+  -DQUICKJS_NG_SOURCE_DIR="$QUICKJS_NG_SOURCE_DIR" -DAURORA_SOURCE_SHA="$GITHUB_SHA" \
+  -DAURORA_BUILD_MEDIA_HOST_TEST=ON -DAURORA_MEDIA_FIXTURE_SHA="$audio_manifest_sha" -DAURORA_MEDIA_BUNDLE_SHA="$bundle_sha"
+cmake --build "$out/build" --target aurora-browser-media-test --parallel 2
+cp "$out/build/aurora-browser-media-test" aurora-engine.js html-audio-fragments/
+echo fragment-progressive-audio > "$out/audio-http-server/mode"
+python3 "$root/tests/linux-media-http-fixture.py" "$out/audio-http-server" >audio-http-server/server.log 2>&1 &
+server_pid=$!
+for i in $(seq 1 100); do grep -q SERVER_READY audio-http-server/server.log && break; sleep .05; done
+grep -q SERVER_READY audio-http-server/server.log
+for check in play close; do
+    mkdir -p "html-audio-fragments/$check"
+    cp media-bundle.js html-audio-fragments/ref.f32 "html-audio-fragments/$check/"
+    if (cd "html-audio-fragments/$check" && env -u AURORA_LINUX_MEDIA_LAB ../aurora-browser-media-test ../aurora-engine.js --media-progressive-audio-fixture) > "html-audio-fragments/$check/default-off.txt" 2>&1; then exit 1; fi
+    grep -F 'Explicit authenticated local media fixture required' "html-audio-fragments/$check/default-off.txt"
+    (cd "html-audio-fragments/$check" && AURORA_AUDIO_PROGRESSIVE_CASE="$check" timeout --foreground 45s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-progressive-audio.py")
+    sleep 4
+done
+cat "$out/audio-http-server/server.log"
