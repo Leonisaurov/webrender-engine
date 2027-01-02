@@ -586,7 +586,7 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "Inventory source references now validate locally after rebasing against the correct prior metadata revision. The next exact-candidate Actions run must execute the trusted-input timer diagnostic, identify handler entry and timer delivery state, and then complete all four route blocks before a valid paired WASM artifact can exist.",
+  "smallestRemainingBlocker": "The focused trace shows that the browser-synthesized trusted input did not reach the production canvas listener: 0 canvas events, 0 guest handler markers, 0 guest timer registrations, no pending QuickJS jobs and no page errors. The fixture target position is being corrected to use the existing canvas-relative coordinate convention. The same-source WASM pair still has 0/168 samples and is not qualified.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -685,19 +685,24 @@
       "firstResult": "stale inventory source references",
       "secondRun": "53223520941",
       "secondJob": "164819593064",
-      "secondResult": "build identity handoff fixed",
+      "secondResult": "cross-step build identity handoff corrected",
       "thirdRun": "53231366702",
       "thirdJob": "164844993863",
-      "thirdResult": "trusted-input timer did not deliver; 0/168 samples",
+      "thirdResult": "collector lacked error output; route preflight/logging added",
       "thirdArtifact": "18438840376",
       "fourthRun": "53231595189",
       "fourthJob": "164845726652",
-      "fourthResult": "same timer timeout before samples; host-only diagnostics added",
+      "fourthResult": "trusted-input timer marker timeout before samples",
       "fourthArtifact": "18437762910",
       "fifthRun": "53232022297",
       "fifthJob": "164847075126",
-      "fifthResult": "inventory references stale by diagnostic-only runtime insertion; mechanically rebased and locally validated",
-      "nextRun": "pending dispatch after inventory metadata correction",
+      "fifthResult": "inventory references stale by runtime diagnostic insertion; rebased and validated",
+      "sixthRun": "53232279110",
+      "sixthJob": "164847900402",
+      "integrationCheckout": "ec781b7e394a9831ac35489d07ae26fd14bd8068",
+      "sixthResult": "diagnostic proved no trusted input reached canvas; guest handler/timer never entered",
+      "sixthArtifact": "18438937610",
+      "nextRun": "pending push after canvas-relative input fixture correction",
       "nextJob": "pending",
       "artifact": "pending"
     },
@@ -798,6 +803,26 @@
       "cause": "A diagnostic-only insertion of pending QuickJS job state shifted existing runtime.ts source references. Inventory source metadata was regenerated against the previous executable source rather than the exact previous metadata revision; corrected by rebasing from ffe89e6942d078ddf1289c18ad88786dbc4e4624 and regenerating the census.",
       "scope": "2,072 inventory rows retained; no API or implementation classification changed.",
       "pairedArtifact": "none; WASM build and browser step did not execute"
+    },
+    {
+      "run": "53232279110",
+      "job": "164847900402",
+      "candidate": "9e60783bf771a775bf20d2dd4acf75fba41a9e64",
+      "integrationCheckout": "ec781b7e394a9831ac35489d07ae26fd14bd8068",
+      "status": "trusted-input-host-delivery-did-not-reach-canvas",
+      "collector": "verified=false complete=false blocks=1/4 samples=0/168",
+      "artifact": "18438937610",
+      "artifactBytes": 5281,
+      "trace": {
+        "trustedCanvasEvents": 0,
+        "guestHandlerMarkers": 0,
+        "guestTimerRegistrations": 0,
+        "pendingQuickJsJobs": false,
+        "reportedPageErrors": 0,
+        "engineRenderLoopFramePresent": true
+      },
+      "rootBoundary": "The trusted CDP input did not reach the production canvas listener in this fixture; guest callback and timer delivery were never entered. This is host input transport/fixture-coordinate evidence, not evidence of a guest timer scheduler defect.",
+      "correction": "Align the test target to the same canvas-relative page position used by the existing accepted production web fixture, and retain both mouse and pointer event observations."
     }
   ]
 }

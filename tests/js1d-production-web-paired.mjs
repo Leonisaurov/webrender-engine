@@ -241,9 +241,11 @@ async function qualifyTrustedInputAndObservers(page) {
         throw new Error('JS1D qualification callback recovery');
       },{once:true});
     })()`);
+    const canvasRect = engine.canvas.getBoundingClientRect();
+    runtime.evalScript(`(() => { globalThis.__js1dButton.style.left='${32-canvasRect.left}px'; globalThis.__js1dButton.style.top='${140-canvasRect.top}px'; return true; })()`);
     engine.flushLayout();
     globalThis.__js1dHostInputEvents=[];
-    for (const type of ['pointerdown','pointerup']) engine.canvas.addEventListener(type,event=>globalThis.__js1dHostInputEvents.push({type,isTrusted:event.isTrusted}),{once:true});
+    for (const type of ['pointerdown','pointerup','mousedown','mouseup']) engine.canvas.addEventListener(type,event=>globalThis.__js1dHostInputEvents.push({type,isTrusted:event.isTrusted,x:event.clientX,y:event.clientY}),{once:true});
     const rect=engine.canvas.getBoundingClientRect();
     const box=engine.document.getElementById('js1d-benchmark-button')._primaryBox;
     if (!box) throw new Error('JS1D trusted-input target has no primary layout box');
@@ -252,6 +254,9 @@ async function qualifyTrustedInputAndObservers(page) {
     return {
       point:{x:rect.left+clientX*rect.width/engine.viewport.width,y:rect.top+clientY*rect.height/engine.viewport.height},
       engineHit:engine.input.hit({clientX,clientY,docX,docY})?.element?.id??null,
+      canvas:{left:rect.left,top:rect.top,width:rect.width,height:rect.height,backingWidth:engine.canvas.width,backingHeight:engine.canvas.height},
+      viewport:engine.viewport,
+      targetBox:{x:box.x,y:box.y,width:box.width,height:box.height},
     };
   });
   assert.equal(inputSetup.engineHit, 'js1d-benchmark-button');
@@ -267,6 +272,7 @@ async function qualifyTrustedInputAndObservers(page) {
       const engine=window.__ENGINE__, runtime=engine?.scriptRuntime;
       return {
         hostEvents:globalThis.__js1dHostInputEvents,
+        inputGeometry:inputSetup,
         guestCallbackMarkers:engine?.consoleEntries?.map(entry=>entry.parts.join(' ')).filter(line=>/JS1D_INPUT_HANDLER_ENTERED|JS1D_INPUT_TIMER_FIRED/.test(line)) ?? [],
         reportedErrors:engine?.consoleEntries?.filter(entry=>entry.level==='error').map(entry=>entry.parts.join(' ')).slice(-8) ?? [],
         ownership:runtime?.js1dQualificationSnapshot?.('input-timer-timeout') ?? null,
