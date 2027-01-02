@@ -1676,6 +1676,34 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi("Actual native probe window focused",()->owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown());
         Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
         float density=surface.getResources().getDisplayMetrics().density;
+        for(int i=0;i<6;i++){
+            final String[] info={""};
+            onMainBounded(()->{
+                Object active=reflectedField(owner,"activeTab");
+                Object activeSurface=active==null?null:reflectedField(active,"surfaceView");
+                info[0]="submitted="+reflectedField(surface,"diagnosticSubmittedFrame")+" drawn="+reflectedField(surface,"diagnosticCompletedDraw")
+                    +" sameActiveSurface="+(activeSurface==surface)+" attached="+surface.isAttachedToWindow()+" shown="+surface.isShown()+" hardware="+surface.isHardwareAccelerated()+" windowVisibility="+surface.getWindowVisibility();
+            });
+            android.graphics.Bitmap sample=getUiAutomation().takeScreenshot();require(sample!=null,"Actual native draw sample");
+            int rgb=sample.getPixel(bounds.left+Math.round(100*density),bounds.top+Math.round(50*density));sample.recycle();
+            phase("paint-recovery-draw "+label+" sample="+i+" "+info[0]+" rgb="+Integer.toHexString(rgb));
+            SystemClock.sleep(200);
+        }
+        final String[] commands={""};
+        onMainBounded(()->{
+            try{
+                Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);
+                StringBuilder out=new StringBuilder();int count=0;
+                for(Object command:(Iterable<?>)list.getClass().getMethod("commands").invoke(list)){
+                    if(count++>=35)break;
+                    Class<?> c=command.getClass();
+                    out.append(c.getField("operation").get(command)).append(':').append(c.getField("color").get(command)).append('@')
+                        .append(c.getField("x").get(command)).append(',').append(c.getField("y").get(command)).append('/').append(c.getField("width").get(command)).append('x').append(c.getField("height").get(command)).append(';');
+                }
+                commands[0]=out.toString();
+            }catch(ReflectiveOperationException error){throw new RuntimeException(error);}
+        });
+        phase("paint-recovery-list "+label+" "+commands[0]);
         android.graphics.Bitmap image=getUiAutomation().takeScreenshot();require(image!=null,"Actual native paint probe screenshot");
         StringBuilder observed=new StringBuilder();
         for(int y:new int[]{15,35,50,70,90})for(int x:new int[]{15,70,100,130,170,200}){

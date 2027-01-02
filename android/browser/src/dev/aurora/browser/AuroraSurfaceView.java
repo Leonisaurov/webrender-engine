@@ -80,6 +80,7 @@ public final class AuroraSurfaceView extends View {
     private final float density;
     private final int touchSlop;
     private volatile DisplayList displayList = emptyDisplayList();
+    private volatile long diagnosticSubmittedFrame, diagnosticCompletedDraw;
     private ViewportListener viewportListener;
     private volatile InputListener inputListener;
     private float downX;
@@ -122,6 +123,7 @@ public final class AuroraSurfaceView extends View {
         if (next == null) throw new IllegalArgumentException("Display list cannot be null");
         DisplayList previous = displayList;
         displayList = next;
+        diagnosticSubmittedFrame++;
         if (previous != next) previous.recycleTransientResources();
         postInvalidateOnAnimation();
     }
@@ -540,6 +542,7 @@ public final class AuroraSurfaceView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        long diagnosticFrame = diagnosticSubmittedFrame;
         int save = canvas.save();
         canvas.scale(density, density);
         drawCommands(canvas, displayList, paint);
@@ -554,6 +557,7 @@ public final class AuroraSurfaceView extends View {
             canvas.drawRect(highlight, inspectorPaint);
         }
         canvas.restoreToCount(save);
+        diagnosticCompletedDraw = diagnosticFrame;
     }
 
     private static void drawCommands(Canvas canvas, DisplayList list, Paint paint) {
