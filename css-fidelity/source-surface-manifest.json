@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "fb5db4c074feee17f92e98a2a93ae14372a26a643d5b669a242eb7a787be5406",
+  "sourceDigest": "d7fbab839292ced6f6ca8f0bbd44a1d6044ecbea18affaa8c3d77df9a31adbfd",
   "groups": [
     {
       "id": "property-registry",
@@ -271,8 +271,8 @@
         },
         {
           "path": "src/engine/layout/layout.ts",
-          "sha256": "e9bc085781e98d9e10c0b8996ebc89b32edcb94c4367b39ef39406c4ff2594a7",
-          "bytes": 220231
+          "sha256": "c1e5aef13e00f9a36e298b5d0f7f7377e20ebd5182a6d82ea0f8deea11bf9144",
+          "bytes": 220755
         },
         {
           "path": "src/engine/layout/replaced.ts",
@@ -290,7 +290,7 @@
           "bytes": 50409
         }
       ],
-      "fingerprint": "dc2ddf223c25b18fde5c9d8e7d60d19c43de98a29196f44bef84dc295ce23a0c"
+      "fingerprint": "a4facea6ba95566578b591c884fa953ecc33001edfeebe96babcfd9363180cd8"
     },
     {
       "id": "painting-svg-consumers",

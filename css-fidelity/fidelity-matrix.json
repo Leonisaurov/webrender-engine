@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "fb5db4c074feee17f92e98a2a93ae14372a26a643d5b669a242eb7a787be5406",
+  "sourceDigest": "d7fbab839292ced6f6ca8f0bbd44a1d6044ecbea18affaa8c3d77df9a31adbfd",
   "evidenceCaseCount": 64,
   "assertionCount": 185,
   "dimensions": [
@@ -12540,8 +12540,10 @@
     {
       "inventoryId": "canonical-longhand:clear",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "float.shared-bfc-occupied-bands",
           "caseId": "parallel-layout-integration:cross-block-float-exclusion",
@@ -12568,8 +12570,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -15542,8 +15542,10 @@
     {
       "inventoryId": "canonical-longhand:display",
       "dimension": "interaction-hit-testing",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "anonymous-table-author-dom-and-hit-targets",
           "caseId": "parallel-layout-integration:anonymous-table-boxes",
@@ -15557,15 +15559,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:display",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "anonymous-table.direct-inflow-image-layout",
           "caseId": "parallel-layout-integration:anonymous-table-boxes",
@@ -15605,8 +15607,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -16735,8 +16735,10 @@
     {
       "inventoryId": "canonical-longhand:float",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "anonymous-table.float-and-auto-sizing",
           "caseId": "parallel-layout-integration:anonymous-table-boxes",
@@ -16776,8 +16778,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -33782,8 +33782,10 @@
     {
       "inventoryId": "canonical-longhand:table-layout",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "anonymous-table.float-and-auto-sizing",
           "caseId": "parallel-layout-integration:anonymous-table-boxes",
@@ -33798,8 +33800,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -39003,35 +39003,8 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "anonymous-table.direct-inflow-image-layout",
-          "caseId": "parallel-layout-integration:anonymous-table-boxes",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "Loaded direct table image and text children are preserved in internal anonymous table row/cell layout boxes and retain their intrinsic dimensions and author-visible content.",
-          "observed": "The assertion-enabled paired production-path fixture passed on the combined candidate; all five formerly missing image layout boxes were present at 250×163 CSS px, and image/text content painted after scrolling.",
-          "limitations": [
-            "Covers the focused fixture corpus, not general CSS 2 table conformance.",
-            "Reference resources and fonts are local to the deterministic fixture."
-          ]
-        },
-        {
-          "assertionId": "anonymous-table.float-and-auto-sizing",
-          "caseId": "parallel-layout-integration:anonymous-table-boxes",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
-          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
-          "limitations": [
-            "The fixture does not establish full automatic table layout conformance.",
-            "Some downstream float placement differs from Chromium."
-          ]
-        }
-      ],
+      "status": "UNTESTED",
+      "currentSubcases": [],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -39438,6 +39411,32 @@
           },
           "limitations": [
             "No normative layout tolerance is established for this fractional geometry pair; this does not invalidate matching registered custom-property computed values."
+          ]
+        },
+        {
+          "assertionId": "anonymous-table.direct-inflow-image-layout",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Loaded direct table image and text children are preserved in internal anonymous table row/cell layout boxes and retain their intrinsic dimensions and author-visible content.",
+          "observed": "The assertion-enabled paired production-path fixture passed on the combined candidate; all five formerly missing image layout boxes were present at 250×163 CSS px, and image/text content painted after scrolling.",
+          "limitations": [
+            "Covers the focused fixture corpus, not general CSS 2 table conformance.",
+            "Reference resources and fonts are local to the deterministic fixture."
+          ]
+        },
+        {
+          "assertionId": "anonymous-table.float-and-auto-sizing",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
+          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
+          "limitations": [
+            "The fixture does not establish full automatic table layout conformance.",
+            "Some downstream float placement differs from Chromium."
           ]
         }
       ],
