@@ -34,7 +34,11 @@ jobs:
           git show 0a5d733148fa611be9c1b352feae73b2a1e63b0b:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
           cp src/engine/engine.ts src/engine/engine-candidate-ci.ts
           bun tests/linux-container-syntax-memo.ts | tee artifacts/syntax-memo-native/semantics.log
+          old_cascade=3c31be31c7173cd0e3b4f6dd7493225652ce2fac
+          if ! git cat-file -e "$old_cascade^{commit}"; then git fetch --no-tags --depth=1 origin "$old_cascade"; fi
+          git show "$old_cascade:src/engine/css/cascade.ts" > src/engine/css/cascade-legacy.ts
           bun tests/rule-index-pass.ts | tee artifacts/syntax-memo-native/rule-index.log
+          rm src/engine/css/cascade-legacy.ts
           rm src/engine/engine-baseline-ci.ts src/engine/engine-candidate-ci.ts
           npm run typecheck
           QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
