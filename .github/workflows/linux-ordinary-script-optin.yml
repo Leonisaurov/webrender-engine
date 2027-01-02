@@ -35,6 +35,8 @@ jobs:
           AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0 AURORA_LINUX_EMBED_BUNDLE=1 LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
           out=artifacts/aurora-linux
           mkdir -p "$out/private-qualification"
+          git rev-parse HEAD > "$out/SOURCE_SHA"
+          "$out/aurora-browser" --version > "$out/browser-version.txt"
           /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$out/private-distribution" --notes "Private experimental test: ordinary owned loopback pages, native explicit consent per committed document, no remote or persistent scripting. Not a public update."
           archive="$(find "$out/private-distribution" -maxdepth 1 -name '*.tar.gz' -print)"
           mkdir -p "$RUNNER_TEMP/ordinary-extracted"
