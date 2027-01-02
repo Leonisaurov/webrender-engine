@@ -15,7 +15,15 @@
     "latestDocumentaryHeadBeforeThisEvidenceUpdate": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
     "executableRuntimeCandidate": "0e30e859a33a38be4247a8e2e9d83abbe2cc2263",
     "pr9": "open-draft",
-    "latestIntegrationCheckout": "ca5161534dea8eb458eacf32437bb26ffc3731a3"
+    "latestIntegrationCheckout": "ca5161534dea8eb458eacf32437bb26ffc3731a3",
+    "coordinatorVerifiedStartingCheckpoint": "5d8ba87fc5f78ee33c159bee4995c990e3ab4c50",
+    "actualContinuationHeadVerifiedBeforeWork": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
+    "actualContinuationLocalHead": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
+    "previousExecutableCandidateFromCoordinator": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
+    "currentRuntimeCandidate": "0e30e859a33a38be4247a8e2e9d83abbe2cc2263",
+    "qualificationToolRevision": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
+    "qualificationToolChange": "tests/js1d-production-web-paired.mjs changed at bd6c2017 to preserve unavailable before-document ownership status; runtime source stayed unchanged.",
+    "documentaryEvidenceHeadBeforeFinalMetadata": "832f11bb7f2c496f0bd8965b4f7abc8c49930ece"
   },
   "changes": {
     "executableCandidate": "207668c8c99b654d40fdd5b1f0bc043eac0003bb",
@@ -745,7 +753,9 @@
         "omissions": 0,
         "timeouts": 0,
         "result": "existing Aurora conformance failures preserved"
-      }
+      },
+      "qualificationToolRevision": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a",
+      "documentationHeadAfterEvidenceCommitsBeforeThisMetadataUpdate": "832f11bb7f2c496f0bd8965b4f7abc8c49930ece"
     }
   },
   "smallestRemainingBlocker": "The exact current-head production WASM pair (run 53237223148, artifact 18440851727) completed all 168 warm samples and passed its input/observer/cancellation/replacement controls, but QuickJSRuntime.dispose aborts at JS_FreeRuntime with list_empty(&rt->gc_obj_list) in all four blocks. Renderer process memory bytes were unavailable from SystemInfo.getProcessInfo. Coordinator disposition of this pinned runtime teardown issue and the inaccessible process-memory dimension, or authorization for a supported runtime/API change and full requalification, is required before JS-1D.1e closure. Android aggregate qualification passed on the same-source failed-job rerun; its first intermittent observer error remains visible with no established cause.",
@@ -985,7 +995,8 @@
       "artifactBytes": 25677,
       "head": "7d34b551437627be0660ef9f9ec959cff1214aa0",
       "integrationCheckout": "7c8cac5b101c4907c40971137b9925801d3d602e",
-      "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/53237223148"
+      "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/53237223148",
+      "qualificationToolRevision": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a"
     },
     "pair": {
       "verified": true,
@@ -1567,7 +1578,8 @@
         "integrationCheckout": "ca5161534dea8eb458eacf32437bb26ffc3731a3",
         "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/53236119486"
       }
-    }
+    },
+    "qualificationToolRevision": "bd6c2017c9143b5ed10ead0e0aaadf157ce34a0a"
   },
   "androidAggregateRegression": {
     "status": "same-source failed attempt followed by successful failed-job rerun; preserve both outcomes",
