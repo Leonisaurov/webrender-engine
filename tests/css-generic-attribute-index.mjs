@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import pw from './cdp.mjs';
 const base=process.env.BASE_URL||'http://127.0.0.1:3000';
 const filler=Array.from({length:50},(_,i)=>`[data-no-${i}="x"]{margin-left:${i%5}px}`).join('');
-const html=`<!doctype html><style>html,body{margin:0}.outer{width:240px;container-type:inline-size}#target{display:block;width:20px;height:10px;background-color:red;border-left:0 solid black;padding:0}${filler}
+const html=`<!doctype html><style>html,body{margin:0}.outer{width:240px;container-type:inline-size}.target{display:block;width:20px;height:10px;background-color:red;border-left:0 solid black;padding:0}${filler}
 [data-kind="k1"],[data-kind="k1"]{width:31px;background-color:green}
 [data-kind="K1" i]{height:17px}
 [data-index="\\37"]{padding-left:4px}
 [data-empty=""]{border-left-width:2px}
 [data-kind^="k"]{padding-right:3px}
 @container (width > 200px){[data-kind="k1"]{width:41px}}
-</style><main id="outer" class="outer"><div id="target" data-kind="k1" data-index="7" data-empty=""></div></main><script>void 0</script>`;
+</style><main id="outer" class="outer"><div id="target" class="target" data-kind="k1" data-index="7" data-empty=""></div></main><script>void 0</script>`;
 const collect=`(()=>{const target=document.getElementById('target'),cs=getComputedStyle(target),r=target.getBoundingClientRect();return {rect:[r.x,r.y,r.width,r.height],width:cs.width,height:cs.height,color:cs.backgroundColor,border:cs.borderLeftWidth,padding:[cs.paddingLeft,cs.paddingRight]}})()`;
 const mutations=[
  `document.getElementById('target').setAttribute('data-kind','K1');document.getElementById('target').setAttribute('data-index','9');document.getElementById('target').removeAttribute('data-empty');`,
