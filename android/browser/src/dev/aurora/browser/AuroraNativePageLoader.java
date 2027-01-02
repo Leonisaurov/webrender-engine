@@ -107,16 +107,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private volatile Callback currentPageCallback;
     private final Object scrollLock = new Object();
     private final Object viewportLock = new Object();
-    private float pendingScrollX;
-    private float pendingScrollY;
-    private float pendingScrollDeltaX;
-    private float pendingScrollDeltaY;
-    private boolean pendingScrollDispatchWheel;
-    private boolean pendingScrollInput;
-    private long pendingScrollGeneration;
-    private Callback pendingScrollCallback;
-    private String pendingScrollPointerMovesJson = "[]";
-    private boolean scrollDrainQueued;
+    // Only the current contiguous move segment may be coalesced. A pointer
+    // lifecycle event seals this batch and enters the same owner FIFO.
+    private ScrollBatch pendingScrollBatch;
     private float pendingViewportWidth;
     private float pendingViewportHeight;
     private volatile float pageViewportWidth;
@@ -141,6 +134,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
             this.repeat = repeat;
             this.generation = generation;
         }
+    }
+
+    private static final class ScrollBatch {
+        ScrollInput input; // Accessed only while holding scrollLock.
+        ScrollBatch(ScrollInput input) { this.input = input; }
     }
 
     private static final class ScrollInput {
@@ -245,12 +243,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         pageLoaded = false;
         runtimeThread.getQueue().clear(); // Only the latest requested page remains queued.
         synchronized (scrollLock) {
-            pendingScrollCallback = null;
-            pendingScrollDeltaX = 0;
-            pendingScrollDeltaY = 0;
-            pendingScrollInput = false;
-            pendingScrollPointerMovesJson = "[]";
-            scrollDrainQueued = false;
+            pendingScrollBatch = null;
         }
         synchronized (viewportLock) {
             pendingViewportCallback = null;
@@ -566,34 +559,27 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Android pointer move batch exceeds its limit");
             return;
         }
-        boolean scheduleDrain = false;
         synchronized (scrollLock) {
-            pendingScrollInput = true;
-            pendingScrollX = x;
-            pendingScrollY = y;
-            pendingScrollDeltaX = clampScrollDelta(pendingScrollDeltaX + deltaX);
-            pendingScrollDeltaY = clampScrollDelta(pendingScrollDeltaY + deltaY);
-            pendingScrollDispatchWheel |= dispatchWheel;
-            pendingScrollGeneration = pageGeneration.get();
-            pendingScrollCallback = callback;
-            pendingScrollPointerMovesJson = pointerMovesJson == null ? "[]" : pointerMovesJson;
-            if (!scrollDrainQueued) {
-                scrollDrainQueued = true;
-                scheduleDrain = true;
+            if (closed.get()) return;
+            final long generation = pageGeneration.get();
+            final String moves = pointerMovesJson == null ? "[]" : pointerMovesJson;
+            ScrollBatch current = pendingScrollBatch;
+            if (current != null && current.input.generation == generation) {
+                ScrollInput previous = current.input;
+                current.input = new ScrollInput(x, y,
+                        clampScrollDelta(previous.deltaX + deltaX),
+                        clampScrollDelta(previous.deltaY + deltaY),
+                        previous.dispatchWheel || dispatchWheel, true, moves, generation, callback);
+                return;
             }
-        }
-        if (scheduleDrain) {
-            if (!executeTask(callback, this::drainScrollInput)) {
-                synchronized (scrollLock) {
-                    pendingScrollCallback = null;
-                    pendingScrollDeltaX = 0;
-                    pendingScrollDeltaY = 0;
-                    pendingScrollDispatchWheel = false;
-                    pendingScrollInput = false;
-                    pendingScrollPointerMovesJson = "[]";
-                    scrollDrainQueued = false;
-                }
-            }
+            final ScrollBatch batch = new ScrollBatch(new ScrollInput(x, y,
+                    clampScrollDelta(deltaX), clampScrollDelta(deltaY),
+                    dispatchWheel, true, moves, generation, callback));
+            pendingScrollBatch = batch;
+            // Enqueue under the same lock as lifecycle events so a later move
+            // cannot be drained before the preceding down/up/cancel.
+            if (!executeTask(callback, () -> drainScrollInput(batch)) && pendingScrollBatch == batch)
+                pendingScrollBatch = null;
         }
     }
 
@@ -611,8 +597,13 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Android pointer event batch exceeds its limit");
             return;
         }
-        evaluateInput("AuroraAndroid.pointerEvents(" + JSONObject.quote(type) + ",JSON.parse("
-                + JSONObject.quote(pointerEventsJson) + "))", "android-pointer.js", false, callback);
+        synchronized (scrollLock) {
+            // The already-enqueued move batch retains its snapshot. A move
+            // arriving after this lifecycle transition allocates a new batch.
+            pendingScrollBatch = null;
+            evaluateInput("AuroraAndroid.pointerEvents(" + JSONObject.quote(type) + ",JSON.parse("
+                    + JSONObject.quote(pointerEventsJson) + "))", "android-pointer.js", false, callback);
+        }
     }
 
     void commitText(String text, Callback callback) {
@@ -667,29 +658,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
         }
     }
 
-    private void drainScrollInput() {
+    private void drainScrollInput(ScrollBatch batch) {
         ScrollInput input;
         synchronized (scrollLock) {
-            if (closed.get() || pendingScrollCallback == null) {
-                pendingScrollCallback = null;
-                pendingScrollPointerMovesJson = "[]";
-                pendingScrollDeltaX = 0;
-                pendingScrollDeltaY = 0;
-                pendingScrollDispatchWheel = false;
-                pendingScrollInput = false;
-                scrollDrainQueued = false;
-                return;
-            }
-            input = new ScrollInput(pendingScrollX, pendingScrollY,
-                    pendingScrollDeltaX, pendingScrollDeltaY,
-                    pendingScrollDispatchWheel, pendingScrollInput, pendingScrollPointerMovesJson,
-                    pendingScrollGeneration, pendingScrollCallback);
-            pendingScrollCallback = null;
-            pendingScrollDeltaX = 0;
-            pendingScrollDeltaY = 0;
-            pendingScrollDispatchWheel = false;
-            pendingScrollInput = false;
-            pendingScrollPointerMovesJson = "[]";
+            if (pendingScrollBatch == batch) pendingScrollBatch = null;
+            if (closed.get()) return;
+            input = batch.input;
         }
         if (input.generation == pageGeneration.get() && runtime != null && pageLoaded) {
             try {
@@ -703,7 +677,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if(rootScrollListener!=null&&input.dispatchWheel)
                     android.util.Log.d("AuroraComparison","Aurora input CSS x="+input.x+" y="+input.y+" dx="+input.deltaX+" dy="+input.deltaY);
                 String result = runtime.evaluate(expression.toString(), "android-scroll.js", EVALUATION_BUDGET_MS);
-                if (dispatchPendingNavigation(input.callback)) return;
+                if (closed.get() || input.generation != pageGeneration.get()) return;
+                if (dispatchPendingNavigation(input.callback, input.generation, false)) return;
                 DisplayList displayList = DisplayList.parse(result);
                 input.callback.onDisplayList(displayList);
                 reportRootScroll(true,0);
@@ -713,7 +688,6 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 input.callback.onError(message);
             }
         }
-        rescheduleScrollDrainIfNeeded();
     }
 
     private void drainViewportChanges() {
@@ -746,34 +720,6 @@ final class AuroraNativePageLoader implements AutoCloseable {
             }
         }
         rescheduleViewportDrainIfNeeded();
-    }
-
-    private void rescheduleScrollDrainIfNeeded() {
-        Callback callback;
-        synchronized (scrollLock) {
-            if (closed.get() || pendingScrollCallback == null) {
-                pendingScrollCallback = null;
-                pendingScrollPointerMovesJson = "[]";
-                pendingScrollDeltaX = 0;
-                pendingScrollDeltaY = 0;
-                pendingScrollDispatchWheel = false;
-                pendingScrollInput = false;
-                scrollDrainQueued = false;
-                return;
-            }
-            callback = pendingScrollCallback;
-        }
-        if (!executeTask(callback, this::drainScrollInput)) {
-            synchronized (scrollLock) {
-                pendingScrollCallback = null;
-                pendingScrollPointerMovesJson = "[]";
-                pendingScrollDeltaX = 0;
-                pendingScrollDeltaY = 0;
-                pendingScrollDispatchWheel = false;
-                pendingScrollInput = false;
-                scrollDrainQueued = false;
-            }
-        }
     }
 
     private void rescheduleViewportDrainIfNeeded() {
@@ -1218,13 +1164,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         });
         runtimeThread.getQueue().clear();
         synchronized (scrollLock) {
-            pendingScrollCallback = null;
-            pendingScrollPointerMovesJson = "[]";
-            pendingScrollDeltaX = 0;
-            pendingScrollDeltaY = 0;
-            pendingScrollDispatchWheel = false;
-            pendingScrollInput = false;
-            scrollDrainQueued = false;
+            pendingScrollBatch = null;
         }
         synchronized (viewportLock) {
             pendingViewportCallback = null;
