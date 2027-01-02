@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Owned ordinary loopback documents only. Diagnostic baseline, not a release gate."""
-import os,sys,re,time,subprocess,threading,json
+import os,sys,re,time,subprocess,threading,json,shutil
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image
@@ -13,7 +13,7 @@ def node(depth,breadth):
     if depth==0:return '<div class="leaf"></div>'
     cls=' contained' if depth%2 else ''
     return '<div class="node'+cls+'">'+''.join(node(depth-1,breadth) for _ in range(breadth))+'</div>'
-def page(name):
+def page(name,final=False):
     depth,breadth=cases[name]
     content=node(depth,breadth) if name!='wide' else '<div class="node">'+''.join(node(depth-1,breadth) for _ in range(3))+'</div>'
     return ('<!doctype html><html><head><title>Timer Flex '+name+'</title><style>'
@@ -26,14 +26,14 @@ def page(name):
         '.node.contained{contain:layout paint}'
         '.leaf{height:3px;width:20px;background:#667788;min-height:auto}'
         '#scene.changed .leaf{height:5px;width:24px}'
-        '</style></head><body><div id="trigger">Run timer</div><div id="marker"></div><div id="scene">'+content+'</div>'
+        '</style></head><body><div id="trigger">Run timer</div><div id="marker"'+(' class="done"' if final else '')+'></div><div id="scene"'+(' class="changed"' if final else '')+'>'+content+'</div>'
         '<script>document.getElementById("trigger").addEventListener("click",()=>{setTimeout(()=>{document.getElementById("scene").classList.add("changed");document.getElementById("marker").classList.add("done");},600)});</script></body></html>').encode()
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_GET(self):
-        requests.append(self.path);name=self.path.lstrip('/')
+        requests.append(self.path);name=self.path.lstrip('/');final=name.endswith('-final');name=name[:-6] if final else name
         if name not in cases:self.send_error(404);return
-        body=page(name);self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+        body=page(name,final);self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start();origin=f'http://127.0.0.1:{server.server_port}'
 assert server.server_port not in (4189,4191)
 wm=subprocess.Popen(['openbox','--sm-disable'],stdout=(out/'wm.log').open('w'),stderr=subprocess.STDOUT);time.sleep(.5)
@@ -102,16 +102,17 @@ try:
           initial=await_pixel(url,'navigate',(170,34,34))
           wid=xd('search','--name','^Aurora — Timer Flex '+name+'$').splitlines()[-1];xd('windowactivate','--sync',wid)
           off=choose(1,0,'consent-control')
-          await_pixel(url,'reload',(170,34,34),off)
+          before=await_pixel(url,'reload',(170,34,34),off)
+          shutil.copyfile(out/('frame-%03d.png'%before),out/'before.png')
           wait(r'^ORDINARY_SCRIPT_ADMISSION granted=1 document_match=1 origin_bound=1$',off)
           off=len(read());physical(65,30)
           wait(r'^TIMER_STAGE stage=timer-begin ',off,timeout=15)
-          end=time.monotonic()+12;result=None
+          end=time.monotonic()+12;result=None;after=None
           while time.monotonic()<end:
             data=read()[off:]
             if re.search(r'^ERROR action=timer ',data,re.M):result='timer-error';break
             for match in re.finditer(r'^TAB_FRAME id=1 frame=(\d+) action=timer url='+re.escape(url)+r'(?= )',data,re.M):
-                if read_pixel(int(match[1]))==(34,136,68):result='painted';break
+                if read_pixel(int(match[1]))==(34,136,68):result='painted';after=int(match[1]);break
             if result:break
             time.sleep(.05)
           assert result is not None,read()[-10000:]
@@ -120,6 +121,7 @@ try:
           classification='no-interrupt'
           if result=='timer-error':
               classification='deadline' if any('deadline_expired=1' in l and 'epoch_changed=0' in l for l in stages) else 'epoch-cancel' if any('epoch_changed=1' in l for l in stages) else 'other'
+          if after is not None:shutil.copyfile(out/('frame-%03d.png'%after),out/'after.png')
           report={'case':name,'profile':profile,'result':result,'classification':classification,'stages':stages,'counts':counts[-4:],'errors':[l for l in details.splitlines() if l.startswith('ERROR ')]}
           reports.append(report);(out/'result.json').write_text(json.dumps(report,indent=2));print('TIMER_BASELINE '+json.dumps(report),flush=True);screenshot('actual-timer-result')
           key('ctrl+q');assert proc.wait(timeout=12)==0
@@ -127,7 +129,25 @@ try:
           if proc.poll() is None:proc.terminate()
           try:proc.wait(timeout=5)
           except subprocess.TimeoutExpired:proc.kill();proc.wait()
-    assert all(path.lstrip('/') in cases or path=='/favicon.ico' for path in requests),requests
+    if 'wide' in selected_cases:
+        out=root/'wide-static-final';out.mkdir();url=origin+'/wide-final';log=out/'browser.log'
+        env=dict(os.environ,XDG_CONFIG_HOME=str(out/'config'),XDG_DATA_HOME=str(out/'data'),AURORA_NATIVE_BUNDLE_MODE='auto',AURORA_LINUX_JS1D_PILOT='1',AURORA_LINUX_LUA_PILOT='1',AURORA_LINUX_TIMER_DIAGNOSTIC='1',AURORA_LINUX_TIMER_PROFILE='0')
+        proc=subprocess.Popen([str(binary),str(bundle),url,str(out),'--no-update-check'],stdout=log.open('w'),stderr=subprocess.STDOUT,env=env)
+        try:
+          n=await_pixel(url,'navigate',(34,136,68));shutil.copyfile(out/('frame-%03d.png'%n),out/'after.png')
+          wid=xd('search','--name','^Aurora — Timer Flex wide
+    (root/'baseline.json').write_text(json.dumps({'runs':reports,'requests':requests},indent=2))
+    print('TIMER_BASELINE_COMPLETE',flush=True)
+finally:
+    server.shutdown();server.server_close();wm.terminate()
+    try:wm.wait(timeout=5)
+    except subprocess.TimeoutExpired:wm.kill();wm.wait()
+).splitlines()[-1];xd('windowactivate','--sync',wid);key('ctrl+q');assert proc.wait(timeout=12)==0
+        finally:
+          if proc.poll() is None:proc.terminate()
+          try:proc.wait(timeout=5)
+          except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    assert all(path.lstrip('/') in cases or path in ('/favicon.ico','/wide-final') for path in requests),requests
     (root/'baseline.json').write_text(json.dumps({'runs':reports,'requests':requests},indent=2))
     print('TIMER_BASELINE_COMPLETE',flush=True)
 finally:

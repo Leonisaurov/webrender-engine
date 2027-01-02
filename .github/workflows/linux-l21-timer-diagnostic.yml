@@ -1,13 +1,13 @@
-name: Linux L21 owned timer flex diagnostic
+name: Linux L21 matched flex probe reuse qualification
 on:
   push:
-    branches: [diagnostics/linux-l21-timer-flex]
+    branches: [diagnostics/linux-l21-flex-probe-reuse]
 permissions:
   contents: read
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -33,14 +33,32 @@ jobs:
           tar -xzf lua-5.4.9.tar.gz
           node scripts/patch-lua-string-budget.mjs lua-5.4.9/src/lstrlib.c "$PWD/lstrlib-patched.c"
           AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0 AURORA_LINUX_EMBED_BUNDLE=1 LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          out=artifacts/aurora-linux
-          mkdir -p "$out/timer-diagnostic"
-          git rev-parse HEAD > "$out/timer-diagnostic/SOURCE_SHA"
-          "$out/aurora-browser" --version > "$out/timer-diagnostic/browser-version.txt"
-          AURORA_TIMER_CASES=wide GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-l21-timer-flex.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/timer-diagnostic"
-          test -s "$out/timer-diagnostic/baseline.json"
+          out="$PWD/artifacts/aurora-linux"
+          matched="$out/timer-diagnostic"
+          mkdir -p "$matched"
+          git rev-parse HEAD > "$matched/CANDIDATE_SHA"
+          "$out/aurora-browser" --version > "$matched/candidate-version.txt"
+          baseline=5a9b8d6dd0de875894300e343280ef9e3d7bb732
+          if ! git cat-file -e "$baseline^{commit}"; then git fetch --no-tags --depth=1 origin "$baseline"; fi
+          git worktree add --detach "$RUNNER_TEMP/timer-reference" "$baseline"
+          test "$(git -C "$RUNNER_TEMP/timer-reference" rev-parse HEAD)" = "$baseline"
+          (cd "$RUNNER_TEMP/timer-reference" && bun install --frozen-lockfile)
+          AURORA_LINUX_OUT="$out/reference" AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0 AURORA_LINUX_EMBED_BUNDLE=1 LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$RUNNER_TEMP/timer-reference/scripts/build-linux-native.sh"
+          "$out/reference/aurora-browser" --version > "$matched/reference-version.txt"
+          AURORA_TIMER_CASES=flat,nested,deep,wide GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-l21-timer-flex.py "$out/reference/aurora-browser" "$out/reference/aurora-engine.js" "$matched/reference"
+          AURORA_TIMER_CASES=flat,nested,deep,wide GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-l21-timer-flex.py "$out/aurora-browser" "$out/aurora-engine.js" "$matched/candidate"
+          /usr/bin/python3 tests/linux-l21-timer-flex-compare.py "$matched/reference" "$matched/candidate"
+          bun run build
+          node scripts/serve.mjs --port 3000 --dir dist > "$matched/web-server.log" 2>&1 &
+          serverpid=$!
+          trap 'kill "$serverpid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null
+          for test in flex-auto-min-size css-flex-aspect-ratio css-flex-vertical-writing intrinsic-inline-size css-flex-safe-alignment css-flex-wrap-gaps css-flex-gap-decorations css-counters css-float-layout; do
+            BASE_URL=http://127.0.0.1:3000 node "tests/$test.mjs" | tee "$matched/$test.log"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: linux-l21-owned-timer-baseline
+          name: linux-l21-matched-timer-probe-reuse
           path: artifacts/aurora-linux/timer-diagnostic
