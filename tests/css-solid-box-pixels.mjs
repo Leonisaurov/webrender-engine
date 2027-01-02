@@ -23,6 +23,10 @@ try {
     const doc = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
     await page.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
     await page.waitForFunction(() => window.__ENGINE__?.ready === true);
+    // Static pages initialize their isolated guest only for explicit tooling.
+    await page.evaluate(async () => {
+      if (!await window.__ENGINE__.ensureScriptRuntime()) throw new Error('guest runtime unavailable in test fixture');
+    });
     const { image, left } = await page.evaluate(() => {
       const engine = window.__ENGINE__;
       engine.showScrollbars = false;
