@@ -1,5 +1,8 @@
 // Native Linux host only. Reuse the actual shared Aurora SVG parser/painter.
-import '../../android/engine/entry';
+import { setNativeMediaBackendFactory } from '../../android/engine/entry';
+import { nativeFixtureFactory } from './media-backend-fixture';
+const nativeMediaHost=(globalThis as any).__auroraLinuxNativeMedia as ((operation:string,argument?:number|string)=>string)|undefined;
+if(typeof nativeMediaHost==='function'){delete (globalThis as any).__auroraLinuxNativeMedia;setNativeMediaBackendFactory(nativeFixtureFactory(nativeMediaHost));}
 import { CanvasRecorder } from '../../android/engine/canvas-recorder';
 import { HTMLParser } from '../../src/engine/html/parser';
 import { Element } from '../../src/engine/dom/nodes';
@@ -51,6 +54,11 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
   this.setMediaFeatures({colorScheme:nativeColorScheme});
   await loadDocument.apply(this, args);
   activeLinuxEngine=this;
+  if(nativeMediaHost){
+    const video=this.document?.getElementById('media-fixture');
+    if(video?.tagName==='video')for(const event of ['play','playing','pause','seeking','seeked','ended'])
+      video.addEventListener(event,()=>nativeMediaHost('event',event));
+  }
   // The carrier exists only in this script-disabled Linux host. It is drained
   // by C after a real native TAP or KEY action; no guest storage or API.
   if (this.input) this.input.nativeFormPost = request => {
@@ -140,6 +148,7 @@ const hostAction=(action:string,payload=''):string=>{
     return JSON.stringify(inspector.snapshot(generation || inspector.currentGeneration(), Number(request[2]), Number(request[3]), request[4]==='1'));
   }
   if(!engine)return JSON.stringify({ok:false});
+  if(action==='media-pulse'&&nativeMediaHost){engine.media.tick(performance.now());return '1';}
   if(action==='cursor') {
     const point = /^([0-9]{1,4}),([0-9]{1,4})$/.exec(payload);
     if (!point) return 'default';
@@ -177,7 +186,7 @@ const hostAction=(action:string,payload=''):string=>{
     const native=id===null?0:(engine as any).timers.get(id);
     return Number.isSafeInteger(native)&&native>0?String(native):'0';
   }
-  if(action==='blur'){pendingCut=null;const visible=(engine as any).caretBlinkTimer!==null;engine.stopCaretBlink();return visible?'1':'0';}
+  if(action==='blur'){if(nativeMediaHost){const video=engine.document?.getElementById('media-fixture');if(video)engine.media.get(video)?.pause();}pendingCut=null;const visible=(engine as any).caretBlinkTimer!==null;engine.stopCaretBlink();return visible?'1':'0';}
   if(action==='focus'){engine.resetCaretBlink();return (engine as any).caretBlinkTimer!==null?'1':'0';}
   const input=engine.input;
   const target=engine.focusedElement;

@@ -1,3 +1,4 @@
+import type { MediaBackendFactory } from '../../src/engine/media/backend';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
@@ -11,6 +12,10 @@ import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 declare const globalThis: any;
 
 const host = globalThis as any;
+// Native hosts may install a renderer-owned backend before the first page;
+// Android retains the existing default when no host adapter is installed.
+let nativeMediaBackendFactory: MediaBackendFactory | undefined;
+export function setNativeMediaBackendFactory(factory: MediaBackendFactory) { nativeMediaBackendFactory = factory; }
 const nativeResourceRequest = host.__auroraNativeResourceRequest;
 if (typeof nativeResourceRequest !== 'function') {
   throw new Error('Android native resource bridge was not installed');
@@ -888,6 +893,7 @@ host.AuroraAndroid = Object.freeze({
       textBackend,
       scheduler,
       networkBackend,
+      mediaBackendFactory: nativeMediaBackendFactory,
       scriptRuntimeFactory: androidPageRuntime,
       pageScripting: {
         javascript: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',

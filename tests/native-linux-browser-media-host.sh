@@ -34,3 +34,12 @@ if (cd negative && AURORA_LINUX_MEDIA_LAB=1 xvfb-run -a ../aurora-browser-media-
 grep -F 'authenticated fixture or bundle digest mismatch' altered-denied.txt
 test ! -e negative/audio-consumed.f32
 AURORA_MEDIA_AUDIO_TEST_MODE=1 AURORA_MEDIA_BROWSER_TEST_MODE=1 timeout --foreground 60s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-media-lab.py"
+
+# A second process with actual DOM <video>, no overlay pane; same binaries,
+# decoded fixture and independent reference. Default/remote modes still refuse.
+mkdir -p html-video
+cp fixture.mp4 media-bundle.js ref.yuv ref.f32 html-video/
+cd html-video
+if env -u AURORA_LINUX_MEDIA_LAB ../aurora-browser-media-test ../aurora-engine.js --media-dom-fixture > default-denied.txt 2>&1; then exit 1; fi
+grep -F 'Explicit authenticated local media fixture required' default-denied.txt
+timeout --foreground 60s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-html-video.py"

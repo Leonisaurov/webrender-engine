@@ -1,7 +1,7 @@
-name: Actual Linux browser media host fixture
+name: Actual Linux browser HTML video fixture
 on:
   push:
-    branches: [diagnostic/linux-browser-media-host]
+    branches: [diagnostic/linux-browser-html-video]
   workflow_dispatch:
 permissions:
   contents: read
@@ -60,3 +60,11 @@ jobs:
             artifacts/linux-browser-media-host/*.log
             artifacts/linux-browser-media-host/*.png
             artifacts/linux-browser-media-host/*.f32
+
+            artifacts/linux-browser-media-host/html-video/*.json
+            artifacts/linux-browser-media-host/html-video/*.txt
+            artifacts/linux-browser-media-host/html-video/*.log
+            artifacts/linux-browser-media-host/html-video/*.png
+            artifacts/linux-browser-media-host/html-video/*.f32
+            artifacts/linux-browser-media-host/html-video/evidence/*.json
+            artifacts/linux-browser-media-host/html-video/evidence/*.png

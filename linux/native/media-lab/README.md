@@ -78,3 +78,16 @@ checks ALSA file/null output against the independent reference,
 and then confirms new tab creation/closure in the same live browser.
 The normal browser target remains unchanged when the opt-in is off.
 No remote media, hardware audio output, or browser release support.
+
+## Actual shared MediaController HTML video qualification
+
+A second diagnostic-only `--media-dom-fixture` mode builds the fixed HTML
+video document internally without HTTP transport. Its real shared MediaSession
+uses the Linux fixture MediaBackendFactory installed in the native engine
+entry and delegates load, play, pause, seek, clock, and cleanup to the same
+worker-owned finite media core. The decoded frame is exposed only as a private
+native image ID in the existing recorder/Cairo replay path. All remote requests
+are refused in the fixture; ordinary targets have no native media hook.
+This is a single authenticated local AVC/AAC clip and fixed DOM; volume, mute,
+rate change, general media sources, live/remote streams and hardware audio
+remain outside this gate. Native audio still uses the file/null virtual PCM.

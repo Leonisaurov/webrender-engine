@@ -73,3 +73,28 @@ void media_host_destroy(MediaHost **owner){
     if(!owner||!*owner)return;
     MediaHost *host=*owner;*owner=NULL;host_dispose(host);g_free(host);
 }
+
+MediaHost *media_owner_open(void){
+    check(g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")==0,"explicit local media lab disabled");
+    MediaHost *host=g_new0(MediaHost,1);
+    Lab *l=&host->lab;l->index=-1;l->drawn=-1;l->test_audio=TRUE;
+    l->pcm_window=g_malloc0((size_t)MAX_AUDIO_TICKS*sizeof(float));
+    prepare(l);open_test_audio(l);step(l,"snapshot",0,TRUE);
+    puts("MEDIA_DOM_NATIVE_OWNER_OPEN");fflush(stdout);return host;
+}
+char *media_owner_command(MediaHost *host,const char *action,int64_t target){
+    if(!host||host->disposed)return NULL;
+    if(strcmp(action,"snapshot")&&strcmp(action,"play")&&strcmp(action,"pause")&&strcmp(action,"seek"))return NULL;
+    Lab *l=&host->lab;
+    if(target<0||target>l->duration_us)return NULL;
+    step(l,action,target,strcmp(action,"snapshot")!=0);
+    if(l->drawn!=l->index){
+        l->drawn=l->index;printf("MEDIA_DOM_FRAME index=%d pos=%"PRId64"\n",l->index,l->position_us);fflush(stdout);
+    }
+    return g_strdup_printf("{\"state\":\"%s\",\"positionUs\":%"PRId64",\"durationUs\":%"PRId64",\"index\":%d}",l->state,l->position_us,l->duration_us,l->index);
+}
+cairo_surface_t *media_owner_frame(MediaHost *host){
+    if(!host||host->disposed||host->lab.index<0)return NULL;
+    return cairo_surface_reference(host->lab.frames[host->lab.index].surface);
+}
+gboolean media_owner_playing(MediaHost *host){return host&&!host->disposed&&!strcmp(host->lab.state,"playing");}

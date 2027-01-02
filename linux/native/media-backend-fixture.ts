@@ -1,0 +1,71 @@
+/* Native fixture adapter only. No guest API, arbitrary URL, or networking.
+ * Actual MediaController and MediaSession remain in the shared engine. */
+import type { MediaBackend, MediaBackendFactory, MediaPlayback, MediaFrame } from '../../src/engine/media/backend';
+type NativeHost = (op:string, argument?:number|string)=>string;
+type Snapshot = {state:'paused'|'playing'|'ended',positionUs:number,durationUs:number,index:number};
+const URL_FIXTURE='https://aurora-media.invalid/fixture.mp4';
+const IMAGE_ID='aurora-native-media-fixture';
+class FixtureBackend implements MediaBackend {
+  private snap:Snapshot|null=null;
+  private dead=false;
+  private readonly listeners=new Map<string,Set<EventListener>>();
+  readonly media:MediaPlayback;
+  constructor(private readonly native:NativeHost, private readonly kind:'audio'|'video'){
+    const self=this;
+    const media={
+      src:'', playbackRate:1, defaultPlaybackRate:1, volume:1,
+      seeking:false, muted:false, defaultMuted:false,loop:false,autoplay:false,
+      get currentTime(){self.sync();return (self.snap?.positionUs??0)/1e6},
+      set currentTime(t:number){if(self.snap&&Number.isFinite(t)){self.emit('seeking');self.apply('seek',Math.round(Math.max(0,Math.min(t,self.snap.durationUs/1e6))*1e6));self.emit('seeked');self.emit('timeupdate');}},
+      get duration(){return self.snap?self.snap.durationUs/1e6:NaN},
+      get paused(){return self.snap?.state!=='playing'},
+      get ended(){return self.snap?.state==='ended'},
+      get readyState(){return self.snap?4:0},
+      get networkState(){return self.snap?1:0},
+      get buffered(){return self.ranges()},get seekable(){return self.ranges()},get played(){return self.ranges(false)},
+      async play(){if(!self.snap||self.dead)throw new Error('Native fixture not ready');const old=self.snap.state;self.apply('play');if(old!=='playing'){self.emit('play');self.emit('playing');}},
+      pause(){if(self.snap?.state==='playing'){self.apply('pause');self.emit('pause');}},
+      canPlayType(type:string){return self.kind==='video'&&/^video\/mp4(?:;|$)/i.test(type)?'probably':''},
+      addEventListener(name:string,listener:EventListener){let group=self.listeners.get(name);if(!group)self.listeners.set(name,group=new Set());group.add(listener)},
+      removeEventListener(name:string,listener:EventListener){self.listeners.get(name)?.delete(listener)}
+    };
+    // Volume/rate/mute are intentionally refused rather than silently fake
+    // device mixing. This fixture only qualifies exact full-volume PCM.
+    for(const [name,value] of [['volume',1],['muted',false],['playbackRate',1],['defaultPlaybackRate',1]] as const)
+      Object.defineProperty(media,name,{enumerable:true,get:()=>value,set:(v:unknown)=>{if(v!==value)self.native('unsupported',name)}});
+    this.media=media;
+  }
+  private ranges(valid=true):TimeRanges{
+    const duration=this.snap?.durationUs;
+    return {length:valid&&duration!==undefined?1:0,start(i){if(i!==0||!valid||duration===undefined)throw new RangeError();return 0},end(i){if(i!==0||!valid||duration===undefined)throw new RangeError();return duration/1e6}};
+  }
+  private emit(name:string){
+    if(this.dead)return;
+    for(const listener of this.listeners.get(name)??[])listener({type:name} as Event);
+  }
+  private apply(op:string,target=0){
+    if(this.dead)throw new Error('Native fixture disposed');
+    const old=this.snap;
+    const next=JSON.parse(this.native(op,target)) as Snapshot;
+    if(!next||!Number.isSafeInteger(next.positionUs)||!Number.isSafeInteger(next.durationUs)||next.durationUs<=0||next.index<0)throw new Error('Invalid native fixture state');
+    this.snap=next;
+    if(old?.state==='playing'&&next.state==='ended')this.emit('ended');
+  }
+  sync(){if(this.snap?.state==='playing')this.apply('snapshot')}
+  async load(url:string,signal:AbortSignal){
+    if(this.dead||signal.aborted||this.kind!=='video'||url!==URL_FIXTURE)throw new Error('Native fixture source refused');
+    if(!this.snap){this.emit('loadstart');this.snap=JSON.parse(this.native('load',url));this.media.src=url;
+      for(const event of ['loadedmetadata','durationchange','loadeddata','canplay','canplaythrough'])this.emit(event);}
+  }
+  get width(){return this.snap?96:0}get height(){return this.snap?64:0}
+  get frame():MediaFrame|null{
+    if(!this.snap)return null;
+    this.sync();
+    return {width:96,height:64,paint:(ctx,x,y,w,h)=>{ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage({__auroraAndroidImageId:IMAGE_ID,width:96,height:64} as unknown as CanvasImageSource,x,y,w,h);ctx.restore();}};
+  }
+  dispose(){if(this.dead)return;this.dead=true;if(this.snap)this.native('dispose');this.snap=null;this.listeners.clear();}
+}
+export const nativeFixtureFactory=(native:NativeHost):MediaBackendFactory=>{
+  let used=false;
+  return kind=>{if(used||kind!=='video')throw new Error('Only one bounded video fixture admitted');used=true;return new FixtureBackend(native,kind)};
+};
