@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -97,6 +98,48 @@ function measureLayoutShorthands(selected) {
     const important = make('flex:1 2 30px!important;flex:3 4 40px');
     orders.flexPriority = snapshot(important, groups.flex, 'flex');
     important.remove();
+    const columnsImportant = make('columns:2 20px!important;columns:3 30px');
+    orders.columnsPriority = snapshot(columnsImportant, groups.columns, 'columns');
+    columnsImportant.remove();
+    const priorityWrite = make(seed);
+    priorityWrite.style.setProperty('overflow', 'hidden', 'important');
+    const importantWrite = snapshot(priorityWrite, groups.overflow, 'overflow');
+    priorityWrite.style.setProperty('overflow-x', 'scroll');
+    const mixedPriority = snapshot(priorityWrite, groups.overflow, 'overflow');
+    const removedLonghand = priorityWrite.style.removeProperty('overflow-x');
+    orders.priorityWrite = { importantWrite, mixedPriority, removedLonghand,
+      afterRemoval: snapshot(priorityWrite, groups.overflow, 'overflow') };
+    priorityWrite.remove();
+    const cssTextRecovery = make('');
+    cssTextRecovery.style.cssText = 'overflow:clip;overflow:hidden auto scroll;flex:2 3;flex:-1 1 5px';
+    orders.cssTextRecovery = {
+      overflow: snapshot(cssTextRecovery, groups.overflow, 'overflow'),
+      flex: snapshot(cssTextRecovery, groups.flex, 'flex'),
+    };
+    cssTextRecovery.remove();
+    const stylesheetElement = document.querySelector('.layout-shorthand-sheet');
+    orders.stylesheet = Object.fromEntries(['overflow', 'flex', 'flex-flow', 'columns'].map(property =>
+      [property, snapshot(stylesheetElement, groups[property], property)]));
+    const wideKeywords = {};
+    for (const [property, keyword] of [['overflow', 'initial'], ['flex', 'unset'],
+      ['flex-flow', 'initial'], ['columns', 'initial']]) {
+      const element = make(seed);
+      element.style.setProperty(property, keyword);
+      wideKeywords[property] = { keyword, supports: CSS.supports(property, keyword),
+        value: snapshot(element, groups[property], property) };
+      element.remove();
+    }
+    const invalidVariables = {};
+    for (const property of ['overflow', 'flex', 'flex-flow', 'columns']) {
+      const element = make(seed);
+      const value = 'var(--layout-missing)';
+      element.style.setProperty(property, value);
+      invalidVariables[property] = { value, supports: CSS.supports(property, value),
+        valueAfter: snapshot(element, groups[property], property) };
+      element.remove();
+    }
+    orders.wideKeywords = wideKeywords;
+    orders.invalidVariables = invalidVariables;
     result.__cascade = orders;
   }
   return { cases, result };
@@ -118,6 +161,17 @@ try {
   const auroraPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await auroraPage.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await auroraPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await auroraPage.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const element = engine.document.createElement('div');
+    element.className = 'layout-shorthand-sheet';
+    engine.document.body.appendChild(element);
+    engine.styleSheets.push(window.__auroraParseCSS(
+      '.layout-shorthand-sheet { overflow: visible auto; flex: 2 3; flex-flow: wrap column; columns: 2 24px; }',
+    ));
+    engine.invalidate('style');
+    engine.computeAllStyles();
+  });
   const aurora = await auroraPage.evaluate(({ groups, measureSource }) => {
     const merged = { cases: {}, result: {} };
     for (const group of groups) {
@@ -135,6 +189,14 @@ try {
   }, { groups, measureSource });
   const chromiumPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await chromiumPage.goto('about:blank');
+  await chromiumPage.addStyleTag({ content:
+    '.layout-shorthand-sheet { overflow: visible auto; flex: 2 3; flex-flow: wrap column; columns: 2 24px; }',
+  });
+  await chromiumPage.evaluate(() => {
+    const element = document.createElement('div');
+    element.className = 'layout-shorthand-sheet';
+    document.body.appendChild(element);
+  });
   const chromium = await chromiumPage.evaluate(({ groups, measureSource }) => {
     const merged = { cases: {}, result: {} };
     for (const group of groups) {
@@ -149,5 +211,55 @@ try {
     throw new Error(`Incomplete paired CSS layout shorthand baseline: Aurora ${Object.keys(aurora.cases).length}/${Object.keys(aurora.result).length}, Chromium ${Object.keys(chromium.cases).length}/${Object.keys(chromium.result).length}`);
   }
   console.log('CSS_LAYOUT_SHORTHAND_MEASUREMENT=' + JSON.stringify({ aurora, chromium }));
-  console.log(`MEASURED CSS layout shorthands: ${ids.length} paired declaration cases plus 7 cascade/CSSOM controls`);
+  console.log(`MEASURED CSS layout shorthands: ${ids.length} paired declaration cases plus 13 cascade/CSSOM controls`);
+  if (process.env.CSS_LAYOUT_SHORTHAND_ASSERT === '1') {
+    const invalid = ['overflowExtra', 'flexNegative', 'flexDuplicateBasis', 'flexFlowDuplicate',
+      'flexFlowInvalid', 'columnsDuplicateCount', 'columnsDuplicateWidth'];
+    for (const [side, baseline] of [[aurora, 'aurora'], [chromium, 'chromium']]) {
+      for (const id of invalid) {
+        assert.equal(side.result[id].supports, false, `${id} is rejected by CSS.supports`);
+        assert.equal(side.result[id].after.cssText, side.result[id].before.cssText, `${id} preserves previous declarations`);
+        assert.deepEqual(side.result[id].after.computed, side.result[id].before.computed, `${id} preserves computed constituents`);
+      }
+      assert.equal(side.result.flexOneNumber.after.computed['flex-basis'], baseline === 'aurora' ? '0px' : '0%');
+      assert.equal(side.result.flexTwoNumbers.after.computed['flex-basis'], baseline === 'aurora' ? '0px' : '0%');
+      assert.equal(side.result.flexBasisOnly.after.computed['flex-grow'], '1');
+      assert.equal(side.result.flexBasisOnly.after.computed['flex-shrink'], '1');
+      assert.equal(side.result.flexNone.after.computed['flex-shrink'], '0');
+      assert.equal(side.result.flexAuto.after.computed['flex-grow'], '1');
+      assert.equal(side.result.overflowCrossVisibleAuto.after.computed['overflow-x'], 'auto');
+      assert.equal(side.result.columnsPair.after.computed['column-height'], 'auto');
+      assert.equal(side.result.columnsPair.after.computed['column-wrap'], 'auto');
+      assert.equal(side.result.columnsVar.supports, true);
+      assert.equal(side.result.__cascade.overflowLonghandAfter.shorthand, 'scroll hidden');
+      assert.equal(side.result.__cascade.flexLonghandAfter.shorthand, '2 3 25%');
+      assert.equal(side.result.__cascade.flexPriority.priority, 'important');
+      assert.equal(side.result.__cascade.flexPriority.computed['flex-grow'], '1');
+      assert.equal(side.result.__cascade.columnsPriority.priority, 'important');
+      assert.equal(side.result.__cascade.columnsPriority.computed['column-count'], '2');
+      assert.equal(side.result.__cascade.priorityWrite.importantWrite.priority, 'important');
+      assert.equal(side.result.__cascade.priorityWrite.mixedPriority.priority, '');
+      assert.equal(side.result.__cascade.priorityWrite.removedLonghand, 'scroll');
+      assert.equal(side.result.__cascade.priorityWrite.afterRemoval.computed['overflow-y'], 'hidden');
+      assert.equal(side.result.__cascade.cssTextRecovery.overflow.computed['overflow-x'], 'clip');
+      assert.equal(side.result.__cascade.cssTextRecovery.flex.computed['flex-grow'], '2');
+      assert.equal(side.result.__cascade.cssTextRecovery.flex.computed['flex-basis'], baseline === 'aurora' ? '0px' : '0%');
+      assert.equal(side.result.__cascade.columnsShorthandAfter.computed['column-height'], 'auto');
+      assert.equal(side.result.__cascade.columnsShorthandAfter.computed['column-wrap'], 'auto');
+      for (const property of ['overflow', 'flex', 'flex-flow', 'columns']) {
+        assert.equal(side.result.__cascade.wideKeywords[property].supports, true);
+        assert.equal(side.result.__cascade.invalidVariables[property].supports, true);
+      }
+      assert.equal(side.result.__cascade.invalidVariables.overflow.valueAfter.computed['overflow-x'], 'visible');
+      assert.equal(side.result.__cascade.invalidVariables.flex.valueAfter.computed['flex-grow'], '0');
+      assert.equal(side.result.__cascade.invalidVariables['flex-flow'].valueAfter.computed['flex-direction'], 'row');
+      assert.equal(side.result.__cascade.invalidVariables.columns.valueAfter.computed['column-wrap'], 'auto');
+      assert.equal(side.result.__cascade.stylesheet.overflow.computed['overflow-x'], 'auto');
+      assert.equal(side.result.__cascade.stylesheet.flex.computed['flex-grow'], '2');
+      assert.equal(side.result.__cascade.stylesheet['flex-flow'].computed['flex-direction'], 'column');
+      assert.equal(side.result.__cascade.stylesheet.columns.computed['column-count'], '2');
+    }
+    assert.equal(aurora.result.__cascade.columnsLonghandAfter.shorthand, '');
+    console.log('PASS CSS overflow, flex, flex-flow, and columns shorthand validation, cascade, reset, variables, and CSSOM assertions');
+  }
 } finally { await browser.close(); }

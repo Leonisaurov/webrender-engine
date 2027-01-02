@@ -14,6 +14,8 @@ import { acceptsTextIndentValue, canonicalTextIndentValue } from './text-indent'
 import { acceptsTextAlignment } from './text-alignment';
 import { acceptsTextDecorationColor, acceptsTextDecorationLine, acceptsTextDecorationShorthand,
   acceptsTextDecorationStyle, acceptsTextDecorationThickness, parseTextDecorationShorthand } from './text-decoration';
+import { acceptsLayoutDeclaration, acceptsLayoutShorthand, expandLayoutShorthand, layoutShorthandLonghands,
+  serializeLayoutShorthand, isLayoutDeclarationProperty } from './layout-shorthands';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -74,6 +76,11 @@ function fontComponents(source: string): Map<string, string> | null {
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
   if (environment === 'invalid') return false;
+  if (isLayoutDeclarationProperty(property)) {
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return layoutShorthandLonghands(property)
+      ? acceptsLayoutShorthand(property, value) : acceptsLayoutDeclaration(property, value);
+  }
   if (backgroundDeclarationProperties.has(property)) {
     if (environment === 'valid' || containsBackgroundVarFunction(value)) return isValidVarSubstitutionSyntax(value);
     return acceptsBackgroundValue(property, value);
@@ -158,7 +165,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'font' || name === 'text-decoration' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = name === 'font' || name === 'text-decoration' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) || isLayoutDeclarationProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
         if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {
@@ -169,13 +176,38 @@ export class InlineStyleDeclaration {
     this._invalidate(previous);
   }
   get cssText(): string {
-    let out = '';
-    for (const [k, v] of this._props) out += `${k}: ${v}; `;
-    return out.trim();
+    const entries = [...this._props.entries()];
+    const emitted = new Set<string>();
+    const out: string[] = [];
+    for (let index = 0; index < entries.length; index++) {
+      const [name, value] = entries[index];
+      if (emitted.has(name)) continue;
+      const shorthand = layoutShorthandLonghands(name) ? name : null;
+      if (!shorthand) {
+        const family = ['overflow','flex','flex-flow','columns'].find(candidate =>
+          layoutShorthandLonghands(candidate)?.includes(name));
+        if (family) {
+          const longhands = layoutShorthandLonghands(family)!;
+          const positions = longhands.map(longhand => entries.findIndex(([key]) => key === longhand));
+          if (positions.every(position => position >= 0) && Math.min(...positions) === index &&
+              Math.max(...positions) - Math.min(...positions) === longhands.length - 1) {
+            const serialized = serializeLayoutShorthand(family, longhand => this._props.get(longhand));
+            if (serialized !== undefined) {
+              out.push(`${family}: ${serialized};`);
+              longhands.forEach(longhand => emitted.add(longhand));
+              index += longhands.length - 1;
+              continue;
+            }
+          }
+        }
+      }
+      if (!emitted.has(name)) out.push(`${name}: ${value};`);
+    }
+    return out.join(' ');
   }
 
-  get length(): number { return this._props.size; }
-  item(i: number): string { return [...this._props.keys()][i] ?? ''; }
+  get length(): number { return splitDeclarations(this.cssText).length; }
+  item(i: number): string { return splitDeclarations(this.cssText)[i]?.split(':', 1)[0].trim() ?? ''; }
   getPropertyValue(name: string): string {
     return (this._rawProperty(normalizePropertyName(name)) ?? '').replace(/\s*!\s*important\s*$/i, '');
   }
@@ -187,7 +219,8 @@ export class InlineStyleDeclaration {
     const norm = normalizePropertyName(name);
     if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
-             !isValidDeclarationValue(norm, norm === 'font' || isSizingProperty(norm) || backgroundDeclarationProperties.has(norm)
+             !isValidDeclarationValue(norm, norm === 'font' || isSizingProperty(norm) || backgroundDeclarationProperties.has(norm) ||
+               isLayoutDeclarationProperty(norm)
                ? String(value).replace(importantSuffix, '') : String(value))) return;
     else this._writeProperty(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
@@ -367,6 +400,9 @@ export class InlineStyleDeclaration {
       if (cssWide.test(first) || cssWide.test(second)) return undefined;
       return `${first} ${second}${rowImportant ? ' !important' : ''}`;
     }
+    if (layoutShorthandLonghands(name) && !this._props.has(name)) {
+      return serializeLayoutShorthand(name, longhand => this._props.get(longhand));
+    }
     const raw = this._props.get(name);
     const ruleLonghands = gapRuleShorthands.get(name);
     if (raw !== undefined || !ruleLonghands) return raw;
@@ -436,6 +472,30 @@ export class InlineStyleDeclaration {
 
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
+    const layoutLonghands = layoutShorthandLonghands(name);
+    if (layoutLonghands) {
+      if (fromCssText && !important && importantSuffix.test(this._props.get(name) ?? '')) return;
+      const raw = value.replace(importantSuffix, '').trim();
+      for (const longhand of layoutLonghands) {
+        const old = this._props.get(longhand);
+        if (old !== undefined && (important || !importantSuffix.test(old))) this._props.delete(longhand);
+      }
+      if (/\bvar\(/i.test(raw) || /\benv\(/i.test(raw)) {
+        this._props.delete(name);
+        this._props.set(name, `${raw}${important ? ' !important' : ''}`);
+        return;
+      }
+      const expanded = expandLayoutShorthand(name, raw);
+      if (!expanded) return;
+      this._props.delete(name);
+      for (const [longhand, component] of expanded) {
+        this._writeProperty(longhand, `${component}${important ? ' !important' : ''}`, fromCssText);
+      }
+      return;
+    }
+    const layoutLonghand = isLayoutDeclarationProperty(name) && !layoutShorthandLonghands(name);
+    if (layoutLonghand && fromCssText && !important && importantSuffix.test(this._props.get(name) ?? '')) return;
+    if (layoutLonghand) this._props.delete(name);
     if (name === 'text-indent') {
       const raw = value.replace(importantSuffix, '').trim();
       const canonical = canonicalTextIndentValue(raw);
@@ -541,6 +601,17 @@ export class InlineStyleDeclaration {
   }
 
   private _deleteProperty(name: string): void {
+    const layoutLonghands = layoutShorthandLonghands(name);
+    if (layoutLonghands) {
+      this._props.delete(name);
+      for (const longhand of layoutLonghands) this._props.delete(longhand);
+      return;
+    }
+    if (isLayoutDeclarationProperty(name) && !layoutShorthandLonghands(name)) {
+      const owner = ['overflow','flex','flex-flow','columns'].find(shorthand =>
+        layoutShorthandLonghands(shorthand)?.includes(name));
+      if (owner && this._props.has(owner)) this._props.delete(owner);
+    }
     const backgroundLonghands = ['background-color', 'background-image', 'background-position', 'background-size',
       'background-repeat', 'background-attachment', 'background-origin', 'background-clip'];
     if (backgroundDeclarationProperties.has(name)) {

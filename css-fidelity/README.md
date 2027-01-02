@@ -1,7 +1,7 @@
 # Aurora CSS source inventory and evidence architecture
 
 Inventory revision: `source-derived-v2`<br>
-Source-input digest: `52b8c5c34ea675faf13af829c13b88b52da679658971b247723da4d29c7be98e`
+Source-input digest: `b0cc17f37bea1a4444d3dbc59905a9da34c139327ea7130bb7cd86d34eb52a74`
 
 ## Counting rules
 
@@ -49,7 +49,7 @@ Run `npm run css:differential` after the production build and fixture server are
 
 ## Normative sources and WPT attribution
 
-Pinned source revisions and normative references are in `normative-references.json`. The previous Aurora fixtures remain scoped regression evidence; their prior passing runs are not promoted to broad conformance claims. Adapted WPT cases pinned to commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` include initial-value checks from `css/css-properties-values-api/register-property-syntax-parsing.html`, invalid width declaration cases from `css/css-sizing/parsing/width-invalid.html`, registered length, percentage, and length-percentage computation cases from `css/css-properties-values-api/registered-property-initial.html`, and the CSS-1H background shorthand cases `css/css-backgrounds/parsing/background-invalid.html`, `background-shorthand.html`, `background-shorthand-serialization.html`, and `css/cssom/style-background-shorthand-overwrite.html`. These are Aurora guest-visible adaptations; WPT helper scripts and full upstream files are not imported or claimed as directly executed. Other listed WPT paths remain references only. Chromium is an oracle, not an automatic normative authority.
+Pinned source revisions and normative references are in `normative-references.json`. The previous Aurora fixtures remain scoped regression evidence; their prior passing runs are not promoted to broad conformance claims. Adapted WPT cases pinned to commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` include initial-value checks from `css/css-properties-values-api/register-property-syntax-parsing.html`, invalid width declaration cases from `css/css-sizing/parsing/width-invalid.html`, registered length, percentage, and length-percentage computation cases from `css/css-properties-values-api/registered-property-initial.html`, and the CSS-1H background shorthand cases `css/css-backgrounds/parsing/background-invalid.html`, `background-shorthand.html`, `background-shorthand-serialization.html`, and `css/cssom/style-background-shorthand-overwrite.html`. These are Aurora guest-visible adaptations; WPT helper scripts and full upstream files are not imported or claimed as directly executed. The CSS-1Q layout shorthand fixture is an original paired Aurora/Chromium production-path corpus, not a WPT adaptation. No CSS-1Q WPT file was executed directly. Chromium is an oracle, not an automatic normative authority.
 
 The adapted case is based on Web Platform Tests contributors’ work and is subject to the WPT 3-Clause BSD License (license text at the pinned WPT revision’s `LICENSE.md`):
 
@@ -57,4 +57,4 @@ The adapted case is based on Web Platform Tests contributors’ work and is subj
 
 ## CSS-0C scope and limits
 
-The bounded corpus records representative results, not exhaustive property qualification. The implementation still has source-coverage exceptions documented in the inventory: nested property/value and selector grammar branches are not exhaustively enumerated, and layout/paint/SVG consumer modules are not claimed as complete property-to-consumer call graphs. `columns` draft expansion behavior remains a CSS-1 investigation item. Actual discrepancy results and exact checkout identity are supplied by the CI artifact, not inferred from the existence of a case or a successful runner process alone.
+The bounded corpus records representative results, not exhaustive property qualification. The implementation still has source-coverage exceptions documented in the inventory: nested property/value and selector grammar branches are not exhaustively enumerated, and layout/paint/SVG consumer modules are not claimed as complete property-to-consumer call graphs. CSS-1Q records a bounded measurement of the existing `columns` draft reset mapping; this does not qualify the draft layout behavior. Actual discrepancy results and exact checkout identity are supplied by CI artifacts, not inferred from the existence of a case or a successful runner process alone.

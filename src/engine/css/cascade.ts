@@ -30,6 +30,7 @@ import {
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
 } from './values';
+import { expandLayoutShorthand, layoutShorthandLonghands } from './layout-shorthands';
 
 export interface StyleContext {
   viewport: { width: number; height: number };
@@ -209,6 +210,10 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function expandShorthand(prop: string, value: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const s = value.trim();
+  if (layoutShorthandLonghands(prop)) {
+    const longhands = layoutShorthandLonghands(prop)!;
+    return expandLayoutShorthand(prop, s) ?? longhands.map((name): [string, string] => [name, 'unset']);
+  }
   if (isPhysicalBorderProperty(prop)) {
     const expanded = expandPhysicalBorderValue(prop, s);
     if (expanded) return expanded;
@@ -381,12 +386,6 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
         ['border-image-outset', outset], ['border-image-repeat', repeat]);
       break;
     }
-    case 'overflow': {
-      const parts = s.split(/\s+/);
-      out.push(['overflow-x', parts[0]]);
-      out.push(['overflow-y', parts[1] ?? parts[0]]);
-      break;
-    }
     case 'overscroll-behavior': {
       const parts = splitWhitespaceTopLevel(s);
       out.push(['overscroll-behavior-x', parts[0] ?? 'auto']);
@@ -412,50 +411,6 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       const parts = parseGap(s) ?? ['normal'];
       out.push(['row-gap', parts[0]]);
       out.push(['column-gap', parts[1] ?? parts[0]]);
-      break;
-    }
-    case 'columns': {
-      const tokens = splitWhitespaceTopLevel(s);
-      let count = 'auto', width = 'auto';
-      if (tokens.length === 1 && tokens[0] === 'auto') {
-        // The single `auto` resets both parts of the shorthand.
-      } else {
-        for (const token of tokens) {
-          if (token === 'auto') {
-            if (count !== 'auto' && width === 'auto') width = 'auto';
-            else if (width !== 'auto' && count === 'auto') count = 'auto';
-          } else if (/^\d+$/.test(token)) count = token;
-          else width = token;
-        }
-      }
-      out.push(['column-count', count], ['column-width', width]);
-      break;
-    }
-    case 'flex': {
-      // flex: none | [ <grow> <shrink>? <basis>? ]
-      if (s === 'none') {
-        out.push(['flex-grow', '0'], ['flex-shrink', '0'], ['flex-basis', 'auto']);
-      } else if (s === 'auto') {
-        out.push(['flex-grow', '1'], ['flex-shrink', '1'], ['flex-basis', 'auto']);
-      } else if (/^[\d.]+$/.test(s)) {
-        out.push(['flex-grow', s], ['flex-shrink', '1'], ['flex-basis', '0px']);
-      } else {
-        const toks = s.split(/\s+/);
-        let grow = '0', shrink = '1', basis = 'auto';
-        let idx = 0;
-        if (/^[\d.]+$/.test(toks[idx] ?? '')) { grow = toks[idx]; idx++; }
-        if (/^[\d.]+$/.test(toks[idx] ?? '')) { shrink = toks[idx]; idx++; }
-        if (idx < toks.length) basis = toks.slice(idx).join(' ');
-        out.push(['flex-grow', grow], ['flex-shrink', shrink], ['flex-basis', basis]);
-      }
-      break;
-    }
-    case 'flex-flow': {
-      const toks = s.split(/\s+/);
-      for (const t of toks) {
-        if (/^(row|column|row-reverse|column-reverse)$/.test(t)) out.push(['flex-direction', t]);
-        if (/^(nowrap|wrap|wrap-reverse)$/.test(t)) out.push(['flex-wrap', t]);
-      }
       break;
     }
     case 'place-items': {
@@ -833,7 +788,7 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     'grid-template': ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'],
     grid: ['grid-template-rows', 'grid-template-columns', 'grid-template-areas', 'grid-auto-flow', 'grid-auto-rows', 'grid-auto-columns'],
     gap: ['row-gap', 'column-gap'],
-    columns: ['column-width', 'column-count'],
+    columns: ['column-width', 'column-count', 'column-height', 'column-wrap'],
     flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
     'flex-flow': ['flex-direction', 'flex-wrap'],
     'place-items': ['align-items', 'justify-items'],
@@ -1681,6 +1636,12 @@ export class StyleEngine {
       if (value !== null && value !== undefined && /url\(/i.test(value)) selfCs._resourceBases.set(prop, item.sheetUrl ?? null);
     }
 
+    const overflowX = computed.get('overflow-x') ?? INITIAL_VALUES['overflow-x'];
+    const overflowY = computed.get('overflow-y') ?? INITIAL_VALUES['overflow-y'];
+    const scrollable = (value: string): boolean => value === 'hidden' || value === 'scroll' || value === 'auto';
+    if (overflowX === 'visible' && scrollable(overflowY)) computed.set('overflow-x', 'auto');
+    if (overflowY === 'visible' && scrollable(overflowX)) computed.set('overflow-y', 'auto');
+
     // font-size computado
     computed.set('font-size', `${round2(fontSizePx)}px`);
     selfCs.longhands = computed;
@@ -1723,6 +1684,11 @@ export class StyleEngine {
         values.set(property, parentStyle?.get(property) ?? INITIAL_VALUES[property] ?? '');
       } else values.set(property, value);
     }
+    const overflowX = values.get('overflow-x') ?? INITIAL_VALUES['overflow-x'];
+    const overflowY = values.get('overflow-y') ?? INITIAL_VALUES['overflow-y'];
+    const scrollable = (value: string): boolean => value === 'hidden' || value === 'scroll' || value === 'auto';
+    if (overflowX === 'visible' && scrollable(overflowY)) values.set('overflow-x', 'auto');
+    if (overflowY === 'visible' && scrollable(overflowX)) values.set('overflow-y', 'auto');
     return values;
   }
 

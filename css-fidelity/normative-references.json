@@ -12,7 +12,19 @@
         "#ch",
         "#cwr"
       ],
-      "usedFor": "Draft status of column-height and column-wrap; column-wrap has open issue 11754.",
+      "usedFor": "The columns shorthand sets column-width, column-height, and column-count; omitted shorthand constituents reset to initial, including column-wrap. Draft status and open issue 11754 remain explicit.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-overflow-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-overflow-3/Overview.bs",
+      "anchors": [
+        "#overflow-control"
+      ],
+      "usedFor": "Overflow shorthand grammar and computed cross-axis normalization of visible when the opposite axis is scrollable.",
       "execution": "reference-only"
     },
     {
@@ -129,9 +141,12 @@
       "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
       "path": "css-flexbox-1/Overview.bs",
       "anchors": [
-        "#algo-main"
+        "#flex-flow-property",
+        "#flex-property",
+        "#flex-grow-property",
+        "#flex-basis-property"
       ],
-      "usedFor": "Flex layout main-size positioning and alignment.",
+      "usedFor": "Flex shorthand grammar, omitted component defaults, and flex-basis semantics; the pinned draft specifies a zero length while Chromium serializes zero percentage in measured cases.",
       "execution": "reference-only"
     },
     {

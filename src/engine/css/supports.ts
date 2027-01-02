@@ -9,6 +9,7 @@ import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { acceptsFontShorthand } from './font-shorthand';
 import { isValidDeclarationValue } from './styledecl';
+import { acceptsLayoutDeclaration, acceptsLayoutShorthand, isLayoutDeclarationProperty } from './layout-shorthands';
 import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
 import { acceptsBackgroundValue } from './background';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
@@ -520,26 +521,6 @@ function acceptsFilter(value: string): boolean {
   return true;
 }
 
-function acceptsColumnsShorthand(source: string): boolean {
-  const tokens = splitWhitespaceTopLevel(source.trim().toLowerCase());
-  if (tokens.length < 1 || tokens.length > 2) return false;
-  if (tokens.length === 1 && tokens[0] === 'auto') return true;
-  let counts = 0, widths = 0, autos = 0;
-  for (const token of tokens) {
-    if (token === 'auto') { autos++; continue; }
-    if (/^[1-9]\d*$/.test(token)) { counts++; continue; }
-    const length = parseLengthValue(token);
-    if (length && (length.type === 'calc' || length.type === 'length' && length.num > 0)) {
-      widths++;
-      continue;
-    }
-    return false;
-  }
-  return counts <= 1 && widths <= 1 && autos <= 2 &&
-    (counts + widths + autos === tokens.length) &&
-    !(tokens.length === 2 && counts === 2) && !(tokens.length === 2 && widths === 2);
-}
-
 function acceptsAspectRatio(value: string): boolean {
   const parts = splitWhitespaceTopLevel(value);
   const autoCount = parts.filter(part => part.toLowerCase() === 'auto').length;
@@ -605,6 +586,11 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     : acceptsFontShorthand(rawValue);
 
   switch (property) {
+    case 'overflow': case 'flex': case 'flex-flow': case 'columns':
+      return /\bvar\(/i.test(rawValue) ? isValidVarSubstitutionSyntax(rawValue) : acceptsLayoutShorthand(property, rawValue);
+    case 'overflow-x': case 'overflow-y': case 'flex-grow': case 'flex-shrink': case 'flex-basis':
+    case 'flex-direction': case 'flex-wrap': case 'column-count': case 'column-width': case 'column-height': case 'column-wrap':
+      return /\bvar\(/i.test(rawValue) ? isValidVarSubstitutionSyntax(rawValue) : acceptsLayoutDeclaration(property, rawValue);
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
     case 'text-align': case 'text-align-last': return acceptsTextAlignment(property, value);
@@ -747,9 +733,6 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'column-span': return /^(none|all)$/.test(value);
     case 'column-fill': return /^(auto|balance)$/.test(value);
-    case 'columns': {
-      return acceptsColumnsShorthand(rawValue);
-    }
     case 'orphans': case 'widows': return /^[1-9]\d*$/.test(value);
     case 'break-before': case 'break-after':
       return /^(auto|avoid|always|all|column|page|left|right|recto|verso|avoid-column|avoid-page)$/.test(value);
@@ -1018,6 +1001,10 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (isLayoutDeclarationProperty(name)) {
+    return /\bvar\(/i.test(value) ? isValidVarSubstitutionSyntax(value)
+      : layoutShorthandLonghands(name) ? acceptsLayoutShorthand(name, value) : acceptsLayoutDeclaration(name, value);
+  }
   if (name === 'text-decoration' || name === 'text-decoration-line' || name === 'text-decoration-style' ||
       name === 'text-decoration-color' || name === 'text-decoration-thickness') {
     return isValidDeclarationValue(name, value);
@@ -1075,6 +1062,10 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (isLayoutDeclarationProperty(name)) {
+    return /\bvar\(/i.test(value) ? isValidVarSubstitutionSyntax(value)
+      : layoutShorthandLonghands(name) ? acceptsLayoutShorthand(name, value) : acceptsLayoutDeclaration(name, value);
+  }
   if (name === 'text-decoration' || name === 'text-decoration-line' || name === 'text-decoration-style' ||
       name === 'text-decoration-color' || name === 'text-decoration-thickness') {
     return isValidDeclarationValue(name, value);

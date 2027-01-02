@@ -2,15 +2,15 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "52b8c5c34ea675faf13af829c13b88b52da679658971b247723da4d29c7be98e",
+  "sourceDigest": "b0cc17f37bea1a4444d3dbc59905a9da34c139327ea7130bb7cd86d34eb52a74",
   "sourceGroups": [
     {
       "id": "property-registry",
-      "fingerprint": "aa93706469e9171989bf285145835a749d82ae716b1a6f52b8af7d765761f3ed"
+      "fingerprint": "a925e08c2061a27eb3ce0b6b7842c2928b9350a059d1926905e324f47b0325b1"
     },
     {
       "id": "tokenization-parsing-selectors",
-      "fingerprint": "47b283ee58f7b664f1bf0977f8a068576f5169ac7f8a3d8afe79febbd47ca07d"
+      "fingerprint": "1b32fd01df9f4098bb5c9c87110398ff1acdcb822fd32c4ba55a8592d55dcbde"
     },
     {
       "id": "value-grammars",
@@ -76,7 +76,6 @@
     "Selector entries list CSS.supports pseudo-class/pseudo-element recognition and parser pseudo-elements. Full attribute-selector, namespace, nesting and selector-function argument grammar remains a distributed parser/matcher surface.",
     "The source-surface manifest fingerprints relevant modules. Layout, paint, SVG and dynamic consumers are inventoried by source paths, but no complete property-to-consumer call graph is claimed.",
     "The original 355/496 MDN comparison remains unauditable without its exact source snapshot and counting rules.",
-    "Source-level exception: the CSS-wide reset map for the columns shorthand lists column-width and column-count, while CSS Multi-column Layout Level 2 defines column-height and column-wrap in the draft shorthand behavior. The dynamic value-specific expandShorthand branch has not been exhaustively reconciled against this draft. This is recorded for review, not classified as a measured behavior failure.",
     "The finite inventory does not yet enumerate every property-specific keyword/value branch, color function implementation branch, image function, transform function, nested selector function, or property-to-consumer edge. The source-surface manifest identifies and fingerprints those dispatch modules; these branches remain an explicit CSS-0C inventory closure item."
   ],
   "properties": [
@@ -4708,7 +4707,9 @@
         "mode": "fixed-target-list",
         "targets": [
           "column-width",
-          "column-count"
+          "column-count",
+          "column-height",
+          "column-wrap"
         ],
         "sourceSymbol": "expandWideDeclaration / expandShorthand"
       },
