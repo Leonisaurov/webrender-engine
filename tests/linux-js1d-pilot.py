@@ -272,7 +272,17 @@ try:
         assert area==[0,0,640,400],area
         wid=xd('search','--name','^Aurora — JS1D First$').splitlines()[-1];xd('windowactivate','--sync',wid)
         def click(x,y):
-            xd('mousemove','--window',wid,400,240);time.sleep(.28)
+            # Ctrl+T exposes the real tab sidebar; 280ms is shorter than its
+            # 320ms auto-hide and a tap at x=220 would cancel dismissal.
+            # Wait for the actual GTK reveal state before physical input.
+            before=log.read_text(errors='replace')
+            shown=re.findall(r'^TAB_SIDEBAR_VISIBLE ([01])$',before,re.M)
+            xd('windowactivate','--sync',wid)
+            xd('mousemove','--window',wid,400,240)
+            if shown and shown[-1]=='1':
+                regex(log,r'^TAB_SIDEBAR_VISIBLE 0$',len(before))
+                time.sleep(.20)  # actual revealer transition is 180ms
+            else:time.sleep(.28)
             xd('mousemove','--window',wid,x,y,'click',1)
         def nav(path):
             key('ctrl+l');key('ctrl+a');xd('type','--delay','1','--clearmodifiers',origin+path);key('Return')
