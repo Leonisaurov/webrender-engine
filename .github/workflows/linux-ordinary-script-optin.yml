@@ -1,7 +1,7 @@
-name: Linux private ordinary script opt-in qualification
+name: Linux experimental HTTPS runtime release qualification
 on:
   push:
-    branches: [qualification/linux-ordinary-script-optin, qualification/linux-ordinary-https-policy]
+    branches: [qualification/linux-v21-https-runtime-release]
 permissions:
   contents: read
 jobs:
@@ -32,12 +32,20 @@ jobs:
           echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum --check
           tar -xzf lua-5.4.9.tar.gz
           node scripts/patch-lua-string-budget.mjs lua-5.4.9/src/lstrlib.c "$PWD/lstrlib-patched.c"
-          AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0 AURORA_LINUX_EMBED_BUNDLE=1 LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_BUILD_JS1D_PILOT=1 AURORA_LINUX_BUILD_LUA_PILOT=1 AURORA_LINUX_SCRIPT_TEST_AUTO_BUILD=0 AURORA_LINUX_UPDATE_TEST=1 AURORA_LINUX_EMBED_BUNDLE=1 LUA_SOURCE_DIR="$PWD/lua-5.4.9/src" LUA_PATCHED_STRING_SOURCE="$PWD/lstrlib-patched.c" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
           out=artifacts/aurora-linux
           mkdir -p "$out/private-qualification"
           git rev-parse HEAD > "$out/SOURCE_SHA"
           "$out/aurora-browser" --version > "$out/browser-version.txt"
-          /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$out/private-distribution" --notes "Private experimental test archive: bounded shared JS/Lua with native explicit controls; see README and exact qualification result. Not a public update."
+          oldfeed=3bae9f7d3e84493ec9e08d326b3f5a24ca4b7a6d
+          if ! git cat-file -e "$oldfeed^{commit}"; then git fetch --no-tags --depth=1 origin "$oldfeed"; fi
+          git show "$oldfeed:public/linux/update.json" > "$RUNNER_TEMP/actual-public-v20.json"
+          /usr/bin/python3 - "$RUNNER_TEMP/actual-public-v20.json" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          assert m['versionCode']==20 and m['sourceRevision']=='bf9937f5e5885b30e29883f4d44da1558a327b81' and m['sha256']=='eed8d44b1d44d06698b36d415aa28d50294ad21875d973d8cda7f766e6ec0b5c'
+          PY
+          /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$out/private-distribution" --previous-manifest "$RUNNER_TEMP/actual-public-v20.json" --notes "Experimental JS/Lua en sitios HTTPS normales mediante opción explícita de sesión desactivada al inicio. APIs limitadas, identidad de documento y código verificados, revocación al desactivar. Conserva actualización y reversión."
           archive="$(find "$out/private-distribution" -maxdepth 1 -name '*.tar.gz' -print)"
           mkdir -p "$RUNNER_TEMP/ordinary-extracted"
           tar -xzf "$archive" -C "$RUNNER_TEMP/ordinary-extracted"
@@ -47,7 +55,7 @@ jobs:
           test ! -e "$package/aurora-local-script-demo.py"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-ordinary-script-optin.py "$package/aurora-browser" "$package/aurora-engine.js" "$out/private-qualification/ordinary"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-script-consent.py "$package/aurora-browser" "$package/aurora-engine.js" "$out/private-qualification/pinned-regression"
-          if [ "$GITHUB_REF_NAME" = qualification/linux-ordinary-https-policy ]; then
+          if [ "$GITHUB_REF_NAME" = qualification/linux-v21-https-runtime-release ]; then
             certdir="$RUNNER_TEMP/aurora-owned-tls"
             mkdir -p "$certdir"
             openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Aurora-CI-Root -keyout "$certdir/ca.key" -out "$certdir/ca.crt"
@@ -60,7 +68,34 @@ jobs:
             printf '%s\n' '127.0.0.1 aurora-owned.test aurora-second.test aurora-untrusted.test' | sudo tee -a /etc/hosts
             GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-ordinary-https-optin.py "$package/aurora-browser" "$package/aurora-engine.js" "$out/private-qualification/https" "$certdir/owned.crt" "$certdir/owned.key" "$certdir/untrusted.crt" "$certdir/untrusted.key"
           fi
+          old=bf9937f5e5885b30e29883f4d44da1558a327b81
+          if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
+          oldtree="$RUNNER_TEMP/aurora-previous-source"
+          git worktree add --detach "$oldtree" "$old"
+          ln -s "$PWD/node_modules" "$oldtree/node_modules"
+          AURORA_LINUX_OUT="$PWD/$out/previous-reference" AURORA_LINUX_EMBED_BUNDLE=1 AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/previous-reference/aurora-browser-update-test" --version | grep "versionCode=20.*source=$old"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/previous-reference/aurora-browser-update-test" "$out/previous-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/private-qualification/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/private-qualification/managed-results.log"
+          test -s "$out/private-qualification/managed-tests/managed-results.json"
+          /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$RUNNER_TEMP/aurora-linux-repeat" --notes "Experimental JS/Lua en sitios HTTPS normales mediante opción explícita de sesión desactivada al inicio. APIs limitadas, identidad de documento y código verificados, revocación al desactivar. Conserva actualización y reversión." --previous-manifest "$out/private-distribution/update.json"
+          cmp "$out/private-distribution/update.json" "$RUNNER_TEMP/aurora-linux-repeat/update.json"
+          cmp "$archive" "$RUNNER_TEMP/aurora-linux-repeat/$(basename "$archive")"
+          /usr/bin/python3 - "$out/private-distribution/update.json" "$archive" "$RUNNER_TEMP/previous-newer.json" <<'PY'
+          import hashlib,json,sys,tarfile
+          from pathlib import Path
+          p,a,old=map(Path,sys.argv[1:]);m=json.loads(p.read_text())
+          assert m['versionCode']==21 and m['versionName']=='0.1.21' and m['size']==a.stat().st_size and m['sha256']==hashlib.sha256(a.read_bytes()).hexdigest()
+          with tarfile.open(a) as tf:
+              root='aurora-linux-x86_64-21'
+              assert set(tf.getnames())=={root,*(root+'/'+n for n in ('aurora-browser','aurora-engine.js','README.txt','SHA256SUMS','SOURCE_SHA','run.sh'))}
+          m['versionCode']+=1;old.write_text(json.dumps(m))
+          PY
+          if /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$RUNNER_TEMP/refused-downgrade" --previous-manifest "$RUNNER_TEMP/previous-newer.json"; then
+            echo 'Downgrade packager unexpectedly succeeded'; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/refused-downgrade/update.json"
           sha256sum "$archive" | tee "$out/private-qualification/archive.sha256"
+          echo LINUX_UPDATE_PACKAGE_VERIFIED_DETERMINISTIC
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -69,6 +104,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: success()
         with:
-          name: aurora-linux-ordinary-script-private-qualified-archive
-          path: artifacts/aurora-linux/private-distribution/*.tar.gz
+          name: aurora-linux-v21-qualified-release-staging
+          path: artifacts/aurora-linux/private-distribution/*
           if-no-files-found: error
