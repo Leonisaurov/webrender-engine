@@ -7,6 +7,7 @@ on:
       - 'src/engine/layout/**'
       - 'tests/css-float-bfc-exclusion.mjs'
       - 'tests/css-float-table-intrinsic.mjs'
+      - 'tests/css-float-placement-residual.mjs'
       - 'tests/wiki-visual-fidelity.mjs'
       - 'css-fidelity/normative-references.json'
       - '.github/workflows/css-parallel-layout-integration.yml'
@@ -95,6 +96,13 @@ jobs:
           done
           cat css-fidelity/parallel-layout-integration/candidate-server.log
           exit 1
+      - name: Measure residual float placement before correction
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          FLOAT_RESIDUAL_OUT: css-fidelity/parallel-layout-integration/residual-float-before
+        run: |
+          set -euo pipefail
+          node tests/css-float-placement-residual.mjs > css-fidelity/parallel-layout-integration/residual-float-before.log 2>&1
       - name: Run assertion-enabled paired table regression
         env:
           BASE_URL: http://127.0.0.1:3000
