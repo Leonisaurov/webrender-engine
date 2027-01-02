@@ -48,6 +48,7 @@ with log.open("w") as output:
             wait(r"^AUDIO_DEVICE_CLOSED accepted_frames=\d+ pcm_owner=0 retained_pcm_bytes=0$",start)
             wait(r"^CLOSED cancelled=0 timer=0 retained=0 runtime_freed=1$",start)
             assert "MEDIA_FEED_FINAL" not in lines() and "MEDIA_FEED_RECEIPT fragment=1" not in lines()
+            assert "MEDIA_CLOCK_RESUME" not in lines(), "Cancellation/corruption is not playback resumption"
             if mode!="corrupt":
                 assert elapsed<2.5,elapsed
                 assert re.search(r"^MEDIA_PART_JOIN cancelled=1 response=0 live_jobs=0$",lines(),re.M)
