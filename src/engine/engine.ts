@@ -551,7 +551,8 @@ export class RenderEngine {
   styleElementsComputed = 0;
   private memoryObservation: ((phase: string, stats: string) => void) | null = null;
   private memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
-  private memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0 };
+  private memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0, partsCalls: 0, partsBuilds: 0, classifyCalls: 0, classifyBuilds: 0, axesCalls: 0, axesBuilds: 0, uniqueSyntax: 0, overflowSyntax: 0 };
+  private memorySyntaxKeys = new Set<string>();
   private observeStyleMemory(phase: string) {
     if (!this.memoryObservation) return;
     this.memoryObservation(phase, JSON.stringify({ version: this.styleVersion, visited: this.styleElementsVisited, computed: this.styleElementsComputed,
@@ -938,7 +939,8 @@ export class RenderEngine {
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; memoryObservation?: (phase: string, stats: string) => void } = {}): Promise<void> {
     this.memoryObservation = options.memoryObservation ?? null;
     this.styleEngine.memoryProfile = this.memoryObservation ? { candidateArrays: 0, candidateEntries: 0, indexBuilds: 0, fingerprintCalls: 0, fingerprintChars: 0 } : null;
-    this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0 };
+    this.memorySyntaxKeys.clear();
+    this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0, partsCalls: 0, partsBuilds: 0, classifyCalls: 0, classifyBuilds: 0, axesCalls: 0, axesBuilds: 0, uniqueSyntax: 0, overflowSyntax: 0 };
     this.memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
     this.observeStyleMemory('before-parse');
     this.documentGeneration++;
@@ -1998,6 +2000,31 @@ export class RenderEngine {
     return this.containerQueryRulesCache!;
   }
 
+  private recordSyntaxKey(kind: string, query: string) {
+    if (!this.memoryObservation) return;
+    if (query.length > 1024 || this.memorySyntaxKeys.size >= 2048) {
+      this.memoryContainers.overflowSyntax++;
+      return;
+    }
+    const key = kind + ':' + query;
+    if (!this.memorySyntaxKeys.has(key)) { this.memorySyntaxKeys.add(key); this.memoryContainers.uniqueSyntax++; }
+  }
+
+  private readQueryParts(query: string): string[] {
+    if (this.memoryObservation) { this.memoryContainers.partsCalls++; this.memoryContainers.partsBuilds++; this.recordSyntaxKey('parts', query); }
+    return containerQueryParts(query);
+  }
+
+  private readQueryClassification(query: string): { stripped: { source: string; found: boolean }; scroll: boolean } {
+    if (this.memoryObservation) { this.memoryContainers.classifyCalls++; this.memoryContainers.classifyBuilds++; this.recordSyntaxKey('classification', query); }
+    return { stripped: removeContainerStyleFunctions(query), scroll: hasScrollStateQuery(query) };
+  }
+
+  private readQueryAxes(query: string, stripped: string, vertical: boolean): Set<'x' | 'y'> {
+    if (this.memoryObservation) { this.memoryContainers.axesCalls++; this.memoryContainers.axesBuilds++; this.recordSyntaxKey(vertical ? 'vertical' : 'horizontal', query); }
+    return containerQueryAxes(stripped, vertical);
+  }
+
   private containerQuerySignature(): string {
     if (!this.document?.documentElement) return '';
     const rules = this.containerQueryRules();
@@ -2010,7 +2037,7 @@ export class RenderEngine {
         return;
       }
       if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) { if (this.memoryObservation) this.memoryContainers.prelayoutSignatureSkipped++; return; }
-      for (const part of containerQueryParts(condition.query)) {
+      for (const part of this.readQueryParts(condition.query)) {
         const container = this.findContainerForQuery(condition, target, part);
         if (!container) continue;
         let byContainer = groupedStates.get(condition);
@@ -2057,10 +2084,11 @@ export class RenderEngine {
     if (this.memoryObservation) this.memoryContainers.queries++;
     if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
     if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) { if (this.memoryObservation) this.memoryContainers.prelayoutSkipped++; return false; }
-    const parts = containerQueryParts(condition.query);
+    const parts = this.readQueryParts(condition.query);
     const cacheContainer = parts.length === 1 ? this.findContainerForQuery(condition, target, parts[0]) : null;
-    const styleQuery = removeContainerStyleFunctions(condition.query).found;
-    const scrollQuery = hasScrollStateQuery(condition.query);
+    const classification = this.readQueryClassification(condition.query);
+    const styleQuery = classification.stripped.found;
+    const scrollQuery = classification.scroll;
     const canCache = !!cacheContainer && !styleQuery && !scrollQuery && parts.length === 1;
     const style = cacheContainer?._computedStyle as ComputedStyle | undefined;
     const box = (cacheContainer as any)?._primaryBox as Box | undefined;
@@ -2092,9 +2120,10 @@ export class RenderEngine {
     if (this.memoryObservation) this.memoryContainers.lookups++;
     if (condition.kind !== 'query') return null;
     query ??= condition.query;
-    const stripped = removeContainerStyleFunctions(query);
+    const classification = this.readQueryClassification(query);
+    const stripped = classification.stripped;
     const hasStyleQuery = stripped.found;
-    const hasScrollQuery = hasScrollStateQuery(query);
+    const hasScrollQuery = classification.scroll;
     const hasSizeQuery = /\b(?:min-|max-)?(?:width|height|inline-size|block-size|aspect-ratio|orientation)\b/i
       .test(stripped.source);
     if (!hasSizeQuery && !hasStyleQuery && !hasScrollQuery) return null;
@@ -2106,8 +2135,8 @@ export class RenderEngine {
       const style = ancestor._computedStyle as ComputedStyle | undefined;
       const box = (ancestor as any)._primaryBox as Box | undefined;
       const axes = style ? (verticalWritingMode(style)
-        ? (verticalAxes ??= containerQueryAxes(stripped.source, true))
-        : (horizontalAxes ??= containerQueryAxes(stripped.source, false))) : new Set<'x' | 'y'>();
+        ? (verticalAxes ??= this.readQueryAxes(query, stripped.source, true))
+        : (horizontalAxes ??= this.readQueryAxes(query, stripped.source, false))) : new Set<'x' | 'y'>();
       if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
           (hasScrollQuery
             ? axes.size === 0 && style.containerType === 'scroll-state'
