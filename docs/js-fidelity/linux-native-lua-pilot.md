@@ -1,0 +1,9 @@
+# Linux bounded native Lua pilot
+
+- Baseline: Linux 0.1.17 exact source 421cb988099f9521c30535f30f1a660659ad98b0.
+- Native donor: Android 0.1.8 exact source d1d0a2264bb9fedf81c98b17ad44050c89ba2a18, unchanged C VM adapter be47932d1cea332e6b891ae820175f068ebe58a2 and unchanged native QuickJS host ABI 2ba157a10c9a98751894f96b459e211c6209cbe8.
+- Same official Lua 5.4.9, pinned upstream archive and shared patched string library, 12 MiB state allocator and 250,000 instruction ceiling, no native pointer exposed to Lua.
+- Native factory is installed into the trusted renderer context only after embedded bytecode identity succeeds. Both compile-time and runtime opt-in are required, plus exact local URL and SHA-256 of original fixture response; redirect, changed body, other URL, source-mode engine and ordinary release are refused. No guest JavaScript, dynamic page-script admission, guest network, window, local/session storage, or native bridge access is granted.
+- The factory uses the existing LuaScriptRuntime, binding implementation and AURORA_WEB_IDL. The local test uses an explicit allowlist of shared IDL implementation names and only print, one-shot timers, cancellation and microtasks. All other native operations are denied at dispatch, and native resource requests for the local pilot page are denied.
+- Linux proof instrumented at trusted document load and teardown; physical GTK/X11 tests observe original fixture pixels, no fake guest input, independent tab/document ownership, timer cancellation, memory and CPU budgets, compiler-default denial. Process PSS includes the whole browser and is not a Lua-only metric.
+- This is not an installable release or broad Lua support. No public channel, main or independent JS branch changed. Results are only those reported by exact native CI; retain failures and iterate.
