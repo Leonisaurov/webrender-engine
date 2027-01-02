@@ -1,4 +1,4 @@
-name: Android V11 shared mobile homepage geometry diagnostic
+name: V11 positioned generated pseudo qualification and diagnostic matrix
 on:
   push:
     branches: [diagnostic/android-homepage-geometry-v11]
@@ -19,7 +19,7 @@ jobs:
       - run: |
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code d94a5a820694c4a92b7f176314f45f8746aef09a HEAD -- src android linux
+          git diff --exit-code 2003debab16178e607edb218ebd923512f9ed87b HEAD -- src android linux
           bun install --frozen-lockfile
           bun run typecheck
           bun run build
@@ -29,7 +29,18 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           for attempt in $(seq 1 50); do if curl -fs http://127.0.0.1:3000/ >/dev/null; then break; fi; sleep 1; done
           curl -fs http://127.0.0.1:3000/ >/dev/null
-          BASE_URL=http://127.0.0.1:3000 node tests/mobile-homepage-layout-diagnostic.mjs artifacts/homepage-geometry
+          export BASE_URL=http://127.0.0.1:3000
+          rc=0
+          node tests/mobile-homepage-layout-diagnostic.mjs artifacts/homepage-geometry || rc=1
+          for suite in test test:css-counters test:css-flex-wrap-gaps test:css-grid-gap-decorations test:css-overflow-clip-margin test:css-sticky-formatting-containers; do
+            if bun run "$suite" 2>&1 | tee "artifacts/homepage-geometry/${suite//:/-}.log"; then
+              printf '%s PASS\n' "$suite" | tee -a artifacts/homepage-geometry/regressions.txt
+            else
+              printf '%s FAIL\n' "$suite" | tee -a artifacts/homepage-geometry/regressions.txt
+              rc=1
+            fi
+          done
+          exit "$rc"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
