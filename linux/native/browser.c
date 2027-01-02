@@ -31,7 +31,7 @@ struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*reload_stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
     GMutex resize_lock; Command *queued_resize;
-    guint resize_source; gint64 resize_first_us,resize_allocation_us; int viewport_draw_w,viewport_draw_h,viewport_source_w,viewport_source_h; gboolean resize_unsupported;
+    guint resize_source; gint64 resize_first_us,resize_allocation_us; int resize_admitted_w,resize_admitted_h; gboolean resize_burst_admitted; int viewport_draw_w,viewport_draw_h,viewport_source_w,viewport_source_h; gboolean resize_unsupported;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     Shell*shell; GtkWidget*root,*bar,*bar_box,*footer,*toast,*toast_button,*error_popover,*error_detail,*tab_row,*tab_label,*tab_open,*tab_icon,*suggestion_popup,*suggestion_list,*suggestion_scroll; GPtrArray*suggestion_urls; guint suggestion_source,suggestion_probe_source,suggestion_probe_attempts; gboolean blank,suppress_suggestions; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
     GtkWidget *devtools_window,*devtools_list,*devtools_selected,*devtools_styles,*devtools_console,*devtools_up,*devtools_prev,*devtools_next; guint devtools_generation,devtools_target,devtools_parent,devtools_offset; guint64 devtools_serial; char*devtools_error;
@@ -477,9 +477,51 @@ static void chrome_status(App*a,const char*state,const char*message,const char*d
 }
 static void enqueue(App*a,Kind type,const char*text,double x,double y,double dx,double dy);
 /* GTK-owned delay only; discrete input flushes it before entering the owner queue. */
-static void resize_cancel(App*a){if(a->resize_source){g_source_remove(a->resize_source);a->resize_source=0;}a->resize_first_us=0;}
-static void resize_flush(App*a){if(!a->resize_source)return;resize_cancel(a);if(!a->closing)enqueue(a,RESIZE,NULL,0,0,0,0);}
-static gboolean resize_timeout(gpointer opaque){App*a=opaque;a->resize_source=0;a->resize_first_us=0;if(!a->closing)enqueue(a,RESIZE,NULL,0,0,0,0);return G_SOURCE_REMOVE;}
+/* An unbroken physical resize burst has one bounded first admission and
+ * one trailing final admission. While the worker is busy, the latest
+ * adjacent queued command is replaceable, never an extra viewport job.
+ * The first deadline and final quiet interval are both <=120ms; an
+ * explicit input barrier flushes the latest geometry immediately. */
+#define RESIZE_FIRST_QUIET_US 48000
+#define RESIZE_MAX_QUIET_US 120000
+static void resize_cancel(App*a){
+    if(a->resize_source){g_source_remove(a->resize_source);a->resize_source=0;}
+    a->resize_first_us=0;a->resize_burst_admitted=FALSE;a->resize_admitted_w=0;a->resize_admitted_h=0;
+}
+static gboolean resize_needs_admit(App*a){return !a->resize_burst_admitted||a->w!=a->resize_admitted_w||a->h!=a->resize_admitted_h;}
+static void resize_admit(App*a,const char*stage){
+    a->resize_burst_admitted=TRUE;a->resize_admitted_w=a->w;a->resize_admitted_h=a->h;
+    if(a->evidence){g_print("RESIZE_BURST_ADMIT stage=%s size=%dx%d time_us=%lld first_us=%lld latest_us=%lld\n",stage,a->w,a->h,(long long)g_get_monotonic_time(),(long long)a->resize_first_us,(long long)a->resize_allocation_us);fflush(stdout);}
+    enqueue(a,RESIZE,NULL,0,0,0,0);
+}
+static void resize_flush(App*a){
+    if(!a->resize_source)return;
+    gboolean needs=resize_needs_admit(a);resize_cancel(a);
+    if(needs&&!a->closing){resize_admit(a,"barrier");resize_cancel(a);}
+}
+static gboolean resize_timeout(gpointer opaque){
+    App*a=opaque;a->resize_source=0;
+    if(a->closing){resize_cancel(a);return G_SOURCE_REMOVE;}
+    if(!a->resize_burst_admitted){
+        resize_admit(a,"first");
+        gint64 remaining=RESIZE_MAX_QUIET_US-(g_get_monotonic_time()-a->resize_allocation_us);
+        if(remaining>0){
+            a->resize_source=g_timeout_add((guint)MAX(1,(remaining+999)/1000),resize_timeout,a);
+            return G_SOURCE_REMOVE;
+        }
+    }else if(resize_needs_admit(a))resize_admit(a,"final");
+    resize_cancel(a);return G_SOURCE_REMOVE;
+}
+static void resize_replace_adjacent(App*a){
+    g_mutex_lock(&a->resize_lock);
+    Command*latest=a->queued_resize;
+    if(latest&&latest->epoch==g_atomic_int_get(&a->epoch)){
+        latest->w=a->w;latest->h=a->h;latest->document_id=a->document_id;latest->focus_serial=a->focus_serial;
+        a->resize_admitted_w=a->w;a->resize_admitted_h=a->h;
+        if(a->evidence){g_print("RESIZE_BURST_REPLACE id=%u size=%dx%d\n",a->tab_id,a->w,a->h);fflush(stdout);}
+    }
+    g_mutex_unlock(&a->resize_lock);
+}
 /* A provisional frame is not a hit-test map for the new viewport. */
 static gboolean resize_preview_pending(App*a){int w=gtk_widget_get_width(a->area),h=gtk_widget_get_height(a->area);return w>2048||h>2048||(a->surface&&(w!=cairo_image_surface_get_width(a->surface)||h!=cairo_image_surface_get_height(a->surface)));}
 static void shell_show_chrome(Shell*s,gboolean show);
@@ -896,15 +938,22 @@ static void resize(GtkDrawingArea*area,int w,int h,gpointer opaque){
     a->dt_highlight=FALSE;a->w=w;a->h=h;a->resize_allocation_us=g_get_monotonic_time();if(a->cursor_inside)cursor_apply(a,"wait");
     gtk_widget_queue_draw(GTK_WIDGET(area));
     if(!a->surface||!a->document_id){resize_cancel(a);enqueue(a,RESIZE,NULL,0,0,0,0);return;}
-    /* Let GTK display the last complete frame immediately while a burst of
-     * allocation events settles. Delay only layout work, never a user action.
-     * Bound the trailing delay even during a continuous drag. */
+    /* Preview is live for every allocation. A long-running reflow must
+     * not start another obsolete viewport merely because the initial
+     * debounce deadline expired; after the first admission, wait for the
+     * bounded quiet interval or explicit input barrier. */
     if(!a->resize_first_us)a->resize_first_us=a->resize_allocation_us;
     if(a->resize_source){g_source_remove(a->resize_source);a->resize_source=0;}
-    gint64 remaining=120000-(a->resize_allocation_us-a->resize_first_us);
-    guint delay=(guint)MAX(1,MIN(48,(remaining+999)/1000));
-    a->resize_source=g_timeout_add(delay,resize_timeout,a);
     if(a->evidence){g_print("RESIZE_ALLOCATION id=%u size=%dx%d time_us=%lld\n",a->tab_id,w,h,(long long)a->resize_allocation_us);fflush(stdout);}
+    if(a->resize_burst_admitted){
+        resize_replace_adjacent(a);
+        a->resize_source=g_timeout_add(RESIZE_MAX_QUIET_US/1000,resize_timeout,a);
+    }else{
+        gint64 remaining=RESIZE_MAX_QUIET_US-(a->resize_allocation_us-a->resize_first_us);
+        if(remaining<=0){resize_timeout(a);return;}
+        guint delay=(guint)MAX(1,MIN(RESIZE_FIRST_QUIET_US/1000,(remaining+999)/1000));
+        a->resize_source=g_timeout_add(delay,resize_timeout,a);
+    }
 }
 static void draw_browser(GtkDrawingArea*area,cairo_t*cr,int w,int h,gpointer opaque){App*a=opaque;
     if(a->surface){
