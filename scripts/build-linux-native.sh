@@ -13,7 +13,11 @@ targets=(aurora-linux aurora-browser)
 if [ "${AURORA_LINUX_UPDATE_TEST:-0}" = 1 ]; then test_update=ON;targets+=(aurora-browser-update-test aurora-browser-update-test-next);fi
 embedded=()
 if [ "${AURORA_LINUX_EMBED_BUNDLE:-0}" = 1 ]; then embedded+=(-DAURORA_EMBEDDED_ENGINE="$out/aurora-engine.js"); else embedded+=(-DAURORA_EMBEDDED_ENGINE=); fi
-cmake -S linux/native -B "$out/build" "${embedded[@]}" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update"
+lua_pilot_args=(-DAURORA_ENABLE_LUA_PILOT=OFF)
+if [ "${AURORA_LINUX_BUILD_LUA_PILOT:-0}" = 1 ]; then
+  lua_pilot_args=(-DAURORA_ENABLE_LUA_PILOT=ON "-DLUA_SOURCE_DIR=${LUA_SOURCE_DIR:?set verified Lua source directory}" "-DLUA_PATCHED_STRING_SOURCE=${LUA_PATCHED_STRING_SOURCE:?set patched string source}")
+fi
+cmake -S linux/native -B "$out/build" "${embedded[@]}" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update" "${lua_pilot_args[@]}"
 cmake --build "$out/build" --target "${targets[@]}" --parallel 2
 cp "$out/build/aurora-linux" "$out/aurora-linux"
 cp "$out/build/aurora-browser" "$out/aurora-browser"
