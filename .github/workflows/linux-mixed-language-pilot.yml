@@ -1,7 +1,7 @@
 name: Linux native mixed-language isolated fixture qualification
 on:
   push:
-    branches: [diagnostic/linux-mixed-language-pilot, diagnostic/linux-polyglot-shared-dom, diagnostic/linux-external-script-pilot, diagnostic/linux-script-consent, preview/linux-v20-runtime-consent-qualification]
+    branches: [diagnostic/linux-mixed-language-pilot, diagnostic/linux-polyglot-shared-dom, diagnostic/linux-external-script-pilot, diagnostic/linux-script-consent, preview/linux-v20-runtime-consent-qualification, diagnostic/linux-l20-native-input-checkpoint]
   workflow_dispatch:
 permissions:
   contents: read

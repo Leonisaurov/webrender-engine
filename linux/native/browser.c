@@ -814,7 +814,23 @@ static char* native_control(Page*p,Command*c,Result*r){
         }
         g_object_unref(parser);
     }
-    g_free(response);return paint?native_frame(p,&r->error):NULL;
+    /* L19's native selection splits physical mouse tasks through this
+     * control path rather than tapAt. The authenticated Lua adapter queues
+     * host microtasks; settle those before this task's paint, just as the
+     * shared tapAt path does. Keep the existing host deadline and job bound,
+     * and never pump timers here. */
+    if(p->lua_pilot_id&&paint&&!r->error&&
+       (c->type==MOUSE_DOWN||c->type==MOUSE_MOVE||c->type==TAP||c->type==KEY)){
+        unsigned jobs=0;
+        while(JS_IsJobPending(h->rt)){
+            if(jobs>=2048||cancelled(h)){r->error=g_strdup("Native input microtask checkpoint cancelled or budget exceeded");break;}
+            JSContext*job=NULL;int n=JS_ExecutePendingJob(h->rt,&job);
+            if(n<0){r->error=js_error(job?job:h->ctx);break;}
+            if(!n)break;jobs++;
+        }
+        if(!r->error&&cancelled(h))r->error=g_strdup("Native input microtask checkpoint cancelled");
+    }
+    g_free(response);return paint&&!r->error?native_frame(p,&r->error):NULL;
 }
 static gpointer worker(gpointer data){
     App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(history_free);int at=-1;guint64 document_id=0;
