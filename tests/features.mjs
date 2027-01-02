@@ -3097,7 +3097,7 @@ const check = (name, ok, info = '') => {
     return { support, computed, computedOffset, inheritedRedRows, waveBluePixels, doubleGreenRows, childTextColor: childFrag?.style.color };
   });
   check('text-decoration propaga color de origen y pinta overline wavy y underline double',
-    result.support === '[true,true,true,false,true]' && JSON.stringify(result.computed) ===
+    result.support === '[true,true,true,true,true]' && JSON.stringify(result.computed) ===
       JSON.stringify(['underline', 'rgb(255, 0, 0)', 'solid', '3px']) && result.computedOffset === '6px' &&
       result.inheritedRedRows > 0 && result.waveBluePixels > 0 && result.doubleGreenRows >= 2,
     JSON.stringify(result));

@@ -782,8 +782,8 @@
       "repository": "https://github.com/w3c/csswg-drafts",
       "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
       "path": "css-text-decor-4/Overview.bs",
-      "anchors": ["#propdef-text-decoration", "#text-decoration-thickness-property"],
-      "usedFor": "Text decoration shorthand grammar, component reset behavior, thickness value grammar, and computed-value requirements.",
+      "anchors": ["#propdef-text-decoration", "#text-decoration-thickness-property", "#underline-offset"],
+      "usedFor": "Text decoration shorthand grammar, component reset behavior, signed thickness grammar and computed values, plus inherited text-underline-offset semantics.",
       "execution": "reference-only"
     },
     {
@@ -793,7 +793,7 @@
       "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "path": "css/css-text-decor/parsing/text-decoration-valid.html",
       "blob": "8b0416d959e23dcc0fa6306985bf18c2134708fc",
-      "usedFor": "Faithfully adapted in tests/css-text-decoration-fidelity.mjs for component ordering, thickness, and valid shorthand expansion.",
+      "usedFor": "Selected valid-value assertions from this source are adapted in tests/css-text-decoration-fidelity.mjs for component ordering, thickness, and shorthand expansion.",
       "execution": "adapted-execution",
       "adaptation": "Selected grammar, cascade, CSSOM, variable, and recovery assertions execute through Aurora's production QuickJS guest and independent Chromium; the upstream WPT testharness file was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
@@ -805,7 +805,7 @@
       "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "path": "css/css-text-decor/parsing/text-decoration-invalid.html",
       "blob": "9cba2423206f03a632cd2ce40b59d93741e2da88",
-      "usedFor": "Faithfully adapted in tests/css-text-decoration-fidelity.mjs for invalid duplicate components, incompatible none and line values, and atomic declaration recovery.",
+      "usedFor": "Selected invalid-value assertions from this source are adapted in tests/css-text-decoration-fidelity.mjs for duplicate components, incompatible none and line values, and atomic declaration recovery.",
       "execution": "adapted-execution",
       "adaptation": "Selected invalid grammar and recovery assertions execute through Aurora's production QuickJS guest and independent Chromium; the upstream WPT testharness file was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
@@ -817,7 +817,7 @@
       "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "path": "css/css-text-decor/parsing/text-decoration-computed.html",
       "blob": "edfdaa4ec2491c9cbb9aef2a4c8371f68259f004",
-      "usedFor": "Faithfully adapted in tests/css-text-decoration-fidelity.mjs for computed longhand values and CSSOM serialization.",
+      "usedFor": "Selected computed-value assertions from this source are adapted in tests/css-text-decoration-fidelity.mjs for longhand values and CSSOM serialization.",
       "execution": "adapted-execution",
       "adaptation": "Selected computed value assertions execute through Aurora's production QuickJS guest and independent Chromium; the upstream WPT testharness file was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."

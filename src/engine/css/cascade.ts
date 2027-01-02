@@ -195,7 +195,7 @@ const INHERITED = new Set([
   'text-wrap-mode', 'text-wrap-style',
   'visibility', 'pointer-events', 'list-style-type', 'list-style-position', 'list-style-image',
   'cursor', 'direction', 'border-collapse', 'border-spacing', 'empty-cells', 'caption-side',
-  'user-select', 'text-decoration-skip-ink', 'accent-color',
+  'user-select', 'text-decoration-skip-ink', 'text-underline-offset', 'accent-color',
   'writing-mode', 'text-orientation',
   'image-rendering',
 ]);

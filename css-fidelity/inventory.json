@@ -2,11 +2,11 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "e9ad22ab01918674b9b5663bb6b5f3e9e2c3c7279e9f9f6309677958962a0d15",
+  "sourceDigest": "ff7672b8b228a1b9bff480d3f667f66cca6780ab8c8297d79818df78ce6ee28b",
   "sourceGroups": [
     {
       "id": "property-registry",
-      "fingerprint": "c9d63f8a4ff1b87ccf7bb025dc085ea944c878a4ebdbe544401a1e387abeeab2"
+      "fingerprint": "004c641df8caf087ab6b4cfbb6b5fbea8cf812a783cbed57a0e5a22ce08cae29"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -3641,7 +3641,7 @@
       "name": "text-underline-offset",
       "category": "canonical-longhand",
       "initialValue": "auto",
-      "inherited": false,
+      "inherited": true,
       "source": {
         "path": "src/engine/css/cascade.ts",
         "symbols": [

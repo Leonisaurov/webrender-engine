@@ -115,6 +115,8 @@ const inputIds = ['reordered', 'combinedLines', 'duplicateLine', 'noneWithLine',
   'invalidLengthDimension', 'validThicknessCalc', 'percentageThickness', 'cssWide'];
 const inputGroups = [inputIds.slice(0, 3), inputIds.slice(3, 6), inputIds.slice(6, 9),
   inputIds.slice(9, 12), [inputIds[12]], ['__extras']];
+const propertyNames = ['text-decoration', 'text-decoration-line', 'text-decoration-style',
+  'text-decoration-color', 'text-decoration-thickness', 'text-underline-offset'];
 const measureSource = measureTextDecoration.toString();
 try {
   const auroraPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
@@ -176,7 +178,7 @@ try {
       for (const id of invalid) {
         assert.equal(side.direct[id].supportsInput, false, `${id} rejected by CSS.supports`);
         assert.equal(side.direct[id].after.cssText, side.direct[id].before.cssText, `${id} does not replace the prior inline declaration`);
-        for (const property of properties.slice(1)) {
+        for (const property of propertyNames.slice(1)) {
           assert.equal(side.direct[id].after.computed[property], side.direct[id].before.computed[property], `${id} preserves ${property}`);
         }
       }
@@ -186,7 +188,7 @@ try {
       assert.equal(side.direct.reordered.after.declared['text-decoration-line'], 'underline overline');
       assert.equal(side.direct.reordered.after.computed['text-decoration-style'], 'wavy');
       assert.equal(side.direct.reordered.after.computed['text-decoration-thickness'], '3px');
-      assert.equal(side.direct.reordered.after.declaredAccessors.textDecorationLine, 'underline overline');
+      assert.equal(side.direct.reordered.after.declaredAccessors['text-decoration-line'], 'underline overline');
       assert.equal(side.direct.validThicknessCalc.after.computed['text-decoration-thickness'], '3px');
       assert.equal(side.direct.percentageThickness.after.computed['text-decoration-thickness'], '10%');
       assert.equal(side.direct.cssWide.after.computed['text-decoration-line'], 'none');
@@ -210,6 +212,7 @@ try {
       assert.equal(side.order.shorthandAfter.computed['text-decoration-thickness'], '2px');
       assert.equal(side.inherited.computed['text-decoration-thickness'], '16px');
       assert.equal(side.inherited.computedAccessors['text-decoration-thickness'], '16px');
+      assert.equal(side.inherited.computed['text-underline-offset'], '9px');
       assert.equal(side.linkControl.computed.computed['text-decoration-color'], 'rgb(4, 5, 6)');
       assert.ok(side.linkControl.rect.width > 0);
       assert.equal(side.linkControl.computed.computed['text-decoration'], side.linkControl.computed.computedAccessors['text-decoration']);
