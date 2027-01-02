@@ -9,7 +9,7 @@ import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { acceptsFontShorthand } from './font-shorthand';
 import { isValidDeclarationValue } from './styledecl';
-import { acceptsLayoutDeclaration, acceptsLayoutShorthand, isLayoutDeclarationProperty } from './layout-shorthands';
+import { acceptsLayoutDeclaration, acceptsLayoutShorthand, isLayoutDeclarationProperty, layoutShorthandLonghands } from './layout-shorthands';
 import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
 import { acceptsBackgroundValue } from './background';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
