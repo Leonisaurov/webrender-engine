@@ -118,11 +118,16 @@ try:
           assert result is not None,read()[-10000:]
           details=read()[off:];stages=[l for l in details.splitlines() if l.startswith('TIMER_STAGE ')];counts=[l for l in details.splitlines() if l.startswith('TIMER_PROFILE ')]
           assert stages and (not profile or counts),details[-8000:]
+          frames=[line for line in stages if 'stage=frame-complete' in line]
+          assert frames,stages
+          timer_id=re.search(r' id=(\d+)',frames[-1])[1]
+          fired=sum(bool(re.search(r'stage=timer-begin id='+timer_id+r'\b',line)) for line in stages)
+          assert fired==1,(timer_id,fired,stages)
           classification='no-interrupt'
           if result=='timer-error':
               classification='deadline' if any('deadline_expired=1' in l and 'epoch_changed=0' in l for l in stages) else 'epoch-cancel' if any('epoch_changed=1' in l for l in stages) else 'other'
           if after is not None:shutil.copyfile(out/('frame-%03d.png'%after),out/'after.png')
-          report={'case':name,'profile':profile,'result':result,'classification':classification,'stages':stages,'counts':counts[-4:],'errors':[l for l in details.splitlines() if l.startswith('ERROR ')]}
+          report={'case':name,'profile':profile,'result':result,'classification':classification,'timerId':int(timer_id),'timerFired':fired,'stages':stages,'counts':counts[-4:],'errors':[l for l in details.splitlines() if l.startswith('ERROR ')]}
           reports.append(report);(out/'result.json').write_text(json.dumps(report,indent=2));print('TIMER_BASELINE '+json.dumps(report),flush=True);screenshot('actual-timer-result')
           key('ctrl+q');assert proc.wait(timeout=12)==0
         finally:
@@ -135,14 +140,7 @@ try:
         proc=subprocess.Popen([str(binary),str(bundle),url,str(out),'--no-update-check'],stdout=log.open('w'),stderr=subprocess.STDOUT,env=env)
         try:
           n=await_pixel(url,'navigate',(34,136,68));shutil.copyfile(out/('frame-%03d.png'%n),out/'after.png')
-          wid=xd('search','--name','^Aurora — Timer Flex wide
-    (root/'baseline.json').write_text(json.dumps({'runs':reports,'requests':requests},indent=2))
-    print('TIMER_BASELINE_COMPLETE',flush=True)
-finally:
-    server.shutdown();server.server_close();wm.terminate()
-    try:wm.wait(timeout=5)
-    except subprocess.TimeoutExpired:wm.kill();wm.wait()
-).splitlines()[-1];xd('windowactivate','--sync',wid);key('ctrl+q');assert proc.wait(timeout=12)==0
+          wid=xd('search','--name','^Aurora — Timer Flex wide$').splitlines()[-1];xd('windowactivate','--sync',wid);key('ctrl+q');assert proc.wait(timeout=12)==0
         finally:
           if proc.poll() is None:proc.terminate()
           try:proc.wait(timeout=5)
