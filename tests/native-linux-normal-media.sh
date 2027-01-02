@@ -36,3 +36,13 @@ for kind in video audio; do
     (cd "$dir" && timeout --foreground 45s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-normal-media.py" "$out/$kind-source" "$kind" "$mode")
   done
 done
+
+# Second independent path: explicit in-app media enable on normal static pages.
+export AURORA_MEDIA_UI_TEST=1
+for kind in video audio; do
+  for mode in play close navigate disable default wrong-document redirect corrupt cross-spec bad-manifest; do
+    if [ "$kind" = audio ] && [[ "$mode" != play && "$mode" != disable ]]; then continue; fi
+    dir="ui-$kind-$mode";mkdir "$dir";cp media-bundle.js "$dir/"
+    (cd "$dir" && timeout --foreground 45s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-normal-media.py" "$out/$kind-source" "$kind" "$mode")
+  done
+done

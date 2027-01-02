@@ -5,32 +5,37 @@ import hashlib,json,os,re,subprocess,sys,threading,time
 from PIL import Image
 root=Path(sys.argv[1]).resolve()
 kind=sys.argv[2];mode=sys.argv[3]
-assert kind in ("audio","video") and mode in ("play","close","navigate","default","wrong-document","wrong-source","redirect","corrupt","cross-spec")
+assert kind in ("audio","video") and mode in ("play","close","navigate","default","wrong-document","wrong-source","redirect","corrupt","cross-spec","disable","bad-manifest")
 log=Path("normal-media.log");requests=[]
 source="/media/clip.mp4"
+ui=os.getenv("AURORA_MEDIA_UI_TEST")=="1"
 wrong=mode=="wrong-source"
-markup=f"""<!doctype html><html><head><title>Owned {kind} player</title><style>html,body{{margin:0;background:white}}h1{{font:16px sans-serif;margin:0}}a{{position:absolute;top:28px;left:10px;width:70px;height:26px;background:#eee}}{kind}{{display:block;position:absolute;left:120px;top:64px;width:288px;height:{40 if kind=="audio" else 192}px;object-fit:fill}}</style></head><body><h1>Owner media workshop</h1><a href="/other.html">Next page</a><{kind} id="playback" src="{"/media/unapproved.mp4" if wrong else source}" width="288" height="{40 if kind=="audio" else 192}" controls preload="auto"></{kind}></body></html>""".encode()
+sha=lambda b:hashlib.sha256(b).hexdigest()
+manifest_sha=sha((root/"fragment-manifest.json").read_bytes())
+declared_manifest="http://127.0.0.1:9/media/fragment-manifest.json" if mode=="cross-spec" else "/media/fragment-manifest.json"
+decl=f' data-aurora-fragment-manifest="{declared_manifest}" data-aurora-fragment-sha256="{manifest_sha}"' if ui else ""
+markup=f"""<!doctype html><html><head><title>Owned {kind} player</title><style>html,body{{margin:0;background:white}}h1{{font:16px sans-serif;margin:0}}a{{position:absolute;top:28px;left:10px;width:70px;height:26px;background:#eee}}{kind}{{display:block;position:absolute;left:120px;top:64px;width:288px;height:{40 if kind=="audio" else 192}px;object-fit:fill}}</style></head><body><h1>Owner media workshop</h1><a href="/other.html">Next page</a><{kind} id="playback" src="{"/media/unapproved.mp4" if wrong else source}" width="288" height="{40 if kind=="audio" else 192}" controls preload="auto"{decl}></{kind}></body></html>""".encode()
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         requests.append(self.path)
         if self.path=="/player.html":
-            self.send_response(200);body=markup;mime="text/html; charset=utf-8"
+            self.send_response(200);body=markup+(b"<!-- changed -->" if ui and mode=="wrong-document" and requests.count("/player.html")>1 else b"");mime="text/html; charset=utf-8"
         elif self.path=="/other.html":
             self.send_response(200);body=b"<!doctype html><title>Other ordinary page</title><h1>Other ordinary page</h1>";mime="text/html; charset=utf-8"
         elif self.path=="/media/fragment-manifest.json":
-            self.send_response(200);body=(root/"fragment-manifest.json").read_bytes();mime="application/json"
+            self.send_response(200);body=(root/"fragment-manifest.json").read_bytes()+(b" " if mode=="bad-manifest" else b"");mime="application/json"
         elif re.fullmatch(r"/media/fragment-(?:init\.mp4|[0-7]\.m4s)",self.path):
             path=root/self.path.split("/")[-1]
             if not path.is_file():self.send_error(404);return
             if self.path.endswith("fragment-1.m4s"):
-                time.sleep(3.5)
+                time.sleep(5.0 if mode=="disable" else 3.5)
                 if mode=="redirect":self.send_response(302);self.send_header("Location","/forbidden-target");self.end_headers();return
             elif self.path.endswith("fragment-2.m4s"):time.sleep(3.5)
             body=path.read_bytes()
             if mode=="corrupt" and self.path.endswith("fragment-1.m4s"):body=body[:-1]+bytes([body[-1]^1])
             self.send_response(200);mime="application/octet-stream"
         else:self.send_error(404);return
-        self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(body)));self.end_headers()
+        self.send_header("Cache-Control","no-store");self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(body)));self.end_headers()
         try:self.wfile.write(body)
         except (BrokenPipeError,ConnectionResetError):pass
 server=ThreadingHTTPServer(("127.0.0.1",0),Handler);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -38,11 +43,11 @@ origin=f"http://127.0.0.1:{server.server_port}"
 doc=origin+"/player.html"
 sha=lambda b:hashlib.sha256(b).hexdigest()
 spec={"document":doc,"documentSha256":("0"*64 if mode=="wrong-document" else sha(markup)),"source":origin+source if mode!="cross-spec" else "http://127.0.0.1:9/media/clip.mp4","manifest":origin+"/media/fragment-manifest.json","manifestSha256":sha((root/"fragment-manifest.json").read_bytes()),"kind":kind}
-Path("permission.json").write_text(json.dumps(spec))
+if not ui:Path("permission.json").write_text(json.dumps(spec))
 cmd=["../aurora-browser","../aurora-engine.js",doc,"--evidence-dir","evidence","--no-update-check"]
-if mode!="default":cmd+=["--experimental-media-spec","permission.json"]
+if mode!="default" and not ui:cmd+=["--experimental-media-spec","permission.json"]
 env={**os.environ,"AURORA_LINUX_MEDIA_LAB":"1","XDG_CONFIG_HOME":str(Path("config").resolve()),"XDG_DATA_HOME":str(Path("data").resolve())}
-if mode=="cross-spec":
+if mode=="cross-spec" and not ui:
     p=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env,text=True,timeout=5)
     assert p.returncode==2 and "Explicit matching normal-media" in p.stdout and not requests,p.stdout
     print("NORMAL_MEDIA_CROSS_SPEC_REFUSED");server.shutdown();sys.exit(0)
@@ -77,7 +82,35 @@ with log.open("w") as output:
         wait(r"^FRAME \d+ action=\w+ url="+re.escape(doc)+r" ")
         area=wait(r"^AREA (\d+) (\d+) (\d+) (\d+)$");ax,ay,aw,ah=map(int,area.groups())
         wid=xdo("search","--onlyvisible","--name","^Aurora.*Owned "+kind+" player").splitlines()[0];xdo("windowfocus",wid)
-        if mode in ("default","wrong-document","wrong-source"):
+        def media_button(active,eligible):
+            before=lines();shown=re.findall(r"^CHROME_REVEALED ([01])$",before,re.M)
+            xdo("mousemove","--window",wid,400,240)
+            if shown and shown[-1]=="1":wait(r"^CHROME_REVEALED 0$",len(before));time.sleep(.20)
+            off=len(lines());xdo("mousemove","--window",wid,320,1)
+            x,y,w,h=map(int,wait(r"^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$",off).groups())
+            xdo("mousemove","--window",wid,x+w//2,y+h//2,"click",1)
+            wait(r"^MEDIA_CONTROL_STATE eligible="+str(eligible)+r" active="+str(active)+r"$",off)
+            x,y,w,h=map(int,wait(r"^MEDIA_CONTROL_BOUNDS (\d+) (\d+) (\d+) (\d+)$",off).groups())
+            if eligible:
+                off=len(lines());xdo("mousemove","--window",wid,x+w//2,y+h//2,"click",1)
+                wait(r"^MEDIA_CONTROL_ACTION enable="+str(1-active)+r" document=\d+$",off)
+                return off
+            xdo("key","Escape")
+        if ui:
+            assert not any(x.startswith("/media/") for x in requests),requests
+            if mode=="cross-spec":media_button(0,0)
+            elif mode!="default":
+                off=media_button(0,1)
+                if mode=="wrong-document":
+                    wait(r"^FRAME \d+ action=\w+ url="+re.escape(doc)+r" ",off)
+                elif mode=="bad-manifest":
+                    wait(r"^MEDIA_FRAGMENT_REFUSED$",off)
+            if mode=="bad-manifest":
+                assert requests.count("/media/fragment-manifest.json")==1 and not any("fragment-init" in x for x in requests)
+                xdo("key","ctrl+q");assert p.wait(timeout=6)==0
+                print("NORMAL_MEDIA_BAD_MANIFEST_REFUSED")
+                sys.exit(0)
+        if mode in ("default","wrong-document","wrong-source","cross-spec"):
             time.sleep(.5)
             assert not any(x.startswith("/media/") for x in requests),requests
             assert "MEDIA_DOM_NATIVE_OWNER_OPEN" not in lines()
@@ -89,6 +122,7 @@ with log.open("w") as output:
             first=wait(r"^MEDIA_FEED_RECEIPT fragment=0 final=0 .*video_frames="+("0" if kind=="audio" else "10")+r" pcm_ticks=(\d+)")
             first_ticks=int(first.group(1))
             wait(r"^MEDIA_DOM_NATIVE_OWNER_OPEN$");wait(r"^MEDIA_PART_START index=2 live_jobs=1$")
+            if ui:wait(r"^FRAME \d+ action=\w+ url="+re.escape(doc)+r" ",off)
             until=time.monotonic()+3
             while latest() is None:
                 assert time.monotonic()<until,lines();time.sleep(.02)
@@ -114,9 +148,12 @@ with log.open("w") as output:
             pixels=screenshot("initial",0)
             playx,controly=ax+vx+14,ay+vy+vh-18;start=len(lines());click(playx,controly);wait(r"^MEDIA_DOM_EVENT play$",start);wait(r"^AUDIO_WRITE ",start)
             assert "MEDIA_PART_AUTH index=2" not in lines()
-            if mode in ("close","navigate","redirect","corrupt"):
+            if mode in ("close","navigate","redirect","corrupt","disable"):
                 t=time.monotonic();start=len(lines())
                 if mode=="close":xdo("key","ctrl+w");wait(r"^TAB_CLOSED id=1 count=1",start)
+                elif mode=="disable":
+                    start=media_button(1,1)
+                    wait(r"^FRAME \d+ action=\w+ url="+re.escape(doc)+r" ",start)
                 elif mode=="navigate":
                     click(ax+32,ay+40)
                     wait(r"^DOCUMENT_RESPONSE status=200 ",start);wait(r"^FRAME \d+ action=\w+ url="+re.escape(origin+"/other.html")+r" ",start)
@@ -127,7 +164,7 @@ with log.open("w") as output:
                 wait(r"^CLOSED cancelled=0 timer=0 retained=0 runtime_freed=1$",start)
                 assert "MEDIA_FEED_FINAL" not in lines() and "MEDIA_FEED_RECEIPT fragment=1" not in lines()
                 q=lines().index("MEDIA_CANCEL_QUIESCED");assert "AUDIO_WRITE " not in lines()[q:]
-                if mode in ("close","navigate"):
+                if mode in ("close","navigate","disable"):
                     assert elapsed<2.5 and re.search(r"^MEDIA_PART_JOIN cancelled=1 response=0 live_jobs=0$",lines(),re.M)
                 assert "/forbidden-target" not in requests
                 xdo("key","ctrl+q");assert p.wait(timeout=6)==0
@@ -162,7 +199,7 @@ with log.open("w") as output:
                 assert Path("audio-consumed.f32").read_bytes()==ref[:ptick*4]+ref[stick*4:etick*4]
                 report={"normalBrowser":True,"actualFetchedDocument":doc,"kind":kind,"physicalSeekBeforeFinal":True,"exactGtkPixels":pixels,"decodedPcmTicks":len(ref)//4,"acceptedPcmTicks":ptick+etick-stick,"firstBufferTicks":first_ticks,"pauseUs":pos,"seekUs":spos,"waitUs":wpos,"durationUs":duration,"pcmExact":True,"hardwareOutput":False,"requests":requests}
                 assert lines().count("MEDIA_CLOCK_WAIT ")>=1 and lines().count("MEDIA_CLOCK_RESUME ")>=1
-                assert source not in requests and requests.count("/player.html")==1 and requests.count("/media/fragment-manifest.json")==1
+                assert source not in requests and requests.count("/player.html")== (2 if ui else 1) and requests.count("/media/fragment-manifest.json")==1
                 Path("report.json").write_text(json.dumps(report,indent=2)+"\n");print("NORMAL_MEDIA_PLAYBACK_OK "+json.dumps(report))
     finally:
         if p.poll() is None:

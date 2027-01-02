@@ -131,6 +131,16 @@ Object.defineProperty(globalThis, '__auroraLinuxTakeFormPost', {value: () => {
  * scope. Page JavaScript remains disabled. No Clipboard API is exposed. */
 const hostAction=(action:string,payload=''):string=>{
   const engine=activeLinuxEngine;
+  if(action==='media-declaration'){
+    // Exactly one explicit static media element. No implicit source selection,
+    // base override, autoplay, or guest-derived declaration is admitted.
+    const doc=engine?.document;if(!doc||doc.getElementsByTagName('base').length)return 'null';
+    const nodes=[...doc.getElementsByTagName('audio'),...doc.getElementsByTagName('video')];
+    if(nodes.length!==1)return 'null';const node=nodes[0];
+    if(node.hasAttribute('autoplay'))return 'null';
+    const source=node.getAttribute('src')?.trim(),manifest=node.getAttribute('data-aurora-fragment-manifest')?.trim(),sha256=node.getAttribute('data-aurora-fragment-sha256')?.trim();
+    return source&&manifest&&sha256?JSON.stringify({source,manifest,sha256,kind:node.tagName}):'null';
+  }
   if(action==='color-scheme'){
     if(payload!=='light'&&payload!=='dark')return JSON.stringify({ok:false});
     const changed=nativeColorScheme!==payload;nativeColorScheme=payload;

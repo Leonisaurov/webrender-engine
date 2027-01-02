@@ -3,7 +3,7 @@
  * guest invocation or arbitrary remote transport permissions. */
 static gboolean media_sha(const char*s){if(!s||strlen(s)!=64)return FALSE;for(unsigned i=0;i<64;i++)if(!g_ascii_isxdigit(s[i])||g_ascii_isupper(s[i]))return FALSE;return TRUE;}
 static char*media_origin(const char*url){
-    if(!network_url(url))return NULL;
+    if(!url||!network_url(url))return NULL;
     GUri*u=g_uri_parse(url,G_URI_FLAGS_ENCODED,NULL);if(!u)return NULL;
     const char*host=g_uri_get_host(u),*scheme=g_uri_get_scheme(u);gint port=g_uri_get_port(u);
     char*out=NULL;
@@ -19,6 +19,19 @@ static char*media_origin(const char*url){
 }
 static void media_permission_free(NormalMediaPermission*m){
     if(!m)return;g_free(m->document);g_free(m->document_sha);g_free(m->source);g_free(m->manifest);g_free(m->manifest_sha);g_free(m->origin);g_free(m);
+}
+static NormalMediaPermission*media_permission_copy(const NormalMediaPermission*m){if(!m)return NULL;NormalMediaPermission*out=g_new0(NormalMediaPermission,1);out->document=g_strdup(m->document);out->document_sha=g_strdup(m->document_sha);out->source=g_strdup(m->source);out->manifest=g_strdup(m->manifest);out->manifest_sha=g_strdup(m->manifest_sha);out->origin=g_strdup(m->origin);out->audio_only=m->audio_only;return out;}
+static NormalMediaPermission*media_permission_from_declaration(const char*doc,const char*digest,const char*raw){
+    if(!raw||strlen(raw)>8192||!media_sha(digest))return NULL;
+    JsonParser*parser=json_parser_new();NormalMediaPermission*m=NULL;
+    if(json_parser_load_from_data(parser,raw,-1,NULL)&&JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))){
+        JsonObject*o=json_node_get_object(json_parser_get_root(parser));const char*source=str(o,"source",NULL),*manifest=str(o,"manifest",NULL),*manifest_sha=str(o,"sha256",NULL),*kind=str(o,"kind",NULL);
+        char*src=source&&strlen(source)<=2048?g_uri_resolve_relative(doc,source,G_URI_FLAGS_ENCODED,NULL):NULL;
+        char*man=manifest&&strlen(manifest)<=2048?g_uri_resolve_relative(doc,manifest,G_URI_FLAGS_ENCODED,NULL):NULL;
+        char*origin=media_origin(doc),*so=media_origin(src),*mo=media_origin(man);
+        if(origin&&g_str_has_prefix(origin,"http://127.0.0.1:")&&so&&mo&&!strcmp(origin,so)&&!strcmp(origin,mo)&&media_sha(manifest_sha)&&kind&&(!strcmp(kind,"audio")||!strcmp(kind,"video"))){m=g_new0(NormalMediaPermission,1);m->document=g_strdup(doc);m->document_sha=g_strdup(digest);m->source=g_strdup(src);m->manifest=g_strdup(man);m->manifest_sha=g_strdup(manifest_sha);m->origin=g_strdup(origin);m->audio_only=!strcmp(kind,"audio");}
+        g_free(src);g_free(man);g_free(origin);g_free(so);g_free(mo);
+    }g_object_unref(parser);return m;
 }
 static NormalMediaPermission*media_permission_load(const char*path){
     char*bytes=NULL;gsize size=0;if(!read_bounded(path,&bytes,&size,8192))return NULL;

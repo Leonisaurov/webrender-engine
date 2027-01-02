@@ -1,0 +1,59 @@
+name: Normal Linux browser physical in-app media qualification
+on:
+  push:
+    branches: [diagnostic/linux-in-app-media-optin]
+permissions:
+  contents: read
+jobs:
+  normal-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Install pinned dependencies and verify exact source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          test "$(git hash-object src/engine/media/fragmented-iso-bmff.ts)" = 6d8eaa99668a0ceb1cb4b928d83b1d596f37cf99
+          test "$(git hash-object src/engine/media/portable-playback-clock.ts)" = 619e2844f8b104a700f8a02ae65977422790ef83
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libpango1.0-dev libcurl4-openssl-dev libjson-glib-dev libavcodec-dev libavutil-dev libswscale-dev libasound2-dev ffmpeg xvfb xauth xdotool imagemagick python3-pil openbox xclip
+          git clone --no-checkout https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs"
+          git -C "$RUNNER_TEMP/quickjs" checkout 6ec23107805f2bec02cd06d70eceee037c6095b9
+          test "$(git -C "$RUNNER_TEMP/quickjs" rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee037c6095b9
+          (cd "$RUNNER_TEMP" && curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz -o lua-5.4.9.tar.gz && echo '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6  lua-5.4.9.tar.gz' | sha256sum --check && tar -xzf lua-5.4.9.tar.gz)
+          node scripts/patch-lua-string-budget.mjs "$RUNNER_TEMP/lua-5.4.9/src/lstrlib.c" "$RUNNER_TEMP/lstrlib-patched.c"
+          bun run typecheck
+      - name: Real normal browser build, finite decoder, media tab and script gate
+        env:
+          QUICKJS_NG_SOURCE_DIR: ${{ runner.temp }}/quickjs
+          LUA_SOURCE_DIR: ${{ runner.temp }}/lua-5.4.9/src
+          LUA_PATCHED_STRING_SOURCE: ${{ runner.temp }}/lstrlib-patched.c
+        run: bash tests/native-linux-normal-media.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-normal-media-qualified-${{ github.sha }}
+          path: |
+            artifacts/linux-normal-media/*.txt
+            artifacts/linux-normal-media/*/*.log
+            artifacts/linux-normal-media/*/*.json
+            artifacts/linux-normal-media/*/*.png
+            artifacts/linux-normal-media/*/*.f32
+            artifacts/linux-normal-media/*/*.yuv
+            artifacts/linux-normal-media/*/*.bgra
+            artifacts/linux-normal-media/*/*.txt
+            artifacts/linux-normal-media/*/evidence/*.png
+            artifacts/linux-normal-media/*/evidence/*.json
+            artifacts/linux-native-media-lab/*.json
+            artifacts/linux-native-media-lab/*.log
+            artifacts/linux-native-media-lab/audio-device/*.json
+          if-no-files-found: warn
