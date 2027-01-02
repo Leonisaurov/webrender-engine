@@ -166,9 +166,58 @@ public final class QuickJsInstrumentation extends Instrumentation {
         }
     }
 
+    private void runPaintTransactionSuite(){
+        Bundle result=new Bundle();int status=Activity.RESULT_CANCELED;
+        try(NativeQuickJsRuntime runtime=new NativeQuickJsRuntime(64L*1024*1024,512L*1024)){
+            NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
+            runtime.evaluate(readAsset(getTargetContext(),"aurora-engine.js"),"engine-paint-transaction.js",20_000);
+            StringBuilder nested=new StringBuilder();
+            for(int i=0;i<145;i++)nested.append("<div>");
+            nested.append("deep limit must refuse");
+            for(int i=0;i<145;i++)nested.append("</div>");
+            String html="<!doctype html><style>body{margin:0;background:#eee}.card{width:180px;height:100px;overflow:hidden;transform:translate(4px,3px);clip-path:inset(1px);background:#cc2040}.inner{width:60px;height:30px;opacity:.8;background:linear-gradient(red,blue)}</style><body><div class=card><div class=inner></div>SAFE_FRAME</div><div id=deep style='display:none'>"+nested+"</div></body>";
+            String initial=runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(html)+",320,600,'http://127.0.0.1:4174/paint-transaction.html')","paint-load.js",40_000);
+            requirePaintBalanced(initial);
+            String before=runtime.memoryUsage();
+            int refused=0;
+            for(int i=0;i<3;i++){
+                try{
+                    runtime.evaluateAwaitingPromise("AuroraAndroid.inspectEvaluate('js',"+JSONObject.quote("document.getElementById('deep').style.display='block'")+")","paint-refusal.js",40_000);
+                    throw new AssertionError("Expected bounded deep save stack refusal");
+                }catch(IllegalStateException error){
+                    if(!String.valueOf(error.getMessage()).toLowerCase(java.util.Locale.ROOT).contains("save stack"))throw error;
+                    refused++;phase("PAINT_TRANSACTION_EXPECTED_REFUSAL "+i+" "+error.getMessage());
+                }
+                JSONObject value=new JSONObject(runtime.evaluateAwaitingPromise("AuroraAndroid.inspectEvaluate('js',"+JSONObject.quote("document.getElementById('deep').style.display='none'")+")","paint-recover.js",40_000));
+                if(!value.getBoolean("success"))throw new AssertionError("Recovery mutation unsuccessful");
+                requirePaintBalanced(value.getString("display"));
+            }
+            for(int i=0;i<180;i++)requirePaintBalanced(runtime.evaluate("AuroraAndroid.setViewport("+(320+i%2)+","+(600+i%2)+")","paint-resize.js",40_000));
+            String after=runtime.memoryUsage();
+            String newPage=runtime.evaluateAwaitingPromise("AuroraAndroid.load('<body><p>SAFE_RELOAD</p></body>',320,600,'http://127.0.0.1:4174/reload.html')","paint-reload.js",40_000);
+            if(!newPage.contains("SAFE_RELOAD"))throw new AssertionError("Reload marker absent");
+            requirePaintBalanced(newPage);
+            result.putString("result","AURORA_NATIVE_PAINT_TRANSACTION_OK refusals="+refused+" resizes=180 balanced=true reload=true");
+            result.putString("heapBefore",before);result.putString("heapAfter",after);
+            status=Activity.RESULT_OK;
+        }catch(Throwable error){result.putString("failure",Log.getStackTraceString(error));Log.e("AuroraInstrumentation","Paint transaction",error);}
+        finish(status,result);
+    }
+    private void requirePaintBalanced(String json)throws Exception{
+        JSONArray commands=new JSONArray(json);int depth=0,max=0;
+        if(commands.length()==0)throw new AssertionError("No paint commands");
+        for(int i=0;i<commands.length();i++){
+            JSONObject item=commands.getJSONObject(i);String op=item.getString("op");
+            if(op.equals("save")){depth++;max=Math.max(max,depth);}
+            if(op.equals("restore")&&--depth<0)throw new AssertionError("Restore underflow");
+        }
+        if(depth!=0||max>128)throw new AssertionError("Unbalanced native frame depth="+depth+" max="+max);
+    }
+    private boolean paintTransactionSuite;
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        paintTransactionSuite=arguments!=null&&"paint-transaction".equals(arguments.getString("suite"));
         navigationHintSuite=arguments!=null&&"navigation-hint".equals(arguments.getString("suite"));
         phase("create");
         start();
@@ -177,6 +226,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onStart() {
         super.onStart();
+        if(paintTransactionSuite){runPaintTransactionSuite();return;}
         if(navigationHintSuite){runNavigationHintRuntime();return;}
         phase("start");
         Bundle result = new Bundle();
