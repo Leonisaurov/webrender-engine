@@ -175,6 +175,8 @@ try:
     before=frame_num();xd("key","ctrl+r");reloaded=wait(lambda:latest_action("reload",expected,before),"GET reload")
     assert reloaded[8:10]==keyed[8:10],"reload added a history entry"
     before=frame_num();off=len(logs());xd("mousemove","--window",wid,320,1);m=wait(lambda:re.search(r"^CHROME_ICON Reload (\d+) (\d+) (\d+) (\d+)$",logs()[off:],re.M),"actual reload control");rx,ry,rw,rh=map(int,m.groups());click(rx+rw//2,ry+rh//2);again=wait(lambda:latest_action("reload",expected,before),"physical GET reload");assert again[8:10]==keyed[8:10]
+    # The physical reload left the floating toolbar under the pointer; move into the page and wait for the real hide before targeting page coordinates.
+    off=len(logs());xd("mousemove","--window",wid,350,200);wait(lambda:"CHROME_REVEALED 0" in logs()[off:],"toolbar hides after physical reload");time.sleep(.23)
     before=frame_num();xd("key","alt+Left");form_back=wait(lambda:latest_action("back",base+"/forms/start",before),"GET history back")
     assert int(form_back[8])+1==int(form_back[9]),form_back
     click(x+60,y+32);xd("type","native click");wait(lambda:next((f for f in reversed(frames()) if f[1]=="text" and json.loads(f[11]).get("value")=="native click"),None),"click form input")
