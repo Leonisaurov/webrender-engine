@@ -581,7 +581,7 @@ jobs:
           target: google_apis
           arch: x86_64
           avd-name: aurora-paint-recovery-ui
-          emulator-port: 5590
+          emulator-port: 5584
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
