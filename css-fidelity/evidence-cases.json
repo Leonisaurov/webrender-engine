@@ -9097,6 +9097,49 @@
       "sourceFingerprints": {
         "layout-consumers": "dc2ddf223c25b18fde5c9d8e7d60d19c43de98a29196f44bef84dc295ce23a0c"
       }
+    },
+    {
+      "caseId": "parallel-layout-integration:residual-float-placement",
+      "fixture": "tests/css-float-placement-residual.mjs",
+      "fixtureRevision": "fe4a2412014ef53c245c99f4fe779dc533e08676",
+      "fixtureSha256": "8ef412f8d3df04aa7d9e564601d787b4e8e2cb37fb29c426d7831686f1e94156",
+      "historical": false,
+      "execution": {
+        "runId": "53253955742",
+        "artifactId": "18449150442",
+        "checkoutSha": "3445bccee54cc62ad56b2417945130ea4b15811a",
+        "browser": "Independent Chromium; version recorded in the workflow artifact",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "layout-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "float.same-side-occupied-band-placement",
+          "inventoryIds": [
+            "canonical-longhand:float",
+            "canonical-longhand:clear",
+            "canonical-longhand:display",
+            "canonical-longhand:width"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "A later float obeys the CSS 2.2 same-side placement relation against each earlier float margin box, using the actual contiguous available band and moving below an occupied band when it cannot fit.",
+          "observed": "The assertion-enabled pre-fix check failed because the explicit table float overlapped the earlier auto table float. The candidate passed: explicit table margin box (441,590,282,187), Chromium (441,590,282,187); fixed-height dependent table y=787 in Aurora and Chromium. Candidate residual fixture and prior table/BFC assertions passed in workflow 53253955742.",
+          "method": "Adapted paired production-path fixture through Aurora QuickJS and independent Chromium with matched local image, Arial, 1280×900 viewport, and DPR 1.",
+          "limitations": [
+            "Naturally wrapping downstream table placement remains 20 CSS px above Chromium in this fixture.",
+            "Flow-root auto block width and external-float avoidance remain a separate discrepancy.",
+            "The fixture is a scoped adaptation; direct upstream WPT execution was not performed."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "layout-consumers": "a4facea6ba95566578b591c884fa953ecc33001edfeebe96babcfd9363180cd8"
+      }
     }
   ]
 }

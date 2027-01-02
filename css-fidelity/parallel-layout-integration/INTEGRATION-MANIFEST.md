@@ -97,10 +97,50 @@ This fixture is the repository's simplified, historical local article snapshot, 
 
 No horizontal overflow was reported in this snapshot. Desktop reference resources: 5 available / 1 unavailable; Aurora: 6 / 0. Mobile reference resources: 4 available / 2 unavailable; Aurora: 6 / 0. Missing reference images are kept distinct from renderer differences. No Wikipedia improvement is claimed.
 
+## Residual same-side float placement pilot
+
+The residual fixture is `tests/css-float-placement-residual.mjs` (SHA-256 `8ef412f8d3df04aa7d9e564601d787b4e8e2cb37fb29c426d7831686f1e94156`). It runs through the production QuickJS renderer alongside independent Chromium with identical local image bytes, Arial, 1280×900 viewport, and DPR 1. It covers isolated and consecutive floats, auto and explicit table widths, naturally wrapping and fixed-height content, mixed sides, margins, clearance, and flow-root / overflow boundaries. The historical fixtures were not changed.
+
+### Confirmed cause and measured correction
+
+The earlier placement routine added the widths of all active same-side float margin boxes. That assumes the floats are contiguous at the containing-block edge. In the reproduced case, a preceding right float occupied a displaced band, so the later explicit table float was placed over an earlier float. CSS 2.2 §9.5 requires a later same-side float to be positioned to the free side of each preceding same-side float or below its bottom margin edge.
+
+The production correction in `src/engine/layout/layout.ts` computes the actual contiguous horizontal interval bounded by active float margin rectangles. If the candidate does not fit, it retries at the next active float bottom. It does not use fixed measured coordinates. The candidate's explicit table float now obeys the placement relation and matches Chromium in this controlled chain.
+
+| Measurement | Pre-fix Aurora | Candidate Aurora | Chromium |
+|---|---:|---:|---:|
+| Wide fixed right float | `(461,381,262,162)` | `(461,381,262,162)` | `(461,381,262,162)` |
+| Auto table float | `(201,381,252,205)` | `(201,381,252,205)` | `(201,381,252,205)` |
+| Explicit table float | `(181,547,282,187)` | `(441,590,282,187)` | `(441,590,282,187)` |
+| Fixed-height dependent auto table | y `807` | y `787` | y `787` |
+| Naturally wrapping dependent auto table | y `1057` | y `1037` | y `1017` |
+
+The explicit table's pre-fix assertion failed with earlier `{x:193,y:381,width:260,height:209}` and later `{x:173,y:547,width:290,height:191}` margin boxes; the assertion passed after correction. Local same-offset pixels differing in the full fixture fell from 7.346% to 6.132%; the localized table-chain region fell from 3.744% to 2.619%. These are local measurements, distinct from CI artifacts. The 20px vertical residual in the naturally wrapping case remains; the line positions also diverge progressively, so it is not attributed to float band selection.
+
+The candidate passes the fixture's same-side non-overlap and mixed-side assertions, but an independent formatting-context geometry difference remains. Before a right-floated outer block, Aurora lays out a following auto-width `flow-root` at `(21,1147,702,76)` while Chromium uses `(21,1147,252,180)`; the inner right float is `(541,1147,182,72)` in Aurora and `(91,1147,182,72)` in Chromium. The subsequent overflow root starts 104px earlier in Aurora. This points to auto block sizing/avoidance around an external float at the formatting-context boundary, not the corrected float-to-float interval. It is left as a separate block sizing investigation. The isolated ordinary float width also remains 20px wider in Aurora (`272` vs Chromium `252`); this is not causal in the corrected table chain, which uses a matched fixed-width preceding float.
+
+### Current qualification state
+
+Run `53253955742` completed successfully on staging checkout `3445bccee54cc62ad56b2417945130ea4b15811a` (job `164917390796`). It built canonical baseline `a3f59611e0d62d4d26c481dd7d4ab3c251eccce0`, pre-fix renderer `310ca2c7bd2469607e9fb5fc53d33c9c7b0030d3`, and the candidate. Baseline CSS-fidelity controls, expected pre-fix assertion failure, assertion-enabled table/BFC/residual regressions, candidate canonical/layout controls, simplified Wikipedia comparison, and artifact upload all passed. Candidate controls explicitly set `CSS_FONT_ASSERT=1` and required the font assertion PASS marker. Artifact `18449150442` (`css-parallel-layout-integration-3445bccee54cc62ad56b2417945130ea4b15811a`) reports SHA-256 `c2ea13a56f95382e1edf4326207510d3660fbd6c133ca537efbc95222e019841`. Artifact download returned HTTP 403 in this environment, so the API identity and digest are retained; detailed CI JSON remains in the artifact.
+
+The full existing `Aurora CSS fidelity baseline` workflow was separately dispatched at the same exact checkout as run `53254460045`, job `164919022789`, and completed successfully. Its inventory/evidence consistency, full declaration/computed-value CSS lab, CSS differential cases, Android guest computed-style adapter, and artifact upload passed. Artifact `18448756433` (`aurora-css-fidelity-3445bccee54cc62ad56b2417945130ea4b15811a`) reports SHA-256 `4335ebd34ba2c1a841f8a167675dc29185c21fb89a95b919a4bc36f0bb8d4045`. This is a separate workflow artifact from the layout qualification artifact above.
+
+The staging evidence adds one scoped `PARTIAL` current record for the residual same-side placement assertion, with the fixture hash and source fingerprint. Derived evidence remains at the frozen 538 inventory records and 4,842 matrix rows; it now contains 65 case records and 186 assertion groups, with 666 unrelated stale subcases. The full canonical CSS workflow passed against the earlier exact executable checkout; this final evidence-only descendant does not change executable inputs.
+
+The pilot references CSSWG revision `af9dbf9145b90082c69d4f2becfdd2a6dda8a59c`, CSS 2.2 §§9.5 and 9.5.2, and the existing pinned WPT reference `css/CSS2/floats/float-avoids-float-with-margin-001.html` at WPT revision `542a238f92a317d1c6bb0e4a172f8d75904b3435`. This is a faithful local adaptation; direct upstream WPT execution was not performed. Chromium is used only as a differential reference.
+
 ### Evidence reconciliation and current branch status
 
-The canonical evidence files now contain 64 case records and 185 assertion groups. The source-linked derived matrix remains exactly 4,842 rows across nine dimensions, with 654 stale subcases. The two new records are scoped `PARTIAL` evidence whose assertions executed and passed in run `53246187063`; they do not promote unrelated historical outcomes. `npm run check:css-inventory`, `npm run check:css-evidence`, `npm run test:css-evidence` (17 checks), and `npm run test:css-differential-schema` (18 checks) passed after regeneration. The inventory remains 538 records.
+The staging evidence files now contain 65 case records and 186 assertion groups. The source-linked derived matrix remains exactly 4,842 rows across nine dimensions, with 666 stale subcases. The residual record is scoped `PARTIAL` evidence whose assertion executed and passed in run `53253955742`; unrelated historical outcomes were not promoted. `npm run check:css-inventory`, `npm run check:css-evidence`, `npm run test:css-evidence` (17 checks), and `npm run test:css-differential-schema` (18 checks) passed after regeneration. The frozen inventory remains 538 records.
 
-At final recheck, canonical remote HEAD had advanced to `01ca1bf476abec4193a55b0f753e2d42f985a7ea`; this staging branch remains pinned to `a3f59611…` per the requested qualification boundary. The parallel visual remote remains `89ed5946…`. The staging branch has not changed either remote branch or PR #7.
+At final recheck, canonical remote HEAD had advanced to `54bb8a364696bec93cf296bdd6bfba16dfafb06b`; this staging branch remains pinned to `a3f59611…` per the requested qualification boundary. The parallel visual remote remains `89ed594656ecb4ee64b3bb0b09a5da6b315e13a4`. The staging branch has not changed either remote branch or PR #7.
 
 Normative references remain pinned to CSSWG `af9dbf9145b90082c69d4f2becfdd2a6dda8a59c` and WPT `542a238f92a317d1c6bb0e4a172f8d75904b3435`. Applicable CSS anonymous table object, CSS display table internal box, table formatting/intrinsic sizing, and float placement/BFC references are recorded additively in the canonical normative manifest. These fixture cases are faithful local adaptations; direct upstream WPT execution was not performed.
+
+### Residual pilot integration handoff
+
+- Production correction: `fe6d7573f8d51e48ca05252e566037249d7a5133` (`src/engine/layout/layout.ts`), with the bounded fallback-band reset in `5c0f570309205e31eac8a72850071c86ed367ed7`.
+- Paired pre-fix fixture and assertion history: `310ca2c7bd2469607e9fb5fc53d33c9c7b0030d3` and `fe4a2412014ef53c245c99f4fe779dc533e08676` (`tests/css-float-placement-residual.mjs`). The latter also records flow bounds for residual diagnostics.
+- Evidence-only commits to retain on staging: `110e3dbb698eb6a3b5d77b1ae179f59f83c90014`, `3445bccee54cc62ad56b2417945130ea4b15811a`, and the final evidence commit containing the run records below. Preserve the prior accepted anonymous-table and cross-block float commits already listed above. A selective transfer should bring those accepted commits plus the residual production and fixture commits, then reconcile additive evidence. Do not transfer the isolated workflow file as canonical workflow wiring.
+
+At remote recheck, canonical CSS HEAD was `54bb8a364696bec93cf296bdd6bfba16dfafb06b`, a descendant of pinned baseline `a3f59611e0d62d4d26c481dd7d4ab3c251eccce0`. It had not changed `src/engine/layout/layout.ts` or `src/engine/layout/table.ts` since that baseline, so there is no production source overlap with these layout corrections. Canonical CSS-1 work advanced cascade, logical shorthand, declaration, supports, runtime, evidence, and workflow files; those remain canonical-only. Shared inventory/evidence files require additive reconciliation during integration. This staging branch was not rebased or merged onto the moving canonical head.
