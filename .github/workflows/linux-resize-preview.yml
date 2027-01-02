@@ -1,7 +1,7 @@
 name: Native Linux resize preview and maximize qualification
 on:
   push:
-    branches: [diagnostic/linux-resize-burst-latched, preview/linux-v18-index-resize-devtools-qualification]
+    branches: [diagnostic/linux-resize-burst-latched, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-shared-core-parity-v18]
 permissions:
   contents: read
 jobs:

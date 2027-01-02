@@ -1,0 +1,26 @@
+name: Qualify synchronous media evaluation semantics
+on:
+  push:
+    branches: [diagnostic/linux-shared-core-parity-v18]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          git show 9b8727ec396b2c6366ba249925b18ab987e0ef07:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
+          bun tests/linux-media-style-pass-parity.ts
+          rm src/engine/engine-baseline-ci.ts
+          npm run typecheck

@@ -9,6 +9,7 @@ on:
       - main
       - preview/linux-v16-selector-qualification
       - preview/linux-v18-index-resize-devtools-qualification
+      - diagnostic/linux-shared-core-parity-v18
   workflow_dispatch:
 
 permissions:

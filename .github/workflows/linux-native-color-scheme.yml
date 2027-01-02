@@ -1,7 +1,7 @@
 name: Linux native guest color scheme
 on:
   push:
-    branches: [diagnostic/linux-native-color-scheme, preview/linux-native-graphics-qualification, diagnostic/linux-zen-polish, preview/linux-v18-index-resize-devtools-qualification]
+    branches: [diagnostic/linux-native-color-scheme, preview/linux-native-graphics-qualification, diagnostic/linux-zen-polish, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-shared-core-parity-v18]
   workflow_dispatch:
 permissions:
   contents: read

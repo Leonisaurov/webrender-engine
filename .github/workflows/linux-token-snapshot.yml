@@ -1,0 +1,26 @@
+name: Qualify custom-property snapshot semantics
+on:
+  push:
+    branches: [diagnostic/linux-shared-core-parity-v18]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          git show 754ff9500410d8ab10e845dfc47175682da55aef:src/engine/css/cascade.ts > src/engine/css/cascade-baseline-ci.ts
+          bun tests/linux-custom-property-snapshot.ts
+          rm src/engine/css/cascade-baseline-ci.ts
+          npm run typecheck
