@@ -829,7 +829,7 @@ export async function extractCoreSourceEvidence() {
     webGlobals.push(...extractGlobalRegistrations(text, file, sf));
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
-      for (const match of lines[i].matchAll(/\b(?:ctx\.)?setProp\(\s*global\s*,\s*['"]([^'"]+)['"]/g)) webGlobals.push({ name: match[1], mechanism: 'QuickJS-global-property', path: file, line: i + 1, owner: 'ScriptRuntime.installGlobals' });
+      for (const match of lines[i].matchAll(/\b(?:ctx\.)?(?:setProp|setPropD)\(\s*global\s*,\s*['"]([^'"]+)['"]/g)) webGlobals.push({ name: match[1], mechanism: 'QuickJS-global-property', path: file, line: i + 1, owner: 'ScriptRuntime.installGlobals' });
       for (const match of lines[i].matchAll(/\b(?:ctx\.)?defineProp\(\s*global\s*,\s*['"]([^'"]+)['"]/g)) webGlobals.push({ name: match[1], mechanism: 'QuickJS-global-descriptor', path: file, line: i + 1, owner: 'ScriptRuntime.installGlobals' });
     }
   }

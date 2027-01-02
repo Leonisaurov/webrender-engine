@@ -94,7 +94,7 @@ export async function validateInventory(inventory, options = {}) {
         const shorthandKey = new RegExp(`(?:^|[\\s,{])${escaped}\\s*(?:,|})`).test(body);
         const instanceField = new RegExp(`(?:this|${b.owner})\\.${escaped}\\s*=`).test(body);
         const globalAssignment = new RegExp(`globalThis\\.${escaped}\\s*=`).test(body);
-        const quickJsGlobalSet = new RegExp(`(?:ctx\\.)?setProp\\(\\s*global\\s*,\\s*['\"]${escaped}['\"]`).test(body);
+        const quickJsGlobalSet = new RegExp(`(?:ctx\\.)?(?:setProp|setPropD)\\(\\s*global\\s*,\\s*['\"]${escaped}['\"]`).test(body);
         const quickJsGlobalDefine = new RegExp(`(?:ctx\\.)?defineProp\\(\\s*global\\s*,\\s*['\"]${escaped}['\"]`).test(body);
         const definePropertyKey = new RegExp(`Object\\.defineProperty\\(\\s*${b.owner.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}\\s*,\\s*['\\"]${escaped}['\\"]`).test(body);
         if (!directKey && !quotedKey && !shorthandKey && !instanceField && !globalAssignment && !quickJsGlobalSet && !quickJsGlobalDefine && !definePropertyKey) fail(`${owner}: owner-qualified binding key ${b.owner}.${b.member} not found in ${ref.path}:${b.range[0]}-${b.range[1]}`);
