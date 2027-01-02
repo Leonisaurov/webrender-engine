@@ -6,12 +6,12 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const out = process.env.BENCH_OUT || 'artifacts/web-wasm-runtime-only';
 mkdirSync(out, { recursive: true });
 const jsWork = [
-  '{let s=0; for(let i=1;i<=50000;i++) s+=i; if(s!==1250025000) throw Error("numeric"); "ok"}',
-  '{const t=[]; for(let i=0;i<5000;i++) t.push("aurora/"); if(t.join("").length!==35000) throw Error("strings"); "ok"}',
-  '{const t=[]; let s=0; for(let i=1;i<=12000;i++){t.push({v:i});s+=t[i-1].v} if(s!==72006000) throw Error("objects"); "ok"}',
-  '{let s=0; for(let i=1;i<=25000;i++) s+=i%97; if(s!==1199148) throw Error("modulo"); "ok"}',
-  '{const t=[]; for(let i=0;i<4000;i++) t.push("x".repeat(32)); if(t.join("").length!==128000) throw Error("allocations"); "ok"}',
-  'globalThis.bench_f=(a)=>a+1; let s=0; for(let i=0;i<50000;i++) s+=bench_f(i); if(s!==1250025000) throw Error("calls"); "ok"',
+  '(()=>{let s=0; for(let i=1;i<=50000;i++) s+=i; if(s!==1250025000) throw Error("numeric"); return "ok"})()',
+  '(()=>{const t=[]; for(let i=0;i<5000;i++) t.push("aurora/"); if(t.join("").length!==35000) throw Error("strings"); return "ok"})()',
+  '(()=>{const t=[]; let s=0; for(let i=1;i<=12000;i++){t.push({v:i});s+=t[i-1].v} if(s!==72006000) throw Error("objects"); return "ok"})()',
+  '(()=>{let s=0; for(let i=1;i<=25000;i++) s+=i%97; if(s!==1199148) throw Error("modulo"); return "ok"})()',
+  '(()=>{const t=[]; for(let i=0;i<4000;i++) t.push("x".repeat(32)); if(t.join("").length!==128000) throw Error("allocations"); return "ok"})()',
+  '(()=>{globalThis.bench_f=(a)=>a+1; let s=0; for(let i=0;i<50000;i++) s+=bench_f(i); if(s!==1250025000) throw Error("calls"); return "ok"})()',
 ];
 const luaWork = [
   'local s=0; for i=1,50000 do s=s+i end; assert(s==1250025000)',
@@ -69,10 +69,15 @@ try {
       : source => e.luaRuntime.execute(source,'runtime-benchmark.lua');
     const scripts=language==='QuickJS-WASM'?jsWork:luaWork;
     const samples=[];
-    for(let w=0;w<3;w++) for(const source of scripts) if(!await run(source)) throw Error(language+' warm-up failed');
+    for(let w=0;w<3;w++) for(let i=0;i<scripts.length;i++) {
+      if(!await run(scripts[i])) throw Error(language+' warm-up failed at workload '+i+': '+scripts[i]);
+    }
     for(let i=0;i<20;i++) {
       const start=performance.now();
-      for(let j=0;j<scripts.length;j++) if(!await run(scripts[(i+j)%scripts.length])) throw Error(language+' workload failed');
+      for(let j=0;j<scripts.length;j++) {
+        const index=(i+j)%scripts.length;
+        if(!await run(scripts[index])) throw Error(language+' measured workload failed at round '+i+', workload '+index+': '+scripts[index]);
+      }
       samples.push(performance.now()-start);
     }
     let bytes=null;
