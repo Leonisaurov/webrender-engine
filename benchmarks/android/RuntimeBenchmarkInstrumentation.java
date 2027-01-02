@@ -134,31 +134,38 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
     }
 
     private String benchmarkHtml(boolean js) {
-        String source = js ? jsSource() : luaSource();
-        return "<!doctype html><html><body><p id='out'></p><script" + (js ? "" : " type=\"text/lua\"") + ">" + source + "</script></body></html>";
+        String[] sources = js ? jsSources() : luaSources();
+        StringBuilder html = new StringBuilder("<!doctype html><html><body>");
+        for (int i = 0; i < sources.length; i++) html.append("<p id='out").append(i).append("'></p>");
+        for (int i = 0; i < sources.length; i++) {
+            for (int round = 0; round < 4; round++) {
+                html.append("<script").append(js ? "" : " type=\"text/lua\"").append(">")
+                        .append(sources[i]).append("</script>");
+            }
+        }
+        return html.append("</body></html>").toString();
     }
 
-    private String jsSource() {
-        return "(()=>{const run=()=>{let n=0;for(let i=1;i<=50000;i++)n+=i;if(n!==1250025000)throw Error('numeric');"
-          + "const s=[];for(let i=0;i<5000;i++)s.push('aurora/');if(s.join('').length!==35000)throw Error('strings');"
-          + "const o=[];let t=0;for(let i=1;i<=12000;i++){o.push({v:i});t+=o[i-1].v}if(t!==72006000)throw Error('objects');"
-          + "let m=0;for(let i=1;i<=25000;i++)m+=i%97;if(m!==1199148)throw Error('modulo');"
-          + "const a=[];for(let i=0;i<4000;i++)a.push('x'.repeat(32));if(a.join('').length!==128000)throw Error('allocations');"
-          + "globalThis.bench_f=x=>x+1;let f=0;for(let i=0;i<5000;i++)f+=bench_f(i);if(f!==12502500)throw Error('calls');};"
-          + "for(let i=0;i<3;i++)run();const start=performance.now();run();const sampleMs=performance.now()-start;"
-          + "document.getElementById('out').textContent='AURORA_BENCH_JSON='+JSON.stringify({result:'ok',sampleMs});})()";
+    private String[] jsSources() {
+        return new String[]{
+          "(()=>{const run=()=>{let n=0;for(let i=1;i<=50000;i++)n+=i;if(n!==1250025000)throw Error('numeric')};const t=performance.now();run();document.getElementById('out0').textContent='AURORA_BENCH_JSON='+JSON.stringify({workload:0,result:'ok',sampleMs:performance.now()-t})})()",
+          "(()=>{const run=()=>{const s=[];for(let i=0;i<5000;i++)s.push('aurora/');if(s.join('').length!==35000)throw Error('strings')};const t=performance.now();run();document.getElementById('out1').textContent='AURORA_BENCH_JSON='+JSON.stringify({workload:1,result:'ok',sampleMs:performance.now()-t})})()",
+          "(()=>{const run=()=>{const o=[];let t=0;for(let i=1;i<=12000;i++){o.push({v:i});t+=o[i-1].v}if(t!==72006000)throw Error('objects')};const t=performance.now();run();document.getElementById('out2').textContent='AURORA_BENCH_JSON='+JSON.stringify({workload:2,result:'ok',sampleMs:performance.now()-t})})()",
+          "(()=>{const run=()=>{let m=0;for(let i=1;i<=25000;i++)m+=i%97;if(m!==1199148)throw Error('modulo')};const t=performance.now();run();document.getElementById('out3').textContent='AURORA_BENCH_JSON='+JSON.stringify({workload:3,result:'ok',sampleMs:performance.now()-t})})()",
+          "(()=>{const run=()=>{const a=[];for(let i=0;i<4000;i++)a.push('x'.repeat(32));if(a.join('').length!==128000)throw Error('allocations')};const t=performance.now();run();document.getElementById('out4').textContent='AURORA_BENCH_JSON='+JSON.stringify({workload:4,result:'ok',sampleMs:performance.now()-t})})()",
+          "(()=>{const run=()=>{globalThis.bench_f=x=>x+1;let f=0;for(let i=0;i<5000;i++)f+=bench_f(i);if(f!==12502500)throw Error('calls')};const t=performance.now();run();document.getElementById('out5').textContent='AURORA_BENCH_JSON='+JSON.stringify({workload:5,result:'ok',sampleMs:performance.now()-t})})()"
+        };
     }
 
-    private String luaSource() {
-        return "local function run() local n=0;for i=1,50000 do n=n+i end;assert(n==1250025000,'numeric');"
-          + "local s={};for i=1,5000 do s[i]='aurora/' end;assert(#table.concat(s)==35000,'strings');"
-          + "local o={};local t=0;for i=1,12000 do o[i]={v=i};t=t+o[i].v end;assert(t==72006000,'objects');"
-          + "local m=0;for i=1,25000 do m=m+(i%97) end;assert(m==1199148,'modulo');"
-          + "local a={};for i=1,4000 do a[i]=string.rep('x',32) end;assert(#table.concat(a)==128000,'allocations');"
-          + "function bench_f(x)return x+1 end;local f=0;for i=0,4999 do f=f+bench_f(i) end;assert(f==12502500,'calls');end;"
-          + "for i=1,3 do run() end;local start=performance:now();run();local sampleMs=performance:now()-start;"
-          + "local heap=collectgarbage('count');"
-          + "document:getElementById('out').textContent='AURORA_BENCH_JSON={\"result\":\"ok\",\"sampleMs\":'..tostring(sampleMs)..',\"luaHeapKiB\":'..tostring(heap)..'}'";
+    private String[] luaSources() {
+        return new String[]{
+          "local function run() local n=0;for i=1,50000 do n=n+i end;assert(n==1250025000,'numeric') end;local t=performance:now();run();document:getElementById('out0').textContent='AURORA_BENCH_JSON={\"workload\":0,\"result\":\"ok\",\"sampleMs\":'..tostring(performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
+          "local function run() local s={};for i=1,5000 do s[i]='aurora/' end;assert(#table.concat(s)==35000,'strings') end;local t=performance:now();run();document:getElementById('out1').textContent='AURORA_BENCH_JSON={\"workload\":1,\"result\":\"ok\",\"sampleMs\":'..tostring(performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
+          "local function run() local o={};local t=0;for i=1,12000 do o[i]={v=i};t=t+o[i].v end;assert(t==72006000,'objects') end;local t=performance:now();run();document:getElementById('out2').textContent='AURORA_BENCH_JSON={\"workload\":2,\"result\":\"ok\",\"sampleMs\":'..tostring(performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
+          "local function run() local m=0;for i=1,25000 do m=m+(i%97) end;assert(m==1199148,'modulo') end;local t=performance:now();run();document:getElementById('out3').textContent='AURORA_BENCH_JSON={\"workload\":3,\"result\":\"ok\",\"sampleMs\":'..tostring(performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
+          "local function run() local a={};for i=1,4000 do a[i]=string.rep('x',32) end;assert(#table.concat(a)==128000,'allocations') end;local t=performance:now();run();document:getElementById('out4').textContent='AURORA_BENCH_JSON={\"workload\":4,\"result\":\"ok\",\"sampleMs\":'..tostring(performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
+          "local function run() function bench_f(x)return x+1 end;local f=0;for i=0,4999 do f=f+bench_f(i) end;assert(f==12502500,'calls') end;local t=performance:now();run();document:getElementById('out5').textContent='AURORA_BENCH_JSON={\"workload\":5,\"result\":\"ok\",\"sampleMs\":'..tostring(performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'"
+        };
     }
 
     private String readAsset(String name) throws Exception {
@@ -191,14 +198,21 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
 
     private static JSONObject extractGuestResult(String displayList, String marker, String language, int pair) throws Exception {
         JSONArray commands = new JSONArray(displayList);
+        double totalMs = 0; double heapKiB = Double.NaN; boolean[] seen = new boolean[6]; int count = 0;
         for (int index = 0; index < commands.length(); index++) {
             JSONObject command = commands.optJSONObject(index);
             if (command == null || !"text".equals(command.optString("op"))) continue;
-            String text = command.optString("text");
-            int begin = text.indexOf(marker);
-            if (begin >= 0) return new JSONObject(text.substring(begin + marker.length()).trim());
+            String text = command.optString("text"); int begin = text.indexOf(marker);
+            if (begin < 0) continue;
+            JSONObject guest = new JSONObject(text.substring(begin + marker.length()).trim());
+            int workload = guest.getInt("workload");
+            if (workload < 0 || workload >= seen.length || seen[workload]) throw new AssertionError(language + " duplicate/invalid workload " + workload);
+            seen[workload] = true; count++; totalMs += guest.getDouble("sampleMs");
+            if (guest.has("luaHeapKiB")) heapKiB = guest.getDouble("luaHeapKiB");
+            if (!"ok".equals(guest.getString("result"))) throw new AssertionError(language + " result failed: " + guest);
         }
-        throw new AssertionError(language + " guest result missing for pair " + pair + ": " + displayList);
+        if (count != 6) throw new AssertionError(language + " verified " + count + "/6 workload outputs for pair " + pair + ": " + displayList);
+        return new JSONObject().put("result", "ok").put("sampleMs", totalMs).put("luaHeapKiB", heapKiB);
     }
 
     private static final class Sample {
