@@ -25,7 +25,7 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
     private static final int PAIRS = 20;
     private final List<Double> jsCold = new ArrayList<>(), luaCold = new ArrayList<>();
     private final List<Double> jsWarm = new ArrayList<>(), luaWarm = new ArrayList<>();
-    private final List<Integer> jsPssKb = new ArrayList<>(), luaPssKb = new ArrayList<>();
+    private final List<Long> jsPssKb = new ArrayList<>(), luaPssKb = new ArrayList<>();
     private final List<String> quickJsMemory = new ArrayList<>();
     private final List<Double> luaHeapKiB = new ArrayList<>();
 
@@ -197,8 +197,8 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
     }
 
     private static final class Sample {
-        final double coldMs, warmMs, luaHeapKiB; final String nativeMemory; final int pssKb;
-        Sample(double coldMs, double warmMs, String nativeMemory, double luaHeapKiB, int pssKb) {
+        final double coldMs, warmMs, luaHeapKiB; final String nativeMemory; final long pssKb;
+        Sample(double coldMs, double warmMs, String nativeMemory, double luaHeapKiB, long pssKb) {
             this.coldMs=coldMs; this.warmMs=warmMs; this.nativeMemory=nativeMemory; this.luaHeapKiB=luaHeapKiB; this.pssKb=pssKb;
         }
     }
