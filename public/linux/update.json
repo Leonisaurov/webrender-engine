@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 21,
-  "versionName": "0.1.21",
-  "sourceRevision": "930814f5449e07829f1fe8d3cd42133ed1dafdbd",
-  "size": 2518594,
-  "sha256": "9c4f0c5eca73e691e62a7650fe2568f29aaee60ba8df0e5955828c86d8780c75",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-21.tar.gz",
-  "notes": "Experimental JS/Lua en sitios HTTPS normales mediante opción explícita de sesión desactivada al inicio. APIs limitadas, identidad de documento y código verificados, revocación al desactivar. Conserva actualización y reversión."
+  "versionCode": 22,
+  "versionName": "0.1.22",
+  "sourceRevision": "c29666306303977fb29faf2c6f24f5e275856932",
+  "size": 2576079,
+  "sha256": "8771c5629e01a7d9e2e7a843de650da2b18cb6abe8580bff0c62bbc5aeb00767",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-22.tar.gz",
+  "notes": "Multimedia local experimental con control explícito, decodificador separado y ALSA; mejoras de formularios, iconos, imágenes, inspector y cálculo CSS. Conserva Zen, JS/Lua HTTPS experimental y actualización/reversión."
 }
