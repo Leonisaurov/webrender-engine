@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, preview/web-shared-core-parity]
+    branches: [main, preview/web-shared-core-parity, preview/web-shared-core-parity-graphics]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,8 +38,11 @@ jobs:
       - name: Build pinned qualified Phase IX baseline
         run: |
           git worktree add --detach "$RUNNER_TEMP/graphics-phase-ix" 9a316ada3c2488e855a97983df0790a429a8e3bb
-          cmp bun.lock "$RUNNER_TEMP/graphics-phase-ix/bun.lock"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/graphics-phase-ix/node_modules"
+          # The public Pages candidate has a later frozen dependency graph.
+          # Install each historical baseline using its own tracked lockfile.
+          git -C "$RUNNER_TEMP/graphics-phase-ix" diff --exit-code -- bun.lock package.json
+          (cd "$RUNNER_TEMP/graphics-phase-ix" && bun install --frozen-lockfile)
+          git -C "$RUNNER_TEMP/graphics-phase-ix" diff --exit-code -- bun.lock package.json
           cp public/target/graphics-boot.html "$RUNNER_TEMP/graphics-phase-ix/public/target/"
           (cd "$RUNNER_TEMP/graphics-phase-ix" && node scripts/build.mjs)
       - name: Build retained compositor browser fixture
