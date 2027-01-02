@@ -13,7 +13,7 @@
     "prState": "open-draft"
   },
   "changes": {
-    "executableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
+    "executableCandidate": "207668c8c99b654d40fdd5b1f0bc043eac0003bb",
     "qualificationBuildRoute": {
       "control": "AURORA_JS1D_QUALIFICATION_BUILD=1 plus AURORA_JS1D_QUALIFICATION_ROUTE=legacy|shared",
       "productionDefault": "shared",
@@ -53,7 +53,15 @@
       "latestPrIntegrationRuntimePathsMatchExecutableCandidate": true,
       "remoteHeadBeforeFinalDocumentationUpdate": "4467859e379953ac76580e2f7a03b72bbc557d3f"
     },
-    "documentaryPredecessor": "4467859e379953ac76580e2f7a03b72bbc557d3f"
+    "documentaryPredecessor": "4467859e379953ac76580e2f7a03b72bbc557d3f",
+    "inventorySourceRebase": {
+      "status": "completed",
+      "runtimeReferencesRebased": 1211,
+      "census": "regenerated with scripts/js-core-source-census.mjs --write",
+      "memberCount": 2072,
+      "scopeExpansion": false,
+      "localValidator": "passed"
+    }
   },
   "localBuildEvidence": {
     "sourceTreeBaseSha": "e4d04c842acfad9e47821edd58ccbabf457d4bf3",
@@ -578,7 +586,7 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "The same-source WASM collector and production instrumentation are implemented but not yet built or run in GitHub Actions. The paired browser artifact and resource completeness verdict are pending; JS-1D.1e remains incomplete.",
+  "smallestRemainingBlocker": "The first candidate Actions run stopped before the WASM build because the existing source inventory line references had not been rebased for runtime instrumentation. The source census and 1,211 runtime source locations are now corrected and the local validator passes; an exact-source GitHub Actions rerun must build and execute the paired browser workload and produce its artifact.",
   "acceptedNativeOwnershipDisposition": {
     "status": "accepted-bounded-pilot-scope",
     "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
@@ -671,15 +679,41 @@
       "benchmark schema JSON parse passed",
       "git diff --check passed"
     ],
-    "execution": [
-      "workflow run pending",
-      "job pending",
-      "artifact pending"
-    ],
+    "execution": {
+      "firstRun": "53222697899",
+      "firstJob": "164816925776",
+      "firstResult": "failed before browser build due stale inventory source references",
+      "rerun": "pending workflow_dispatch after documentation-only inventory/census correction",
+      "rerunJob": "pending",
+      "artifact": "pending"
+    },
     "remaining": [
       "real browser execution and artifact inspection",
       "exact-candidate applicable cumulative gates",
       "WASM resource availability disposition if any required boundary is inaccessible"
     ]
+  },
+  "acceptedNativeBenchmark": {
+    "run": "53208780053",
+    "attempt": 2,
+    "job": "164778140872",
+    "status": "passed",
+    "artifacts": [
+      "18428925648",
+      "18430305196",
+      "18429728480"
+    ],
+    "denominator": "four completed counterbalanced blocks; 42 instrumented and 42 uninstrumented warm samples per route",
+    "coordinatorDisposition": "bounded native comparison and lifecycle evidence accepted"
+  },
+  "historicalWasmQualificationAttempt": {
+    "run": "53222697899",
+    "job": "164816925776",
+    "candidate": "207668c8c99b654d40fdd5b1f0bc043eac0003bb",
+    "status": "failed-before-build-or-browser-measurement",
+    "failedStep": "node scripts/validate-js-fidelity-inventory.mjs",
+    "cause": "Existing inventory source line and owner ranges were stale after the runtime qualification instrumentation inserted source lines; no API mismatch was found. The census and line references were mechanically regenerated/rebased, preserving 2,072 inventory members and scope.",
+    "pairedArtifact": "none; browser build step did not execute",
+    "portableAbiJob": "164816926042 passed unchanged experimental prototype; not used as WASM qualification evidence"
   }
 }
