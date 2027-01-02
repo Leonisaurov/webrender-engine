@@ -252,6 +252,7 @@ static gboolean js_pilot_fixture(const char*url,const char*html,gsize len){
     if(!strcmp(url,"http://127.0.0.1:4189/aurora-js1d-linux/replacement.html"))expected="db1303740aec827521c05d0233e790430dcbac12fb873203b479186739e3f944";
     if(!strcmp(url,"http://127.0.0.1:4189/aurora-js1d-linux/limit.html"))expected="7149f4add98721075b1f3d58c76db0b964f8d4800c2c53755eb8c130c6043857";
     if(!strcmp(url,"http://127.0.0.1:4189/aurora-js1d-linux/rejected-module.html"))expected="71baead5e4b06ba998bbc604d457cde79791ff7be3b657807dc5760b4d2050ac";
+    if(linux_polyglot_requested(url))expected="d1429289602d5f7d0c51f48c4fa3f6b903e6e1987f769e080d61377b31ba2bd5";
     if(!expected||len>16*1024)return FALSE;
     char*digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar*)html,len);gboolean ok=!g_strcmp0(expected,digest);g_free(digest);return ok;
 }
@@ -287,7 +288,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     }
     if(a->evidence){g_print("JS1D_LINUX_POLICY enabled=%d\n",p->pilot.enabled);fflush(stdout);}
 #ifdef AURORA_ENABLE_LUA_PILOT
-    const gboolean lua_candidate=lua_pilot_fixture(url,p->url,html,html_len,r->redirected,post_body!=NULL,r->status);
+    const gboolean lua_candidate=(p->pilot.enabled&&linux_polyglot_requested(p->url))||lua_pilot_fixture(url,p->url,html,html_len,r->redirected,post_body!=NULL,r->status);
 #endif
     *stage="Engine runtime initialization";h->rt=JS_NewRuntime();if(!h->rt){*error=g_strdup("Runtime allocation failed");net_free(r);goto fail;}
     JS_SetMemoryLimit(h->rt,192u*1024u*1024u);JS_SetMaxStackSize(h->rt,2u*1024u*1024u);JS_SetInterruptHandler(h->rt,interrupted,h);
