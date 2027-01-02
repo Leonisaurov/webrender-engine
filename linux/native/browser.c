@@ -57,7 +57,7 @@ static gboolean script_test_auto(const char*evidence){
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; LinuxGuestPilot pilot; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; gint lua_pilot_id; gboolean external_lua_admitted; char*document_hash; GHashTable*observed_scripts,*observed_resources,*granted_scripts,*granted_resources; } Page;
+typedef struct { Host host; LinuxGuestPilot pilot; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; gint lua_pilot_id; gboolean external_lua_admitted; char*document_hash; GHashTable*observed_scripts,*observed_resources,*granted_scripts,*granted_resources,*granted_script_hashes; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
@@ -65,7 +65,7 @@ static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g
 typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,DEVTOOLS,CURSOR_QUERY,MOUSE_DOWN,MOUSE_MOVE,MOUSE_CANCEL,QUIT } Kind;
 typedef enum { ICON_TABS,ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_SEARCH,ICON_COUNT } ChromeIcon;
 static const char*icon_names[]={"Tabs","Back","Forward","Home","Reload","Search"};
-typedef struct { Kind type; gint epoch; guint64 document_id,focus_serial; int w,h; double x,y,dx,dy; char *text; NetResponse*icon_response; guint icon_index; gboolean script_opt_in; char*script_document_hash; GHashTable*script_sources,*script_resources; } Command;
+typedef struct { Kind type; gint epoch; guint64 document_id,focus_serial; int w,h; double x,y,dx,dy; char *text; NetResponse*icon_response; guint icon_index; gboolean script_opt_in; char*script_document_hash; GHashTable*script_sources,*script_resources,*script_hashes; } Command;
 typedef struct App App;
 typedef struct Shell Shell;
 typedef struct {char*title,*url;} LocalSuggestion;
@@ -191,7 +191,7 @@ static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv)
     gboolean ordinary_script=FALSE,ordinary_resource=FALSE;char*resource_key=NULL;
     if(url&&dest&&strlen(url)<=4096&&strlen(dest)<=32)resource_key=g_strdup_printf("%s\n%s",dest,url);
     if(ordinary&&url&&dest&&method&&!strcmp(method,"GET")&&same_origin(p->url,url)){
-        if(!strcmp(dest,"script")&&p->granted_scripts){script_language=g_hash_table_lookup(p->granted_scripts,url);ordinary_script=script_language&&(!strcmp(script_language,"js")||!strcmp(script_language,"lua"));}
+        if(!strcmp(dest,"script")&&p->granted_scripts&&p->granted_script_hashes){script_language=g_hash_table_lookup(p->granted_scripts,url);script_hash=g_hash_table_lookup(p->granted_script_hashes,url);ordinary_script=script_hash&&script_language&&(!strcmp(script_language,"js")||!strcmp(script_language,"lua"));}
         else if(resource_key&&p->granted_resources&&(!strcmp(dest,"stylesheet")||!strcmp(dest,"image")||!strcmp(dest,"svg")))ordinary_resource=g_hash_table_contains(p->granted_resources,resource_key);
     }
     if(scripted&&p->pilot.enabled&&p->lua_pilot_id&&p->url&&!strcmp(p->url,EXTERNAL_POLYGLOT_FIXTURE)
@@ -212,7 +212,7 @@ static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv)
         char*digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len);
         gboolean mime_ok=ordinary_script?(!strcmp(script_language,"lua")?mime_type_is(r->mime,"text/lua"):(mime_type_is(r->mime,"text/javascript")||mime_type_is(r->mime,"application/javascript"))):mime_type_is(r->mime,script_mime);
         gboolean verified=r->status==200&&!r->redirected&&!strcmp(url,r->url)&&mime_ok&&
-            (ordinary_script||!g_strcmp0(digest,script_hash))&&g_utf8_validate((const char*)r->body->data,r->body->len,NULL);
+            !g_strcmp0(digest,script_hash)&&g_utf8_validate((const char*)r->body->data,r->body->len,NULL);
         if(verified&&ordinary_script&&!strcmp(script_language,"js")&&p->pilot.external_scripts)
             g_hash_table_replace(p->pilot.external_scripts,g_strdup(url),g_strdup(digest));
         g_free(digest);
@@ -308,7 +308,7 @@ static void page_free(Page*p){
         g_print("LUA_PILOT_OWNER_RELEASE id=%d close_ok=%d timers_before=%u timers_after=%u\n",p->lua_pilot_id,ok,prior,p->timers->len);fflush(stdout);
     }
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeValue(h->ctx,p->host_action);JS_FreeContext(h->ctx);}
-    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);if(pilot_id&&p->pilot.evidence){g_print("JS1D_LINUX_OWNER_RELEASE id=%u prior_native_timers=%u owner_arrays_freed=1\n",pilot_id,pilot_pending);fflush(stdout);}g_free(p->url);g_free(p->title);g_free(p->document_hash);g_free(p->pilot.document_origin);if(p->pilot.external_scripts)g_hash_table_unref(p->pilot.external_scripts);if(p->observed_scripts)g_hash_table_unref(p->observed_scripts);if(p->observed_resources)g_hash_table_unref(p->observed_resources);if(p->granted_scripts)g_hash_table_unref(p->granted_scripts);if(p->granted_resources)g_hash_table_unref(p->granted_resources);if(p->network_log)g_string_free(p->network_log,TRUE);g_free(p);
+    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);if(pilot_id&&p->pilot.evidence){g_print("JS1D_LINUX_OWNER_RELEASE id=%u prior_native_timers=%u owner_arrays_freed=1\n",pilot_id,pilot_pending);fflush(stdout);}g_free(p->url);g_free(p->title);g_free(p->document_hash);g_free(p->pilot.document_origin);if(p->pilot.external_scripts)g_hash_table_unref(p->pilot.external_scripts);if(p->observed_scripts)g_hash_table_unref(p->observed_scripts);if(p->observed_resources)g_hash_table_unref(p->observed_resources);if(p->granted_scripts)g_hash_table_unref(p->granted_scripts);if(p->granted_resources)g_hash_table_unref(p->granted_resources);if(p->granted_script_hashes)g_hash_table_unref(p->granted_script_hashes);if(p->network_log)g_string_free(p->network_log,TRUE);g_free(p);
 }
 static gboolean js_pilot_fixture(const char*url,const char*html,gsize len){
     const char*expected=NULL;
@@ -320,6 +320,27 @@ static gboolean js_pilot_fixture(const char*url,const char*html,gsize len){
     if(linux_polyglot_url(url))expected=!strcmp(url,EXTERNAL_POLYGLOT_FIXTURE)?"ea55b9f035e5fe81241ed1b26e0d099731076686ba6608ef6ce867321168e2d5":"d1429289602d5f7d0c51f48c4fa3f6b903e6e1987f769e080d61377b31ba2bd5";
     if(!expected||len>16*1024)return FALSE;
     char*digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar*)html,len);gboolean ok=!g_strcmp0(expected,digest);g_free(digest);return ok;
+}
+/* Native preflight for external scripts declared by the script-disabled document.
+ * A later reload must match the exact digest. No guest exists during this read,
+ * the old document epoch remains authoritative, and redirects are refused. */
+static GHashTable* snapshot_external_script_hashes(Page*p,Command*c){
+    GHashTable*hashes=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+    if(!c->script_sources||!p||p->pilot.enabled||p->lua_pilot_id)return hashes;
+    GHashTableIter it;gpointer url,kind;g_hash_table_iter_init(&it,c->script_sources);
+    gsize bytes=0;
+    while(g_hash_table_iter_next(&it,&url,&kind)&&!cancelled(&p->host)){
+        const char*src=url,*language=kind;gboolean lua=!strcmp(language,"lua");
+        if((!lua&&strcmp(language,"js"))||!same_origin(p->url,src))continue;
+        char*error=NULL;NetResponse*r=fetch_url_bounded_policy(&p->host,src,FALSE,p->url,NULL,16u*1024u,TRUE,TRUE,&error);
+        gboolean mime=r&&(lua?mime_type_is(r->mime,"text/lua"):(mime_type_is(r->mime,"text/javascript")||mime_type_is(r->mime,"application/javascript")));
+        if(r&&mime&&r->status==200&&!r->redirected&&!strcmp(src,r->url)&&r->body->len<=NET_LIMIT_PAGE-bytes&&g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){
+            bytes+=r->body->len;g_hash_table_insert(hashes,g_strdup(src),g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len));
+        }
+        net_free(r);g_free(error);
+    }
+    if(p->pilot.evidence){g_print("ORDINARY_SCRIPT_PREFLIGHT admitted=%u bytes=%zu\n",g_hash_table_size(hashes),bytes);fflush(stdout);}
+    return hashes;
 }
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display,const char**stage){
     char*html=NULL;*stage="Network document request";gsize html_len=0;
@@ -351,6 +372,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     if(p->pilot.ordinary_local){
         p->granted_scripts=cmd->script_sources?g_hash_table_ref(cmd->script_sources):NULL;
         p->granted_resources=cmd->script_resources?g_hash_table_ref(cmd->script_resources):NULL;
+        p->granted_script_hashes=cmd->script_hashes?g_hash_table_ref(cmd->script_hashes):NULL;
         p->pilot.external_scripts=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
     }
     if(a->evidence&&ordinary_requested){g_print("ORDINARY_SCRIPT_ADMISSION granted=%d document_match=%d origin_bound=%d\n",p->pilot.ordinary_local,!g_strcmp0(cmd->script_document_hash,p->document_hash),p->pilot.document_origin!=NULL);fflush(stdout);}
@@ -490,7 +512,7 @@ static cairo_surface_t *raster(Page*p,const char*display,unsigned*commands){
     gboolean ok=replay(cr,a,&p->host);cairo_destroy(cr);if(!ok||cairo_surface_status(image)!=CAIRO_STATUS_SUCCESS){cairo_surface_destroy(image);image=NULL;}else{if(p->last_surface)cairo_surface_destroy(p->last_surface);p->last_surface=cairo_surface_reference(image);}
 done:g_object_unref(parser);return image;
 }
-static void free_command(Command*c){if(!c)return;net_free(c->icon_response);g_free(c->text);g_free(c->script_document_hash);if(c->script_sources)g_hash_table_unref(c->script_sources);if(c->script_resources)g_hash_table_unref(c->script_resources);g_free(c);}
+static void free_command(Command*c){if(!c)return;net_free(c->icon_response);g_free(c->text);g_free(c->script_document_hash);if(c->script_sources)g_hash_table_unref(c->script_sources);if(c->script_resources)g_hash_table_unref(c->script_resources);if(c->script_hashes)g_hash_table_unref(c->script_hashes);g_free(c);}
 static void free_result(Result*r){if(r->surface)cairo_surface_destroy(r->surface);if(r->icon_surface)cairo_surface_destroy(r->icon_surface);g_free(r->url);g_free(r->title);g_free(r->error);g_free(r->input);g_free(r->display);g_free(r->diagnostics);g_free(r->clipboard);g_free(r->clipboard_token);g_free(r->devtools);g_free(r->dt_network);g_free(r->dt_performance);g_free(r->cursor);if(r->holds_app)app_unref(r->app);g_free(r);}
 
 /* Favicon network I/O is never performed on the page's engine owner. The
@@ -980,6 +1002,7 @@ static gpointer worker(gpointer data){
                 c->script_document_hash=g_strdup(p->document_hash);
                 c->script_sources=p->observed_scripts?g_hash_table_ref(p->observed_scripts):NULL;
                 c->script_resources=p->observed_resources?g_hash_table_ref(p->observed_resources):NULL;
+                c->script_hashes=snapshot_external_script_hashes(p,c);
             }
             char*post_origin=post_body&&p?g_strdup(p->url):NULL;
             if(p&&(p->pilot.enabled||p->lua_pilot_id)&&!script_test_auto(a->evidence)){
