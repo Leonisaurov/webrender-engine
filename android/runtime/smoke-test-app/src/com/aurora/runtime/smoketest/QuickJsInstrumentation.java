@@ -48,6 +48,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
         }
     }
 
+    private static String compactSchedulerDiagnostics(Activity activity) {
+        String diagnostics = js1dSchedulerDiagnostics(activity);
+        try {
+            JSONObject source = new JSONObject(diagnostics);
+            JSONObject compact = new JSONObject();
+            for (String key : new String[] { "pageGeneration", "closed", "pageLoaded",
+                    "pendingTimerCount", "pendingFrameCount", "currentGenerationTimerCount",
+                    "generationScoped" }) {
+                if (source.has(key)) compact.put(key, source.get(key));
+            }
+            return compact.toString();
+        } catch (Exception unavailable) {
+            return "{\"summaryUnavailable\":true,\"reason\":" + JSONObject.quote(unavailable.toString()) + "}";
+        }
+    }
+
     private static String js1dRuntimeDiagnostics(Activity activity) {
         try {
             return String.valueOf(activity.getClass().getMethod("js1dRuntimeDiagnostics").invoke(activity));
@@ -1410,12 +1426,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         continue;
                     }
                 }
-                String generationBefore = js1dSchedulerDiagnostics(browserActivity);
+                String generationBefore = compactSchedulerDiagnostics(browserActivity);
                 boolean listenerReady = waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_READY", 20);
                 if (!listenerReady) {
                     String failedTrial = "trial=" + trial + " listenerReady=false generation="
                             + generationBefore + " surface=" + surfaceTextSummary(surface);
                     multiTouchAttempts.add(failedTrial);
+                    Log.i(TAG, "MULTITOUCH_TRIAL " + failedTrial);
                     multiTouchPassed = false;
                     phase("multi-touch-trial-" + trial + "-not-ready");
                     continue;
@@ -1427,11 +1444,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 String guestTrace = surfaceTextSummary(surface);
                 boolean trialPassed = outcome.contains("AURORA_MULTI_TOUCH_OK");
                 String trialRecord = "trial=" + trial + " generationBefore=" + generationBefore
-                        + " generationAfter=" + js1dSchedulerDiagnostics(browserActivity)
+                        + " generationAfter=" + compactSchedulerDiagnostics(browserActivity)
                         + " host=" + String.join(";", hostTrace)
                         + " guest=" + guestTrace;
-                multiTouchAttempts.add(trialRecord.length() > 5000
-                        ? trialRecord.substring(0, 5000) : trialRecord);
+                multiTouchAttempts.add(trialRecord.length() > 3500
+                        ? trialRecord.substring(0, 3500) : trialRecord);
+                Log.i(TAG, "MULTITOUCH_TRIAL " + (trialRecord.length() > 3500
+                        ? trialRecord.substring(0, 3500) : trialRecord));
                 if (!trialPassed) multiTouchPassed = false;
                 phase("multi-touch-trial-" + trial + (trialPassed ? "-complete" : "-failed"));
             }
@@ -1441,7 +1460,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("multiTouchGenerationAfter", js1dSchedulerDiagnostics(browserActivity));
             if (!multiTouchPassed) {
                 String failure = "one or more of " + multiTouchTrialCount
-                        + " controlled Android MotionEvent trials failed; diagnostics=" + multiTouchAttempts;
+                        + " controlled Android MotionEvent trials failed; see bounded multiTouchAttempts records";
                 deferredFailures.add(failure);
                 result.putString("multiTouch", "AURORA_MULTI_TOUCH_FAIL " + failure);
                 phase("multi-touch-failed");
