@@ -1,0 +1,10 @@
+{
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 10,
+  "versionName": "0.1.9",
+  "size": 4811004,
+  "sha256": "68ea6f292172c73aa6131856c4a2bdc6481266f72bbb69d93e8bae8f3a85845b",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-10.apk"
+}
