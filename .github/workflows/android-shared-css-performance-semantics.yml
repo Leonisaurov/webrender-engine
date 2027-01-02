@@ -1,0 +1,53 @@
+name: Android shared CSS exact semantic repeat
+on:
+  push:
+    branches: [diagnostic/android-shared-css-performance-semantics]
+permissions:
+  contents: read
+jobs:
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: {bun-version: '1.4.5'}
+      - name: Shared differential semantics and exact recorder gates
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          npm run typecheck
+          mkdir -p test-results
+          trap 'rm -f src/engine/engine-baseline-ci.ts src/engine/engine-candidate-ci.ts src/engine/css/cascade-legacy.ts' EXIT
+          git show 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9:src/engine/engine.ts > src/engine/engine-baseline-ci.ts
+          cp src/engine/engine.ts src/engine/engine-candidate-ci.ts
+          git show 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9:src/engine/css/cascade.ts > src/engine/css/cascade-legacy.ts
+          bun tests/linux-prelayout-container-parity.ts | tee test-results/prelayout.log
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/engine/engine-baseline-ci.ts')
+          x=Path('src/engine/engine.ts').read_text()
+          old="""    // The signature walk is synchronous and read-only with respect to CSSOM.
+              // Reuse the same trusted index snapshot as a style pass; otherwise each
+              // element re-fingerprints every stylesheet before reading candidates.
+              const root = this.document.documentElement;
+              this.styleEngine.withRuleIndexPass(() => walk(root));"""
+          assert x.count(old)==1
+          p.write_text(x.replace(old,'    walk(this.document.documentElement);'))
+          PY
+          bun tests/linux-container-signature-snapshot.ts | tee test-results/signature.log
+          bun tests/linux-pseudo-candidate-precheck.ts | tee test-results/pseudo.log
+          bun tests/rule-index-pass.ts | tee test-results/index.log
+          bun tests/linux-generic-data-attribute-index.ts | tee test-results/data-attr.log
+          node tests/android-recorder-serialization.mjs
+          node tests/android-page-canvas-registry.mjs
+          bun tests/android-native-clip-boundary.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-shared-css-semantics-${{ github.sha }}
+          path: test-results
