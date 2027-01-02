@@ -1,7 +1,7 @@
 name: Qualify synchronous stylesheet index snapshot
 on:
   push:
-    branches: [diagnostic/github-rule-index-qualified]
+    branches: [diagnostic/github-fresh-parser-qualified]
 permissions:
   contents: read
 jobs:

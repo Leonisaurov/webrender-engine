@@ -6,6 +6,7 @@
 
 import { HTMLTokenizer, Token, VOID_ELEMENTS } from './tokenizer';
 import { decodeEntities, escapeHtml } from './entities';
+import { hasMutationObservers, queueMutationRecord } from '../dom/mutation';
 import {
   Document, DocumentFragment, DocumentType, DomNode, Element, Text, Comment,
   elementWithStyle, domHooks, measureUtf8BytesAtMost,
@@ -92,6 +93,35 @@ export class HTMLParser {
     }
   }
 
+  /** Only fresh nodes in a newly parsed, unexposed document may use this path.
+   * The normal DOM mutation implementation invalidates computed style on the
+   * entire sibling subtree; no such state exists before parseDocument returns.
+   * Other contexts (including innerHTML and fragments) keep ordinary mutation
+   * semantics, observer delivery and invalidation. */
+  private insertParsedNode(parent: DomNode, node: DomNode, ref: DomNode | null = null): void {
+    if (this.parsingFragment || parent._engine || node._engine || node.parentNode ||
+        node.childNodes.length !== 0 || (parent !== this.doc && parent.ownerDocument !== this.doc) ||
+        hasMutationObservers()) {
+      parent.insertBefore(node, ref);
+      return;
+    }
+    const index = ref && ref.parentNode === parent
+      ? parent.childNodes.indexOf(ref) : parent.childNodes.length;
+    const previousSibling = index > 0 ? parent.childNodes[index - 1] : null;
+    const nextSibling = index < parent.childNodes.length ? parent.childNodes[index] : null;
+    node.parentNode = parent;
+    node.ownerDocument = this.doc;
+    if (index === parent.childNodes.length) parent.childNodes.push(node);
+    else parent.childNodes.splice(index, 0, node);
+    parent._elChildren = null;
+    queueMutationRecord({ type: 'childList', target: parent, addedNodes: [node], removedNodes: [], previousSibling, nextSibling });
+    // Match the initial flags produced by ordinary insertion. Earlier parsed
+    // siblings already have these values and cannot gain computed render state
+    // before this synchronous, unexposed document is returned.
+    if (node.nodeType === 1) (node as Element)._cascadeDirty = true;
+    if (parent.nodeType === 1) (parent as Element)._cascadeDirty = true;
+  }
+
   private get current(): DomNode {
     return this.stack[this.stack.length - 1].node;
   }
@@ -121,8 +151,7 @@ export class HTMLParser {
           const name = raw.match(/^[^\s]+/)?.[0] ?? 'html';
           const doctype = new DocumentType(name);
           const root = this.doc.documentElement;
-          if (root) this.doc.insertBefore(doctype, root);
-          else this.doc.appendChild(doctype);
+          this.insertParsedNode(this.doc, doctype, root);
           // Los DOCTYPE heredados o mal formados también caen en quirks.
           const quirksPublicId = /PUBLIC\s+["'][^"']*(?:HTML 3\.2 Final|HTML 4\.0 Transitional|HTML 4\.0 Frameset|W3 HTML Strict 3\.0)[^"']*["']/i.test(raw);
           this.doc.compatMode = name.toLowerCase() === 'html' && !quirksPublicId ? 'CSS1Compat' : 'BackCompat';
@@ -150,7 +179,7 @@ export class HTMLParser {
         const tableNode = this.stack.find(e => e.tag === 'table');
         if (tableNode && tableNode.node.parentNode) {
           const text = new Text(data);
-          tableNode.node.parentNode.insertBefore(text, tableNode.node);
+          this.insertParsedNode(tableNode.node.parentNode, text, tableNode.node);
           return;
         }
       }
@@ -159,12 +188,12 @@ export class HTMLParser {
     if (last && last.nodeType === 3) {
       (last as Text).data += data;
     } else {
-      cur.node.appendChild(new Text(data));
+      this.insertParsedNode(cur.node, new Text(data));
     }
   }
 
   private insertNode(node: DomNode) {
-    this.current.appendChild(node);
+    this.insertParsedNode(this.current, node);
     if (node.nodeType === 1) {
       (node as Element).ownerDocument = this.doc;
     }
@@ -298,14 +327,14 @@ export class HTMLParser {
       if (this.doc.childNodes.some(n => n.nodeType === 1)) {
         // ya existe (parse en dos fases no ocurre aquí)
       }
-      this.doc.appendChild(this.htmlElement);
+      this.insertParsedNode(this.doc, this.htmlElement);
     }
     if (t) for (const [k, v] of t.attrs ?? []) this.htmlElement.setAttribute(k, v);
     return this.htmlElement;
   }
   private appendChildToHtml(el: Element) {
     this.ensureHtml(null);
-    this.htmlElement!.appendChild(el);
+    this.insertParsedNode(this.htmlElement!, el);
   }
 
   private insertRegularElement(t: Token, tag: string) {
