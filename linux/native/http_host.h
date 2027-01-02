@@ -4,6 +4,9 @@
  */
 #include <curl/curl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#ifdef AURORA_HAS_WEBP
+#include <webp/decode.h>
+#endif
 #include "text_decode.h"
 #define NET_LIMIT (2u*1024u*1024u)
 #define NET_MAX_REQUESTS 32u
@@ -228,15 +231,135 @@ static cairo_surface_t* decode_icon_dib(const IconFrame*f){
     }
     g_clear_error(&error);g_object_unref(l);return surface;
 }
+/* Only bounded native codec input is admitted. JPEG dimensions come from
+ * a frame header before decompression. GIF decoding receives a single
+ * complete image and its preceding extensions, never the animation tail. */
+static uint16_t big16(const guint8*p){return ((uint16_t)p[0]<<8)|p[1];}
+static gboolean jpeg_dimensions(const guint8*p,gsize n,uint32_t*w,uint32_t*h){
+    if(n<4||p[0]!=0xff||p[1]!=0xd8)return FALSE;
+    gsize i=2;
+    while(i<n){
+        if(p[i++]!=0xff)return FALSE;
+        while(i<n&&p[i]==0xff)i++;
+        if(i>=n)return FALSE;
+        guint8 marker=p[i++];
+        if(marker==0xd9||marker==0xda||marker==0||marker==0xd8)return FALSE;
+        if(marker==0x01||(marker>=0xd0&&marker<=0xd7))continue;
+        if(n-i<2)return FALSE;
+        guint16 len=big16(p+i);if(len<2||len>n-i)return FALSE;
+        if(marker==0xc0||marker==0xc1||marker==0xc2){
+            if(len<8||p[i+2]!=8)return FALSE;
+            guint8 components=p[i+7];
+            if((components!=1&&components!=3&&components!=4)||len!=8+3*components)return FALSE;
+            *h=big16(p+i+3);*w=big16(p+i+5);return *w&&*h;
+        }
+        i+=len;
+    }
+    return FALSE;
+}
+static gboolean gif_dimensions(const guint8*p,gsize n,uint32_t*w,uint32_t*h){
+    if(n<13||(memcmp(p,"GIF87a",6)&&memcmp(p,"GIF89a",6)))return FALSE;
+    *w=little16(p+6);*h=little16(p+8);return *w&&*h;
+}
+static gboolean gif_subblocks(const guint8*p,gsize n,gsize*i){
+    while(*i<n){
+        guint8 len=p[(*i)++];if(!len)return TRUE;
+        if(len>n-*i)return FALSE;*i+=len;
+    }
+    return FALSE;
+}
+static GByteArray* gif_first_frame(const guint8*p,gsize n,uint32_t w,uint32_t h){
+    gsize i=13;
+    if(p[10]&0x80){gsize table=3u*(1u<<((p[10]&7)+1));if(table>n-i)return NULL;i+=table;}
+    while(i<n){
+        guint8 kind=p[i++];
+        if(kind==0x21){
+            if(i>=n)return NULL;i++; // extension label precedes bounded subblocks
+            if(!gif_subblocks(p,n,&i))return NULL;
+            continue;
+        }
+        if(kind!=0x2c||n-i<9)return NULL;
+        uint32_t x=little16(p+i),y=little16(p+i+2),fw=little16(p+i+4),fh=little16(p+i+6);guint8 flags=p[i+8];i+=9;
+        if(!fw||!fh||x>w||y>h||fw>w-x||fh>h-y)return NULL;
+        if(flags&0x80){gsize table=3u*(1u<<((flags&7)+1));if(table>n-i)return NULL;i+=table;}
+        if(i>=n||p[i]<2||p[i]>8)return NULL;i++;
+        if(!gif_subblocks(p,n,&i))return NULL;
+        GByteArray*first=g_byte_array_sized_new(i+1);g_byte_array_append(first,p,i);
+        const guint8 trailer=0x3b;g_byte_array_append(first,&trailer,1);return first;
+    }
+    return NULL;
+}
+typedef struct {uint32_t w,h;gboolean mismatch;} RasterSize;
+static void raster_size_prepared(GdkPixbufLoader*l,int w,int h,gpointer opaque){
+    RasterSize*size=opaque;
+    if(w!=(int)size->w||h!=(int)size->h){size->mismatch=TRUE;gdk_pixbuf_loader_set_size(l,1,1);}
+}
+static cairo_surface_t* rgba_surface(const guint8*src,int stride,int channels,uint32_t w,uint32_t h){
+    if(!src||(channels!=3&&channels!=4)||stride<(int)w*channels)return NULL;
+    cairo_surface_t*s=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)w,(int)h);
+    if(cairo_surface_status(s)!=CAIRO_STATUS_SUCCESS){cairo_surface_destroy(s);return NULL;}
+    cairo_surface_flush(s);guint8*dst=cairo_image_surface_get_data(s);int out_stride=cairo_image_surface_get_stride(s);
+    for(uint32_t y=0;y<h;y++)for(uint32_t x=0;x<w;x++){
+        const guint8*q=src+y*stride+x*channels;guint32 a=channels==4?q[3]:255u;
+        ((guint32*)(dst+y*out_stride))[x]=(a<<24)|(((q[0]*a+127u)/255u)<<16)|(((q[1]*a+127u)/255u)<<8)|((q[2]*a+127u)/255u);
+    }
+    cairo_surface_mark_dirty(s);return s;
+}
+static cairo_surface_t* decode_platform_raster(const char*type,const guint8*p,gsize n,uint32_t w,uint32_t h){
+    RasterSize size={w,h,FALSE};GError*error=NULL;GdkPixbufLoader*l=gdk_pixbuf_loader_new_with_type(type,&error);
+    if(!l){g_clear_error(&error);return NULL;}
+    g_signal_connect(l,"size-prepared",G_CALLBACK(raster_size_prepared),&size);
+    gboolean ok=gdk_pixbuf_loader_write(l,p,n,&error);
+    if(ok)ok=gdk_pixbuf_loader_close(l,&error);else gdk_pixbuf_loader_close(l,NULL);
+    GdkPixbuf*pix=ok&&!size.mismatch?gdk_pixbuf_loader_get_pixbuf(l):NULL;cairo_surface_t*surface=NULL;
+    if(pix&&gdk_pixbuf_get_width(pix)==(int)w&&gdk_pixbuf_get_height(pix)==(int)h&&gdk_pixbuf_get_bits_per_sample(pix)==8)
+        surface=rgba_surface(gdk_pixbuf_read_pixels(pix),gdk_pixbuf_get_rowstride(pix),gdk_pixbuf_get_n_channels(pix),w,h);
+    g_clear_error(&error);g_object_unref(l);return surface;
+}
+#ifdef AURORA_HAS_WEBP
+static gboolean webp_dimensions(const guint8*p,gsize n,uint32_t*w,uint32_t*h){
+    if(n<12||memcmp(p,"RIFF",4)||memcmp(p+8,"WEBP",4)||(uint64_t)little32(p+4)+8u!=n)return FALSE;
+    WebPBitstreamFeatures f;
+    if(WebPGetFeatures(p,n,&f)!=VP8_STATUS_OK||f.has_animation||f.width<=0||f.height<=0)return FALSE;
+    *w=(uint32_t)f.width;*h=(uint32_t)f.height;return TRUE;
+}
+static cairo_surface_t* decode_static_webp(const guint8*p,gsize n,uint32_t w,uint32_t h){
+    /* Dimensions and aggregate image admission checked before allocation. */
+    gsize bytes=(gsize)w*h*4u;guint8*rgba=g_try_malloc(bytes);if(!rgba)return NULL;
+    cairo_surface_t*s=NULL;
+    if(WebPDecodeRGBAInto(p,n,rgba,bytes,(int)w*4))
+        s=rgba_surface(rgba,(int)w*4,4,w,h);
+    g_free(rgba);return s;
+}
+#endif
 static char* raster_descriptor(Host*h,NetResponse*r,gboolean*terminal){
     *terminal=FALSE;
     const guint8*p=r->body->data;gsize n=r->body->len;uint32_t w=0,height=0;IconFrame icon={0};
-    gboolean is_png=png_dimensions(p,n,&w,&height);
-    if(!is_png){if(!select_icon_frame(p,n,&icon)){*terminal=TRUE;return NULL;}w=icon.w;height=icon.h;}
+    enum {RASTER_PNG,RASTER_ICO,RASTER_JPEG,RASTER_GIF,RASTER_WEBP} kind;
+    if(png_dimensions(p,n,&w,&height))kind=RASTER_PNG;
+    else if(select_icon_frame(p,n,&icon)){kind=RASTER_ICO;w=icon.w;height=icon.h;}
+    else if(jpeg_dimensions(p,n,&w,&height))kind=RASTER_JPEG;
+    else if(gif_dimensions(p,n,&w,&height))kind=RASTER_GIF;
+#ifdef AURORA_HAS_WEBP
+    else if(webp_dimensions(p,n,&w,&height))kind=RASTER_WEBP;
+#endif
+    else {*terminal=TRUE;return NULL;}
     char*id=g_compute_checksum_for_data(G_CHECKSUM_SHA256,p,n);cairo_surface_t*surface=g_hash_table_lookup(h->images,id);
     if(!surface){
         if(!image_admit(h,w,height)){*terminal=TRUE;g_free(id);return NULL;}
-        surface=is_png?decode_png(p,n,w,height):icon.png?decode_png(icon.bytes,icon.len,w,height):decode_icon_dib(&icon);
+        switch(kind){
+        case RASTER_PNG:surface=decode_png(p,n,w,height);break;
+        case RASTER_ICO:surface=icon.png?decode_png(icon.bytes,icon.len,w,height):decode_icon_dib(&icon);break;
+        case RASTER_JPEG:surface=decode_platform_raster("jpeg",p,n,w,height);break;
+        case RASTER_GIF:{GByteArray*first=gif_first_frame(p,n,w,height);
+            if(first){surface=decode_platform_raster("gif",first->data,first->len,w,height);g_byte_array_unref(first);}
+            break;}
+        case RASTER_WEBP:
+#ifdef AURORA_HAS_WEBP
+            surface=decode_static_webp(p,n,w,height);
+#endif
+            break;
+        }
         if(!surface){g_free(id);return NULL;}
         g_hash_table_insert(h->images,g_strdup(id),surface);
     }
