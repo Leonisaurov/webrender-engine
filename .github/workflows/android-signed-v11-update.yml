@@ -7,6 +7,7 @@ on:
       - qualification/android/aurora-11.apk
       - qualification/android/update-v2-v11.json
       - qualification/android/source-v11.json
+      - qualification/android/verify-v11-source.py
   workflow_dispatch:
 permissions:
   contents: read

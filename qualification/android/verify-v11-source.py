@@ -1,4 +1,4 @@
-import hashlib,io,json,pathlib,sys,zipfile,re
+import hashlib,io,json,pathlib,sys,zipfile,re,struct
 expected=json.loads(r'''{"sourceSha":"d94a5a820694c4a92b7f176314f45f8746aef09a","sourceTree":"fb6129eaea12c9cf1f081018f884afbfe0eff8d5","qualificationRuns":[53241716562,53241716581,53241716548,53241716569,53241716582,53241716611],"groups":[{"run":53241716578,"job":164878315958,"conclusion":"failure","artifact":18443934044,"size":13971095,"sha":"fa8b2818be6e873bd634e30efd229c8711ceba2133557f384ea18c12f449ca04"},{"run":53241716554,"job":164878315718,"conclusion":"failure","artifact":18443212241,"size":9203187,"sha":"ba19cf804ba6cc98df1ccd61188bc7589a9bb54c305b64c03678dcc429c5879d"},{"run":53245559276,"job":164890623009,"headSha":"34917d8c59c8e4e52f6d2e0afa9b82c65d3c1462","conclusion":"success","artifact":18444968592,"size":5129267,"sha":"90815ceb0e78a32c4a11c5aeac77fc3e91ced30ea9ea8d4c91e7743997e0f390"},{"run":53246315889,"job":164893087446,"headSha":"4b00a326181a9ed6cfddfedf588462a07c2283b9","conclusion":"success","artifact":18445536743,"size":9502339,"sha":"5732d938a2501c02eaeb000ef6efe91347a0572aa9f76ff4ae2d4eba86cb5cf4"}],"unsignedApkSize":4811291,"unsignedApkSha256":"20e7b6f7305424b6f147a8f90a5bcc94aac4e537454f9a682106ede7a36528ab","ordinaryApkSha256":"52c39d0d68a7d92c67a9a8748cc798ebd1755bd23d56d4a195432a33851af932","signedApkSize":4815100,"signedApkSha256":"86c5ee3a59d665488c9d557f6f2f44e2ee24912e4ba679e09d9978ad1bc1c661"}''')
 source=json.load(open('qualification/android/source-v11.json'))
 assert source==expected
@@ -66,6 +66,47 @@ def entries(raw):
             vals[info.filename]=(info.compress_type,info.file_size,hashlib.sha256(z.read(info)).hexdigest())
         return vals
 
-assert len(entries(unsigned))==28 and entries(unsigned)==entries(signed)==entries(ordinary_apk)
+# The broad APK is the exact release payload, without normalization.
+a,b,c=entries(unsigned),entries(signed),entries(ordinary_apk)
+assert len(a)==28 and a==b and a.keys()==c.keys()
+allowed={
+ 'lib/arm64-v8a/libaurora_qjs_jni.so':(5267064,{'.debug_info','.debug_str','.debug_line','.symtab','.note.gnu.build-id'},'e237c5cc9d915bd7cffbfb229f781f1b1bc9f8822f675a1ea2cf0b9149b2edd6'),
+ 'lib/x86_64/libaurora_qjs_jni.so':(5574376,{'.debug_info','.debug_str','.debug_line','.note.gnu.build-id'},'0cfda3271eec18f701a971c090a4a69d1959d2e892f2dcf8920326cbb467fffe')
+}
+assert {n for n in a if a[n]!=c[n]}==set(allowed)
+def sections(raw):
+    assert raw[:6]==b'\x7fELF\x02\x01'
+    shoff=struct.unpack_from('<Q',raw,40)[0]
+    ents,names,strings=struct.unpack_from('<HHH',raw,58)
+    assert ents==64 and 0<strings<names and shoff+ents*names<=len(raw)
+    def header(i):return struct.unpack_from('<IIQQQQIIQQ',raw,shoff+ents*i)
+    sh=header(strings);table=raw[sh[4]:sh[4]+sh[5]]
+    result={}
+    for i in range(names):
+        name,typ,flags,addr,offset,size,link,info,align,ent=header(i)
+        end=table.index(b'\0',name);name=table[name:end].decode('ascii')
+        assert name not in result
+        result[name]=(typ,flags,addr,offset,size,link,info,align,ent)
+    return result
+with zipfile.ZipFile(io.BytesIO(unsigned)) as broadzip,zipfile.ZipFile(io.BytesIO(ordinary_apk)) as ordinaryzip:
+    for path,(size,expected,normalized) in allowed.items():
+        raw=broadzip.read(path);other=ordinaryzip.read(path)
+        assert len(raw)==len(other)==size and a[path][:2]==c[path][:2]
+        left,right=sections(raw),sections(other)
+        assert left==right
+        differing=set()
+        x,y=bytearray(raw),bytearray(other)
+        for name in expected:
+            typ,flags,addr,off,n,*_=left[name]
+            assert 0<n and off+n<=size
+            if name=='.note.gnu.build-id': assert n==36 and typ==7
+            else: assert not flags&2 and typ!=8
+            assert raw[off:off+n]!=other[off:off+n]
+            differing.add(name)
+            x[off:off+n]=y[off:off+n]=bytes(n)
+        assert differing==expected and x==y
+        assert hashlib.sha256(x).hexdigest()==normalized
+        print('V11_ORDINARY_NATIVE_ELF_DEBUG_METADATA_ONLY',path, sorted(differing), normalized)
+print('V11_ORDINARY_NATIVE_ELF_EXECUTABLE_AND_DATA_BYTES_EXACT; ALL 26 OTHER ENTRIES BYTE IDENTICAL')
 print('SIGNED_V11_SOURCE_PAYLOAD_AND_REPLAY_EVIDENCE_OK',source['sourceSha'],source['sourceTree'],len(entries(signed)))
 print('Original broad stale-version and ordinary window-ownership failures remain failed; exact independent bubble and ordinary replays succeeded.')
