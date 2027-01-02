@@ -84,6 +84,42 @@ jobs:
           test "$result" -ne 0
           grep -E 'must have a production layout box|whitespace between ordinary inline children remains a collapsed inter-word space' css-fidelity/parallel-layout-integration/baseline-assertions.log
           WIKI_VISUAL_OUT=css-fidelity/parallel-layout-integration/wiki-before BASE_URL=http://127.0.0.1:3001 node tests/wiki-visual-fidelity.mjs > css-fidelity/parallel-layout-integration/wiki-before.log 2>&1
+      - name: Run canonical CSS fidelity controls on pinned baseline
+        env:
+          BASE_URL: http://127.0.0.1:3001
+          CSS_DECORATION_ASSERT: '1'
+          CSS_LAYOUT_SHORTHAND_ASSERT: '1'
+          CSS_TEXT_ALIGN_ASSERT: '1'
+          CSS_FONT_ASSERT: '1'
+          CSS_BOX_ASSERT: '1'
+          CSS_BORDER_ASSERT: '1'
+          CSS_BACKGROUND_ASSERT: '1'
+          CSS_BACKGROUND_BOUNDARY_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          logdir=css-fidelity/parallel-layout-integration/baseline-css-controls
+          mkdir -p "$logdir"
+          node tests/css-text-decoration-fidelity.mjs > "$logdir/text-decoration.log" 2>&1
+          node tests/css-selector-specificity.mjs > "$logdir/selector-specificity.log" 2>&1
+          node tests/css-layout-shorthand-fidelity.mjs > "$logdir/layout-shorthands.log" 2>&1
+          node tests/css-text-align-fidelity.mjs > "$logdir/text-align.log" 2>&1
+          GRADIENT_MODE=candidate node tests/pages-repeating-gradient-boundary.mjs > "$logdir/repeating-gradient.log" 2>&1
+          node tests/css-font-shorthand.mjs > "$logdir/font-shorthand.log" 2>&1
+          node tests/css-font-computed-values.mjs > "$logdir/font-computed-values.log" 2>&1
+          node tests/css-font-stretch-calculations.mjs > "$logdir/font-stretch.log" 2>&1
+          bun tests/css-supports-font-vars.ts > "$logdir/font-supports-vars.log" 2>&1
+          node tests/css-text-indent-values.mjs > "$logdir/text-indent-values.log" 2>&1
+          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-box-shorthands.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs tests/css-text-indent.mjs tests/css-text-align-values.mjs; do
+            node "$test_file" > "$logdir/$(basename "$test_file").log" 2>&1
+          done
+          node tests/css-border-shorthands.mjs > "$logdir/border-shorthands.log" 2>&1
+          node tests/css-background-shorthand.mjs > "$logdir/background-shorthand.log" 2>&1
+          node tests/css-background-token-boundaries.mjs > "$logdir/background-token-boundaries.log" 2>&1
+          node tests/css-custom-properties.mjs > "$logdir/custom-properties.log" 2>&1
+          node tests/css-registered-custom-properties.mjs --assert > "$logdir/registered-custom-properties.log" 2>&1
+          node tests/css-registered-lengths.mjs --assert > "$logdir/registered-lengths.log" 2>&1
+          npm run css:differential > "$logdir/differential-lab.log" 2>&1
+          echo 'PASS canonical CSS fidelity controls on pinned baseline a3f59611e0d62d4d26c481dd7d4ab3c251eccce0'
       - name: Build pinned pre-fix residual renderer
         run: |
           set -euo pipefail
