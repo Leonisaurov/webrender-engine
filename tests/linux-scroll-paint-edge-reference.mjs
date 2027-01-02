@@ -4,10 +4,10 @@ const browser=await pw.chromium.launch({args:['--disable-background-networking',
 const red=(img,x,y)=>{const i=(y*img.width+x)*4;const [a,b,c]=img.data.subarray(i,i+3);return a>100&&a>b+45&&a>c+45;};
 const metrics=img=>{const rows=[];for(let y=0;y<img.height;y++){let n=0;for(let x=40;x<560;x++)if(red(img,x,y))n++;if(n)rows.push([y,n]);}return {pixels:rows.reduce((a,b)=>a+b[1],0),rows};};
 const load=name=>PNG.sync.read(fs.readFileSync(path.join(out,name)));
-const report={root:[],nested:[],failures:[]};
+const report={root:[],nested:[],'nested-control':[],failures:[]};
 const webBase=process.env.BASE_URL;
 try{
- for(const kind of ['root','nested']){
+ for(const kind of ['root','nested','nested-control']){
   const p=await browser.newPage({viewport:{width:640,height:400},deviceScaleFactor:1});await p.goto(url+kind,{waitUntil:'load'});
   let aurora;
   if(webBase){
@@ -33,14 +33,14 @@ try{
      if(y!==pos())e.scrollAt(400,180,0,y-pos());
      const actual=pos();
      const ctx=e.canvas.getContext('2d'), fill=ctx.fillText, calls=[];
-     if(kind==='nested')ctx.fillText=function(text,x,y,...rest){
+     if(kind!=='root')ctx.fillText=function(text,x,y,...rest){
       const m=this.getTransform();
       calls.push({text:String(text),layoutY:y,paintY:m.b*x+m.d*y+m.f});
       return fill.call(this,text,x,y,...rest);
      };
-     try{e.paint();}finally{if(kind==='nested')ctx.fillText=fill;}
-     const heading=kind==='nested'?e.document.querySelector('.nested h2')._primaryBox:null;
-     return {actual,data:e.canvas.toDataURL().split(',')[1],calls:kind==='nested'?calls:undefined,
+     try{e.paint();}finally{if(kind!=='root')ctx.fillText=fill;}
+     const heading=kind!=='root'?e.document.querySelector('.nested h2')._primaryBox:null;
+     return {actual,data:e.canvas.toDataURL().split(',')[1],calls:kind!=='root'?calls:undefined,
        heading:heading?{x:heading.x,y:heading.y,width:heading.width,height:heading.height,scrollY:actual,
        fragments:heading.fragments.map(f=>({text:f.text,x:f.x,y:f.y}))}:undefined};
     },{kind,y:n*80});
@@ -51,14 +51,14 @@ try{
    }
    const row={scroll};for(const backend of Object.keys(images)){
     row[backend]=metrics(images[backend]);
-    if(kind==='nested'){
+    if(kind!=='root'){
      const img=images[backend];const ys=[];
      for(let y=0;y<img.height;y++)for(let x=38;x<100;x++){const i=(y*img.width+x)*4;if(img.data[i]===0&&img.data[i+1]===170&&img.data[i+2]===153)ys.push(y);}
      row[backend].marker=ys.length?[Math.min(...ys),Math.max(...ys)]:null;
     }
    }
 
-   if(kind==='nested'&&webEvidence){row.web.evidence=webEvidence;row.chromium.heading=await p.evaluate(()=>{const r=document.querySelector('.nested h2').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};});}
+   if(kind!=='root'&&webEvidence){row.web.evidence=webEvidence;row.chromium.heading=await p.evaluate(()=>{const r=document.querySelector('.nested h2').getBoundingClientRect();const s=document.querySelector('.nested'),b=s.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,clipTop:b.top+s.clientTop,clipBottom:b.top+s.clientTop+s.clientHeight};});}
    if(kind==='root'&&n>0){
     for(const backend of Object.keys(images)){
      let before=0,after=0,diff=0;const img=images[backend],old=prev[backend];
@@ -67,17 +67,39 @@ try{
      if(diff>Math.max(8,before*.04))report.failures.push({kind,n,backend,before,after,diff,reason:'red heading pixels inconsistent across scroll'});
     }
    }
-   if(kind==='nested')for(const backend of Object.keys(images).filter(b=>b!=='chromium')){
+   if(kind!=='root')for(const backend of Object.keys(images).filter(b=>b!=='chromium')){
     const a=row[backend].marker,b=row.chromium.marker;
     if(Boolean(a)!==Boolean(b)||(a&&b&&a.some((v,i)=>Math.abs(v-b[i])>2)))report.failures.push({kind,n,backend,a,b,reason:'nested scroll geometry marker differs'});
     const visibility=row.chromium.pixels>100;
-    if((visibility&&row[backend].pixels===0)||(!visibility&&row[backend].pixels>0))report.failures.push({kind,n,backend,pixels:row[backend].pixels,chromium:row.chromium.pixels,reason:'nested heading visibility differs'});
-    if(n>=6&&n<=8&&row[backend].pixels<100)report.failures.push({kind,n,backend,reason:'fully visible nested heading is missing'});
+    if(kind==='nested'&&n!==9&&((visibility&&row[backend].pixels===0)||(!visibility&&row[backend].pixels>0)))report.failures.push({kind,n,backend,pixels:row[backend].pixels,chromium:row.chromium.pixels,reason:'nested heading visibility differs'});
+    if(kind==='nested'&&n>=6&&n<=8&&row[backend].pixels<100)report.failures.push({kind,n,backend,reason:'fully visible nested heading is missing'});
    }
    report[kind].push(row);prev=images;
   }
   await p.close();if(aurora)await aurora.close();
  }
- fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));console.log('SCROLL_PAINT_EDGE',JSON.stringify({root:report.root.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels,nativeOverlap:r.native.overlap,webOverlap:r.web?.overlap,chromiumOverlap:r.chromium.overlap})),nested:report.nested.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels,webEvidence:r.web?.evidence,chromiumHeading:r.chromium.heading})),failures:report.failures}));
+ // The deepest position places the heading fully above its clip.
+ // Color-transparent control preserves layout and scroll and identifies any
+ // false red classifications in surrounding text or canvas output.
+ const tail=report.nested[9],control=report['nested-control'][9];
+ report.tailControl={heading:tail.chromium.heading,controlHeading:control.chromium.heading,backends:{}};
+ const h=tail.chromium.heading;
+ if(h.y+h.height>=h.clipTop||JSON.stringify(h)!==JSON.stringify(control.chromium.heading))
+  report.failures.push({reason:'tail heading not fully above clip or control geometry differs',heading:h,control:control.chromium.heading});
+ for(const backend of ['native','web','chromium']){
+  if(!tail[backend])continue;
+  const img=load('nested-9-'+backend+'.png'),ctl=load('nested-control-9-'+backend+'.png');
+  let redDiff=0;for(let y=0;y<img.height;y++)for(let x=40;x<560;x++)redDiff+=Number(red(img,x,y)!==red(ctl,x,y));
+  // The original broad color mask must match the independently rendered
+  // transparent heading control exactly; no unexplained pixels are waived.
+  report.tailControl.backends[backend]={original:tail[backend].pixels,transparent:control[backend].pixels,redDiff,
+   originalRows:tail[backend].rows,transparentRows:control[backend].rows};
+  const visible=load('nested-6-'+backend+'.png'),visibleCtl=load('nested-control-6-'+backend+'.png');
+  let visibleDiff=0;for(let y=0;y<visible.height;y++)for(let x=40;x<560;x++)visibleDiff+=Number(red(visible,x,y)!==red(visibleCtl,x,y));
+  report.tailControl.backends[backend].positiveControlDiff=visibleDiff;
+  if(visibleDiff<100)report.failures.push({reason:'transparent heading control did not remove the fully visible title',backend,visibleDiff});
+  if(redDiff!==0)report.failures.push({reason:'tail red-mask mismatch with transparent heading control',backend,redDiff});
+ }
+ fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));console.log('SCROLL_PAINT_EDGE',JSON.stringify({root:report.root.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels,nativeOverlap:r.native.overlap,webOverlap:r.web?.overlap,chromiumOverlap:r.chromium.overlap})),nested:report.nested.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels,webEvidence:r.web?.evidence,chromiumHeading:r.chromium.heading})),tailControl:report.tailControl,failures:report.failures}));
  if(report.failures.length)process.exitCode=1;
 }finally{await browser.close();}

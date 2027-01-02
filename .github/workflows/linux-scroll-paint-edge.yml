@@ -36,7 +36,9 @@ jobs:
           curl -fs http://127.0.0.1:3000/ >/dev/null
           export BASE_URL=http://127.0.0.1:3000
           QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-scroll-paint-edge.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/scroll-paint-edge
+          diagnostic_rc=0
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-scroll-paint-edge.py artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js artifacts/scroll-paint-edge || diagnostic_rc=$?
+          echo "Diagnostic exit: $diagnostic_rc"
           bun run test
           bun run test:css-solid-box-pixels
           bun run test:scroll-behavior
@@ -45,6 +47,7 @@ jobs:
           bun run test:css-overflow-clip-margin
           bun run test:css-sticky-formatting-containers
           bun run test:css-3d-transforms
+          test "$diagnostic_rc" -eq 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
