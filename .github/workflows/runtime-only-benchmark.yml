@@ -186,7 +186,7 @@ jobs:
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            bash_script="$RUNNER_TEMP/aurora-android-runtime-benchmark.sh"
+            bash_script="$GITHUB_WORKSPACE/aurora-android-runtime-benchmark.sh"
             cat > "$bash_script" <<'BASH'
             set -euxo pipefail
             output_dir="$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/benchmark"
