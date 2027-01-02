@@ -80,11 +80,19 @@ now.engine.withRuleIndexPass(()=>{
  assert.equal(now.engine.computeStyle(b.targets[1],null).get('color'),'rgb(255, 0, 255)');
 });
 assert.equal(now.engine.ruleIndexPass,null);
-const rec=new CanvasRecorder(640,400);
-const render=new RenderEngine({canvas:rec.canvas,viewport:{width:640,height:400},dpr:1,pageScripting:{javascript:false,lua:false},scheduler:{now:()=>0,requestFrame:()=>0,cancelFrame:()=>{},setTimeout:()=>0,clearTimeout:()=>{},setInterval:()=>0,clearInterval:()=>{}}});
-const actual=tree();render.document=actual.doc;actual.doc._engine=render;const sheet=parseStylesheet(authored+'[data-kind="k0"]{color:red}',null);render.styleSheets.push(sheet);
-render.computeAllStyles();render.invalidate('style');
-let callbacks=0;
-render.computeAllStyles((_v,n)=>{if(n===16){assert(render.replaceStyleSheetRules(sheet,authored+'[data-kind="k0"]{color:blue}'));actual.targets[21].setAttribute('data-kind','k0');callbacks++}});
-assert.equal(callbacks,1);assert.equal((actual.targets[21]._computedStyle as any).get('color'),'rgb(0, 0, 255)');
+function callbackMutation(usePrior:boolean){
+ const rec=new CanvasRecorder(640,400);
+ const render=new RenderEngine({canvas:rec.canvas,viewport:{width:640,height:400},dpr:1,pageScripting:{javascript:false,lua:false},scheduler:{now:()=>0,requestFrame:()=>0,cancelFrame:()=>{},setTimeout:()=>0,clearTimeout:()=>{},setInterval:()=>0,clearInterval:()=>{}}});
+ if(usePrior)(render as any).styleEngine=new Before(render.styleEngine.ctx);
+ const actual=tree();render.document=actual.doc;actual.doc._engine=render;
+ // Existing authored compound attributes have specificity two; use the same
+ // specificity and a later declaration, not an accidentally losing rule.
+ const sheet=parseStylesheet(authored+'[data-index="4"][data-kind="k0"]{color:red}',null);render.styleSheets.push(sheet);
+ render.computeAllStyles();render.invalidate('style');let callbacks=0;
+ render.computeAllStyles((_v,n)=>{if(n===16){assert(render.replaceStyleSheetRules(sheet,authored+'[data-index="4"][data-kind="k0"]{color:blue}'));actual.targets[21].setAttribute('data-kind','k0');callbacks++}});
+ const color=(actual.targets[21]._computedStyle as any).get('color');
+ assert.equal(callbacks,1);assert.equal(color,'rgb(0, 0, 255)');
+ return {callbacks,color};
+}
+assert.deepEqual(callbackMutation(false),callbackMutation(true));
 console.log('GENERIC_DATA_ATTRIBUTE_PARITY',JSON.stringify({checks,originalBudget,mutationBudget,orderDuplicates:true,namespaceCaseEscapes:true,boundedFallback:true,liveAttributeMutation:true,reentrantCSSOM:true}));
