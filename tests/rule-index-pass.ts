@@ -9,7 +9,7 @@ import { CanvasRecorder } from '../android/engine/canvas-recorder';
 
 function document(count=24) {
   const doc=new Document(),html=doc.createElement('html'),body=doc.createElement('body');
-  doc.appendChild(html);html.appendChild(body);
+  doc.appendChild(html);html.appendChild(body);doc.documentElement=html;doc.body=body;
   const targets=[];
   for(let i=0;i<count;i++){const el=doc.createElement(i%5===0?'rect':'div',i%5===0?'svg':'html');el.setAttribute('class','target row');el.setAttribute('id','target'+i);body.appendChild(el);targets.push(el)}
   return {doc,html,body,targets};
