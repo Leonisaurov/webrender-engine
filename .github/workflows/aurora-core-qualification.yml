@@ -13,6 +13,7 @@ on:
       - preview/android-v8-search-qualification
       - preview/android-v9-shared-parity
       - preview/android-v10-index-parser-parity
+      - preview/android-v11-shared-grid-label-parity
   workflow_dispatch:
 
 permissions:

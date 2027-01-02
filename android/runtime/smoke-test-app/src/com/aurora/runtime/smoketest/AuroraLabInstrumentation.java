@@ -261,6 +261,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
@@ -1514,6 +1515,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
                 }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
                 else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
+                else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit' "+("/finish-options?scroll=1".equals(path)?"":"style='position:absolute;left:0;top:110px;width:140px;height:38px;display:block;border:0;padding:0;background:#492e8f;color:white;font:16px sans-serif'")+">Save finishes</button></form></body></html>";
+                }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
                 else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
                 else if("/clip-boundary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
@@ -1637,6 +1641,85 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
 
+    private int finishPixel(View surface, float x, float y) {
+        Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+        float density=surface.getResources().getDisplayMetrics().density;
+        android.graphics.Bitmap capture=getUiAutomation().takeScreenshot();
+        int pixel=capture.getPixel(bounds.left+Math.round(x*density),bounds.top+Math.round(y*density));
+        capture.recycle();
+        return pixel;
+    }
+    private void tapFinishPoint(View surface,float x,float y) {
+        Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+        float density=surface.getResources().getDisplayMetrics().density;
+        touchScreen(bounds.left+x*density,bounds.top+y*density);
+    }
+    private void expectFinishPixel(View surface,float x,float y,int expected,String label) {
+        waitForUi(label,()->finishPixel(surface,x,y)==expected);
+        phase("finish-pixel:"+label+":"+Integer.toHexString(finishPixel(surface,x,y)));
+    }
+    private void runFinishChoiceSuite(boolean scrollRequired) {
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            waitForSurface(surface,"Local HTML fixture",20);
+            String route="/finish-options"+(scrollRequired?"?scroll=1":"");
+            navigateNative(owner,fixture.url(route),"Choose finishes");
+            require(fixture.count(route)==1,"Exact ordinary local fixture route HTTP 200");
+            Button close=view(owner,"Close browser controls",Button.class);
+            if(close!=null&&close.isShown())tapView(close);
+            expectFinishPixel(surface,5,34,0xff6f2a41,"first tile");
+            expectFinishPixel(surface,109,34,0xff334b77,"second grid column");
+            expectFinishPixel(surface,20,50,0xff33bb66,"actual first image");
+            expectFinishPixel(surface,124,50,0xff33bb66,"actual second image");
+            tapFinishPoint(surface,20,50);
+            expectFinishPixel(surface,5,34,0xff1a995a,"explicit image label selected");
+            waitForUi("Surface keyboard focus after ordinary label tap",surface::hasFocus);
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_SPACE);
+            expectFinishPixel(surface,5,34,0xff6f2a41,"physical Space toggles focused checkbox");
+            tapFinishPoint(surface,20,50);
+            expectFinishPixel(surface,5,34,0xff1a995a,"explicit image selected again");
+            tapFinishPoint(surface,124,50);
+            expectFinishPixel(surface,109,34,0xff1a995a,"implicit image label selected");
+            checkDarkAppearance(owner,null,"finish-options-selected");
+            if(scrollRequired){
+                require(!Float.isFinite(renderedTextLocation(surface,"Save")[0]),"Submit starts below the viewport");
+                Object loader=reflectedField(reflectedField(owner,"activeTab"),"pageLoader");
+                Class<?> listenerClass=Class.forName("dev.aurora.browser.AuroraNativePageLoader$RootScrollListener",false,owner.getClassLoader());
+                java.util.concurrent.atomic.AtomicReference<String> scrollState=new java.util.concurrent.atomic.AtomicReference<>("");
+                Object proxy=java.lang.reflect.Proxy.newProxyInstance(owner.getClassLoader(),new Class<?>[]{listenerClass},(object,method,args)->{
+                    if("onRootScroll".equals(method.getName())){
+                        Object position=args[0];
+                        scrollState.set("y="+reflectedField(position,"y")+",maxY="+reflectedField(position,"maxY"));
+                    }
+                    return null;
+                });
+                java.lang.reflect.Method setListener=loader.getClass().getDeclaredMethod("setRootScrollListener",listenerClass);
+                setListener.setAccessible(true);setListener.invoke(loader,proxy);
+                waitForUi("Initial root scroll observation",()->!scrollState.get().isEmpty());
+                phase("finish-scroll-observe:before:"+scrollState.get()+":viewport="+surface.getWidth()+"x"+surface.getHeight());
+                for(int k=0;k<4&&!Float.isFinite(renderedTextLocation(surface,"Save")[0]);k++){
+                    swipeViewport(surface,.55f,.78f,.22f);
+                    SystemClock.sleep(700);
+                    phase("finish-scroll-observe:after-"+k+":"+scrollState.get()+":frames="+reflectedField(loader,"scrollFrameCount")+":text="+surfaceText(surface));
+                }
+                require(!scrollState.get().startsWith("y=0.0,"),"Actual scroll position changed through physical gesture");
+                setListener.invoke(loader,new Object[]{null});
+            }
+            phase("finish-visible-rendered-text:"+surfaceText(surface));
+            if(scrollRequired)tapRenderedText(surface,"Save");
+            else {
+                expectFinishPixel(surface,5,114,0xff492e8f,"actual visible submit control");
+                tapFinishPoint(surface,65,126);
+            }
+            waitForSurface(surface,"Both finishes saved",15);
+            require(fixture.count("/finish-result?finish=warm&finish=cool")==1,"Only successful selected controls serialized");
+            phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("finish-choice-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
+    }
     private void runSvgImageSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){

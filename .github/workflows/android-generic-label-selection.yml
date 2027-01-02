@@ -1,0 +1,241 @@
+name: Android v11 ordinary label and scroll qualification
+
+on:
+  push:
+    branches: [preview/android-v11-shared-grid-label-parity]
+
+permissions:
+  contents: read
+
+jobs:
+  quickjs-native:
+    name: Build and instrument QuickJS-NG APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout Aurora
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify exact integration checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+
+      - name: Checkout pinned APKC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          path: apkc-source
+          persist-credentials: false
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up Go for APKC
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: apkc-source/go.sum
+
+      - name: Set up Bun for Aurora engine build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install pinned Aurora JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install explicit CJK font fallback for text conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+          sudo fc-cache -f
+          dpkg-query -W -f='fonts-noto-cjk=${Version}\n' fonts-noto-cjk
+          fc-match -f 'CJK-serif=%{family} style=%{style} file=%{file}\n' 'serif:charset=6f22'
+
+      - name: Exact nested recorder, native clip and shared Canvas registry gates
+        run: |
+          node tests/android-recorder-serialization.mjs
+          node tests/android-page-canvas-registry.mjs
+          bun tests/android-native-clip-boundary.ts
+
+      - name: Verify APKC and its tests
+        working-directory: apkc-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
+
+      - name: Select pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+
+      - name: Build QuickJS-NG and package both APKs with APKC
+        id: package_apks
+        shell: bash
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_NATIVE_LUA_HOST_TEST: "1"
+          AURORA_ANDROID_KEYSTORE_B64: ''
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ''
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: '0'
+        run: bash scripts/build-android-runtime-smoke.sh
+
+      - name: Verify APK archives and signatures
+        id: verify_apks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in \
+            android/runtime/build/runtime-smoke/aurora-browser-smoke.apk \
+            android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk; do
+            unzip -t "$apk"
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
+            entries="$(unzip -Z1 "$apk")"
+            grep -Fxq "lib/arm64-v8a/libaurora_qjs_jni.so" <<< "$entries"
+            grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
+          done
+          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='11' versionName='0.1.10'"
+          entries="$(unzip -Z1 "$browser_apk")"
+          grep -Fxq "assets/aurora-engine.js" <<< "$entries"
+          grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"
+          grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.css" <<< "$entries"
+          grep -Fxq "assets/fixtures/input.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/image.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/animation.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
+          grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
+
+      # Provide an explicitly unqualified APK immediately after signature/ABI checks;
+      # the full result is still uploaded after every regression and native test.
+      - name: Upload compiled APK candidate (qualification pending)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aurora-v11-ordinary-label-test-apk
+          path: |
+            android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+            android/runtime/build/runtime-smoke/signing-identity.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Run Aurora browser regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aurora-runtime-smoke"
+          test -x "$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          node --test tests/android-playground-catalog.mjs 2>&1 | tee "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run typecheck 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run build 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          node scripts/serve.mjs --port 3000 --dir dist \
+            > "$RUNNER_TEMP/aurora-runtime-smoke/dev-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          node tests/css-background-shorthand.mjs 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          node tests/css-background-token-boundaries.mjs 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          node tests/pages-mandatory-break-width.mjs "$RUNNER_TEMP/aurora-runtime-smoke/mandatory-break" candidate 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:form-submission 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:android-engine-input 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:android-url-origin 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          node tests/android-finish-grid-diagnostic.mjs 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+
+      - name: Preserve engine regression result
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p android/runtime/build/runtime-smoke
+          if [[ -f "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log" ]]; then
+            cp "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log" \
+              android/runtime/build/runtime-smoke/
+          fi
+
+      - name: Enable KVM access
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+
+
+      - name: Ordinary finish-choice labels and grid
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-navigation
+          emulator-port: 5554
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh finish-choice
+
+      - name: Actual ordinary scroll and form submission
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-ordinary-scroll
+          emulator-port: 5556
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh finish-choice-scroll
+
+      - name: Upload APKs and emulator results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aurora-generic-label-qualification
+          path: android/runtime/build/runtime-smoke/
+          if-no-files-found: warn
+          retention-days: 30

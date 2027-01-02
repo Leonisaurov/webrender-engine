@@ -5,7 +5,7 @@
 import { environmentKey } from './css/environment';
 import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
 import { HTMLParser, serializeNode } from './html/parser';
-import { parseStylesheet, parseMediaCondition, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
+import { parseStylesheet, parseMediaCondition, MediaCondition, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
 import { CounterStyleDefinition } from './css/counter-styles';
 import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
 import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
@@ -360,7 +360,7 @@ function containerQueryParts(source: string): string[] {
 function evaluateContainerStyleQuery(source: string, style: ComputedStyle): boolean {
   const equality = source.trim().match(/^(--[\w-]+)\s*:\s*([\s\S]+)$/);
   if (!equality) return false;
-  const actual = style.customProps.get(equality[1]);
+  const actual = style.customPropertyValue(equality[1]);
   if (actual === undefined) return false;
   const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
   return normalize(actual) === normalize(equality[2]);
@@ -651,7 +651,7 @@ export class RenderEngine {
       rootFontSize: 16,
       sheets: this.styleSheets,
       uaSheet: this.uaSheet,
-      mediaActive: (c) => evaluateMediaQuerySyntax(c, this.mediaViewport()),
+      mediaActive: (c) => this.evaluateStyleMedia(c),
       containerActive: (c, el) => this.evaluateContainerCondition(c, el),
       queryContainerSizes: (el) => this.queryContainerSizesForElement(el),
       environmentValue: (name) => this.environmentValue(name),
@@ -1267,10 +1267,25 @@ export class RenderEngine {
   computeAllStyles(onStyleBatch = this.styleBatchBoundary) {
     // The complete style pass is synchronous. A caller callback is an
     // explicit reentrancy boundary: suspend the snapshot, then re-fingerprint.
+    const outerMediaPass = this.styleMediaPass;
+    this.styleMediaPass = this.makeStyleMediaPass();
     const notify = onStyleBatch
-      ? (visited: number, computed: number) => this.styleEngine.withoutRuleIndexPass(() => onStyleBatch(visited, computed))
+      ? (visited: number, computed: number) => {
+          this.styleMediaPass = null;
+          try { this.styleEngine.withoutRuleIndexPass(() => onStyleBatch(visited, computed)); }
+          finally {
+            // The callback may mutate viewport, media features or the CSSOM.
+            this.styleMediaPass = this.makeStyleMediaPass();
+          }
+        }
       : undefined;
-    this.styleEngine.withRuleIndexPass(() => this.computeAllStylesPass(notify));
+    try {
+      this.styleEngine.withRuleIndexPass(() => this.computeAllStylesPass(notify));
+    } finally {
+      // Never retain a snapshot across style passes or exceptions. A nesting
+      // parent must also re-evaluate after the nested pass may have mutated state.
+      this.styleMediaPass = outerMediaPass ? this.makeStyleMediaPass() : null;
+    }
   }
 
   private computeAllStylesPass(onStyleBatch?: (visited: number, computed: number) => void) {
@@ -1293,9 +1308,7 @@ export class RenderEngine {
     // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
     const inheritedChanged = (oldCs: ComputedStyle, newCs: ComputedStyle): boolean => {
       if (oldCs.fontSizePx !== newCs.fontSizePx || oldCs.fontWeight !== newCs.fontWeight) return true;
-      const oc = oldCs.customProps, nc = newCs.customProps;
-      if (oc.size !== nc.size) return true;
-      for (const [k, v] of oc) { const nv = nc.get(k); if (nv !== v) return true; }
+      if (!oldCs.sameCustomProperties(newCs)) return true;
       const o = oldCs.longhands, n = newCs.longhands;
       if (o.size !== n.size) return true;
       for (const [k, v] of o) {
@@ -3298,6 +3311,34 @@ export class RenderEngine {
 
   private mediaViewport() {
     return { ...this.viewport, devicePixelRatio: this.dpr, ...this.mediaFeatures };
+  }
+
+  // Media conditions depend only on this stable environment, not on an
+  // individual element. The cache is scoped to a synchronous style pass;
+  // ordinary public queries and mutation callbacks use fresh evaluation.
+  private styleMediaPass: {
+    viewport: ReturnType<RenderEngine['mediaViewport']>;
+    active: WeakMap<MediaCondition, boolean>;
+  } | null = null;
+
+  private makeStyleMediaPass(): NonNullable<RenderEngine['styleMediaPass']> {
+    const viewport = this.mediaViewport();
+    return { viewport: { ...viewport, anyPointer: Array.isArray(viewport.anyPointer) ? [...viewport.anyPointer] : viewport.anyPointer }, active: new WeakMap() };
+  }
+
+  private evaluateStyleMediaUncached(condition: MediaCondition | null, viewport: ReturnType<RenderEngine['mediaViewport']>): boolean {
+    return evaluateMediaQuerySyntax(condition, viewport);
+  }
+
+  private evaluateStyleMedia(condition: MediaCondition | null): boolean {
+    if (!condition) return true;
+    const pass = this.styleMediaPass;
+    if (!pass) return this.evaluateStyleMediaUncached(condition, this.mediaViewport());
+    const retained = pass.active.get(condition);
+    if (retained !== undefined) return retained;
+    const active = this.evaluateStyleMediaUncached(condition, pass.viewport);
+    pass.active.set(condition, active);
+    return active;
   }
 
   evaluateMediaQuery(query: string): boolean {
