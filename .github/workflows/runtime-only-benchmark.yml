@@ -185,27 +185,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            bash_script="$GITHUB_WORKSPACE/aurora-android-runtime-benchmark.sh"
-            cat > "$bash_script" <<'BASH'
-            set -euxo pipefail
-            output_dir="$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/benchmark"
-            mkdir -p "$output_dir"
-            adb install -r "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-browser-smoke.apk"
-            adb install -r "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk"
-            adb shell getprop ro.build.version.sdk > "$output_dir/android-api.txt"
-            adb shell getprop ro.product.model > "$output_dir/device-model.txt"
-            adb shell am start -W -n dev.aurora.browser/.MainActivity | tee "$output_dir/activity-start.log"
-            timeout --foreground 600s adb shell am instrument -w -r \
-              com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.RuntimeBenchmarkInstrumentation \
-              2>&1 | tee "$output_dir/instrumentation.log"
-            grep -Fq 'AURORA_ANDROID_RUNTIME_BENCHMARK_JSON=' "$output_dir/instrumentation.log"
-            printf '%s\n' 'd1d0a2264bb9fedf81c98b17ad44050c89ba2a18' > "$output_dir/android-source.txt"
-            printf '%s\n' "$GITHUB_SHA" > "$output_dir/benchmark-source.txt"
-            sha256sum "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-browser-smoke.apk" \
-              "$GITHUB_WORKSPACE/android-source/android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk" > "$output_dir/apk-sha256.txt"
-            BASH
-            bash "$bash_script"
+          script: bash -o pipefail benchmark/benchmarks/android/run-android-runtime-benchmark.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
