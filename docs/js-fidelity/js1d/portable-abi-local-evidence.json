@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "worktreeBaseSha": "9170dbec0534d3f5959b0bdd0a02389f045c8935",
+  "experimentSource": "experiments/js1d/portable-quickjs-abi/abi-poc.c",
+  "engineSources": {
+    "quickjs": "f1139494d18a2053630c5ed3384a42bb70db3c53",
+    "quickjsNg": "6ec23107805f2bec02cd06d70eceee037c6095b9"
+  },
+  "localEnvironment": {
+    "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+    "nativeQuickjs": "passed",
+    "nativeQuickjsNg": "passed",
+    "wasmQuickjs": "not-tested",
+    "wasmQuickjsNg": "not-tested",
+    "wasmReason": "emcc is not installed in the selected Cloud environment; dedicated CI installs Emscripten 4.0.10"
+  },
+  "actualNativeOutput": "JS1D_ABI_POC_OK tagged-values bounded-buffer callback invoke/release exception jobs wrong-owner stale-ref disposal",
+  "coverage": [
+    "undefined tag",
+    "negative-zero numeric classification",
+    "bounded ArrayBuffer copy",
+    "C callback registration and guest invocation",
+    "callback release",
+    "exception retrieval",
+    "pending Promise job execution",
+    "wrong-owner reference rejection",
+    "stale reference rejection",
+    "context disposal"
+  ],
+  "productionAdoption": false
+}

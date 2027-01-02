@@ -1,0 +1,1075 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+  "historicalCandidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+  "historicalRunId": "52689699036",
+  "artifactId": "18215707228",
+  "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+  "baselineDenominator": {
+    "selectedSourceFiles": 272,
+    "expandedVariants": 536,
+    "passed": 507,
+    "failed": 29
+  },
+  "dispositionCounts": {
+    "deferred-stage-3-proposal-scope": 10,
+    "outside-initial-advertised-capability-boundary": 8,
+    "outside-documented-module-boundary": 1,
+    "outside-initial-advertised-language-scope": 6,
+    "deferred-staging-discrepancy": 4
+  },
+  "failures": [
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js",
+      "testContentSha256": "6e3561587c6919620d593b7e57041f41d8096f49c16f5549218e2ceae43f37a4",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor"
+      ],
+      "flags": [],
+      "includes": [
+        "nativeErrors.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js",
+      "testContentSha256": "6e3561587c6919620d593b7e57041f41d8096f49c16f5549218e2ceae43f37a4",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor"
+      ],
+      "flags": [],
+      "includes": [
+        "nativeErrors.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js",
+      "testContentSha256": "dec2cd0c59748c9d42489b75d7824eff8a1d66c04b69a1cf3144fd60549302d3",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor"
+      ],
+      "flags": [],
+      "includes": [
+        "nativeErrors.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js",
+      "testContentSha256": "dec2cd0c59748c9d42489b75d7824eff8a1d66c04b69a1cf3144fd60549302d3",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor"
+      ],
+      "flags": [],
+      "includes": [
+        "nativeErrors.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/prop-desc.js",
+      "testContentSha256": "46b553b544f20bac8d21a0571d8adc682f28b571d147280fc158254731dc50b4",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor"
+      ],
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/prop-desc.js",
+      "testContentSha256": "46b553b544f20bac8d21a0571d8adc682f28b571d147280fc158254731dc50b4",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor"
+      ],
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js",
+      "testContentSha256": "ecec4d21666b39f335bcc3b63535006d6ba0bf050ce055491b18e3a096924a2f",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor",
+        "Proxy"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot read property 'set' of undefined",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js",
+      "testContentSha256": "ecec4d21666b39f335bcc3b63535006d6ba0bf050ce055491b18e3a096924a2f",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor",
+        "Proxy"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot read property 'set' of undefined",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js",
+      "testContentSha256": "79315af5a71a55ab91c6d08d6fa5e723f06b527f08d3ab5b21dfe2a7429ebcbd",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor",
+        "Proxy",
+        "Reflect"
+      ],
+      "flags": [],
+      "includes": [
+        "proxyTrapsHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot read property 'set' of undefined",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js",
+      "testContentSha256": "79315af5a71a55ab91c6d08d6fa5e723f06b527f08d3ab5b21dfe2a7429ebcbd",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "exceptions",
+      "featureMetadata": [
+        "error-stack-accessor",
+        "Proxy",
+        "Reflect"
+      ],
+      "flags": [],
+      "includes": [
+        "proxyTrapsHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot read property 'set' of undefined",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
+        "https://tc39.es/ecma262/#sec-properties-of-error-instances"
+      ],
+      "featureBoundary": [
+        "error-stack-accessor"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
+    },
+    {
+      "executionId": "test/built-ins/JSON/isRawJSON/length.js#sloppy",
+      "testPath": "test/built-ins/JSON/isRawJSON/length.js",
+      "testContentSha256": "c96a4b0b0fe64157bd2aa446d5e854259b42f43b54ec8ffce0dcca9bfc3d628e",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "json",
+      "featureMetadata": [
+        "json-parse-with-source"
+      ],
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot convert to object",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "These assertions exercise new JSON raw-value APIs or the reviver context source extension, not baseline JSON.parse/stringify. COMPATIBILITY.md names JSON without claiming these newer members or the source-context extension; the JS inventory has no rows for JSON.rawJSON/JSON.isRawJSON or the context.source behavior. Preserve failures as raw evidence; this is not a claim that all JSON is unsupported.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-json.parse",
+        "https://tc39.es/ecma262/#sec-json.israwjson",
+        "https://tc39.es/ecma262/#sec-json.rawjson"
+      ],
+      "featureBoundary": [
+        "json-parse-with-source"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/built-ins/JSON/isRawJSON/length.js#strict",
+      "testPath": "test/built-ins/JSON/isRawJSON/length.js",
+      "testContentSha256": "c96a4b0b0fe64157bd2aa446d5e854259b42f43b54ec8ffce0dcca9bfc3d628e",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "json",
+      "featureMetadata": [
+        "json-parse-with-source"
+      ],
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot convert to object",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "These assertions exercise new JSON raw-value APIs or the reviver context source extension, not baseline JSON.parse/stringify. COMPATIBILITY.md names JSON without claiming these newer members or the source-context extension; the JS inventory has no rows for JSON.rawJSON/JSON.isRawJSON or the context.source behavior. Preserve failures as raw evidence; this is not a claim that all JSON is unsupported.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-json.parse",
+        "https://tc39.es/ecma262/#sec-json.israwjson",
+        "https://tc39.es/ecma262/#sec-json.rawjson"
+      ],
+      "featureBoundary": [
+        "json-parse-with-source"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js#sloppy",
+      "testPath": "test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js",
+      "testContentSha256": "e82dd30f25f9238152a3b67c12f192bd0a6ea0cdd32194b36b1766e76daf7b1c",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "json",
+      "featureMetadata": [
+        "json-parse-with-source"
+      ],
+      "flags": [],
+      "includes": [
+        "compareArray.js",
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: context should be an object Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"object\"\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "These assertions exercise new JSON raw-value APIs or the reviver context source extension, not baseline JSON.parse/stringify. COMPATIBILITY.md names JSON without claiming these newer members or the source-context extension; the JS inventory has no rows for JSON.rawJSON/JSON.isRawJSON or the context.source behavior. Preserve failures as raw evidence; this is not a claim that all JSON is unsupported.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-json.parse",
+        "https://tc39.es/ecma262/#sec-json.israwjson",
+        "https://tc39.es/ecma262/#sec-json.rawjson"
+      ],
+      "featureBoundary": [
+        "json-parse-with-source"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js#strict",
+      "testPath": "test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js",
+      "testContentSha256": "e82dd30f25f9238152a3b67c12f192bd0a6ea0cdd32194b36b1766e76daf7b1c",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "json",
+      "featureMetadata": [
+        "json-parse-with-source"
+      ],
+      "flags": [],
+      "includes": [
+        "compareArray.js",
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: context should be an object Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"object\"\u00bb) to be true",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "These assertions exercise new JSON raw-value APIs or the reviver context source extension, not baseline JSON.parse/stringify. COMPATIBILITY.md names JSON without claiming these newer members or the source-context extension; the JS inventory has no rows for JSON.rawJSON/JSON.isRawJSON or the context.source behavior. Preserve failures as raw evidence; this is not a claim that all JSON is unsupported.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-json.parse",
+        "https://tc39.es/ecma262/#sec-json.israwjson",
+        "https://tc39.es/ecma262/#sec-json.rawjson"
+      ],
+      "featureBoundary": [
+        "json-parse-with-source"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js#sloppy",
+      "testPath": "test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js",
+      "testContentSha256": "0c33eb60e50e21947caf3a874d228d14a4edeb93b974a7fac32f342e6df272e9",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "json",
+      "featureMetadata": [
+        "BigInt",
+        "json-parse-with-source"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot convert to object",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "These assertions exercise new JSON raw-value APIs or the reviver context source extension, not baseline JSON.parse/stringify. COMPATIBILITY.md names JSON without claiming these newer members or the source-context extension; the JS inventory has no rows for JSON.rawJSON/JSON.isRawJSON or the context.source behavior. Preserve failures as raw evidence; this is not a claim that all JSON is unsupported.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-json.parse",
+        "https://tc39.es/ecma262/#sec-json.israwjson",
+        "https://tc39.es/ecma262/#sec-json.rawjson"
+      ],
+      "featureBoundary": [
+        "json-parse-with-source"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js#strict",
+      "testPath": "test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js",
+      "testContentSha256": "0c33eb60e50e21947caf3a874d228d14a4edeb93b974a7fac32f342e6df272e9",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "json",
+      "featureMetadata": [
+        "BigInt",
+        "json-parse-with-source"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "TypeError",
+        "diagnostic": "TypeError: cannot convert to object",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "These assertions exercise new JSON raw-value APIs or the reviver context source extension, not baseline JSON.parse/stringify. COMPATIBILITY.md names JSON without claiming these newer members or the source-context extension; the JS inventory has no rows for JSON.rawJSON/JSON.isRawJSON or the context.source behavior. Preserve failures as raw evidence; this is not a claim that all JSON is unsupported.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-json.parse",
+        "https://tc39.es/ecma262/#sec-json.israwjson",
+        "https://tc39.es/ecma262/#sec-json.rawjson"
+      ],
+      "featureBoundary": [
+        "json-parse-with-source"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/built-ins/Uint8Array/prototype/setFromBase64/descriptor.js#sloppy",
+      "testPath": "test/built-ins/Uint8Array/prototype/setFromBase64/descriptor.js",
+      "testContentSha256": "7bfb63a25853dc12b2af60ea09e1194f9fab658d63200e9e50d27ca656f46024",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "arrays-and-data",
+      "featureMetadata": [
+        "uint8array-base64",
+        "TypedArray"
+      ],
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: setFromBase64 should be an own property",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "Uint8Array.prototype.setFromBase64 is a newer typed-array member and is not listed in COMPATIBILITY.md or the source inventory. The test is a descriptor assertion for that exact new member; it does not exercise ordinary typed-array behavior.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-uint8array.prototype.setfrombase64"
+      ],
+      "featureBoundary": [
+        "uint8array-base64",
+        "TypedArray"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/built-ins/Uint8Array/prototype/setFromBase64/descriptor.js#strict",
+      "testPath": "test/built-ins/Uint8Array/prototype/setFromBase64/descriptor.js",
+      "testContentSha256": "7bfb63a25853dc12b2af60ea09e1194f9fab658d63200e9e50d27ca656f46024",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "arrays-and-data",
+      "featureMetadata": [
+        "uint8array-base64",
+        "TypedArray"
+      ],
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: setFromBase64 should be an own property",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-capability-boundary",
+      "rationale": "Uint8Array.prototype.setFromBase64 is a newer typed-array member and is not listed in COMPATIBILITY.md or the source inventory. The test is a descriptor assertion for that exact new member; it does not exercise ordinary typed-array behavior.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-uint8array.prototype.setfrombase64"
+      ],
+      "featureBoundary": [
+        "uint8array-base64",
+        "TypedArray"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/language/expressions/dynamic-import/syntax/valid/nested-with-import-defer-script-code-valid.js#sloppy",
+      "testPath": "test/language/expressions/dynamic-import/syntax/valid/nested-with-import-defer-script-code-valid.js",
+      "testContentSha256": "288addca5854ac1f5ad6d6aa3758e246106fc07c892347def998c04fa149e25e",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "language-expressions",
+      "featureMetadata": [
+        "import-defer",
+        "dynamic-import"
+      ],
+      "flags": [
+        "generated",
+        "noStrict"
+      ],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "SyntaxError",
+        "diagnostic": "SyntaxError: meta expected",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-documented-module-boundary",
+      "rationale": "The test requires the import.defer proposal and dynamic-import host/module behavior. COMPATIBILITY.md explicitly marks ES modules with imports unsupported, and the current source/runtime has no module host implementation. The observed SyntaxError is retained; the selected case does not establish a core classic-script grammar regression.",
+      "normativeReferences": [
+        "https://tc39.es/proposal-defer-import-eval/"
+      ],
+      "featureBoundary": [
+        "import-defer",
+        "dynamic-import"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/language/statements/using/global-use-before-initialization-in-declaration-statement.js#sloppy",
+      "testPath": "test/language/statements/using/global-use-before-initialization-in-declaration-statement.js",
+      "testContentSha256": "d86f59b519ee6cf9c8f682411164e8e4dc670559d5730e691fd1aa6a36ad985b",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "negative-runtime-cases",
+      "featureMetadata": [
+        "explicit-resource-management"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "runtime-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "SyntaxError",
+        "diagnostic": "expected ReferenceError, observed SyntaxError",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-language-scope",
+      "rationale": "The case requires the newer explicit-resource-management using/await using grammar, tagged by Test262 as explicit-resource-management. COMPATIBILITY.md advertises an ES2020+ baseline with selected examples, not this newer syntax, and the guest source has no using/disposal binding or implementation path. The runtime negative tests fail because the parser rejects syntax before the expected ReferenceError; preserve this as scope evidence rather than a passing negative.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-block-runtime-semantics-evaluation",
+        "https://github.com/tc39/proposal-explicit-resource-management"
+      ],
+      "featureBoundary": [
+        "explicit-resource-management"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/language/statements/using/global-use-before-initialization-in-declaration-statement.js#strict",
+      "testPath": "test/language/statements/using/global-use-before-initialization-in-declaration-statement.js",
+      "testContentSha256": "d86f59b519ee6cf9c8f682411164e8e4dc670559d5730e691fd1aa6a36ad985b",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "negative-runtime-cases",
+      "featureMetadata": [
+        "explicit-resource-management"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "runtime-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "SyntaxError",
+        "diagnostic": "expected ReferenceError, observed SyntaxError",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-language-scope",
+      "rationale": "The case requires the newer explicit-resource-management using/await using grammar, tagged by Test262 as explicit-resource-management. COMPATIBILITY.md advertises an ES2020+ baseline with selected examples, not this newer syntax, and the guest source has no using/disposal binding or implementation path. The runtime negative tests fail because the parser rejects syntax before the expected ReferenceError; preserve this as scope evidence rather than a passing negative.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-block-runtime-semantics-evaluation",
+        "https://github.com/tc39/proposal-explicit-resource-management"
+      ],
+      "featureBoundary": [
+        "explicit-resource-management"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/language/statements/using/global-use-before-initialization-in-prior-statement.js#sloppy",
+      "testPath": "test/language/statements/using/global-use-before-initialization-in-prior-statement.js",
+      "testContentSha256": "2bdc6727c58bef27471f4f0607f05124e7436be68c0f58b0ec87cb34e6bb4b1c",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "negative-runtime-cases",
+      "featureMetadata": [
+        "explicit-resource-management"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "runtime-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "SyntaxError",
+        "diagnostic": "expected ReferenceError, observed SyntaxError",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-language-scope",
+      "rationale": "The case requires the newer explicit-resource-management using/await using grammar, tagged by Test262 as explicit-resource-management. COMPATIBILITY.md advertises an ES2020+ baseline with selected examples, not this newer syntax, and the guest source has no using/disposal binding or implementation path. The runtime negative tests fail because the parser rejects syntax before the expected ReferenceError; preserve this as scope evidence rather than a passing negative.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-block-runtime-semantics-evaluation",
+        "https://github.com/tc39/proposal-explicit-resource-management"
+      ],
+      "featureBoundary": [
+        "explicit-resource-management"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/language/statements/using/global-use-before-initialization-in-prior-statement.js#strict",
+      "testPath": "test/language/statements/using/global-use-before-initialization-in-prior-statement.js",
+      "testContentSha256": "2bdc6727c58bef27471f4f0607f05124e7436be68c0f58b0ec87cb34e6bb4b1c",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "negative-runtime-cases",
+      "featureMetadata": [
+        "explicit-resource-management"
+      ],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "runtime-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "SyntaxError",
+        "diagnostic": "expected ReferenceError, observed SyntaxError",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-language-scope",
+      "rationale": "The case requires the newer explicit-resource-management using/await using grammar, tagged by Test262 as explicit-resource-management. COMPATIBILITY.md advertises an ES2020+ baseline with selected examples, not this newer syntax, and the guest source has no using/disposal binding or implementation path. The runtime negative tests fail because the parser rejects syntax before the expected ReferenceError; preserve this as scope evidence rather than a passing negative.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-block-runtime-semantics-evaluation",
+        "https://github.com/tc39/proposal-explicit-resource-management"
+      ],
+      "featureBoundary": [
+        "explicit-resource-management"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/staging/explicit-resource-management/await-using-in-async-function-call-with-await.js#sloppy",
+      "testPath": "test/staging/explicit-resource-management/await-using-in-async-function-call-with-await.js",
+      "testContentSha256": "231717d3dd0c975d2b49c8d4b976abdf6dfedf9d30712ea6ec6aef9793a337e4",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "async-functions-and-await",
+      "featureMetadata": [
+        "explicit-resource-management"
+      ],
+      "flags": [
+        "async"
+      ],
+      "includes": [
+        "asyncHelpers.js",
+        "compareArray.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "SyntaxError",
+        "diagnostic": "SyntaxError: expecting ';'",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-language-scope",
+      "rationale": "The case requires the newer explicit-resource-management using/await using grammar, tagged by Test262 as explicit-resource-management. COMPATIBILITY.md advertises an ES2020+ baseline with selected examples, not this newer syntax, and the guest source has no using/disposal binding or implementation path. The runtime negative tests fail because the parser rejects syntax before the expected ReferenceError; preserve this as scope evidence rather than a passing negative.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-block-runtime-semantics-evaluation",
+        "https://github.com/tc39/proposal-explicit-resource-management"
+      ],
+      "featureBoundary": [
+        "explicit-resource-management"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/staging/explicit-resource-management/await-using-in-async-function-call-with-await.js#strict",
+      "testPath": "test/staging/explicit-resource-management/await-using-in-async-function-call-with-await.js",
+      "testContentSha256": "231717d3dd0c975d2b49c8d4b976abdf6dfedf9d30712ea6ec6aef9793a337e4",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "async-functions-and-await",
+      "featureMetadata": [
+        "explicit-resource-management"
+      ],
+      "flags": [
+        "async"
+      ],
+      "includes": [
+        "asyncHelpers.js",
+        "compareArray.js"
+      ],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "SyntaxError",
+        "diagnostic": "SyntaxError: expecting ';'",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "outside-initial-advertised-language-scope",
+      "rationale": "The case requires the newer explicit-resource-management using/await using grammar, tagged by Test262 as explicit-resource-management. COMPATIBILITY.md advertises an ES2020+ baseline with selected examples, not this newer syntax, and the guest source has no using/disposal binding or implementation path. The runtime negative tests fail because the parser rejects syntax before the expected ReferenceError; preserve this as scope evidence rather than a passing negative.",
+      "normativeReferences": [
+        "https://tc39.es/ecma262/#sec-block-runtime-semantics-evaluation",
+        "https://github.com/tc39/proposal-explicit-resource-management"
+      ],
+      "featureBoundary": [
+        "explicit-resource-management"
+      ],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax."
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/async-contains-unicode-escape.js#sloppy",
+      "testPath": "test/staging/sm/async-functions/async-contains-unicode-escape.js",
+      "testContentSha256": "9435eabd93e8772a5565dc8281392a936c4d11795f35cffb74403b1e5c7ec970",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "async-functions-and-await",
+      "featureMetadata": [],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
+      "normativeReferences": [
+        "Test262 frontmatter esid: pending; no stable normative clause identified"
+      ],
+      "featureBoundary": [],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/async-contains-unicode-escape.js#strict",
+      "testPath": "test/staging/sm/async-functions/async-contains-unicode-escape.js",
+      "testContentSha256": "9435eabd93e8772a5565dc8281392a936c4d11795f35cffb74403b1e5c7ec970",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "async-functions-and-await",
+      "featureMetadata": [],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
+      "normativeReferences": [
+        "Test262 frontmatter esid: pending; no stable normative clause identified"
+      ],
+      "featureBoundary": [],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#sloppy",
+      "testPath": "test/staging/sm/async-functions/await-in-arrow-parameters.js",
+      "testContentSha256": "11b4ed2fa2ca9b8a8434726f9ad1052909e8254d1dc7c3f133f1a2b1fab06709",
+      "variant": "sloppy",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "async-functions-and-await",
+      "featureMetadata": [],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
+      "normativeReferences": [
+        "Test262 frontmatter esid: pending; no stable normative clause identified"
+      ],
+      "featureBoundary": [],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#strict",
+      "testPath": "test/staging/sm/async-functions/await-in-arrow-parameters.js",
+      "testContentSha256": "11b4ed2fa2ca9b8a8434726f9ad1052909e8254d1dc7c3f133f1a2b1fab06709",
+      "variant": "strict",
+      "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "sourceSelectionGroup": "async-functions-and-await",
+      "featureMetadata": [],
+      "flags": [],
+      "includes": [],
+      "negativeExpectation": null,
+      "historicalBaseline": {
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "status": "fail",
+        "actualOutcome": "unexpected-throw",
+        "exceptionPhase": "runtime",
+        "exceptionType": "Error",
+        "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
+      "normativeReferences": [
+        "Test262 frontmatter esid: pending; no stable normative clause identified"
+      ],
+      "featureBoundary": [],
+      "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
+    }
+  ],
+  "js1cFocusedReview": "docs/js-fidelity/js1c-test262-focused-review.json"
+}

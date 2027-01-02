@@ -1,0 +1,359 @@
+{
+  "schemaVersion": 1,
+  "candidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+  "selectionFrozenBeforeExecution": false,
+  "scope": "Core web guest bootstrap, DOM identity and mutations, selectors, observer records, event semantics, traversal, Range, script behavior, and controlled real mouse/keyboard input. This does not close other source-census surfaces.",
+  "groups": [
+    {
+      "id": "guest-exposure",
+      "cases": [
+        "webidl-eventtarget"
+      ],
+      "capabilityIds": [
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.dispatchEvent",
+        "events.eventtarget.removeEventListener",
+        "global.Event",
+        "global.EventTarget"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "unrepresentedMemberCandidates": [
+        "Node global constructor/prototype exposure (no guest registration/constructor source was found in the audited web bootstrap)"
+      ]
+    },
+    {
+      "id": "dom-identity-and-mutations",
+      "cases": [
+        "node-append",
+        "node-remove"
+      ],
+      "capabilityIds": [
+        "dom.document.createElement",
+        "dom.document.createDocumentFragment",
+        "dom.node.appendChild",
+        "dom.node.removeChild",
+        "dom.node.parentNode",
+        "dom.node.childNodes"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "selectors",
+      "cases": [
+        "selector-nested"
+      ],
+      "capabilityIds": [
+        "dom.document.getElementById",
+        "dom.node.querySelector",
+        "dom.node.querySelectorAll"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "mutation-observer",
+      "cases": [
+        "mutation-take-records"
+      ],
+      "capabilityIds": [
+        "dom.element.setAttribute",
+        "dom.mutationobserver.disconnect",
+        "dom.mutationobserver.observe",
+        "dom.mutationobserver.takeRecords",
+        "dom.node.appendChild"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "events",
+      "cases": [
+        "event-dispatch",
+        "event-target-order",
+        "event-propagation"
+      ],
+      "capabilityIds": [
+        "events.event.preventDefault",
+        "events.event.stopPropagation",
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.dispatchEvent",
+        "events.eventtarget.removeEventListener"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "traversal",
+      "cases": [
+        "treewalker"
+      ],
+      "capabilityIds": [
+        "dom.document.createNodeIterator",
+        "dom.document.createTreeWalker",
+        "dom.nodeiterator.nextNode",
+        "dom.treewalker.currentNode",
+        "dom.treewalker.nextNode",
+        "dom.treewalker.root",
+        "dom.treewalker.whatToShow",
+        "global.NodeIterator",
+        "global.TreeWalker"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "range-selection",
+      "cases": [
+        "range-set"
+      ],
+      "capabilityIds": [
+        "cssom.range.setStart",
+        "cssom.range.setEnd",
+        "cssom.range.toString"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "script-lifecycle",
+      "cases": [
+        "script-text",
+        "timer-cancellation",
+        "classic-microtask-lifecycle"
+      ],
+      "capabilityIds": [
+        "dom.document.write",
+        "dom.element.textContent",
+        "global.clearTimeout",
+        "global.setTimeout"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "real-pointer-input",
+      "cases": [
+        "real-pointer-click"
+      ],
+      "capabilityIds": [],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "real-keyboard-input",
+      "cases": [
+        "real-keypress-sequence"
+      ],
+      "capabilityIds": [],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "cssom-geometry",
+      "title": "CSSOM and geometry",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "cssom.cssstyledeclaration.method.getPropertyPriority",
+        "cssom.cssstyledeclaration.method.getPropertyValue",
+        "cssom.cssstyledeclaration.method.item",
+        "cssom.cssstyledeclaration.method.removeProperty",
+        "cssom.cssstyledeclaration.method.setProperty",
+        "dom.document.elementFromPoint",
+        "dom.element.getBoundingClientRect",
+        "dom.element.getClientRects",
+        "global.getComputedStyle",
+        "global.matchMedia"
+      ],
+      "cases": [
+        "cssom-inline-style",
+        "cssom-computed-update",
+        "cssom-indexed-properties",
+        "cssom-match-media",
+        "geometry-rect-hit-test"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "network-resources",
+      "title": "Networking and resources",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "global.Response",
+        "global.URLSearchParams",
+        "global.fetch"
+      ],
+      "cases": [
+        "network-fetch-status-bytes",
+        "urlsearchparams-repetition"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "state",
+      "title": "Document state",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "global.localStorage",
+        "network.storage.getItem",
+        "network.storage.removeItem"
+      ],
+      "cases": [
+        "storage-context-local"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "dom-identity-mutations",
+      "title": "Dom Identity Mutations",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "dom.document.createDocumentFragment",
+        "dom.node.appendChild",
+        "dom.node.childNodes",
+        "dom.node.parentNode",
+        "dom.node.removeChild"
+      ],
+      "cases": [
+        "node-append",
+        "node-remove"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "range",
+      "title": "Range",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "cssom.range.setEnd",
+        "cssom.range.setStart",
+        "cssom.range.toString"
+      ],
+      "cases": [
+        "range-set"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "real-input",
+      "title": "Real Input",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [],
+      "cases": [
+        "real-pointer-click",
+        "real-keypress-sequence"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "cssom",
+      "title": "Cssom",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "cssom.cssstyledeclaration.method.getPropertyPriority",
+        "cssom.cssstyledeclaration.method.getPropertyValue",
+        "cssom.cssstyledeclaration.method.item",
+        "cssom.cssstyledeclaration.method.removeProperty",
+        "cssom.cssstyledeclaration.method.setProperty",
+        "global.getComputedStyle",
+        "global.matchMedia"
+      ],
+      "cases": [
+        "cssom-inline-style",
+        "cssom-computed-update",
+        "cssom-indexed-properties",
+        "cssom-match-media",
+        "cssom-remove-property"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "geometry",
+      "title": "Geometry",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "dom.document.elementFromPoint",
+        "dom.element.getBoundingClientRect",
+        "dom.element.getClientRects",
+        "dom.element.scrollHeight",
+        "dom.element.scrollTop"
+      ],
+      "cases": [
+        "geometry-rect-hit-test",
+        "geometry-client-rect-list",
+        "geometry-hit-test",
+        "geometry-transform-classes",
+        "geometry-point-boundary",
+        "scroll-top"
+      ],
+      "unrepresentedMemberCandidates": []
+    },
+    {
+      "id": "network",
+      "title": "Network",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "capabilityIds": [
+        "global.AbortController",
+        "global.FormData",
+        "global.Headers",
+        "global.Response",
+        "global.URLSearchParams",
+        "global.fetch",
+        "network.headers.append",
+        "network.headers.get",
+        "network.headers.has",
+        "network.response.clone",
+        "network.xmlhttprequest.open",
+        "network.xmlhttprequest.send"
+      ],
+      "cases": [
+        "network-fetch-status-bytes",
+        "urlsearchparams-repetition",
+        "network-request-headers",
+        "network-response-body-clone",
+        "xhr-ready-state",
+        "urlsearchparams-set",
+        "fetch-abort-before-response",
+        "formdata-repeated-fields"
+      ],
+      "unrepresentedMemberCandidates": []
+    }
+  ],
+  "counts": {
+    "groups": 19,
+    "capabilityReferences": 88,
+    "uniqueCapabilityIds": 63,
+    "unrepresentedMemberCandidates": 1
+  },
+  "selectionFrozenBeforeCandidateExecution": true,
+  "preliminaryExploratoryRunsNotQualification": true
+}

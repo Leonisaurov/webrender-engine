@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "phase": "JS-1B",
+  "status": "prior Android instrumentation failure preserved with both instrumentation marker and outer workflow failure; later JS-1B candidate native run passed",
+  "historicalFailure": {
+    "runId": 52830932799,
+    "jobId": 163540198208,
+    "artifactId": 18274811234,
+    "checkedOutPrMergeSha": "8f560c436864b295c7a04e965ed27428f1aa1c72",
+    "prHeadSha": "2c9dd97e5a4d21e11c0ddf217b492006eef6ed09",
+    "result": "QUICKJS_INSTRUMENTATION_FAILED",
+    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52830932799"
+  },
+  "observations": [
+    {
+      "order": 1,
+      "classification": "directly observed primary failure",
+      "detail": "Android guest script execution budget exhausted during loadDocument for the file-reader.html page API probe. The instrumentation log records the evaluateGuest -> evalScript -> runScript -> loadDocument stack and later reports no completed script evaluation or module evaluation for this probe."
+    },
+    {
+      "order": 2,
+      "classification": "directly observed callback errors; causal relation unresolved",
+      "detail": "Three timer and one requestAnimationFrame deliveries subsequently reported TypeError. The log preserves only the exception name and deliverTimer/dispatchTimer or dispatchFrame stack, not the thrown value/message."
+    },
+    {
+      "order": 3,
+      "classification": "likely cascade, not proven",
+      "detail": "The page probe remained pending with missing completion markers and one frame still outstanding after the initial guest budget exhaustion. The timer/rAF TypeErrors may be follow-on delivery against the incomplete probe state, but the artifact does not prove that they share the same cause."
+    },
+    {
+      "order": 4,
+      "classification": "preflight passed",
+      "detail": "Android frame/timer scheduler lifecycle checks and isolated guest DOM/event/timer/navigation/RPC boundary checks passed earlier in the same job. This does not establish that the later broad instrumentation probe is correct."
+    }
+  ],
+  "js1aCausality": {
+    "conclusion": "No source path from JS-1A to the reported Android timer/rAF delivery has been identified.",
+    "evidence": "The JS-1A production diff touched src/engine/js/runtime.ts and src/engine/events/events.ts, with no Android guest bootstrap, Android native, shared RenderEngine or scheduler source changes. The failing instrumentation stacks point into the Android guest runtime and page probe."
+  },
+  "classificationLimits": [
+    "The instrumentation output does not include TypeError messages or guest exception values, so the four callback errors cannot yet be attributed to a specific callback or API.",
+    "Individual deferred API marker failures after the page execution budget error are not counted as independent conformance failures without completed probe execution."
+  ],
+  "boundedComparison": {
+    "reason": "JS-1B changes shared RenderEngine scheduler ownership and teardown, so Android execution was required.",
+    "runId": 52882476408,
+    "jobId": 163714327803,
+    "artifactId": 18296336394,
+    "checkedOutMergeSha": "6d7a922f407555a543843438fe5fed458a60de02",
+    "prHeadSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+    "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+    "status": "passed",
+    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882476408",
+    "observed": "APK build, archive/signature verification, browser regressions and Android instrumentation passed. The native output reported Android frame/timer scheduler lifecycle checks and isolated guest DOM/event/timer/navigation/RPC boundary checks passed. The prior page-probe budget exhaustion and subsequent timer/rAF TypeErrors were not observed."
+  },
+  "historicalFailureDisposition": "The earlier failure remains preserved with unresolved internal causality, but it did not reproduce on the JS-1B candidate integration checkout. This candidate comparison provides no evidence that JS-1B introduced the earlier failure.",
+  "intermediateRun52881150275": {
+    "runId": 52881150275,
+    "jobId": 163709915823,
+    "artifactId": 18295561596,
+    "instrumentationMarker": "QUICKJS_INSTRUMENTATION_OK",
+    "outerWorkflowConclusion": "failure",
+    "outerShellExitCode": 255,
+    "precedingAdbDiagnostics": [
+      "device offline",
+      "adb command exited 1"
+    ],
+    "disposition": "Instrumentation emitted its success marker, but the outer job failed after adb errors. Do not count this run as a successful workflow or infer that the marker proves the whole job passed.",
+    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881150275"
+  }
+}

@@ -1,0 +1,248 @@
+{
+  "schemaVersion": 1,
+  "phase": "JS-1C focused Test262 review",
+  "candidateSha": "4489582b1379aa2eb9bd3151e5f96ee080c4d2fa",
+  "selection": {
+    "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+    "sourceFiles": 7,
+    "variants": 14,
+    "executionLayer": "intrinsic-quickjs-wasm",
+    "purpose": "bounded reproduction of the 14 unresolved variants; frozen 272-file manifest and historical 536 outcomes were not changed"
+  },
+  "runtime": {
+    "engine": "QuickJS via quickjs-emscripten",
+    "variant": "RELEASE_SYNC",
+    "wrapperPackage": "quickjs-emscripten@0.32.0",
+    "corePackage": "quickjs-emscripten-core@0.32.0",
+    "distributionPackage": "@jitl/quickjs-wasmfile-release-sync@0.32.0",
+    "artifactPath": "public/engine-wasm/quickjs.wasm",
+    "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+    "artifactBytes": 503134,
+    "limits": {
+      "memoryLimitBytes": 268435456,
+      "stackLimitBytes": 1048576,
+      "interruptBudgetMs": 2000
+    },
+    "layer": "intrinsic-quickjs-wasm",
+    "test262Revision": "3bdf15a6e251c469fea90cc613486b84272785a7",
+    "selectionManifest": "temporary seven-source subset derived from the preserved failure disposition register; not the frozen 272-source selection manifest",
+    "artifactByteForByteComparison": "This focused command loaded public/engine-wasm/quickjs.wasm directly. Its SHA-256 and size match the established shipped artifact identity; this run did not independently compare it with the installed package or dist copy."
+  },
+  "quickjsUpstreamRevision": {
+    "version": "2025-09-13+f1139494",
+    "commit": "f1139494d18a2053630c5ed3384a42bb70db3c53",
+    "evidence": "installed @jitl/quickjs-wasmfile-release-sync@0.32.0 README and quickjs-emscripten-core@0.32.0 README"
+  },
+  "proposalEvidence": {
+    "repository": "https://github.com/tc39/proposal-error-stack-accessor",
+    "reviewedHead": "4d0a932d27eb45dd44e416c33b26eb4d555f1e22",
+    "observedStage": 3,
+    "meaning": "This is the specific Error.prototype.stack accessor proposal cited by the pinned Test262 feature. It is distinct from the broader Error Stacks proposal. Stage 3 is not yet an adopted normative ECMAScript requirement."
+  },
+  "counts": {
+    "selectedSourceFiles": 7,
+    "expandedTestVariants": 14,
+    "executedVariants": 14,
+    "passedVariants": 0,
+    "failedVariants": 14,
+    "timedOutVariants": 0,
+    "interruptedVariants": 0,
+    "unsupportedHarnessVariants": 0,
+    "outOfScopeVariants": 0,
+    "unexpectedOmissions": 0,
+    "resultRecords": 14
+  },
+  "results": [
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js",
+      "testContentSha256": "6e3561587c6919620d593b7e57041f41d8096f49c16f5549218e2ceae43f37a4",
+      "executionVariant": "sloppy",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
+      "elapsedMs": 9.189
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js",
+      "testContentSha256": "6e3561587c6919620d593b7e57041f41d8096f49c16f5549218e2ceae43f37a4",
+      "executionVariant": "strict",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
+      "elapsedMs": 3.006
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js",
+      "testContentSha256": "dec2cd0c59748c9d42489b75d7824eff8a1d66c04b69a1cf3144fd60549302d3",
+      "executionVariant": "sloppy",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
+      "elapsedMs": 4.99
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js",
+      "testContentSha256": "dec2cd0c59748c9d42489b75d7824eff8a1d66c04b69a1cf3144fd60549302d3",
+      "executionVariant": "strict",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
+      "elapsedMs": 2.987
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/prop-desc.js",
+      "testContentSha256": "46b553b544f20bac8d21a0571d8adc682f28b571d147280fc158254731dc50b4",
+      "executionVariant": "sloppy",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
+      "elapsedMs": 6.811
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/prop-desc.js",
+      "testContentSha256": "46b553b544f20bac8d21a0571d8adc682f28b571d147280fc158254731dc50b4",
+      "executionVariant": "strict",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
+      "elapsedMs": 5.992
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js",
+      "testContentSha256": "ecec4d21666b39f335bcc3b63535006d6ba0bf050ce055491b18e3a096924a2f",
+      "executionVariant": "sloppy",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "TypeError",
+      "diagnostic": "TypeError: cannot read property 'set' of undefined",
+      "elapsedMs": 4.867
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js",
+      "testContentSha256": "ecec4d21666b39f335bcc3b63535006d6ba0bf050ce055491b18e3a096924a2f",
+      "executionVariant": "strict",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "TypeError",
+      "diagnostic": "TypeError: cannot read property 'set' of undefined",
+      "elapsedMs": 2.614
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#sloppy",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js",
+      "testContentSha256": "79315af5a71a55ab91c6d08d6fa5e723f06b527f08d3ab5b21dfe2a7429ebcbd",
+      "executionVariant": "sloppy",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "TypeError",
+      "diagnostic": "TypeError: cannot read property 'set' of undefined",
+      "elapsedMs": 6.669
+    },
+    {
+      "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#strict",
+      "testPath": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js",
+      "testContentSha256": "79315af5a71a55ab91c6d08d6fa5e723f06b527f08d3ab5b21dfe2a7429ebcbd",
+      "executionVariant": "strict",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "TypeError",
+      "diagnostic": "TypeError: cannot read property 'set' of undefined",
+      "elapsedMs": 3.584
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/async-contains-unicode-escape.js#sloppy",
+      "testPath": "test/staging/sm/async-functions/async-contains-unicode-escape.js",
+      "testContentSha256": "9435eabd93e8772a5565dc8281392a936c4d11795f35cffb74403b1e5c7ec970",
+      "executionVariant": "sloppy",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
+      "elapsedMs": 3.52
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/async-contains-unicode-escape.js#strict",
+      "testPath": "test/staging/sm/async-functions/async-contains-unicode-escape.js",
+      "testContentSha256": "9435eabd93e8772a5565dc8281392a936c4d11795f35cffb74403b1e5c7ec970",
+      "executionVariant": "strict",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
+      "elapsedMs": 2.942
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#sloppy",
+      "testPath": "test/staging/sm/async-functions/await-in-arrow-parameters.js",
+      "testContentSha256": "11b4ed2fa2ca9b8a8434726f9ad1052909e8254d1dc7c3f133f1a2b1fab06709",
+      "executionVariant": "sloppy",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
+      "elapsedMs": 5.506
+    },
+    {
+      "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#strict",
+      "testPath": "test/staging/sm/async-functions/await-in-arrow-parameters.js",
+      "testContentSha256": "11b4ed2fa2ca9b8a8434726f9ad1052909e8254d1dc7c3f133f1a2b1fab06709",
+      "executionVariant": "strict",
+      "status": "fail",
+      "actualOutcome": "unexpected-throw",
+      "exceptionPhase": "runtime",
+      "exceptionType": "Error",
+      "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
+      "elapsedMs": 6.733
+    }
+  ],
+  "integrity": {
+    "allExpectedVariantsProduced": true,
+    "omissions": 0,
+    "timeouts": 0,
+    "failuresRemainFailures": true,
+    "runner": "scripts/js-fidelity-test262-runner.mjs",
+    "command": "node scripts/js-fidelity-test262-runner.mjs --corpus /tmp/js1c-test262 --wasm public/engine-wasm/quickjs.wasm --manifest /tmp/js1c-test262-focused.json --output /tmp/js1c-test262-focused-results.json",
+    "hostNode": "v24.22.3"
+  },
+  "limitations": [
+    "This is the direct pinned QuickJS WASM intrinsic layer, not an independent Aurora page-environment run. The JS-1C browser CI records page-guest Error/grammar observations separately.",
+    "The 14 focused results corroborate baseline failures but do not replace or edit the historical 536-variant result."
+  ],
+  "executionContext": {
+    "workingTreeAtRun": "4489582b1379aa2eb9bd3151e5f96ee080c4d2fa",
+    "executionLayer": "direct pinned QuickJS WASM intrinsic; the command did not load RenderEngine or browser page bootstrap code"
+  },
+  "scopeDisposition": {
+    "decision": "Deferred from current consolidation scope by coordinator instruction; retain raw failures and backlog entries.",
+    "errorStackAccessor10": "Do not implement the Stage 3 Error Stack Accessor proposal during JS-1C; revisit by explicit owner decision in a later language compatibility phase.",
+    "asyncSyntax4": "Keep as staging discrepancies with esid pending and no feature metadata; no normative requirement established.",
+    "closureEffect": "These two deferred groups do not block JS-1C closure if all other acceptance criteria pass."
+  }
+}

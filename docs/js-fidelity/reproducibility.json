@@ -1,0 +1,671 @@
+{
+  "schemaVersion": 1,
+  "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+  "webRuntime": {
+    "quickjsEmscripten": "0.32.0",
+    "quickjsEmscriptenCore": "0.32.0",
+    "wasmPackage": "@jitl/quickjs-wasmfile-release-sync@0.32.0",
+    "variant": "RELEASE_SYNC",
+    "artifact": "public/engine-wasm/quickjs.wasm",
+    "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+    "memoryLimitBytes": 268435456,
+    "stackLimitBytes": 1048576,
+    "taskBudgetMs": 2000,
+    "artifactSizeBytes": 503134,
+    "artifactGitBlob": "1815757b9a01a3e9a2eac80fc6e6ef3a6db566b9",
+    "upstreamQuickJsVersionOrCommit": "2025-09-13+f1139494; f1139494d18a2053630c5ed3384a42bb70db3c53 (installed pinned distribution README provenance)",
+    "packageArtifactByteComparison": "local and candidate-CI script compare public, package-distribution and built artifacts byte-for-byte; local checkout: identical"
+  },
+  "androidRuntime": {
+    "quickjsNgCommit": "6ec23107805f2bec02cd06d70eceee037c6095b9",
+    "source": "https://github.com/quickjs-ng/quickjs.git",
+    "genericJavaDefaults": {
+      "memoryBytes": 33554432,
+      "stackBytes": 524288,
+      "timeBudgetMs": 250
+    },
+    "browserEngine": {
+      "memoryBytes": 67108864,
+      "stackBytes": 524288,
+      "evaluationBudgetMs": 40000
+    },
+    "pageGuestDefaults": {
+      "memoryBytes": 16777216,
+      "stackBytes": 524288,
+      "timeBudgetMs": 250
+    },
+    "nativeExecutionOnCandidate": "not-executed"
+  },
+  "corpora": {
+    "test262": {
+      "repository": "https://github.com/tc39/test262.git",
+      "commit": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "selection": "docs/js-fidelity/test262-selection.json; deterministic stratified selection frozen before execution"
+    },
+    "wpt": {
+      "repository": "https://github.com/web-platform-tests/wpt.git",
+      "commit": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "selection": "docs/js-fidelity/wpt-selection.json; 14 explicitly enumerated pinned upstream files, all WPT-derived adaptations; fixtures: docs/js-fidelity/differential-fixtures.json"
+    }
+  },
+  "environment": {
+    "node": "22 (CI convention)",
+    "bun": "1.4.5 (CI convention)",
+    "chromium": {
+      "distribution": "Chrome for Testing",
+      "version": "158.0.8127.88",
+      "revision": "1727472",
+      "linux64ArchiveSha256": "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e"
+    },
+    "dependencyInstall": "bun install --frozen-lockfile"
+  },
+  "evidence": {
+    "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+    "ciRuns": [
+      {
+        "workflow": "JS fidelity inventory validation",
+        "runId": "52689493172",
+        "jobId": "163062582225",
+        "candidateSha": "9857d906dd72e671847d4a3d2c5ae752dbca9f73",
+        "conclusion": "success",
+        "note": "historical exact-candidate inventory check"
+      },
+      {
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "runId": "52689493133",
+        "jobId": "163062582682",
+        "candidateSha": "9857d906dd72e671847d4a3d2c5ae752dbca9f73",
+        "conclusion": "conformance-failure; artifacts and integration checks succeeded",
+        "artifactId": "18214578161",
+        "note": "historical exact-candidate baseline; preserved"
+      },
+      {
+        "workflow": "JS fidelity inventory validation",
+        "runId": "52689699072",
+        "jobId": "163063265828",
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "conclusion": "success",
+        "tests": "inventory validator 15 passed"
+      },
+      {
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "runId": "52689699036",
+        "jobId": "163063265753",
+        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "conclusion": "conformance-failure; 29 observed failures; infrastructure, harness, and integration passed",
+        "artifactId": "18215707228"
+      },
+      {
+        "workflow": "JS fidelity inventory validation",
+        "runId": "52696039434",
+        "jobId": "163083955837",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "conclusion": "success",
+        "tests": "inventory validator 15 passed"
+      },
+      {
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "runId": "52696039424",
+        "jobId": "163083956037",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "conclusion": "conformance-failure; 29 observed failures; 536 variants executed; harness, page integration and artifact upload passed",
+        "artifactId": "18217518821"
+      },
+      {
+        "workflow": "JS fidelity Web API differential baseline",
+        "runId": "52696039490",
+        "jobId": "163083956234",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "conclusion": "conformance-failure; 19 Aurora assertion failures preserved; Chromium normative expectations and harness integrity passed",
+        "artifactId": "18218331171",
+        "artifactSha256": "8a865f2392b0e4af73f62350741ef0c8d4506996e75144c871bfaa2ef951ede2"
+      },
+      {
+        "workflow": "JS fidelity Web API differential baseline",
+        "runId": "52708860615",
+        "jobId": "163125848422",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "completed; measured Aurora conformance failures",
+        "artifactId": "18223606425"
+      },
+      {
+        "workflow": "JS fidelity inventory validation",
+        "runId": "52708860750",
+        "jobId": "163125848331",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success"
+      },
+      {
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "runId": "52708860601",
+        "jobId": "163125848232",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "conformance-failure; 507 passed, 29 failed",
+        "artifactId": "18223725668"
+      },
+      {
+        "workflow": "Aurora integration core qualification",
+        "runId": "52708860589",
+        "attempt": 2,
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success; 31 distinct expected jobs passed",
+        "completedGridJobId": "163128139306",
+        "gridArtifactId": "18224065240",
+        "npmJobId": "163128138845",
+        "npm": "152/152",
+        "duplicateQueuedGridEntries": 8
+      },
+      {
+        "workflow": "Aurora Graphics Phase X-A/X-B/X-C/X-D",
+        "runId": "52708860579",
+        "jobId": "163125848048",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success"
+      },
+      {
+        "workflow": "Aurora Media Phase XI",
+        "runId": "52708860621",
+        "jobId": "163125848099",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success"
+      }
+    ],
+    "js0aChecks": [
+      "node scripts/validate-js-fidelity-inventory.mjs",
+      "node --test tests/js-fidelity-inventory-validator.mjs",
+      "git diff --check"
+    ],
+    "test262Results": {
+      "localStartingCandidate": "90bb9594e5faa29f674da03dd2e3bcaa3601cace",
+      "counts": {
+        "selectedSourceFiles": 272,
+        "expandedTestVariants": 536,
+        "executedVariants": 536,
+        "passedVariants": 507,
+        "failedVariants": 29,
+        "timedOutVariants": 0,
+        "interruptedVariants": 0,
+        "unsupportedHarnessVariants": 0,
+        "outOfScopeVariants": 0,
+        "unexpectedOmissions": 0
+      },
+      "candidateCi": {
+        "runId": "52708860601",
+        "jobId": "163125848232",
+        "artifactId": "18223725668",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860601",
+        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860601/artifacts/18223725668",
+        "status": "complete baseline; 536 variants executed; 507 passed, 29 failed; historical failures preserved"
+      },
+      "historicalCandidateCi": {
+        "runId": "52696039424",
+        "jobId": "163083956037",
+        "artifactId": "18217518821",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039424",
+        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039424/artifacts/18217518821",
+        "status": "complete; 536 variants executed; 507 passed, 29 failed; failures preserved"
+      }
+    },
+    "wptResults": {
+      "repository": "https://github.com/web-platform-tests/wpt.git",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "selectedSourceFiles": 34,
+      "wptDerivedAdaptations": 34,
+      "unmodifiedUpstreamFilePasses": 0,
+      "casesSelected": 35,
+      "casesExecuted": 35,
+      "casesMeasured": 34,
+      "executionFailureCases": 0,
+      "casesWithAuroraConformanceFailure": 9,
+      "chromiumNormativeDiscrepancyCases": 0,
+      "assertionsSelected": 120,
+      "assertionsMeasured": 119,
+      "auroraAssertionsPassed": 100,
+      "auroraAssertionsFailed": 19,
+      "chromiumNormativePassed": 119,
+      "chromiumNormativeFailed": 0,
+      "exactAuroraChromiumAgreement": 100,
+      "unsupportedPrerequisites": 1,
+      "timeouts": 0,
+      "unexpectedOmissions": 0,
+      "harnessIntegrity": "24/24",
+      "existingRegressions": {
+        "functional": "187/187",
+        "interactions": "13/13"
+      }
+    },
+    "differentialResults": {
+      "selectionManifest": "docs/js-fidelity/web-api-selection.json",
+      "fixtureManifest": "docs/js-fidelity/differential-fixtures.json",
+      "normativeReferences": "docs/js-fidelity/web-api-normative-references.json",
+      "pinnedWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+      "runId": "52708860615",
+      "jobId": "163125848422",
+      "artifactId": "18223606425",
+      "artifactSha256": "sha256:6f93d3687d807c003790c3f37f9b887049818b78dcaaf3030a72fc171f711ae7",
+      "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860615",
+      "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860615/artifacts/18223606425",
+      "cases": {
+        "selected": 35,
+        "executed": 35,
+        "measured": 34,
+        "executionFailures": 0,
+        "auroraConformanceFailures": 9,
+        "chromiumNormativeDiscrepancies": 0,
+        "unsupported": 1,
+        "timeouts": 0,
+        "omissions": 0
+      },
+      "assertions": {
+        "selected": 120,
+        "measured": 119,
+        "auroraPassed": 100,
+        "auroraFailed": 19,
+        "chromiumNormativePassed": 119,
+        "chromiumNormativeFailed": 0,
+        "measuredExactAgreement": 100,
+        "historicalArtifactReportedAgreement": 101,
+        "historicalValuePreserved": true
+      },
+      "agreementAccountingCorrection": "runner and independent validator require measurementStatus=MEASURED; unsupported values do not count as agreement",
+      "integritySelfTests": "24/24",
+      "cssCoordination": {
+        "remoteBranchHead": "e84039a4adc13fc97da2cc88394af9f79ab758df",
+        "draftPrHead": "dd4b6d5b629b336eae5391e9c154b139a1df5dd0",
+        "draftPr": 7,
+        "cssChrome": "158.0.8127.0",
+        "jsChrome": "158.0.8127.88"
+      }
+    },
+    "candidateShaStatus": "Candidate 0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af has completed inventory, differential, Test262, Core, Graphics and Media candidate qualification. Core run 52708860589 attempt 2 succeeded; 31 distinct expected job names passed. Duplicate grid-gap job records are retained but not counted as distinct suites. Differential has 19 measured Aurora failures and one unsupported prerequisite; Test262 has 29 historical failures.",
+    "pageIntegration": {
+      "test": "tests/js0b-page-integration.mjs",
+      "local": "7 passed, 0 failed",
+      "checks": [
+        "classic script",
+        "exception propagation",
+        "Promise completion",
+        "async/await completion",
+        "separate-context isolation",
+        "disposal",
+        "production interrupt"
+      ],
+      "candidateCiRunId": "52689699036"
+    },
+    "cancelledDuplicateDispatch": {
+      "runId": "52689716438",
+      "headSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "disposition": "Cancelled after the corresponding push-triggered exact-SHA qualification had started. Not a completed run and not counted as qualification evidence."
+    },
+    "test262FailureDispositions": "docs/js-fidelity/test262-failure-dispositions.json; all 29 original failed variants classified, historical 507/29 outcomes preserved",
+    "historicalWptResultsJS0C1": {
+      "repository": "https://github.com/web-platform-tests/wpt.git",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "selectedSourceFiles": 14,
+      "wptDerivedAdaptations": 14,
+      "unmodifiedUpstreamFilePasses": 0,
+      "casesSelected": 15,
+      "casesExecuted": 15,
+      "assertionsSelected": 57,
+      "assertionsExecuted": 57,
+      "auroraAssertionsPassed": 38,
+      "auroraAssertionsFailed": 19,
+      "chromiumAssertionsPassed": 57,
+      "chromiumAssertionsFailed": 0,
+      "exactAuroraChromiumAgreement": 38,
+      "timeouts": 0,
+      "unsupported": 0,
+      "unexpectedOmissions": 0,
+      "harnessIntegrity": "19/19",
+      "existingRegressions": {
+        "features": "187/187",
+        "interactions": "13/13",
+        "scriptRuntimeLazy": "passed"
+      },
+      "inventoryReconciliation": {
+        "capabilityIdsObserved": 23,
+        "rowsAllLinkedAssertionsPass": 18,
+        "rowsWithObservedFailure": 5,
+        "unrepresentedRuntimeCandidates": 8,
+        "sourceSurfacesMeasured": [
+          "JS0A-SURF-WEB-BOOTSTRAP"
+        ]
+      }
+    },
+    "historicalDifferentialResultsJS0C1": {
+      "selectionManifest": "docs/js-fidelity/web-api-selection.json",
+      "fixtureManifest": "docs/js-fidelity/differential-fixtures.json",
+      "normativeReferences": "docs/js-fidelity/web-api-normative-references.json",
+      "pinnedWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "localExploratoryRun": {
+        "candidateBaseSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+        "candidateWorktree": "modified; not exact-SHA qualification",
+        "casesSelected": 15,
+        "casesExecuted": 15,
+        "assertionsSelected": 57,
+        "assertionsExecuted": 57,
+        "auroraAssertionsPassed": 38,
+        "auroraAssertionsFailed": 19,
+        "chromiumAssertionsPassed": 57,
+        "timedOut": 0,
+        "unsupported": 0,
+        "unexpectedOmissions": 0,
+        "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+        "chromiumVersion": "Chrome/158.0.8127.88",
+        "chromiumRevision": "@0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e",
+        "chromiumArchiveSha256": "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+        "result": "prepublication exploratory run; superseded by exact-candidate CI record",
+        "selectedWptSourceFiles": 14,
+        "selectedWptDerivedAdaptations": 14,
+        "selectionRationale": "Core corpus; added explicit same-target event propagation and timer cancellation from exact pinned WPT sources before candidate-SHA CI execution."
+      },
+      "candidateCi": {
+        "runId": "52696039490",
+        "jobId": "163083956234",
+        "artifactId": "18218331171",
+        "artifactName": "js-fidelity-differential-1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "artifactSha256": "8a865f2392b0e4af73f62350741ef0c8d4506996e75144c871bfaa2ef951ede2",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039490",
+        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039490/artifacts/18218331171",
+        "outcome": "completed result and evidence validation; conformance step intentionally failed on 19 Aurora assertions"
+      },
+      "integritySelfTests": 19,
+      "cssCoordination": {
+        "latestFetchedRemoteHead": "5b9ee1cd5609fcf6e572d1c3131959c6a9fcc85c",
+        "cssHistoricalOracleVersion": "158.0.8127.0",
+        "jsPinnedOracleVersion": "158.0.8127.88",
+        "disposition": "CSS branch inspected read-only; JS uses the same Chrome 158 major line with a different patch version. Preserve independent oracle identities until coordinator chooses a cumulative shared pin."
+      }
+    },
+    "coreQualification": {
+      "runId": "52708860589",
+      "attempt": 2,
+      "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+      "conclusion": "success",
+      "distinctExpectedJobNames": 31,
+      "successfulDistinctExpectedJobNames": 31,
+      "gridGap": {
+        "completedJobId": "163128139306",
+        "diagnosticArtifactId": "18224065240",
+        "diagnosticUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860589/artifacts/18224065240"
+      },
+      "npm": {
+        "jobId": "163128138845",
+        "passed": 152,
+        "failed": 0
+      },
+      "apiListing": {
+        "sameNamedGridJobEntries": 9,
+        "completed": 1,
+        "duplicateQueued": 8,
+        "disposition": "preserved as duplicate API entries; not counted as distinct suite results"
+      }
+    }
+  },
+  "inventory": {
+    "schemaVersion": 2,
+    "members": 1848,
+    "interfaces": 64,
+    "generatedTables": 7,
+    "validator": "scripts/validate-js-fidelity-inventory.mjs",
+    "countsDerivedBy": "validator output",
+    "sourceSurfacesOpen": 9
+  },
+  "js0c2": {
+    "startingCandidateSha": "63612cddd86f09b5004f39d13d940936ff2542b5",
+    "baselineCandidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+    "wptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+    "wptSelectedSources": 34,
+    "differentialFixtures": 35,
+    "selectedAssertions": 120,
+    "measuredAssertions": 119,
+    "executionEvidence": {
+      "runId": "52708860615",
+      "jobId": "163125848422",
+      "artifactId": "18223606425",
+      "casesSelected": 35,
+      "casesExecuted": 35,
+      "casesMeasured": 34,
+      "auroraPassed": 100,
+      "auroraFailed": 19,
+      "chromiumNormativePassed": 119,
+      "unsupported": 1,
+      "timeouts": 0,
+      "omissions": 0,
+      "correctedMeasuredAgreement": 100,
+      "historicalReportedAgreement": 101
+    },
+    "openSourceCensusFindings": [
+      "JS0A-SURF-ANDROID-BOOTSTRAP",
+      "JS0A-SURF-WEB-BOOTSTRAP",
+      "JS0A-SURF-WEBGPU",
+      "JS0A-SURF-MEDIA",
+      "JS0A-SURF-RPC",
+      "JS0A-SURF-GEN-CSS",
+      "JS0A-SURF-GEN-OTHER",
+      "JS0A-SURF-COLLISION",
+      "JS0A-SURF-COVERAGE"
+    ],
+    "historicalJS0C1": {
+      "candidateSha": "63612cddd86f09b5004f39d13d940936ff2542b5",
+      "cases": 15,
+      "assertions": 57,
+      "auroraPassed": 38,
+      "auroraFailed": 19,
+      "chromiumNormativePassed": 57,
+      "harnessIntegrity": "19/19"
+    },
+    "coreCensus": {
+      "file": "docs/js-fidelity/core-bootstrap-census.json",
+      "webGlobalRegistrations": 67,
+      "androidGlobalRegistrationEntries": 165,
+      "androidUniqueGlobalNames": 164,
+      "coreGlobalNames": 153,
+      "inventoryRowsAdded": 58,
+      "existingPlatformClassificationsCorrected": 4,
+      "androidGuestRpcOperations": 119,
+      "androidDispatchHandlers": 119,
+      "missingOperations": 0,
+      "handlerOnly": 5,
+      "duplicateOperations": 0,
+      "ambiguousRoutes": 0,
+      "disposition": "web, Android and RPC source surfaces remain partial"
+    }
+  },
+  "js0d1": {
+    "startingCandidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+    "sourceCandidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+    "finalExecutableCandidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+    "evidenceOnlyWorkflowCorrection": "c61d67beb4968bcd92351c95527f2dc84eb0261f differs from source candidate only by installing locked TypeScript parser dependency in inventory CI",
+    "localValidation": {
+      "command": "node --test tests/js-fidelity-inventory-validator.mjs tests/js-differential-lab.test.mjs",
+      "tests": 50,
+      "passed": 50,
+      "failed": 0,
+      "inventoryValidator": "JS-FIDELITY-INVENTORY_OK; 1,848 members; 64 interfaces; 7 families; 9 open source surfaces",
+      "diffCheck": "passed"
+    },
+    "inventoryCiInitialAttempt": {
+      "runId": "52720514171",
+      "jobId": "163164828257",
+      "candidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+      "conclusion": "failure before validator",
+      "reason": "Node-only inventory job had no installed typescript package required by source extractor"
+    },
+    "inventoryCiCorrected": {
+      "runId": "52720706409",
+      "jobId": "163165485808",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "conclusion": "success",
+      "validatorAndTests": "25/25 inventory integrity tests passed",
+      "artifact": "none; workflow retained results in job log"
+    },
+    "differentialCi": {
+      "runId": "52720514142",
+      "jobId": "163164828893",
+      "artifactId": "18227942531",
+      "candidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+      "conclusion": "completed with measured conformance failure",
+      "casesSelected": 35,
+      "casesExecuted": 35,
+      "casesMeasured": 34,
+      "assertionsSelected": 120,
+      "assertionsMeasured": 119,
+      "auroraPassed": 100,
+      "auroraFailed": 19,
+      "chromiumNormativePassed": 119,
+      "unsupported": 1,
+      "timeouts": 0,
+      "omissions": 0,
+      "casesWithAuroraConformanceFailure": 9,
+      "exactMeasuredAgreement": 100,
+      "harnessIntegrity": "25/25",
+      "artifactUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52720514142/artifacts/18227942531"
+    },
+    "test262AutomaticRuns": [
+      {
+        "runId": "52720514007",
+        "jobId": "163164827983",
+        "artifactId": "18227757844",
+        "candidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+        "selectedSourceFiles": 272,
+        "expandedAndExecutedVariants": 536,
+        "passed": 507,
+        "failed": 29,
+        "harnessIntegrity": "15/15",
+        "pageIntegration": "7/7",
+        "conclusion": "conformance failure; artifacts uploaded"
+      },
+      {
+        "runId": "52720706398",
+        "jobId": "163165639913",
+        "artifactId": "18227059945",
+        "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+        "selectedSourceFiles": 272,
+        "expandedAndExecutedVariants": 536,
+        "passed": 507,
+        "failed": 29,
+        "harnessIntegrity": "15/15",
+        "pageIntegration": "7/7",
+        "conclusion": "automatic duplicate after inventory workflow correction; same frozen source selection and outcome"
+      }
+    ],
+    "coreQualification": {
+      "runId": "52720706496",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "jobs": 31,
+      "successfulJobs": 31,
+      "failedJobs": 0,
+      "artifacts": [
+        "18228121906",
+        "18227782974"
+      ],
+      "jobEvidence": {
+        "npm": {
+          "jobId": "163165743824",
+          "result": "152/152"
+        }
+      }
+    },
+    "graphics": {
+      "runId": "52720706433",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "conclusion": "success",
+      "artifactId": "18229040333"
+    },
+    "media": {
+      "runId": "52720706523",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "conclusion": "success",
+      "artifactId": "18227762541"
+    },
+    "finalDisposition": "JS-0D.1 made measurable census progress but did not close JS0A-SURF-WEB-BOOTSTRAP, JS0A-SURF-ANDROID-BOOTSTRAP or JS0A-SURF-RPC. No production semantics changed.",
+    "latestCheckpointQualification": {
+      "runId": "52721903956",
+      "candidateSha": "9fbc4d4ddab74538f00b0580a83e25f50f877527",
+      "failedJobId": "163169644296",
+      "failedJobName": "css-clearance-margins",
+      "conclusion": "failure",
+      "classification": "infrastructure: Chromium DevTools was not exposed within the existing 20000 ms startup budget",
+      "diagnosticArtifactId": "18229326682",
+      "semanticRegressionClaimed": false
+    },
+    "webCensusStartingCheckpoint": {
+      "candidateSha": "9fbc4d4ddab74538f00b0580a83e25f50f877527",
+      "inventoryMemberRows": 1848,
+      "webGlobalNames": 67,
+      "androidRegistrationEntries": 165,
+      "androidUniqueRegistrationNames": 164,
+      "androidGuestRpcOperations": 119,
+      "webLiteralCallbackRegistrations": 53
+    },
+    "webCensusCurrent": {
+      "candidateSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+      "sourceFiles": [
+        "src/engine/js/runtime.ts",
+        "src/engine/js/traversal.ts",
+        "src/engine/js/geometry.ts",
+        "src/engine/js/selection.ts"
+      ],
+      "runtimeCallbackOccurrences": 77,
+      "installGlobalsCallbackOccurrences": 54,
+      "literalNamedInstallGlobalsCallbacks": 53,
+      "webMemberRegistrationOccurrences": 249,
+      "webGlobalRegistrationNames": 67,
+      "embeddedSourceParseFailures": 0,
+      "disposition": "partial; source-to-inventory mismatches and terminal callback consumer contracts remain",
+      "ci": {
+        "inventory": {
+          "runId": "52728689373",
+          "jobId": "163192403624",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "success",
+          "validatorTests": "33/33"
+        },
+        "test262": {
+          "runId": "52728689452",
+          "jobId": "163192404256",
+          "artifactId": "18231349321",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "conformance-failure",
+          "sourceFiles": 272,
+          "variants": 536,
+          "passed": 507,
+          "failed": 29,
+          "timeouts": 0,
+          "unexpectedOmissions": 0,
+          "pageIntegration": "7/7"
+        },
+        "differential": {
+          "runId": "52728689435",
+          "jobId": "163192404043",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "status": "in-progress",
+          "measuredConformanceStep": "failure",
+          "coreRegressionStep": "in-progress"
+        },
+        "core": {
+          "runId": "52728689447",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "status": "queued-with-regression-jobs-running"
+        },
+        "graphics": {
+          "runId": "52728689467",
+          "jobId": "163192404047",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "success"
+        },
+        "media": {
+          "runId": "52728689419",
+          "jobId": "163192403688",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "success"
+        }
+      }
+    }
+  }
+}

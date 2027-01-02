@@ -38,6 +38,39 @@ import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     private static final String TAG = "AuroraSmoke";
+    private Bundle instrumentationArguments;
+
+    private static String js1dSchedulerDiagnostics(Activity activity) {
+        try {
+            return String.valueOf(activity.getClass().getMethod("js1dSchedulerDiagnostics").invoke(activity));
+        } catch (ReflectiveOperationException | SecurityException unavailable) {
+            return "{\"schemaVersion\":1,\"unavailable\":true,\"reason\":\"diagnostic method unavailable\"}";
+        }
+    }
+
+    private static String compactSchedulerDiagnostics(Activity activity) {
+        String diagnostics = js1dSchedulerDiagnostics(activity);
+        try {
+            JSONObject source = new JSONObject(diagnostics);
+            JSONObject compact = new JSONObject();
+            for (String key : new String[] { "pageGeneration", "closed", "pageLoaded",
+                    "pendingTimerCount", "pendingFrameCount", "currentGenerationTimerCount",
+                    "generationScoped" }) {
+                if (source.has(key)) compact.put(key, source.get(key));
+            }
+            return compact.toString();
+        } catch (Exception unavailable) {
+            return "{\"summaryUnavailable\":true,\"reason\":" + JSONObject.quote(unavailable.toString()) + "}";
+        }
+    }
+
+    private static String js1dRuntimeDiagnostics(Activity activity) {
+        try {
+            return String.valueOf(activity.getClass().getMethod("js1dRuntimeDiagnostics").invoke(activity));
+        } catch (ReflectiveOperationException | SecurityException unavailable) {
+            return "{\"unavailable\":true,\"reason\":\"runtime diagnostics method unavailable\"}";
+        }
+    }
 
     private static final class ScheduledTimer {
         final long delayMs;
@@ -54,6 +87,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        instrumentationArguments = arguments == null ? new Bundle() : new Bundle(arguments);
         phase("create");
         start();
     }
@@ -62,6 +96,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
     public void onStart() {
         super.onStart();
         phase("start");
+        // `am instrument -e` stores shell-provided arguments as strings. Reading
+        // this trusted qualification switch only with getBoolean silently
+        // selected the aggregate suite for every paired block.
+        boolean pairedBenchmarkOnly = instrumentationArguments.getBoolean("js1dBenchmarkOnly", false)
+                || Boolean.parseBoolean(instrumentationArguments.getString("js1dBenchmarkOnly", "false"));
+        if (pairedBenchmarkOnly) {
+            phase("js1d-paired-route-" + instrumentationArguments.getString("js1dRoute", "missing"));
+            runJs1dPairedNativeBenchmark();
+            return;
+        }
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
@@ -132,6 +176,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!guestException.contains("Android guest script threw an exception")
                     || guestException.contains("guest-private-marker")) {
                 throw new AssertionError("Guest exception result was not masked at the host boundary: " + guestException);
+            }
+            String guestJobsAfterThrow = runtime.evaluate(
+                    "globalThis.rpcCapture='';const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("Promise.resolve().then(()=>__auroraGuestRpc(JSON.stringify({kind:'after-throw'})));throw new Error('expected')")
+                            + ",'guest-throw-with-jobs.js');"
+                            + "globalThis.rpcCapture+'|' +(outcome&&outcome.__auroraGuestError||'missing-error')",
+                    "guest-throw-with-jobs-host.js", 2_000);
+            if (!guestJobsAfterThrow.contains("{\"kind\":\"after-throw\"}|Android guest script threw an exception (Error)")) {
+                throw new AssertionError("Pending guest Promise job did not run after a throwing guest script: "
+                        + guestJobsAfterThrow);
             }
             String guestTypeException = runtime.evaluate(
                     "(()=>{const outcome=__auroraNativeGuestEval("
@@ -430,6 +484,37 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             phase("local-storage-complete");
 
+            String renderCompletionHtml = "<!doctype html><html><body><p id=render-result>pending</p><script>"
+                    + "const target=document.createElement('div');target.style.cssText='position:absolute;left:0;top:0;width:10px;height:10px';"
+                    + "document.body.appendChild(target);let stage=0;const deliveries=[];let observer;"
+                    + "observer=new IntersectionObserver(entries=>{const entry=entries[0];deliveries.push(entry.isIntersecting+':'+entry.intersectionRatio);"
+                    + "if(stage===0){stage=1;requestAnimationFrame(()=>{target.style.top='1000px'})}"
+                    + "else if(stage===1&&!entry.isIntersecting){stage=2;setTimeout(()=>{target.style.top='0px'},0)}"
+                    + "else if(stage===2&&entry.isIntersecting){stage=3;observer.disconnect();"
+                    + "document.getElementById('render-result').textContent=deliveries.length===3&&deliveries[0]==='true:1'"
+                    + "&&deliveries[1]==='false:0'&&deliveries[2]==='true:1'"
+                    + "?'JS1D_RENDER_COMPLETION_OK scheduled=frame+timer direct=timer entries='+deliveries.join(',')"
+                    + ":'JS1D_RENDER_COMPLETION_FAIL entries='+deliveries.join(',')}});observer.observe(target);"
+                    + "</script></body></html>";
+            String renderCompletionInitialPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(renderCompletionHtml)
+                            + ",320,600,'http://127.0.0.1:4174/render-completion.html')",
+                    "load-render-completion-fixture.js", 20_000);
+            boolean renderCompletionScheduled = driveScheduledCallbacksUntilText(runtime, scheduledFrames,
+                    scheduledTimers, "JS1D_RENDER_COMPLETION_OK", renderCompletionInitialPage);
+            String renderCompletionResult = lastScheduledPageText;
+            if (!renderCompletionScheduled || !renderCompletionResult.contains("JS1D_RENDER_COMPLETION_OK")) {
+                String failure = "Native render completion contract failed: completed=" + renderCompletionScheduled
+                        + "; output=" + renderCompletionResult + "; registrations="
+                        + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
+                        + "; trace=" + scheduledCallbackTrace();
+                deferredFailures.add(failure);
+                result.putString("renderCompletion", "JS1D_RENDER_COMPLETION_FAIL " + failure);
+            } else {
+                result.putString("renderCompletion", renderCompletionResult);
+            }
+            phase("render-completion-contract-complete");
+
             phase("file-reader-start");
             String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
                     + "let apiProbeStage='constructors';try{const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
@@ -459,7 +544,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
                     + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
                     + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
-                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false,offscreenBlobDone=false,offscreenBlobOk=false,htmlCanvasBlobDone=false,htmlCanvasBlobOk=false,imageDecodeDone=false,imageDecodeOk=false,imageBitmapBlobDone=false,imageBitmapBlobOk=false,blobImageDone=false,idleDone=false,idleOk=false,offscreen;try{offscreen=new OffscreenCanvas(8,6);const offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const bitmap=offscreen.transferToImageBitmap(),bitmapOk=bitmap instanceof ImageBitmap&&Object.prototype.toString.call(bitmap)==='[object ImageBitmap]'&&bitmap.width===10&&bitmap.height===6;offscreenContext.fillRect(3,3,1,1);const target=document.createElement('canvas'),targetContext=target.getContext('2d');targetContext.drawImage(bitmap,4,5);targetContext.drawImage(offscreen,14,15);bitmap.close();offscreenOk=bitmapOk&&offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext instanceof OffscreenCanvasRenderingContext2D&&Object.prototype.toString.call(offscreenContext)==='[object OffscreenCanvasRenderingContext2D]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone||!offscreenBlobDone||!htmlCanvasBlobDone||!imageDecodeDone||!imageBitmapBlobDone||!blobImageDone||!idleDone||!intersectionDone||!rootIntersectionDone||!clipIntersectionDone)return;"
+                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false,offscreenBlobDone=false,offscreenBlobOk=false,htmlCanvasBlobDone=false,htmlCanvasBlobOk=false,imageDecodeDone=false,imageDecodeOk=false,imageBitmapBlobDone=false,imageBitmapBlobOk=false,blobImageDone=false,idleDone=false,idleOk=false,offscreen;try{offscreen=new OffscreenCanvas(8,6);const offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const bitmap=offscreen.transferToImageBitmap(),bitmapOk=bitmap instanceof ImageBitmap&&Object.prototype.toString.call(bitmap)==='[object ImageBitmap]'&&bitmap.width===10&&bitmap.height===6;offscreenContext.fillRect(3,3,1,1);const target=document.createElement('canvas'),targetContext=target.getContext('2d');targetContext.drawImage(bitmap,4,5);targetContext.drawImage(offscreen,14,15);bitmap.close();offscreenOk=bitmapOk&&offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext instanceof OffscreenCanvasRenderingContext2D&&Object.prototype.toString.call(offscreenContext)==='[object OffscreenCanvasRenderingContext2D]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}complete=()=>{document.getElementById('reader-result').textContent='AURORA_FILE_API_PROGRESS:'+JSON.stringify({readDone,decoderDone,fallbackDone,streamDone,timeoutDone,offscreenBlobDone,htmlCanvasBlobDone,imageDecodeDone,imageBitmapBlobDone,blobImageDone,idleDone,intersectionDone,rootIntersectionDone,clipIntersectionDone,readOk,decoderOk,fallbackOk,streamOk,timeoutOk,offscreenBlobOk,htmlCanvasBlobOk,imageDecodeOk,imageBitmapBlobOk,blobImageOk,idleOk,intersectionOk,rootIntersectionOk,clipIntersectionOk});if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone||!offscreenBlobDone||!htmlCanvasBlobDone||!imageDecodeDone||!imageBitmapBlobDone||!blobImageDone||!idleDone||!intersectionDone||!rootIntersectionDone||!clipIntersectionDone)return;"
                     + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
                     + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
                     + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
@@ -581,7 +666,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         "read-image-decode-diagnostics.js", 2_000);
                 String failure = "Android page API probe missing " + String.join(", ", missingFileApiMarkers)
                         + "; output=" + fileReaderApiResultText + "; diagnostics=" + fileProbeDiagnostics
-                        + "; page errors=" + fileProbeErrors + "; image decode=" + imageDecodeDiagnostics;
+                        + "; page errors=" + fileProbeErrors + "; image decode=" + imageDecodeDiagnostics
+                        + "; standalone registrations=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
+                        + "; delivered callback trace=" + scheduledCallbackTrace();
                 deferredFailures.add(failure);
                 result.putString("fileApiProbes", "AURORA_FILE_API_PROBE_FAIL " + failure);
             } else {
@@ -1131,6 +1218,105 @@ public final class QuickJsInstrumentation extends Instrumentation {
             View surface = findView(browserActivity.getWindow().getDecorView(),
                     "Native Android Canvas surface", View.class);
             if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
+            String domTokenListUrl = "http://127.0.0.1:4174/js1d-dom-token-list.html";
+            runOnMainSync(() -> { address.setText(domTokenListUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + domTokenListUrl, 120);
+            assertEquals("Aurora rendered " + domTokenListUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "CLASSLIST_READY", 20)) {
+                throw new AssertionError("JS-1D DOMTokenList native input fixture did not become ready: " + surfaceTextSummary(surface));
+            }
+            if (!surfaceTextSummary(surface).contains("CLASSLIST_READY | JS1D_CLASSLIST_IDENTITY_OK")) {
+                throw new AssertionError("JS-1D negative input control fired before MotionEvent: " + surfaceTextSummary(surface));
+            }
+            float domTokenDensity = surface.getResources().getDisplayMetrics().density;
+            long domTokenInputTime = android.os.SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, domTokenInputTime, domTokenInputTime,
+                        MotionEvent.ACTION_DOWN, 40 * domTokenDensity, 25 * domTokenDensity);
+                dispatchTouch(surface, domTokenInputTime, domTokenInputTime + 1,
+                        MotionEvent.ACTION_UP, 40 * domTokenDensity, 25 * domTokenDensity);
+            });
+            if (!waitForSurfaceText(surface, "JS1D_UNINSTRUMENTED_CLASSLIST:", 20)) {
+                throw new AssertionError("JS-1D uninstrumented trusted-input control did not complete: progress="
+                        + surfaceTextSummary(surface) + " | runtime=" + js1dRuntimeDiagnostics(browserActivity));
+            }
+            String uninstrumentedClassList = surfaceTextSummary(surface);
+            if (!uninstrumentedClassList.contains(":WARMUP=3:GEOMETRY_OK=true:FINAL_STATE=")
+                    || !uninstrumentedClassList.contains("js1d-bench")) {
+                throw new AssertionError("JS-1D uninstrumented workload state, warm-up or geometry assertion failed: " + uninstrumentedClassList);
+            }
+            long measuredInputTime = android.os.SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, measuredInputTime, measuredInputTime,
+                        MotionEvent.ACTION_DOWN, 40 * domTokenDensity, 25 * domTokenDensity);
+                dispatchTouch(surface, measuredInputTime, measuredInputTime + 1,
+                        MotionEvent.ACTION_UP, 40 * domTokenDensity, 25 * domTokenDensity);
+            });
+            String domTokenResult = "JS1D_NATIVE_CLASSLIST:";
+            if (!waitForSurfaceText(surface, domTokenResult, 20)) {
+                String scheduler = js1dSchedulerDiagnostics(browserActivity);
+                throw new AssertionError("JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: "
+                        + surfaceTextSummary(surface) + " | status=" + status.getText() + " | scheduler=" + scheduler);
+            }
+            String domTokenSummary = surfaceTextSummary(surface);
+            if (!domTokenSummary.contains("JS1D_NATIVE_CLASSLIST:hit")
+                    || !domTokenSummary.contains("promise,microtask:")
+                    || !domTokenSummary.contains("js1d-bench")
+                    || !domTokenSummary.contains("REACQUIRED_CLASSLIST_OK=true")
+                    || !domTokenSummary.contains("CANCELLED_TIMER_RAN=false")) {
+                throw new AssertionError("JS-1D native classList mutation, Promise/queueMicrotask order or benchmark evidence was missing: " + domTokenSummary);
+            }
+            java.util.regex.Matcher uninstrumentedFinal = java.util.regex.Pattern
+                    .compile("FINAL_STATE=([^:|]+)").matcher(uninstrumentedClassList);
+            java.util.regex.Matcher instrumentedFinal = java.util.regex.Pattern
+                    .compile("JS1D_NATIVE_CLASSLIST:[^:]+:[^:]*:\\[[^\\]]*\\]:COLD_MS=[^:]+:REACQUIRED_CLASSLIST_OK=[^:]+:CANCELLED_TIMER_RAN=[^:]+:WARMUP=[^:]+:GEOMETRY_OK=[^:]+:FINAL_STATE=([^:|]+)")
+                    .matcher(domTokenSummary);
+            if (!uninstrumentedFinal.find() || !instrumentedFinal.find()
+                    || !uninstrumentedFinal.group(1).equals(instrumentedFinal.group(1))) {
+                throw new AssertionError("JS-1D measurement modes ended in different classList state: uninstrumented="
+                        + uninstrumentedClassList + " instrumented=" + domTokenSummary);
+            }
+            if (!waitForSurfaceText(surface, "POST_DUE_CANCELLED_TIMER_RAN=false", 5)) {
+                throw new AssertionError("Cancelled timer was not observed beyond its due time: " + surfaceTextSummary(surface));
+            }
+            result.putString("js1dDomTokenList", "JS1D_NATIVE_DOM_TOKEN_LIST_OK trusted-input class-mutation callback-exception promise-microtask timer");
+            result.putString("js1dClassListIdentity", "JS1D_CLASSLIST_IDENTITY_OK");
+            result.putString("js1dAndroidBenchmark", domTokenSummary);
+            result.putString("js1dAndroidUninstrumentedBenchmark", uninstrumentedClassList);
+            result.putString("js1dSchedulerDiagnostics", js1dSchedulerDiagnostics(browserActivity));
+            phase("js1d-dom-token-list-complete");
+            String staleSourceUrl = "http://127.0.0.1:4174/js1d-stale-source.html";
+            String replacementUrl = "http://127.0.0.1:4174/js1d-replacement.html";
+            runOnMainSync(() -> { address.setText(staleSourceUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + staleSourceUrl, 120);
+            assertEquals("Aurora rendered " + staleSourceUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "JS1D_STALE_SOURCE_READY", 20)) {
+                throw new AssertionError("JS-1D stale-source lifecycle fixture did not become ready: " + surfaceTextSummary(surface));
+            }
+            runOnMainSync(() -> { address.setText(replacementUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + replacementUrl, 120);
+            assertEquals("Aurora rendered " + replacementUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "JS1D_NEW_CALLBACK_OK", 20)) {
+                throw new AssertionError("JS-1D replacement guest callback did not run: " + surfaceTextSummary(surface));
+            }
+            SystemClock.sleep(1_650);
+            String replacementSummary = surfaceTextSummary(surface);
+            if (!replacementSummary.contains("JS1D_NEW_CALLBACK_OK") || replacementSummary.contains("JS1D_STALE_CALLBACK_RAN")) {
+                throw new AssertionError("A stale document callback crossed into the replacement page: " + replacementSummary);
+            }
+            result.putString("js1dAndroidLifecycle", "JS1D_DOCUMENT_REPLACEMENT_OK new-guest-callback-ran stale-timeout-suppressed");
+            result.putString("js1dAndroidReplacementEvidence", replacementSummary);
+            phase("js1d-document-replacement-complete");
+            // The replacement fixture owns the active guest at this point. Activity
+            // visibility assertions intentionally exercise the original network page,
+            // so navigate back before delivering pause/resume to its document.
+            runOnMainSync(() -> { address.setText(activityUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + activityUrl, 120);
+            assertEquals("Aurora rendered " + activityUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "VISIBILITY_START:visible:false", 20)) {
+                throw new AssertionError("Activity visibility fixture did not become ready after restoring network page: "
+                        + surfaceTextSummary(surface));
+            }
             phase("activity-visibility-start");
             runOnMainSync(() -> callActivityOnPause(browserActivity));
             boolean activityHidden = waitForSurfaceText(surface,
@@ -1217,16 +1403,72 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("multi-touch-page-loaded");
             result.putString("memoryBoundaryAfterMultiTouchNavigation",
                     memoryBoundary("multi-touch-navigation", browserActivity));
-            dispatchMultiTouchSequence(surface);
-            boolean multiTouchPassed = waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_OK", 30);
+            result.putString("multiTouchSurfaceBefore",
+                    "width=" + surface.getWidth() + ",height=" + surface.getHeight()
+                            + ",density=" + surface.getResources().getDisplayMetrics().density);
+            result.putString("multiTouchGenerationBefore", js1dSchedulerDiagnostics(browserActivity));
+            List<String> multiTouchAttempts = new ArrayList<>();
+            boolean multiTouchPassed = true;
+            final int multiTouchTrialCount = 5;
+            for (int trial = 1; trial <= multiTouchTrialCount; trial++) {
+                if (trial > 1) {
+                    String trialUrl = multiTouchUrl + "?js1dTrial=" + trial;
+                    phase("multi-touch-trial-" + trial + "-navigation-start");
+                    runOnMainSync(() -> {
+                        address.setText(trialUrl);
+                        load.performClick();
+                    });
+                    activityStatus = waitForStatus(status, "Aurora rendered " + trialUrl, 120);
+                    if (!("Aurora rendered " + trialUrl).equals(activityStatus)) {
+                        String failure = "trial=" + trial + " navigationStatus=" + activityStatus;
+                        multiTouchAttempts.add(failure);
+                        multiTouchPassed = false;
+                        continue;
+                    }
+                }
+                String generationBefore = compactSchedulerDiagnostics(browserActivity);
+                boolean listenerReady = waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_READY", 20);
+                if (!listenerReady) {
+                    String failedTrial = "trial=" + trial + " listenerReady=false generation="
+                            + generationBefore + " surface=" + surfaceTextSummary(surface);
+                    multiTouchAttempts.add(failedTrial);
+                    result.putString("multiTouchTrial" + trial, failedTrial);
+                    Log.i(TAG, "MULTITOUCH_TRIAL " + failedTrial);
+                    multiTouchPassed = false;
+                    phase("multi-touch-trial-" + trial + "-not-ready");
+                    continue;
+                }
+                phase("multi-touch-trial-" + trial + "-listeners-ready generation=" + generationBefore);
+                List<String> hostTrace = dispatchMultiTouchSequence(surface);
+                String outcome = waitForSurfaceTextAny(surface,
+                        new String[] { "AURORA_MULTI_TOUCH_OK", "AURORA_MULTI_TOUCH_FAIL|" }, 5);
+                String guestTrace = surfaceTextSummary(surface);
+                boolean trialPassed = outcome.contains("AURORA_MULTI_TOUCH_OK");
+                String trialRecord = "trial=" + trial + " generationBefore=" + generationBefore
+                        + " generationAfter=" + compactSchedulerDiagnostics(browserActivity)
+                        + " host=" + String.join(";", hostTrace)
+                        + " guest=" + guestTrace;
+                String boundedTrialRecord = trialRecord.length() > 3500
+                        ? trialRecord.substring(0, 3500) : trialRecord;
+                multiTouchAttempts.add(boundedTrialRecord);
+                result.putString("multiTouchTrial" + trial, boundedTrialRecord);
+                Log.i(TAG, "MULTITOUCH_TRIAL " + boundedTrialRecord);
+                if (!trialPassed) multiTouchPassed = false;
+                phase("multi-touch-trial-" + trial + (trialPassed ? "-complete" : "-failed"));
+            }
+            String multiTouchTrace = String.join("\n", multiTouchAttempts);
+            result.putString("multiTouchAttempts", multiTouchTrace.length() > 24_000
+                    ? multiTouchTrace.substring(0, 24_000) : multiTouchTrace);
+            result.putString("multiTouchGenerationAfter", js1dSchedulerDiagnostics(browserActivity));
             if (!multiTouchPassed) {
-                String failure = "Android second contact did not reach Aurora pointer and touch lists: "
-                        + surfaceTextSummary(surface);
+                String failure = "one or more of " + multiTouchTrialCount
+                        + " controlled Android MotionEvent trials failed; see bounded multiTouchAttempts records";
                 deferredFailures.add(failure);
                 result.putString("multiTouch", "AURORA_MULTI_TOUCH_FAIL " + failure);
                 phase("multi-touch-failed");
             } else {
-                result.putString("multiTouch", "AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists");
+                result.putString("multiTouch", "AURORA_MULTI_TOUCH_OK " + multiTouchTrialCount
+                        + " controlled trials; two contacts, pointer identifiers and TouchLists");
                 phase("multi-touch-complete");
             }
 
@@ -1483,6 +1725,280 @@ public final class QuickJsInstrumentation extends Instrumentation {
         }
     }
 
+    private void runJs1dPairedNativeBenchmark() {
+        Bundle result = new Bundle();
+        String requestedRoute = instrumentationArguments.getString("js1dRoute", "");
+        String blockId = instrumentationArguments.getString("js1dBlock", "");
+        Activity diagnosticActivity = null;
+        View diagnosticSurface = null;
+        try {
+            if (!("legacy".equals(requestedRoute) || "shared".equals(requestedRoute)))
+                throw new AssertionError("Missing trusted legacy/shared route argument");
+            Intent launch = new Intent();
+            launch.setComponent(new android.content.ComponentName("dev.aurora.browser", "dev.aurora.browser.MainActivity"));
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            Activity browserActivity = startActivitySync(launch);
+            if (browserActivity == null) throw new AssertionError("Aurora Activity did not start");
+            diagnosticActivity = browserActivity;
+            JSONObject routeIdentity;
+            try (InputStream input = getTargetContext().getAssets().open("js1d-qualification-route.json")) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[2048]; int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                routeIdentity = new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+            if (!requestedRoute.equals(routeIdentity.optString("route")))
+                throw new AssertionError("Installed engine route does not match requested route: " + routeIdentity);
+
+            EditText address = findView(browserActivity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(browserActivity.getWindow().getDecorView(), "Load the HTTP or HTTPS address with Aurora", Button.class);
+            TextView status = findView(browserActivity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            View surface = findView(browserActivity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
+            diagnosticSurface = surface;
+            if (address == null || load == null || status == null || surface == null)
+                throw new AssertionError("Qualification Activity controls are unavailable");
+
+            callQualification(browserActivity, "js1dQualificationClearDocument");
+            JSONObject beforeDocument = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "before-document"));
+            if (beforeDocument.optBoolean("pageLoaded")
+                    || beforeDocument.optJSONObject("engineOwnership") == null
+                    || beforeDocument.getJSONObject("engineOwnership").optBoolean("pageActive"))
+                throw new AssertionError("before-document snapshot still owns a page: " + beforeDocument);
+            String fixtureUrl = "http://127.0.0.1:4174/js1d-dom-token-list.html";
+            long pageLoadStartedNs = SystemClock.elapsedRealtimeNanos();
+            runOnMainSync(() -> { address.setText(fixtureUrl); load.performClick(); });
+            String pageStatus = waitForStatus(status, "Aurora rendered " + fixtureUrl, 120);
+            if (!pageStatus.equals("Aurora rendered " + fixtureUrl)) throw new AssertionError("Fixture navigation failed: " + pageStatus);
+            if (!waitForSurfaceText(surface, "JS1D_CLASSLIST_IDENTITY_OK", 20))
+                throw new AssertionError("Route-specific DOMTokenList fixture failed its identity marker: " + surfaceTextSummary(surface));
+            long pageInitializationNs = SystemClock.elapsedRealtimeNanos() - pageLoadStartedNs;
+            JSONObject initialized = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "initialized"));
+            String activeRoute = initialized.getJSONObject("engineOwnership")
+                    .getJSONObject("guestOwnership").getString("route");
+            if (!requestedRoute.equals(activeRoute)) throw new AssertionError("Executed guest route does not match installed route: " + activeRoute);
+            JSONObject initializedEngine = initialized.getJSONObject("engineOwnership");
+            JSONObject initializedGuest = initializedEngine.getJSONObject("guestOwnership");
+            if (initializedGuest.optInt("mutationObserverActiveRegistrations", -1) != 1)
+                throw new AssertionError("Initial fixture observer registration was not measured: " + initializedGuest);
+            if (!initializedEngine.optBoolean("renderLoopRunning")
+                    || !initializedEngine.optBoolean("renderLoopRegistrationPresent"))
+                throw new AssertionError("Active RenderEngine loop ownership was not identified: " + initializedEngine);
+
+            float density = surface.getResources().getDisplayMetrics().density;
+            long firstDownTime = SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, firstDownTime, firstDownTime, MotionEvent.ACTION_DOWN, 40 * density, 25 * density);
+                dispatchTouch(surface, firstDownTime, firstDownTime + 1, MotionEvent.ACTION_UP, 40 * density, 25 * density);
+            });
+            if (!waitForSurfaceText(surface, "JS1D_UNINSTRUMENTED_CLASSLIST:", 20))
+                throw new AssertionError("Uninstrumented trusted-input control did not complete: progress="
+                        + surfaceTextSummary(surface) + " | runtime=" + js1dRuntimeDiagnostics(browserActivity));
+            String uninstrumentedSummary = surfaceTextSummary(surface);
+            java.util.regex.Matcher uninstrumented = java.util.regex.Pattern.compile(
+                    "JS1D_UNINSTRUMENTED_CLASSLIST:(\\[[^\\]]*\\]):COLD_MS=([0-9.eE+-]+):WARMUP=(\\d+):GEOMETRY_OK=(true|false):FINAL_STATE=([^:|]+)")
+                    .matcher(uninstrumentedSummary);
+            if (!uninstrumented.find()) throw new AssertionError("Uninstrumented samples did not match schema: " + uninstrumentedSummary);
+            JSONArray rawUninstrumented = new JSONArray(uninstrumented.group(1));
+            String uninstrumentedFinalState = android.net.Uri.decode(uninstrumented.group(5));
+            if (rawUninstrumented.length() != 21 || !"3".equals(uninstrumented.group(3))
+                    || !"true".equals(uninstrumented.group(4)) || !uninstrumentedFinalState.contains("js1d-bench"))
+                throw new AssertionError("Uninstrumented warm-up/count/state/geometry assertions failed: " + uninstrumentedSummary);
+            JSONObject afterUninstrumented = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-uninstrumented-workload"));
+            if (afterUninstrumented.getJSONObject("engineOwnership").getJSONObject("guestOwnership")
+                    .optInt("mutationObserverActiveRegistrations", -1) != 1)
+                throw new AssertionError("Uninstrumented control unexpectedly disconnected its observer");
+
+            JSONObject runtimeBeforeWorkloadDiagnostics = new JSONObject(js1dRuntimeDiagnostics(browserActivity));
+            JSONArray pageErrorsBeforeWorkload = runtimeBeforeWorkloadDiagnostics.optJSONArray("pageErrors");
+            if (pageErrorsBeforeWorkload == null)
+                throw new AssertionError("Pre-workload page-error snapshot is unavailable: " + runtimeBeforeWorkloadDiagnostics);
+            callQualification(browserActivity, "js1dQualificationBegin");
+            long endToEndStartedNs = SystemClock.elapsedRealtimeNanos();
+            long processCpuStartedMs = android.os.Process.getElapsedCpuTime();
+            long downTime = SystemClock.uptimeMillis();
+            runOnMainSync(() -> {
+                dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 40 * density, 25 * density);
+                dispatchTouch(surface, downTime, downTime + 1, MotionEvent.ACTION_UP, 40 * density, 25 * density);
+            });
+            if (!waitForSurfaceText(surface, "JS1D_NATIVE_CLASSLIST:", 20))
+                throw new AssertionError("Trusted-input workload did not complete: progress="
+                        + surfaceTextSummary(surface) + " | runtime=" + js1dRuntimeDiagnostics(browserActivity));
+            long endToEndWallNs = SystemClock.elapsedRealtimeNanos() - endToEndStartedNs;
+            long processCpuMs = android.os.Process.getElapsedCpuTime() - processCpuStartedMs;
+            String workloadSummary = surfaceTextSummary(surface);
+            JSONObject nativeCounters = new JSONObject((String) callQualification(browserActivity, "js1dQualificationEnd"));
+            JSONObject afterWorkload = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-workload"));
+            JSONObject runtimeAfterWorkloadDiagnostics = new JSONObject(js1dRuntimeDiagnostics(browserActivity));
+            JSONObject pendingJobsAfterWorkload = runtimeAfterWorkloadDiagnostics.optJSONObject("pendingQuickJsJobs");
+            JSONArray pageErrorsAfterWorkload = runtimeAfterWorkloadDiagnostics.optJSONArray("pageErrors");
+            if (pendingJobsAfterWorkload == null || pageErrorsAfterWorkload == null)
+                throw new AssertionError("Pending-job or page-error diagnostics are unavailable: " + runtimeAfterWorkloadDiagnostics);
+            if (pendingJobsAfterWorkload.optBoolean("enginePending", true)
+                    || pendingJobsAfterWorkload.optBoolean("pageGuestPending", true))
+                throw new AssertionError("QuickJS jobs remained pending after workload completion: " + pendingJobsAfterWorkload);
+            boolean expectedCallbackExceptionObserved = false;
+            for (int index = pageErrorsBeforeWorkload.length(); index < pageErrorsAfterWorkload.length(); index++) {
+                String pageError = pageErrorsAfterWorkload.optString(index);
+                if (pageError.contains("Android guest script threw an exception (Error)")
+                        && pageError.contains("<aurora-event>") && pageError.contains("deliverEvent"))
+                    expectedCallbackExceptionObserved = true;
+            }
+            if (!expectedCallbackExceptionObserved)
+                throw new AssertionError("New ordinary event-callback exception was not reported at the guest event boundary: before="
+                        + pageErrorsBeforeWorkload + " after=" + pageErrorsAfterWorkload);
+            JSONObject workloadGuest = afterWorkload.getJSONObject("engineOwnership").getJSONObject("guestOwnership");
+            java.util.regex.Matcher marker = java.util.regex.Pattern.compile(
+                    "JS1D_NATIVE_CLASSLIST:([^:]+):([^:]*):(\\[[^\\]]*\\]):COLD_MS=([0-9.eE+-]+):REACQUIRED_CLASSLIST_OK=(true|false):CANCELLED_TIMER_RAN=(true|false):WARMUP=(\\d+):GEOMETRY_OK=(true|false):FINAL_STATE=([^:]+):POST_DUE_TIMER_ID=(\\d+)(?::POST_DUE_CANCELLED_TIMER_RAN=(true|false))?")
+                    .matcher(workloadSummary);
+            if (!marker.find()) throw new AssertionError("Workload progress marker omitted qualification timer identity: " + workloadSummary);
+            int expectedPostDueTimerId = Integer.parseInt(marker.group(10));
+            String instrumentedFinalState = android.net.Uri.decode(marker.group(9));
+            JSONObject workloadEngine = afterWorkload.getJSONObject("engineOwnership");
+            JSONArray schedulerTimerIds = workloadEngine.getJSONObject("schedulerOwnership").getJSONArray("timerIds");
+            boolean expectedTimerOwned = false;
+            for (int index = 0; index < schedulerTimerIds.length(); index++)
+                if (schedulerTimerIds.optInt(index, -1) == expectedPostDueTimerId) expectedTimerOwned = true;
+            int pendingGuestTimers = workloadGuest.optInt("guestTimers", -1);
+            if ((pendingGuestTimers == 1 && !expectedTimerOwned)
+                    || (pendingGuestTimers == 0 && expectedTimerOwned)
+                    || (pendingGuestTimers != 0 && pendingGuestTimers != 1)
+                    || workloadGuest.optInt("mutationObserverActiveRegistrations", -1) != 0
+                    || workloadGuest.optInt("mutationObserverQueuedRecords", -1) != 0
+                    || workloadGuest.optInt("queuedGuestCallbacks", -1) != 0)
+                throw new AssertionError("Workload left unintended registrations or failed to identify its expected post-due timer: guest="
+                        + workloadGuest + " expectedPostDueTimerId=" + expectedPostDueTimerId
+                        + " schedulerTimerIds=" + schedulerTimerIds);
+            if (!waitForSurfaceText(surface, "POST_DUE_CANCELLED_TIMER_RAN=false", 5))
+                throw new AssertionError("Cancelled timer ran or lacked a post-due negative observation: " + surfaceTextSummary(surface));
+            JSONObject afterCancelDisconnect = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-cancel-disconnect"));
+            JSONObject disconnectedGuest = afterCancelDisconnect.getJSONObject("engineOwnership").getJSONObject("guestOwnership");
+            if (disconnectedGuest.optInt("guestTimers", -1) != 0 || disconnectedGuest.optInt("mutationObserverActiveRegistrations", -1) != 0
+                    || disconnectedGuest.optInt("mutationObserverQueuedRecords", -1) != 0
+                    || afterCancelDisconnect.getJSONObject("engineOwnership").getJSONObject("schedulerOwnership")
+                            .getJSONArray("timerIds").length() != 0)
+                throw new AssertionError("Cancellation/disconnect left guest registrations: " + disconnectedGuest);
+            if (workloadSummary.contains("CANCELLED_TIMER_RAN=true")) throw new AssertionError("Cancelled timer fired before the batch completed");
+
+            String staleSourceUrl = "http://127.0.0.1:4174/js1d-stale-source.html";
+            runOnMainSync(() -> { address.setText(staleSourceUrl); load.performClick(); });
+            String staleStatus = waitForStatus(status, "Aurora rendered " + staleSourceUrl, 120);
+            if (!staleStatus.equals("Aurora rendered " + staleSourceUrl)
+                    || !waitForSurfaceText(surface, "JS1D_STALE_SOURCE_READY", 20))
+                throw new AssertionError("Stale callback precondition was not armed: " + surfaceTextSummary(surface));
+            JSONObject armedStale = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "stale-callback-armed"));
+            JSONObject armedGuest = armedStale.getJSONObject("engineOwnership").getJSONObject("guestOwnership");
+            JSONArray armedTimerIds = armedStale.getJSONObject("engineOwnership").getJSONObject("schedulerOwnership")
+                    .getJSONArray("timerIds");
+            if (armedGuest.optInt("guestTimers", -1) != 1 || armedTimerIds.length() != 1
+                    || armedGuest.optBoolean("disposed"))
+                throw new AssertionError("Stale callback was not retained by the active old document: " + armedGuest);
+            int staleTimerId = armedTimerIds.optInt(0, -1);
+            String replacementUrl = "http://127.0.0.1:4174/js1d-replacement.html";
+            runOnMainSync(() -> { address.setText(replacementUrl); load.performClick(); });
+            String replacementStatus = waitForStatus(status, "Aurora rendered " + replacementUrl, 120);
+            if (!replacementStatus.equals("Aurora rendered " + replacementUrl)
+                    || !waitForSurfaceText(surface, "JS1D_NEW_CALLBACK_OK", 20))
+                throw new AssertionError("Replacement document callback did not run: " + surfaceTextSummary(surface));
+            SystemClock.sleep(1_650);
+            String replacementSummary = surfaceTextSummary(surface);
+            if (!replacementSummary.contains("JS1D_NEW_CALLBACK_OK") || replacementSummary.contains("JS1D_STALE_CALLBACK_RAN"))
+                throw new AssertionError("Stale callback altered the replacement document: " + replacementSummary);
+            JSONObject afterReplacement = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationSnapshot", "after-replacement"));
+            JSONArray replacementTimerIds = afterReplacement.getJSONObject("engineOwnership")
+                    .getJSONObject("schedulerOwnership").getJSONArray("timerIds");
+            for (int index = 0; index < replacementTimerIds.length(); index++)
+                if (replacementTimerIds.optInt(index, -1) == staleTimerId)
+                    throw new AssertionError("Old document timer remains owned after replacement: " + staleTimerId);
+            JSONObject afterDisposal = new JSONObject((String) callQualification(browserActivity,
+                    "js1dQualificationDisposeAndSnapshot"));
+            if (!afterDisposal.optBoolean("closed") || afterDisposal.optInt("pendingTimerCount", -1) != 0
+                    || afterDisposal.optInt("pendingFrameCount", -1) != 0)
+                throw new AssertionError("Explicit runtime disposal retained scheduler registrations: " + afterDisposal);
+
+            JSONArray rawSamples = new JSONArray(marker.group(3));
+            if (rawSamples.length() != 21) throw new AssertionError("Expected 21 warm samples, received " + rawSamples.length());
+            if (!"3".equals(marker.group(7)) || !"true".equals(marker.group(8))
+                    || !"true".equals(marker.group(5)) || !"false".equals(marker.group(6)))
+                throw new AssertionError("Warm-up, geometry, reacquisition, or cancellation assertion failed: " + workloadSummary);
+
+            JSONArray snapshots = new JSONArray();
+            for (JSONObject snapshot : new JSONObject[] {beforeDocument, initialized, afterUninstrumented,
+                    afterWorkload, afterCancelDisconnect, armedStale, afterReplacement, afterDisposal}) snapshots.put(snapshot);
+            JSONObject record = new JSONObject();
+            record.put("route", requestedRoute);
+            record.put("blockId", blockId);
+            record.put("sourceSha", routeIdentity.getString("sourceSha"));
+            record.put("engineBundleSha256", routeIdentity.getString("engineBundleSha256"));
+            record.put("workloadName", "trusted MotionEvent; 3 warm-up batches; 21 measured batches; each batch is 80 toggles plus one geometry read");
+            record.put("warmupCount", 3);
+            record.put("operationsPerBatch", 81);
+            record.put("rawUninstrumentedGuestMs", rawUninstrumented);
+            record.put("rawGuestMs", rawSamples);
+            record.put("coldClassListAcquisitionMs", Double.parseDouble(marker.group(4)));
+            record.put("pageInitializationNs", pageInitializationNs);
+            record.put("endToEndTrustedInputWallNs", endToEndWallNs);
+            record.put("androidProcessCpuMs", processCpuMs);
+            record.put("nativeCounters", nativeCounters);
+            record.put("ownershipAfterUninstrumented", afterUninstrumented);
+            record.put("ownershipSnapshots", snapshots);
+            record.put("classListFinalState", instrumentedFinalState);
+            record.put("uninstrumentedClassListFinalState", uninstrumentedFinalState);
+            record.put("postDueQualificationTimerId", expectedPostDueTimerId);
+            record.put("staleSourceGeneration", armedStale.getLong("documentGeneration"));
+            record.put("replacementGeneration", afterReplacement.getLong("documentGeneration"));
+            record.put("staleTimerId", staleTimerId);
+            record.put("pendingQuickJsJobsAfterWorkload", pendingJobsAfterWorkload);
+            record.put("pageErrorsBeforeWorkload", pageErrorsBeforeWorkload);
+            record.put("pageErrorsAfterWorkload", pageErrorsAfterWorkload);
+            record.put("expectedCallbackExceptionObserved", expectedCallbackExceptionObserved);
+            record.put("geometryReadPassed", true);
+            record.put("cancelledTimerStillSuppressedAfterDue", true);
+            record.put("postDueObservationCompleted", true);
+            record.put("trustedPointerDelivered", true);
+            System.out.println("JS1D_PAIRED_NATIVE_RESULT " + record.toString());
+            System.out.flush();
+            result.putString("js1dPairedNative", record.toString());
+            result.putString("result", "JS1D_PAIRED_NATIVE_OK");
+            phase("js1d-paired-native-complete route=" + requestedRoute + " block=" + blockId);
+            sendStatus(Activity.RESULT_OK, result);
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            String progress = "surface=unavailable";
+            try {
+                if (diagnosticSurface != null) progress = surfaceTextSummary(diagnosticSurface);
+            } catch (Throwable diagnosticFailure) {
+                progress = "surface-diagnostic-failed=" + diagnosticFailure;
+            }
+            String runtime = diagnosticActivity == null ? "runtime=unavailable" : js1dRuntimeDiagnostics(diagnosticActivity);
+            result.putString("result", "JS1D_PAIRED_NATIVE_FAILED");
+            result.putString("failure", failure + " | progress=" + progress + " | runtime=" + runtime);
+            phase("js1d-paired-native-failed route=" + requestedRoute + " block=" + blockId
+                    + " failure=" + failure + " | progress=" + progress + " | runtime=" + runtime);
+            System.out.println("JS1D_PAIRED_NATIVE_FAILURE {\"route\":" + JSONObject.quote(requestedRoute)
+                    + ",\"blockId\":" + JSONObject.quote(blockId) + ",\"failure\":"
+                    + JSONObject.quote(failure.toString()) + ",\"progress\":" + JSONObject.quote(progress)
+                    + ",\"runtime\":" + JSONObject.quote(runtime) + "}");
+            System.out.flush();
+            sendStatus(Activity.RESULT_CANCELED, result);
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private static Object callQualification(Activity activity, String name, Object... args) throws Exception {
+        for (java.lang.reflect.Method method : activity.getClass().getMethods()) {
+            if (!method.getName().equals(name) || method.getParameterTypes().length != args.length) continue;
+            return method.invoke(activity, args);
+        }
+        throw new NoSuchMethodException(name);
+    }
+
     private static void phase(String value) {
         String message = "AURORA_PHASE " + value;
         Log.i("AuroraInstrumentation", message);
@@ -1667,6 +2183,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
             SystemClock.sleep(50);
         }
         return false;
+    }
+
+    private String waitForSurfaceTextAny(View surface, String[] markers, int timeoutSeconds) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + timeoutSeconds * 1000L;
+        String latest = "";
+        while (SystemClock.uptimeMillis() < deadline) {
+            latest = surfaceTextSummary(surface);
+            for (String marker : markers) if (latest.contains(marker)) return latest;
+            SystemClock.sleep(50);
+        }
+        return latest;
     }
 
     private String surfaceTextSummary(View surface) throws Exception {
@@ -1872,31 +2399,56 @@ public final class QuickJsInstrumentation extends Instrumentation {
         });
     }
 
-    private void dispatchMultiTouchSequence(View surface) {
+    private List<String> dispatchMultiTouchSequence(View surface) throws Exception {
         long downTime = SystemClock.uptimeMillis();
-        runOnMainSync(() -> {
-            dispatchMultiTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, 0,
-                    new int[] { 0 }, new float[] { 50f }, new float[] { 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 20, MotionEvent.ACTION_POINTER_DOWN, 1,
-                    new int[] { 0, 1 }, new float[] { 50f, 120f }, new float[] { 90f, 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 40, MotionEvent.ACTION_MOVE, 0,
-                    new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 60, MotionEvent.ACTION_POINTER_UP, 1,
-                    new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 80, MotionEvent.ACTION_MOVE, 0,
-                    new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
-            SystemClock.sleep(20);
-            dispatchMultiTouch(surface, downTime, downTime + 100, MotionEvent.ACTION_UP, 0,
-                    new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
-        });
+        List<String> trace = new ArrayList<>();
+        trace.add("surface=" + surface.getWidth() + "x" + surface.getHeight()
+                + " density=" + surface.getResources().getDisplayMetrics().density);
+        dispatchMultiTouchStep(surface, trace, downTime, 0, MotionEvent.ACTION_DOWN, 0,
+                new int[] { 0 }, new float[] { 50f }, new float[] { 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 20, MotionEvent.ACTION_POINTER_DOWN, 1,
+                new int[] { 0, 1 }, new float[] { 50f, 120f }, new float[] { 90f, 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 40, MotionEvent.ACTION_MOVE, 0,
+                new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 60, MotionEvent.ACTION_POINTER_UP, 1,
+                new int[] { 0, 1 }, new float[] { 70f, 140f }, new float[] { 90f, 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 80, MotionEvent.ACTION_MOVE, 0,
+                new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
+        SystemClock.sleep(20);
+        dispatchMultiTouchStep(surface, trace, downTime, 100, MotionEvent.ACTION_UP, 0,
+                new int[] { 0 }, new float[] { 75f }, new float[] { 90f });
+        return trace;
     }
 
-    private static void dispatchMultiTouch(View surface, long downTime, long eventTime, int action,
-                                           int actionIndex, int[] pointerIds, float[] xs, float[] ys) {
+    private void dispatchMultiTouchStep(View surface, List<String> trace, long downTime, long relativeEventTime,
+                                        int action, int actionIndex, int[] pointerIds,
+                                        float[] xs, float[] ys) {
+        final boolean[] dispatchAccepted = { false };
+        long eventTime = downTime + relativeEventTime;
+        runOnMainSync(() -> dispatchAccepted[0] = dispatchMultiTouch(
+                surface, downTime, eventTime, action, actionIndex, pointerIds, xs, ys));
+        int encodedAction = action;
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            encodedAction |= actionIndex << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        }
+        String record = "action=" + MotionEvent.actionToString(encodedAction)
+                + ",masked=" + action + ",actionIndex=" + actionIndex
+                + ",downTime=" + downTime + ",eventTime=" + eventTime
+                + ",pointerCount=" + pointerIds.length
+                + ",pointerIds=" + java.util.Arrays.toString(pointerIds)
+                + ",x=" + java.util.Arrays.toString(xs)
+                + ",y=" + java.util.Arrays.toString(ys)
+                + ",dispatchAccepted=" + dispatchAccepted[0];
+        trace.add(record);
+        Log.i(TAG, "MULTITOUCH_HOST " + record);
+    }
+
+    private static boolean dispatchMultiTouch(View surface, long downTime, long eventTime, int action,
+                                              int actionIndex, int[] pointerIds, float[] xs, float[] ys) {
         MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[pointerIds.length];
         MotionEvent.PointerCoords[] coordinates = new MotionEvent.PointerCoords[pointerIds.length];
         for (int index = 0; index < pointerIds.length; index++) {
@@ -1921,7 +2473,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 pointerIds.length, properties, coordinates, 0, 0, 1f, 1f, 0, 0,
                 android.view.InputDevice.SOURCE_TOUCHSCREEN, 0);
         try {
-            surface.dispatchTouchEvent(event);
+            return surface.dispatchTouchEvent(event);
         } finally {
             event.recycle();
         }

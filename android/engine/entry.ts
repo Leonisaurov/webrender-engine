@@ -785,11 +785,9 @@ function clearActivePage() {
 
 function repaintActivePage(operation: string): string {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
-  let phase = `${operation} layout`;
+  let phase = `${operation} render`;
   try {
-    activeEngine.flushLayout();
-    phase = `${operation} paint`;
-    activeEngine.paint();
+    activeEngine.renderAndNotify();
     phase = `${operation} serialization`;
     return activeRecorder.toJSON();
   } catch (error: any) {
@@ -944,7 +942,7 @@ host.AuroraAndroid = Object.freeze({
           }
         });
         loadPhase = 'initial paint';
-        engine.paint();
+        engine.renderAndNotify();
       }
       if (engine.loadError) {
         loadPhase = 'document network request';
@@ -1035,6 +1033,26 @@ host.AuroraAndroid = Object.freeze({
       })),
       replacements: activeGuestRuntime?.stylesheetReplacementDiagnostics() ?? [],
       recentLoads: completedStylesheetLoadDiagnostics.slice(-8),
+    };
+  },
+  qualificationOwnershipSnapshot() {
+    const schedulerOwnership = androidScheduler.qualificationDiagnostics();
+    const engine = activeEngine as any;
+    const engineLoopFrameId = Number.isInteger(engine?.frameHandle) ? engine.frameHandle : null;
+    const engineLoopRegistrationPresent = engineLoopFrameId !== null && schedulerOwnership.frameIds.includes(engineLoopFrameId);
+    return {
+      pageActive: !!activeEngine,
+      renderLoopRunning: engine?.running === true,
+      renderLoopFrameId: engineLoopFrameId,
+      renderLoopRegistrationPresent: engineLoopRegistrationPresent,
+      schedulerOwnership: {
+        engineFrameRegistrations: engineLoopRegistrationPresent ? 1 : 0,
+        otherFrameRegistrations: Math.max(0, schedulerOwnership.guestFrameRegistrations - (engineLoopRegistrationPresent ? 1 : 0)),
+        timerRegistrations: schedulerOwnership.guestTimerRegistrations,
+        frameIds: schedulerOwnership.frameIds,
+        timerIds: schedulerOwnership.timerIds,
+      },
+      guestOwnership: activeGuestRuntime?.qualificationOwnershipSnapshot() ?? null,
     };
   },
   setVisibilityState(state: 'visible' | 'hidden'): string {
@@ -1150,8 +1168,7 @@ host.AuroraAndroid = Object.freeze({
       if (!androidScheduler.dispatchFrame(Number(id), Number(timestamp))) {
         return 'null';
       }
-      const displayList = activeRecorder.toJSON();
-      return displayList === '[]' ? 'null' : displayList;
+      return repaintActivePage('animation frame');
     } catch (error) {
       throw scheduledCallbackFailure(error);
     }
@@ -1161,8 +1178,7 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder.resetCommands();
     try {
       if (!androidScheduler.dispatchTimer(Number(id))) return 'null';
-      const displayList = activeRecorder.toJSON();
-      return displayList === '[]' ? 'null' : displayList;
+      return repaintActivePage('timer');
     } catch (error) {
       throw scheduledCallbackFailure(error);
     }

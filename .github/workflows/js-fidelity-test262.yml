@@ -1,0 +1,102 @@
+name: JS fidelity Test262 WASM baseline
+
+on:
+  push:
+    branches: [consolidation/js-fidelity]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/js-fidelity/**'
+      - 'scripts/js-fidelity-*.mjs'
+      - 'scripts/validate-js-fidelity-inventory.mjs'
+      - 'tests/js0b-page-integration.mjs'
+      - 'tests/js-fidelity-inventory-validator.mjs'
+      - '.github/workflows/js-fidelity-test262.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js-fidelity-test262-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test262-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact candidate SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual" | tee artifacts-checked-out-sha.txt
+          echo "EVENT_SHA=$GITHUB_SHA" | tee -a artifacts-checked-out-sha.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record tool versions
+        run: node --version && bun --version | tee artifacts-tool-versions.txt
+      - run: bun install --frozen-lockfile
+      - name: Validate source inventory
+        run: node scripts/validate-js-fidelity-inventory.mjs
+      - name: Run inventory integrity tests
+        run: node --test tests/js-fidelity-inventory-validator.mjs
+      - name: Build configured Aurora runtime
+        run: npm run build
+      - name: Fetch pinned Test262 revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/tc39/test262.git "$RUNNER_TEMP/test262"
+          git -C "$RUNNER_TEMP/test262" fetch --depth=1 origin 3bdf15a6e251c469fea90cc613486b84272785a7
+          git -C "$RUNNER_TEMP/test262" checkout --detach 3bdf15a6e251c469fea90cc613486b84272785a7
+          test "$(git -C "$RUNNER_TEMP/test262" rev-parse HEAD)" = 3bdf15a6e251c469fea90cc613486b84272785a7
+          echo "TEST262_SHA=$(git -C "$RUNNER_TEMP/test262" rev-parse HEAD)"
+      - name: Compare effective WASM provenance
+        run: node scripts/js-fidelity-runtime-provenance.mjs artifacts/js-fidelity/runtime-provenance-comparison.json
+      - name: Verify deterministic selection manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/js-fidelity-select-test262.mjs --corpus "$RUNNER_TEMP/test262" --output "$RUNNER_TEMP/test262-selection.json"
+          cmp "$RUNNER_TEMP/test262-selection.json" docs/js-fidelity/test262-selection.json
+      - name: Verify harness integrity against actual WASM guest
+        run: node scripts/js-fidelity-test262-runner.mjs --corpus "$RUNNER_TEMP/test262" --wasm dist/engine-wasm/quickjs.wasm --self-test --output artifacts/js-fidelity/harness-integrity.json
+      - name: Run selected Test262 variants in QuickJS WASM
+        run: node scripts/js-fidelity-test262-runner.mjs --corpus "$RUNNER_TEMP/test262" --wasm dist/engine-wasm/quickjs.wasm --require-no-failures --output artifacts/js-fidelity/test262-results.json
+      - name: Run Aurora page runtime integration checks
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/js-fidelity
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/js-fidelity/aurora-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          "$CHROMIUM_PATH" --version | tee artifacts/js-fidelity/chromium-version.txt
+          node tests/script-runtime-lazy.mjs
+          node tests/js0b-page-integration.mjs | tee artifacts/js-fidelity/page-integration.log
+      - name: Check patch whitespace
+        if: always()
+        run: git diff --check
+      - name: Upload candidate evidence, including failed baselines
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js-fidelity-js0b-${{ github.sha }}
+          path: |
+            artifacts/js-fidelity/
+            artifacts-checked-out-sha.txt
+            artifacts-tool-versions.txt
+          if-no-files-found: error
+          retention-days: 30

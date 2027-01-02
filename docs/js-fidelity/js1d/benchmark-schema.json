@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Aurora JS-1D benchmark evidence",
+  "type": "object",
+  "required": ["schemaVersion", "level", "platform", "workload", "routes", "measurement", "qualification"],
+  "properties": {
+    "schemaVersion": {"const": 2},
+    "level": {"enum": ["candidate-only-diagnostic", "paired-timing", "paired-resource"]},
+    "platform": {"enum": ["web-wasm", "android-native"]},
+    "workload": {"type": "object", "required": ["name", "operations", "fixtureSha256", "finalStateSha256"]},
+    "routes": {
+      "type": "object",
+      "properties": {
+        "legacy": {"$ref": "#/$defs/route"},
+        "shared": {"$ref": "#/$defs/route"}
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "measurement": {"type": "object", "required": ["clock", "order", "warmupCount", "sampleCount", "rawSamples", "summary"]},
+    "qualification": {"type": "object", "required": ["verified", "notes"]}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"level": {"enum": ["paired-timing", "paired-resource"]}}, "required": ["level"]},
+      "then": {"properties": {"routes": {"required": ["legacy", "shared"]}}}
+    },
+    {
+      "if": {"properties": {"level": {"const": "paired-resource"}}, "required": ["level"]},
+      "then": {"properties": {"routes": {"additionalProperties": {"required": ["resources", "ownershipSnapshots"]}}}}
+    },
+    {
+      "if": {"properties": {"platform": {"const": "web-wasm"}}, "required": ["platform"]},
+      "then": {"properties": {"routes": {"additionalProperties": {"properties": {"resources": {"$ref": "#/$defs/wasmResources"}}}}}}
+    },
+    {
+      "if": {"properties": {"platform": {"const": "android-native"}}, "required": ["platform"]},
+      "then": {"properties": {"routes": {"additionalProperties": {"properties": {"resources": {"$ref": "#/$defs/androidResources"}}}}}}
+    }
+  ],
+  "$defs": {
+    "route": {
+      "type": "object",
+      "required": ["sourceSha", "route", "runtime", "artifactHashes", "timing"],
+      "properties": {
+        "sourceSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "route": {"enum": ["legacy", "shared"]},
+        "runtime": {"type": "object"},
+        "artifactHashes": {"type": "object"},
+        "timing": {"type": "object"},
+        "resources": {"type": "object", "additionalProperties": {"$ref": "#/$defs/counter"}},
+        "ownershipSnapshots": {"type": "array", "minItems": 6}
+      }
+    },
+    "counter": {
+      "oneOf": [
+        {"type": "object", "required": ["status", "value", "scope"], "properties": {"status": {"const": "measured"}, "value": {"type": "number", "minimum": 0}, "scope": {"type": "string", "minLength": 1}}, "additionalProperties": true},
+        {"type": "object", "required": ["status", "reason"], "properties": {"status": {"enum": ["unavailable", "not-applicable"]}, "reason": {"type": "string", "minLength": 1}}, "not": {"required": ["value"]}, "additionalProperties": true}
+      ]
+    },
+    "wasmResources": {
+      "type": "object",
+      "required": ["guestExecutionNs", "pendingJobExecutionNs", "hostWallNs", "rendererCpuNs", "rendererTaskDurationNs", "rendererScriptDurationNs", "hostToGuestEvaluations", "hostToGuestFunctionInvocations", "guestToHostBindingCallbacks", "wasmFfiOperations", "hostToGuestStringConversions", "hostToGuestUtf8Bytes", "guestToHostStringConversions", "guestToHostUtf8Bytes", "quickJsRuntimeMemoryUsedBytes", "wasmLinearMemoryCapacityBytes", "browserJsHeapUsedBytes", "browserJsHeapTotalBytes", "rendererProcessMemoryBytes", "ownedQuickJsHandles", "schedulerRegistrations", "engineGuestRafRegistrations", "engineRenderLoopFrameRegistrations", "jniCrossings", "androidGuestHostJsonRpc"],
+      "properties": {
+        "jniCrossings": {"allOf": [{"$ref": "#/$defs/counter"}, {"properties": {"status": {"const": "not-applicable"}}}]},
+        "androidGuestHostJsonRpc": {"allOf": [{"$ref": "#/$defs/counter"}, {"properties": {"status": {"const": "not-applicable"}}}]},
+        "rendererProcessMemoryBytes": {"$ref": "#/$defs/counter", "description": "May be unavailable only when Chromium SystemInfo.getProcessInfo does not expose renderer RSS; record the concrete reason. QuickJS, WASM, browser heap, and CDP measurements remain separately required."}
+      }
+    },
+    "androidResources": {
+      "type": "object",
+      "required": ["guestExecutionNs", "hostWallNs", "cpuNs", "guestHostCrossings", "jniCrossings", "requestBytes", "responseBytes", "bridgeCopyOperations", "bridgeCopiedBytes", "guestMemoryBytes", "engineMemoryBytes", "processMemoryBytes", "ownedReferences", "schedulerRegistrations"]
+    }
+  }
+}

@@ -575,6 +575,16 @@ assert.equal(card.getAttribute('data-ready'), 'yes');
 assert.equal(card.classList.contains('active'), true);
 assert.equal(card.style.getPropertyValue('color'), 'rgb(1, 2, 3)');
 runtime.evalScript(`
+  const firstClassList = card.classList;
+  globalThis.classListIdentityResult = firstClassList === card.classList;
+  firstClassList.add('reacquired');
+  globalThis.classListReacquisitionResult = document.querySelector('#card').classList.contains('reacquired');
+`);
+assert.equal(vm.runInContext('classListIdentityResult', context), true,
+  'Android Element.classList returns the same guest wrapper on repeated acquisition');
+assert.equal(vm.runInContext('classListReacquisitionResult', context), true,
+  'mutations through one classList wrapper are visible through a reacquired wrapper');
+runtime.evalScript(`
   const computed = getComputedStyle(card);
   computed.color = 'black';
   globalThis.computedStyleApiResult = [computed.length > 0, computed.item(0), computed[0],
@@ -3129,6 +3139,30 @@ const rejectedNetwork = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op:
 assert.equal(rejectedNetwork.__auroraError, 'Unsupported Android guest API operation');
 
 runtime.evalScript(`globalThis.pendingFetchOnDispose = fetch('/api');`);
+const schedulerIdsBeforeLifecycle = new Set(scheduledTimers.keys());
+runtime.evalScript(`
+  globalThis.timerLifecycleOrder = [];
+  const cancelledTimer = setTimeout(() => timerLifecycleOrder.push('cancelled'), 10);
+  globalThis.timerLifecycleId = setTimeout(() => {
+    timerLifecycleOrder.push('delivered');
+    clearTimeout(cancelledTimer);
+  }, 5);
+  globalThis.cancelledTimerId = cancelledTimer;
+`);
+const timerLifecycleId = vm.runInContext('timerLifecycleId', context);
+const cancelledTimerId = vm.runInContext('cancelledTimerId', context);
+const timerLifecycleCallback = scheduledTimers.get(timerLifecycleId);
+assert.equal(typeof timerLifecycleCallback, 'function', 'Android guest timer reaches the trusted scheduler');
+scheduledTimers.delete(timerLifecycleId);
+timerLifecycleCallback();
+assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('timerLifecycleOrder', context))), ['delivered'],
+  'Android guest timer delivery can cancel another pending timer during its callback');
+assert.equal(scheduledTimers.has(cancelledTimerId), false,
+  'cross-cancellation releases the host scheduler registration');
+assert.deepEqual([...scheduledTimers.keys()], [...schedulerIdsBeforeLifecycle],
+  'completed and cross-cancelled Android guest timers release only their own host registrations');
+runtime.evalScript(`globalThis.pendingDisposeTimer = setTimeout(() => { throw new Error('stale timer ran'); }, 1000);`);
+assert.ok(scheduledTimers.size > 0, 'a pending Android guest timer is present before teardown');
 const pendingGuestFetchId = [...runtime.fetchRequests.keys()].at(-1);
 const pendingNativeFetchId = [...startedPageRequests.keys()].at(-1);
 assert.notEqual(pendingGuestFetchId, pendingNativeFetchId,

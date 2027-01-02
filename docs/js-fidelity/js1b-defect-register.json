@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "phase": "JS-1B",
+  "defects": [
+    {
+      "id": "JS1B-TIMER-GUEST-HOST-ID-MAPPING",
+      "status": "fixed and dynamically verified",
+      "capabilities": [
+        "global.setTimeout",
+        "global.clearTimeout",
+        "global.setInterval",
+        "global.clearInterval"
+      ],
+      "expected": "Guest cancellation addresses the scheduler registration created for that guest identifier; timeout and interval identifiers share cancellation semantics.",
+      "observedBefore": "The guest identifier was passed to RenderEngine.clearTimer even though RenderEngine allocated a separate identifier. A controlled preceding host timer caused cancellation to target unrelated work.",
+      "observedAfter": "The focused QuickJS page suite proved host/guest IDs diverged, the unrelated host callback fired, and the guest callback did not.",
+      "sourceOwner": [
+        "src/engine/js/runtime.ts",
+        "src/engine/engine.ts"
+      ],
+      "normative": [
+        "HTML Standard: timer initialization steps",
+        "HTML Standard: clear timeout steps"
+      ],
+      "phaseDisposition": "JS-1B production correction"
+    },
+    {
+      "id": "JS1B-TIMER-HANDLE-RELEASE-REENTRANT-CANCEL",
+      "status": "fixed and dynamically verified",
+      "capabilities": [
+        "global.setTimeout",
+        "global.setInterval",
+        "global.clearTimeout",
+        "global.clearInterval"
+      ],
+      "expected": "Callback and argument handles remain alive through invocation and are released once after completion, cancellation or runtime disposal.",
+      "observedBefore": "Production QuickJS execution failed with QuickJSUseAfterFree when an interval cancelled itself while its callback was running; pending extra-argument handles also lacked a cleanup path.",
+      "observedAfter": "Self-cancellation completed; 128 rounds of timeout/interval/frame registration and cancellation ended with zero guest timer records and zero host timer registrations.",
+      "sourceOwner": [
+        "src/engine/js/runtime.ts"
+      ],
+      "normative": [
+        "HTML Standard: timer task and cancellation steps"
+      ],
+      "phaseDisposition": "JS-1B production correction"
+    },
+    {
+      "id": "JS1B-RAF-CANCEL-DURING-FRAME",
+      "status": "fixed and dynamically verified",
+      "capabilities": [
+        "global.requestAnimationFrame",
+        "global.cancelAnimationFrame"
+      ],
+      "expected": "Cancellation of a not-yet-invoked callback removes it from the active frame delivery; callbacks requested during delivery belong to a later frame.",
+      "observedBefore": "RenderEngine copied and cleared its callback map before invoking the snapshot, so cancellation during delivery could not remove later snapshot entries.",
+      "observedAfter": "The frame sequence contained only the first callback after it cancelled the second; a nested request ran on the next frame with that frame's supplied timestamp.",
+      "sourceOwner": [
+        "src/engine/engine.ts",
+        "src/engine/js/runtime.ts"
+      ],
+      "normative": [
+        "HTML Standard: run the animation frame callbacks"
+      ],
+      "phaseDisposition": "JS-1B production correction"
+    },
+    {
+      "id": "JS1B-DOCUMENT-TIMER-TEARDOWN",
+      "status": "fixed and dynamically verified for tested replacement/reload/destroy paths",
+      "capabilities": [
+        "global.setTimeout",
+        "global.setInterval",
+        "global.requestAnimationFrame"
+      ],
+      "expected": "Work owned by a replaced or destroyed document cannot invoke its guest callback or mutate a later document.",
+      "observedBefore": "ScriptRuntime disposal did not cancel guest-owned RenderEngine timer or frame registrations and could dispose the VM while callback execution still owned handles.",
+      "observedAfter": "Controlled document replacement, reload initiated from a timer callback, stale scheduler callbacks, repeated destroy, and multiple engine cases retained no old guest registrations or scheduler resources.",
+      "sourceOwner": [
+        "src/engine/js/runtime.ts",
+        "src/engine/engine.ts"
+      ],
+      "normative": [
+        "HTML Standard: task and animation frame processing",
+        "HTML Standard: document lifecycle and navigation"
+      ],
+      "phaseDisposition": "JS-1B production correction; broader scheduler, timer and navigation work remains out of scope"
+    },
+    {
+      "id": "JS1B-ANDROID-PAGE-PROBE-BUDGET-AND-CALLBACK-ERRORS",
+      "status": "historical failure not reproduced on JS-1B candidate; historical causality unresolved",
+      "capabilities": [
+        "Android page script execution",
+        "Android timers",
+        "Android requestAnimationFrame"
+      ],
+      "expected": "The selected page probe completes within the existing guest budget, and callback diagnostics preserve enough exception information for classification.",
+      "observedBefore": "The broad Android file-reader page probe exceeded its execution budget; later timer/rAF deliveries reported TypeError without the thrown value or message.",
+      "sourceOwner": [
+        "android/engine/guest-runtime.ts",
+        "android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/QuickJsInstrumentation.java"
+      ],
+      "phaseDisposition": "Historical incident preserved; no JS-1B regression demonstrated",
+      "uncertainty": "The later callback errors may be follow-on failures from the interrupted probe, but the historical artifact does not establish that causality.",
+      "observedAfter": "The candidate Android PR integration checkout completed APK, browser and native instrumentation gates. Android timer/frame lifecycle and isolated guest boundary checks passed; the old budget exhaustion and callback TypeErrors were not observed."
+    }
+  ]
+}

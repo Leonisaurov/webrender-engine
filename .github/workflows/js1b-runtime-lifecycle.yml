@@ -1,0 +1,78 @@
+name: JS-1B timer and lifecycle regressions
+
+on:
+  push:
+    branches: [consolidation/js-fidelity]
+    paths:
+      - '.github/workflows/js1b-runtime-lifecycle.yml'
+      - 'src/engine/engine.ts'
+      - 'src/engine/js/runtime.ts'
+      - 'tests/js1b-timer-lifecycle.mjs'
+      - 'scripts/install-js-fidelity-chromium.sh'
+      - 'package.json'
+      - 'bun.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js1b-runtime-lifecycle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  timer-lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact candidate SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/js1b
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          printf 'checkedOutSha=%s\neventSha=%s\n' "$actual" "$GITHUB_SHA" | tee artifacts/js1b/checked-out-sha.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record versions and install frozen dependencies
+        run: |
+          node --version | tee artifacts/js1b/node-version.txt
+          bun --version | tee artifacts/js1b/bun-version.txt
+          bun install --frozen-lockfile
+      - name: Typecheck and build production runtime
+        run: npm run typecheck && npm run build
+      - name: Install pinned Chrome for Testing
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(scripts/install-js-fidelity-chromium.sh "$RUNNER_TEMP/js1b-chrome-158")"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+          "$chrome" --version | tee artifacts/js1b/chromium-version.txt
+          sha256sum "$RUNNER_TEMP/js1b-chrome-158/chrome-linux64.zip" | tee artifacts/js1b/chromium-archive-sha256.txt
+      - name: Run production QuickJS timer and lifecycle cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/js1b/aurora-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          node tests/js1b-timer-lifecycle.mjs 2>&1 | tee artifacts/js1b/timer-lifecycle.log
+      - name: Check whitespace errors
+        if: always()
+        run: git diff --check
+      - name: Upload focused lifecycle evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js1b-timer-lifecycle-${{ github.sha }}
+          path: artifacts/js1b/
+          if-no-files-found: error
+          retention-days: 30

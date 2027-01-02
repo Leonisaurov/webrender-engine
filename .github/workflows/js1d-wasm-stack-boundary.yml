@@ -1,0 +1,58 @@
+name: JS-1D pinned WASM stack-boundary matrix
+
+on:
+  push:
+    branches: [consolidation/js-fidelity]
+    paths:
+      - '.github/workflows/js1d-wasm-stack-boundary.yml'
+      - 'public/engine-wasm/quickjs.wasm'
+      - 'tests/js1d-wasm-stack-boundary.mjs'
+      - 'package.json'
+      - 'bun.lock'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/js1d-wasm-stack-boundary.yml'
+      - 'public/engine-wasm/quickjs.wasm'
+      - 'tests/js1d-wasm-stack-boundary.mjs'
+      - 'package.json'
+      - 'bun.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js1d-wasm-stack-boundary-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stack-boundaries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install pinned runtime dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify and execute isolated 64–1024 KiB boundary controls
+        shell: bash
+        env:
+          JS1D_STACK_BOUNDARY_OUTPUT: artifacts/js-fidelity/js1d/stack-boundary-results.json
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          mkdir -p artifacts/js-fidelity/js1d
+          npm run test:js1d-wasm-stack-boundary
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js1d-wasm-stack-boundary-${{ github.sha }}
+          path: artifacts/js-fidelity/js1d/stack-boundary-results.json
+          if-no-files-found: warn
+          retention-days: 30

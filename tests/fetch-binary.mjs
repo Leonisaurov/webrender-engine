@@ -90,12 +90,46 @@ try {
   check('host SourceBuffer bridge receives exact first media bytes', hostAppends.length >= 2 && sourceSegment.equals(Buffer.from(hostAppends[1])), { expected: sourceSegment.length, received: hostAppends[1]?.length });
   const replacement = await page.evaluate(async () => {
     const engine = window.__ENGINE__, oldRuntime = engine.scriptRuntime;
-    oldRuntime.evalScript("globalThis.__lateFetch=fetch('/target/media-test/transport-too-large.bin').then(()=>globalThis.__lateResolved=true,()=>globalThis.__lateRejected=true)");
-    const started = oldRuntime.fetchAbortControllers.size;
-    await engine.loadDocument('<p>replacement document</p>', location.origin + '/replacement');
-    return { started, disposed: oldRuntime.ctx === null, controllersAfterDispose: oldRuntime.fetchAbortControllers.size, replacementText: engine.document.body.textContent };
+    const backend = engine.networkBackend;
+    let started = 0, abortObserved = 0, rejectLate = null, lateRejectIssued = false;
+    engine.networkBackend = { ...backend, request: request => {
+      started++;
+      window.__pendingFetchStarted = started;
+      request.signal?.addEventListener('abort', () => { abortObserved++; }, { once: true });
+      return new Promise((_resolve, reject) => { rejectLate = reject; });
+    } };
+    let disposal, controllersAfterDispose, pendingAfterDispose, replacementText, repeatedDisposalStable;
+    try {
+      window.__pendingFetchStarted = 0;
+      oldRuntime.evalScript("globalThis.__lateFetch=fetch('/controlled-pending-response').then(()=>globalThis.__lateResolved=true,()=>globalThis.__lateRejected=true)");
+      await new Promise((resolve, reject) => {
+        const deadline = Date.now() + 5000;
+        const poll = () => {
+          if (window.__pendingFetchStarted === 1) { resolve(); return; }
+          if (Date.now() >= deadline) { reject(new Error('controlled Fetch request never reached network backend')); return; }
+          oldRuntime.pumpJobs();
+          setTimeout(poll, 10);
+        };
+        poll();
+      });
+      await engine.loadDocument('<p>replacement document</p>', location.origin + '/replacement');
+      disposal = oldRuntime.qualificationDisposal;
+      controllersAfterDispose = oldRuntime.fetchAbortControllers.size;
+      pendingAfterDispose = oldRuntime.fetchAbortControllers.size;
+      replacementText = engine.document.body.textContent;
+      rejectLate?.(new DOMException('controlled late response', 'AbortError'));
+      lateRejectIssued = typeof rejectLate === 'function';
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const firstDisposal = oldRuntime.qualificationDisposal;
+      oldRuntime.dispose();
+      repeatedDisposalStable = oldRuntime.qualificationDisposal === firstDisposal;
+    } finally {
+      engine.networkBackend = backend;
+      delete window.__pendingFetchStarted;
+    }
+    return { started, abortObserved, disposal, controllersAfterDispose, pendingAfterDispose, lateRejectIssued, replacementText, repeatedDisposalStable };
   });
-  check('navigation aborts pending Fetch and disposes old runtime', replacement.started === 1 && replacement.disposed && replacement.controllersAfterDispose === 0 && replacement.replacementText.includes('replacement document'), replacement);
+  check('navigation aborts pending Fetch, releases its deferred handle, and safely ignores a late host rejection', replacement.started === 1 && replacement.abortObserved === 1 && replacement.disposal?.succeeded === true && replacement.disposal.contextAliveAfterDispose === false && replacement.disposal.runtimeAliveAfterDispose === false && replacement.disposal.pendingFetchRecordsBeforeDispose === 1 && replacement.disposal.pendingFetchDeferredHandlesReleased === 1 && replacement.disposal.ownerMapEntriesAfterExplicitRelease === 0 && replacement.controllersAfterDispose === 0 && replacement.pendingAfterDispose === 0 && replacement.lateRejectIssued && replacement.repeatedDisposalStable && replacement.replacementText.includes('replacement document'), replacement);
   console.log(JSON.stringify(results, null, 2));
 } finally {
   await browser.close().catch(() => {});

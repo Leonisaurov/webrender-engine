@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "scope": "JS-1D.1c Android qualification recovery and paired runtime benchmarks",
+  "executableCandidateSha": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c",
+  "qualifiedCommonFoundation": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+  "pullRequest": {
+    "number": 9,
+    "state": "open",
+    "draft": true,
+    "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+    "headSha": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c",
+    "headShaAtExecutableRun": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c"
+  },
+  "integrationCheckout": {
+    "sha": "3decf230dde4785f60ed39419b28b94b41038d91",
+    "workflowRun": 53052758327,
+    "job": 164278833202,
+    "artifact": 18367315254,
+    "eventSha": "3decf230dde4785f60ed39419b28b94b41038d91"
+  },
+  "android": {
+    "workflowRun": 53052758327,
+    "job": 164278833202,
+    "artifact": 18367315254,
+    "conclusion": "failure: standalone IntersectionObserver callback completion",
+    "visibilityFixtureRecovery": {
+      "priorObservation": "hidden=false; visible=false; surface=JS1D_NEW_CALLBACK_OK",
+      "rootCause": "The replacement-document fixture remained active when the test delivered Activity pause/resume, while assertions expected handlers in the original network fixture.",
+      "change": "Navigate back to the original network fixture, verify its initial visible marker, then retain the existing pause/resume assertions.",
+      "result": "passed: AURORA_ACTIVITY_VISIBILITY_OK pause/resume state, event and repaint"
+    },
+    "js1dLifecycle": {
+      "canonicalWrapperIdentity": "passed",
+      "trustedInput": "passed",
+      "mutationAndReacquisition": "passed",
+      "promiseAndQueueMicrotaskAfterCallbackException": "passed: promise,microtask",
+      "timerAndRepaint": "passed",
+      "cancellation": "passed in the replacement scenario: the 1500 ms stale-source timer did not mutate the new document; the new document timer callback delivered JS1D_NEW_CALLBACK_OK, then the old timer due time was exceeded by the 1650 ms observation",
+      "documentReplacement": "passed",
+      "disposalAndRegistrationOwnership": "not measured",
+      "ordinaryExceptionRecoveryWithExecutionBudget": "not measured"
+    },
+    "standaloneFileApiProbe": {
+      "expectedMarkers": 16,
+      "markersEmitted": 0,
+      "markerOutput": "AURORA_FILE_API_PROGRESS; final shared completion marker remains pending",
+      "asynchronousCompletionFlags": {
+        "completedAndPassed": [
+          "FileReader read",
+          "TextDecoder",
+          "TextDecoder fallback",
+          "ReadableStream aggregate",
+          "AbortSignal timeout",
+          "OffscreenCanvas blob",
+          "HTML canvas blob",
+          "image decode",
+          "ImageBitmap from blob",
+          "blob image",
+          "idle callback"
+        ],
+        "notCompleted": [
+          "viewport IntersectionObserver",
+          "root IntersectionObserver",
+          "clipped IntersectionObserver"
+        ],
+        "results": "all 11 completed operations had their corresponding boolean result set true; the 3 observer done and result flags remained false"
+      },
+      "reportedHarnessRegistrations": {
+        "timers": 0,
+        "frames": 1,
+        "callbackOwner": "single standalone NativeQuickJsRuntime and its currently loaded file-reader fixture",
+        "registrationTrace": "bounded trace contains frame registrations #1189 through #1220; frame deliveries returned in 4-12 ms and each preserved the same progress snapshot; trace capacity is 32 entries"
+      },
+      "pageErrors": [],
+      "imageResourceEvidence": "image decode, ImageBitmap and blob-image done/results all true; native image diagnostics recorded successful HTTP-200 polls, with one intermediate pending poll",
+      "diagnosis": "The standalone driver delivered a continuous sequence of frame callbacks but none of the three IntersectionObserver completion callbacks ran. The marker gate therefore remained pending. Evidence narrows this to observer delivery or its frame-to-observer host integration; it does not distinguish guest observer behavior from standalone harness scheduling.",
+      "disposition": "unresolved observer/scheduler ownership; preserve the 16 marker aggregate and do not count it as 16 independent API defects"
+    },
+    "candidateOnlySamples": {
+      "rawMs": [
+        21,
+        11,
+        12,
+        10,
+        10,
+        10,
+        10,
+        9,
+        9
+      ],
+      "p50Ms": 10,
+      "p95Ms": 21,
+      "paired": false,
+      "coldMs": 0,
+      "coldMeasurementDisposition": "not evidence of zero-cost wrapper acquisition"
+    }
+  },
+  "web": {
+    "workflowRun": 53052758325,
+    "job": 164279838134,
+    "artifact": 18367130001,
+    "conclusion": "success",
+    "runtime": "production RenderEngine with pinned shipped QuickJS WASM",
+    "chromium": "Chrome for Testing 158.0.8127.88 revision 1727472",
+    "workload": "80 classList toggles and one getBoundingClientRect per batch; nine baseline and nine candidate batches; same runner",
+    "baseline": {
+      "sourceSha": "9170dbec0534d3f5959b0bdd0a02389f045c8935",
+      "p50Ms": 99.9,
+      "p95Ms": 115.6,
+      "sampleCount": 9
+    },
+    "candidate": {
+      "sourceSha": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c",
+      "p50Ms": 86.6,
+      "p95Ms": 119.3,
+      "sampleCount": 9
+    },
+    "sharedAssertions": "passed",
+    "trustedInput": "passed",
+    "paired": true,
+    "missingMeasurements": [
+      "CPU",
+      "memory",
+      "transport crossings",
+      "JNI crossings",
+      "copies",
+      "transferred bytes",
+      "reference ownership",
+      "dispersion beyond p50/p95"
+    ]
+  },
+  "cumulative": {
+    "js1dWorkflow": {
+      "run": 53052758325,
+      "contractsAndWeb": "passed",
+      "webArtifact": 18367130001,
+      "portableAbiArtifact": 18366775941,
+      "portableAbi": "passed: four existing experimental combinations only"
+    },
+    "android": {
+      "run": 53052758327,
+      "job": 164278833202,
+      "artifact": 18367315254,
+      "conclusion": "failed: standalone IntersectionObserver callbacks did not complete"
+    },
+    "inventory": {
+      "run": 53052758374,
+      "conclusion": "success"
+    },
+    "coreLua": {
+      "run": 53052758364,
+      "jobs": 30,
+      "passed": 30,
+      "failed": 0,
+      "priorRunOnCandidate60277": {
+        "run": 53051328140,
+        "jobs": 30,
+        "passed": 29,
+        "failed": 1,
+        "failure": "interactions: modal Escape did not close; 12/13 checks",
+        "latestExactCandidateDisposition": "not reproduced; current exact candidate passed the complete 30-job matrix"
+      }
+    },
+    "graphics": {
+      "run": 53052758300,
+      "conclusion": "success"
+    },
+    "media": {
+      "run": 53052758319,
+      "conclusion": "success"
+    },
+    "js1c": {
+      "run": 53052758373,
+      "conclusion": "success"
+    },
+    "test262": {
+      "run": 53052758393,
+      "variants": 536,
+      "passed": 507,
+      "failed": 29,
+      "timeouts": 0,
+      "omissions": 0
+    },
+    "webApiDifferential": "retained prior frozen result: 101 passed, 18 failed across 119 measured assertions; no new run-specific result recorded",
+    "exactJobsAndArtifacts": {
+      "android": {
+        "run": 53052758327,
+        "job": 164278833202,
+        "artifact": 18367315254
+      },
+      "js1d": {
+        "run": 53052758325,
+        "contractsAndWebJob": 164279838134,
+        "webArtifact": 18367130001,
+        "portableAbiJob": 164279838431,
+        "portableAbiArtifact": 18366775941
+      },
+      "inventory": {
+        "run": 53052758374,
+        "job": 164278833270,
+        "artifact": "none emitted"
+      },
+      "coreLua": {
+        "run": 53052758364,
+        "luaNativeJob": 164278865501,
+        "npmUnitJob": 164279876158,
+        "representativeBuildArtifact": 18366297168,
+        "passedJobs": 30,
+        "failedJobs": 0
+      },
+      "js1c": {
+        "run": 53052758373,
+        "job": 164279015658,
+        "artifact": 18366880090
+      },
+      "graphics": {
+        "run": 53052758300,
+        "job": 164278833351,
+        "artifact": 18366257083
+      },
+      "media": {
+        "run": 53052758319,
+        "job": 164278833479,
+        "artifact": 18366771954
+      },
+      "test262": {
+        "run": 53052758393,
+        "job": 164279239806,
+        "artifact": 18365962123
+      }
+    }
+  },
+  "remaining": [
+    "Coordinator disposition for the standalone IntersectionObserver callback failure: guest observer implementation versus frame-to-observer integration in the standalone harness.",
+    "Paired native legacy/shared Android measurements on the same emulator.",
+    "Native host wall time, CPU, crossings separated into guest-host and JNI, copies/bytes, memory/PSS, and live reference/scheduler counters.",
+    "Expanded web paired measurements for CPU, memory, transport, copies/bytes, and reference ownership."
+  ],
+  "verdict": "incomplete: the Activity visibility sequencing defect is corrected and confirmed in the production Activity path; JS-1D lifecycle assertions pass. Progress instrumentation shows 11 grouped async operations completed successfully while three IntersectionObserver callbacks remained undelivered despite repeated standalone frame delivery. Paired native benchmarking and required resource measurements remain absent.",
+  "documentationSuccessorCommits": [
+    "55f64b7f2b1ef7a2b7daab701043f6525e319fc5"
+  ]
+}

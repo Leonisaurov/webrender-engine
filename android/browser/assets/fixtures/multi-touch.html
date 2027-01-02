@@ -20,6 +20,8 @@
       const pointerDown = new Set();
       const pointerMoved = new Set();
       const pointerUp = new Set();
+      const guestTrace = [];
+      const guestErrors = [];
       let primaryId = 0;
       let secondId = 0;
       let twoTouchesStarted = false;
@@ -28,39 +30,117 @@
       let allTouchesEnded = false;
       const validTouchList = list => list instanceof TouchList &&
         Array.from(list).every(touch => touch instanceof Touch && touch.target === target);
+      const touchListTrace = list => Array.from(list, touch => ({
+        id: touch.identifier,
+        targetId: touch.target?.id ?? null,
+        targetMatches: touch.target === target,
+        x: touch.clientX,
+        y: touch.clientY,
+      }));
+      const predicates = () => ({
+        primaryId,
+        secondId,
+        twoTouchesStarted,
+        twoTouchesMoved,
+        secondaryEndedWithPrimaryActive,
+        allTouchesEnded,
+        pointerDown: Array.from(pointerDown),
+        pointerMoved: Array.from(pointerMoved),
+        pointerUp: Array.from(pointerUp),
+      });
+      const diagnostic = () => ({
+        viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
+        target: (() => { const r = target.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })(),
+        predicates: predicates(),
+        events: guestTrace.slice(0, 32),
+        errors: guestErrors.slice(0, 8),
+      });
+      const updateTrace = () => {
+        result.textContent = 'AURORA_MULTI_TOUCH_TRACE|' + JSON.stringify(diagnostic()).slice(0, 3200);
+      };
+      const tracePointer = (type, event) => {
+        if (guestTrace.length < 32) guestTrace.push({
+          kind: 'pointer', type, id: event.pointerId, primary: event.isPrimary,
+          pointerType: event.pointerType, x: event.clientX, y: event.clientY,
+          targetId: event.target?.id ?? null, targetMatches: event.target === target,
+          button: event.button, buttons: event.buttons,
+        });
+      };
+      const traceTouch = (type, event) => {
+        if (guestTrace.length < 32) guestTrace.push({
+          kind: 'touch', type,
+          targetId: event.target?.id ?? null, targetMatches: event.target === target,
+          touches: touchListTrace(event.touches),
+          changedTouches: touchListTrace(event.changedTouches),
+          validTouches: validTouchList(event.touches),
+          validChangedTouches: validTouchList(event.changedTouches),
+        });
+      };
+      const complete = () => Boolean(primaryId && secondId && twoTouchesStarted && twoTouchesMoved &&
+        secondaryEndedWithPrimaryActive && allTouchesEnded && pointerDown.has(primaryId) &&
+        pointerDown.has(secondId) && pointerMoved.has(primaryId) && pointerMoved.has(secondId) &&
+        pointerUp.has(primaryId) && pointerUp.has(secondId));
+      window.addEventListener('error', event => {
+        if (guestErrors.length < 8) guestErrors.push(String(event.message || event.error || 'guest error').slice(0, 240));
+        updateTrace();
+      });
       target.addEventListener('pointerdown', event => {
         if (!(event instanceof PointerEvent) || event.pointerType !== 'touch') return;
-        pointerDown.add(event.pointerId);
+        tracePointer('pointerdown', event);
+        if (event.target === target) pointerDown.add(event.pointerId);
         if (event.isPrimary) primaryId = event.pointerId;
         else secondId = event.pointerId;
+        updateTrace();
       });
       target.addEventListener('pointermove', event => {
-        if (pointerDown.has(event.pointerId) && event.clientX > 60) pointerMoved.add(event.pointerId);
+        tracePointer('pointermove', event);
+        if (event.target === target && pointerDown.has(event.pointerId) && event.clientX > 60) {
+          pointerMoved.add(event.pointerId);
+        }
+        updateTrace();
       });
-      target.addEventListener('pointerup', event => pointerUp.add(event.pointerId));
+      target.addEventListener('pointerup', event => {
+        tracePointer('pointerup', event);
+        if (event.target === target) pointerUp.add(event.pointerId);
+        updateTrace();
+      });
       target.addEventListener('touchstart', event => {
-        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) return;
-        if (event.touches.length === 2 && event.changedTouches.length === 1) twoTouchesStarted = true;
+        traceTouch('touchstart', event);
+        if (validTouchList(event.touches) && validTouchList(event.changedTouches) &&
+            event.touches.length === 2 && event.changedTouches.length === 1) twoTouchesStarted = true;
+        updateTrace();
       });
       target.addEventListener('touchmove', event => {
-        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) return;
+        traceTouch('touchmove', event);
+        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) {
+          updateTrace();
+          return;
+        }
         const ids = new Set(Array.from(event.touches, touch => touch.identifier));
         if (event.touches.length === 2 && ids.has(primaryId) && ids.has(secondId)) twoTouchesMoved = true;
+        updateTrace();
       });
       target.addEventListener('touchend', event => {
-        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) return;
+        traceTouch('touchend', event);
+        if (!validTouchList(event.touches) || !validTouchList(event.changedTouches)) {
+          updateTrace();
+          return;
+        }
         if (event.touches.length === 1 && event.changedTouches[0]?.identifier === secondId) {
           secondaryEndedWithPrimaryActive = true;
         }
         if (event.touches.length === 0 && event.changedTouches[0]?.identifier === primaryId) allTouchesEnded = true;
-        if (primaryId && secondId && twoTouchesStarted && twoTouchesMoved &&
-            secondaryEndedWithPrimaryActive && allTouchesEnded &&
-            pointerDown.has(primaryId) && pointerDown.has(secondId) &&
-            pointerMoved.has(primaryId) && pointerMoved.has(secondId) &&
-            pointerUp.has(primaryId) && pointerUp.has(secondId)) {
-          result.textContent = 'AURORA_MULTI_TOUCH_OK pointer and touch lists preserve both contacts';
+        if (event.touches.length === 0 && event.changedTouches[0]?.identifier === primaryId) {
+          result.textContent = (complete() ? 'AURORA_MULTI_TOUCH_OK ' : 'AURORA_MULTI_TOUCH_FAIL|')
+            + JSON.stringify(diagnostic()).slice(0, 3200);
+        } else {
+          updateTrace();
         }
       });
+      const rect = target.getBoundingClientRect();
+      result.textContent = 'AURORA_MULTI_TOUCH_READY|viewport=' + innerWidth + 'x' + innerHeight
+        + '|dpr=' + devicePixelRatio + '|target=' + [rect.x, rect.y, rect.width, rect.height].join(',')
+        + '|listeners=pointerdown,pointermove,pointerup,touchstart,touchmove,touchend';
     })();
   </script>
 </body>

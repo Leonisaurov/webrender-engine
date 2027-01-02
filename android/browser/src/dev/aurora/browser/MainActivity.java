@@ -39,6 +39,42 @@ public final class MainActivity extends Activity {
     private volatile float lastInputTapY;
     private volatile String lastTextInputState = "";
 
+    /** Bounded native scheduler trace for the JS-1D instrumentation fixture. */
+    public String js1dSchedulerDiagnostics() {
+        return pageLoader == null ? "{\"schemaVersion\":1,\"unavailable\":true}"
+                : pageLoader.schedulerDiagnostics();
+    }
+
+    public String js1dRuntimeDiagnostics() throws Exception {
+        if (pageLoader == null) return "{\"unavailable\":true}";
+        return pageLoader.qualificationRuntimeDiagnostics();
+    }
+
+    public String js1dQualificationSnapshot(String stage) throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationSnapshot(stage);
+    }
+
+    public String js1dQualificationBegin() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationBegin();
+    }
+
+    public String js1dQualificationClearDocument() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationClearDocument();
+    }
+
+    public String js1dQualificationEnd() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationEnd();
+    }
+
+    public String js1dQualificationDisposeAndSnapshot() throws Exception {
+        if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
+        return pageLoader.qualificationDisposeAndSnapshot();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

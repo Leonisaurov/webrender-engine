@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "phase": "JS-1C",
+  "candidateUnderReview": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+  "defects": [
+    {
+      "id": "JS1C-DOC-STALE-SCRIPT-REALM",
+      "capability": "HTMLDocument classic external script execution and currentScript ownership",
+      "platform": "web",
+      "expected": "A script response owned by a replaced document cannot execute in the replacement QuickJS realm or mutate its DOM, console, readyState, or lifecycle notifications.",
+      "observedBeforeFix": "Starting-checkpoint control is configured in the JS-1C workflow; the original source resumed after the external resource await and called runScript against mutable this.scriptRuntime.",
+      "proposedFix": "Capture document generation, bind the execution to the originating document, and stop before script dispatch when the generation is stale.",
+      "normativeReferences": [
+        "https://html.spec.whatwg.org/multipage/webappapis.html#execute-the-script-block",
+        "https://html.spec.whatwg.org/multipage/dom.html#current-document-readiness"
+      ],
+      "severity": "high",
+      "remediationPhase": "JS-1C",
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
+    },
+    {
+      "id": "JS1C-DOC-LATE-NAVIGATION-REPLACEMENT",
+      "capability": "RenderEngine.loadUrl document replacement",
+      "platform": "web",
+      "expected": "A late response from a superseded document request cannot replace a newer document.",
+      "observedBeforeFix": "Starting-checkpoint controlled test holds the old document response while a direct replacement document completes; the original loadUrl path had no navigation identity check after await.",
+      "proposedFix": "Add a monotonically increasing navigation token and check it after network completion and before document replacement.",
+      "normativeReferences": [
+        "https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate"
+      ],
+      "severity": "high",
+      "remediationPhase": "JS-1C",
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
+    },
+    {
+      "id": "JS1C-DOC-STALE-IMAGE-COMPLETION",
+      "capability": "Document load completion and resources-loaded event ownership",
+      "platform": "web",
+      "expected": "An obsolete document's image completion cannot mark or dispatch load completion on a replacement document.",
+      "observedBeforeFix": "Original continuation dereferenced this.document after an asynchronous image wait; the candidate captures the originating document and checks generation before changing state or dispatching.",
+      "normativeReferences": [
+        "https://html.spec.whatwg.org/multipage/dom.html#current-document-readiness",
+        "https://html.spec.whatwg.org/multipage/webappapis.html#event-loops"
+      ],
+      "severity": "medium",
+      "remediationPhase": "JS-1C",
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
+    },
+    {
+      "id": "JS1C-RUNTIME-PARTIAL-INITIALIZATION-CLEANUP",
+      "capability": "ScriptRuntime.create initialization failure ownership",
+      "platform": "web",
+      "expected": "If global installation fails after VM/context creation, partial QuickJS ownership is cleaned up and the original initialization error propagates.",
+      "observedBeforeFix": "create() rethrew installation errors without disposing partially created runtime/context.",
+      "proposedFix": "Attempt runtime disposal on the initialization failure path and rethrow the original failure.",
+      "severity": "medium",
+      "remediationPhase": "JS-1C",
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
+    },
+    {
+      "id": "JS1C-RUNTIME-DISPOSAL-DIAGNOSTIC",
+      "capability": "QuickJS runtime disposal diagnostics",
+      "platform": "web",
+      "expected": "A VM disposal failure is reported with a stable source while runtime ownership fields are cleared.",
+      "observedBeforeFix": "finalizeDispose() swallowed vm.dispose() errors.",
+      "proposedFix": "Report cleanup failure as runtime-dispose and clear context/runtime references.",
+      "severity": "low",
+      "remediationPhase": "JS-1C",
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ],
+        "note": "Normal QuickJS teardown and cleared ownership fields were exercised; the production cleanup diagnostic reporter was directly exercised. A thrown native QuickJSRuntime.dispose fault was not injected because bypassing native context/runtime ownership caused QuickJS assertions in the test harness."
+      }
+    }
+  ],
+  "languageScopeDecisions": [
+    {
+      "id": "JS1C-SCOPE-ERROR-STACK",
+      "failedVariants": 10,
+      "evidence": "docs/js-fidelity/js1c-test262-focused-review.json",
+      "proposal": "tc39/proposal-error-stack-accessor",
+      "proposalHead": "4d0a932d27eb45dd44e416c33b26eb4d555f1e22",
+      "observedStage": 3,
+      "status": "deferred-from-current-consolidation; backlog-retained; does-not-block-JS-1C-closure"
+    },
+    {
+      "id": "JS1C-SCOPE-STAGING-ASYNC-SYNTAX",
+      "failedVariants": 4,
+      "evidence": "docs/js-fidelity/js1c-test262-focused-review.json",
+      "status": "deferred-staging-discrepancy; raw failures retained; no established normative requirement"
+    }
+  ],
+  "scopeBoundaries": [
+    {
+      "capability": "Document.currentScript",
+      "sourceEvidence": "The guest bootstrap has no Document.currentScript registration; RenderEngine.currentScript is internal and is restored after runScript().",
+      "disposition": "Not implemented in the original capability boundary; the JS-1C fixture records guest absence and verifies internal restoration/source diagnostics. No API is added."
+    }
+  ]
+}

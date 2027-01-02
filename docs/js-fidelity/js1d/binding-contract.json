@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "status": "pilot-contract",
+  "sourceCandidate": "9170dbec0534d3f5959b0bdd0a02389f045c8935",
+  "values": {
+    "undefined": "distinct guest tag; never serialized as null",
+    "null": "distinct guest tag",
+    "boolean": "boolean payload",
+    "number": "IEEE-754 double; preserve negative zero, NaN and infinities",
+    "string": "UTF-16 guest string; adapters must retain code units and enforce existing limits",
+    "bigint": "only when already supported by the pinned guest; no implicit number coercion",
+    "buffer": "explicit kind, byte offset and length; bounded copy; no ambient pointer",
+    "object": "opaque context/document-generation/slot/type reference",
+    "callback": "opaque guest function reference owned by its context and generation",
+    "exception": "result tag retains guest exception until the owning adapter consumes or releases it"
+  },
+  "referenceRules": [
+    "Validate context, document generation, slot, type and capability before dereference.",
+    "Reject wrong-owner and stale references without touching a guest object.",
+    "Release owned references exactly once; defer context disposal while an invocation is active.",
+    "No raw native pointers, host objects, arbitrary reflection, structured clone or new guest globals."
+  ],
+  "transportBoundaries": {
+    "web": "Direct quickjs-emscripten QuickJSHandle ownership; guest-host calls do not cross JNI.",
+    "android": "Page guest RPC crosses the native QuickJS-NG host bundle boundary; JNI is used for selected native services, not each DOMTokenList operation."
+  },
+  "limits": {
+    "webMemoryBytes": 268435456,
+    "webStackBytes": 1048576,
+    "webTaskInterruptMs": 2000,
+    "productionLimitsChanged": false
+  },
+  "unsupported": [
+    "No generic structured-clone operation.",
+    "No cross-context object references.",
+    "No ABI adoption in either production runtime.",
+    "This pilot does not change native host or scheduler quotas."
+  ]
+}

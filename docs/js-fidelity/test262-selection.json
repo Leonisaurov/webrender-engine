@@ -1,0 +1,3444 @@
+{
+  "schemaVersion": 1,
+  "corpus": {
+    "repository": "https://github.com/tc39/test262.git",
+    "revision": "3bdf15a6e251c469fea90cc613486b84272785a7"
+  },
+  "rules": {
+    "limitPerGroup": 20,
+    "deterministicOrder": "ascending SHA-256 of pinnedRevision + NUL + group + NUL + testPath; final manifest sorted by path",
+    "groups": [
+      "language-expressions",
+      "language-statements",
+      "functions-closures-and-scope",
+      "classes-and-inheritance",
+      "descriptors-and-accessors",
+      "object-reflect-proxy",
+      "arrays-and-data",
+      "json",
+      "math",
+      "regexp",
+      "promises",
+      "async-functions-and-await",
+      "exceptions",
+      "negative-runtime-cases"
+    ],
+    "excludedFlags": [
+      "CanBlockIsFalse",
+      "CanBlockIsTrue",
+      "module"
+    ],
+    "excludedFeaturePatterns": [
+      "^Intl(?:\\.|$)",
+      "^Temporal(?:\\.|$)",
+      "^ShadowRealm(?:\\.|$)",
+      "^(?:SharedArrayBuffer|Atomics)(?:\\.|$)",
+      "^(?:WeakRef|FinalizationRegistry)(?:\\.|$)",
+      "resizable-arraybuffer|growable-sharedarraybuffer|Float16Array|ArrayBuffer\\.transfer|ArrayBuffer\\.transferToFixedLength"
+    ],
+    "excludedHostSourcePatterns": [
+      "\\$262\\s*\\.",
+      "\\b(?:setTimeout|setInterval|clearTimeout|clearInterval)\\s*\\("
+    ],
+    "excludedNegativePhases": [
+      "resolution"
+    ],
+    "variants": "onlyStrict => strict; noStrict => sloppy; otherwise strict and sloppy; async is driven by Test262 $DONE; modules are excluded because Aurora RELEASE_SYNC page eval does not support module execution"
+  },
+  "counts": {
+    "selectedSourceFiles": 272,
+    "byGroup": {
+      "language-expressions": 20,
+      "language-statements": 20,
+      "functions-closures-and-scope": 20,
+      "classes-and-inheritance": 20,
+      "descriptors-and-accessors": 20,
+      "object-reflect-proxy": 20,
+      "arrays-and-data": 20,
+      "json": 20,
+      "math": 20,
+      "regexp": 20,
+      "promises": 20,
+      "async-functions-and-await": 20,
+      "exceptions": 20,
+      "negative-runtime-cases": 12
+    }
+  },
+  "tests": [
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Array/prototype/flatMap/not-a-constructor.js",
+      "contentSha256": "b08c5699e1d27dc152896f219de8dcaa7f653a9306254d62b7e2ae83589bc553",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "Array.prototype.flatMap",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Array/prototype/indexOf/15.4.4.14-9-a-1.js",
+      "contentSha256": "7709573f82419ca8559bb6038894635453aa911e35e4a89d71c6359b0319e619",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Array/prototype/indexOf/fromindex-zero-conversion.js",
+      "contentSha256": "ababfd2ad12b4099f9d2108ba6e58ff33feb358522f3bbd4ddde5144cbf0bc7f",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Array/prototype/reduceRight/15.4.4.22-2-17.js",
+      "contentSha256": "d617d7c4c2863c9c602b1c3a4f9688d504e18588a0719fc9ccc68209f2c0f629",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Array/prototype/slice/S15.4.4.10_A1.1_T2.js",
+      "contentSha256": "b8cb23f0e1fe8d5f8e3f17c8e86948aec928ae8ab9793f5254a84d3972df518b",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Array/prototype/splice/S15.4.4.12_A1.1_T5.js",
+      "contentSha256": "c6dd2a710ea50e5cd18c81b866471b257dca80cd5ca36c4220acad6982cf7c2b",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Array/prototype/values/iteration.js",
+      "contentSha256": "7ef2335c3541a0651fdaf62dc41b0dc37e3e4160b1c816ae8f9ce657be9acab7",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/AsyncFunction-construct.js",
+      "contentSha256": "05d58bcd1a04544754f589990620fa1193d754b3b5e50d27953d897f0b3d9ca2",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/AsyncFunction-is-extensible.js",
+      "contentSha256": "283b56473dff99815e60b49067514bf105a1d498d3f38c8b645b15e76641b446",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/AsyncFunction-length.js",
+      "contentSha256": "ecef31387bb3670e4c220ad178a52c9bf50cb2c0dbed485e7ee673df0c48fa54",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/AsyncFunction-name.js",
+      "contentSha256": "372fc951f6481893243919a13c5c6216858307d4f2e830c5a404989f64754caf",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/AsyncFunctionPrototype-is-not-callable.js",
+      "contentSha256": "87769aced828a326bbf35591039229af4fcaf0c299a4f5238cbbe6fe1fe19bcc",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "async-functions"
+      ],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/AsyncFunctionPrototype-to-string.js",
+      "contentSha256": "9c0dc99aba790d92aae4a7e42ab4c76b46c95202c37357b29bc704970a31c766",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "Symbol.toStringTag"
+      ],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/instance-construct-throws.js",
+      "contentSha256": "161800399dce7892436558c37e5c0e9ea4356d7247f0e3ad0bb1040768ecaea5",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/instance-length.js",
+      "contentSha256": "af7831912dd7205ad3422e27b13448a86d4305638309be4b27ec0b3c803d30ea",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/instance-prototype-property.js",
+      "contentSha256": "d47e3b6732c974a07e1e6588abc8df98cba07de982e00b38178870b56840d686",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/AsyncFunction/is-a-constructor.js",
+      "contentSha256": "0dca73a0d12d3d30549b1f824eb5c3806909c15655a316da715994245aa5fd00",
+      "flags": [],
+      "includes": [
+        "isConstructor.js",
+        "wellKnownIntrinsicObjects.js"
+      ],
+      "features": [
+        "Reflect.construct"
+      ],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/DataView/prototype/getInt32/name.js",
+      "contentSha256": "e0661a6b270a6585c639199942cf88641cfc09e34bf3a49115675dc0838fff51",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/DataView/prototype/getUint16/name.js",
+      "contentSha256": "ba735a38736cb827602d492307b4895bef9fb224239cd5a5cc8be229741aa32b",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/DataView/prototype/setUint32/return-abrupt-from-tonumber-value-symbol.js",
+      "contentSha256": "c872a2553cdae1503d6cef47b9be7db2f6fe00cc5e2202e4cf85c8a2c68c9c91",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/internal-prototype.js",
+      "contentSha256": "fc60a4dc447b05059b8807b964957936e02e3fc935aee3ed4cb309d6c7ef42f1",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/message_property.js",
+      "contentSha256": "20ccafb150e8ce98d2e8f33befda15461a40148613e4b089a29d843bc4225018",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/S15.11.3.1_A3_T1.js",
+      "contentSha256": "13b9f6299861ee39a9350536938673282020ed19cbb9e9b5fb9198724d2d2bd2",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/S15.11.4_A2.js",
+      "contentSha256": "c6f72a65acd711688556a9b677cce0087e1980b4394f10d033f50c67be9579ec",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js",
+      "contentSha256": "6e3561587c6919620d593b7e57041f41d8096f49c16f5549218e2ceae43f37a4",
+      "flags": [],
+      "includes": [
+        "nativeErrors.js"
+      ],
+      "features": [
+        "error-stack-accessor"
+      ],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js",
+      "contentSha256": "dec2cd0c59748c9d42489b75d7824eff8a1d66c04b69a1cf3144fd60549302d3",
+      "flags": [],
+      "includes": [
+        "nativeErrors.js"
+      ],
+      "features": [
+        "error-stack-accessor"
+      ],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/stack/prop-desc.js",
+      "contentSha256": "46b553b544f20bac8d21a0571d8adc682f28b571d147280fc158254731dc50b4",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "error-stack-accessor"
+      ],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js",
+      "contentSha256": "ecec4d21666b39f335bcc3b63535006d6ba0bf050ce055491b18e3a096924a2f",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "error-stack-accessor",
+        "Proxy"
+      ],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js",
+      "contentSha256": "79315af5a71a55ab91c6d08d6fa5e723f06b527f08d3ab5b21dfe2a7429ebcbd",
+      "flags": [],
+      "includes": [
+        "proxyTrapsHelper.js"
+      ],
+      "features": [
+        "error-stack-accessor",
+        "Proxy",
+        "Reflect"
+      ],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/toString/15.11.4.4-8-2.js",
+      "contentSha256": "04434d352267a3ce9766e15bb56c2e39b466755081ccd0708d35085ab9941fc7",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/prototype/toString/undefined-props.js",
+      "contentSha256": "13aa32d9ce2e57a4fafbc7fe55b56348227e55fe683f60012bb629d6136f02ed",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/Error/the-initial-value-of-errorprototypemessage-is-the-empty-string.js",
+      "contentSha256": "1cfd09e849e75112290735387a5c5c8e6686c48f014c7b09ee79ff542b02a439",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/is-a-constructor.js",
+      "contentSha256": "9ae83534bebf2eaf85c7d804386ba92656af3d9c9f82240cec086e283d811ea8",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/built-ins/Function/prototype/toString/async-arrow-function.js",
+      "contentSha256": "7d5bddb201f2b8beedc767fb37ed863551c6296a114ad71af82a345787f2c1ea",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [
+        "async-functions"
+      ],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/async-generator-method-class-expression.js",
+      "contentSha256": "1bf270faf21dd19d1b520aa66f8758bf2df19515a1e5d9c2a873ad1751731484",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/async-generator-method-class-statement-static.js",
+      "contentSha256": "d7fe10b5662c41fcc9e2573a3542437e9a2832b9c964df0c470124046534eaa1",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/async-method-class-expression-static.js",
+      "contentSha256": "a61ff2416049e8172990abf9308adef2f455708b97c945083d0ee472d4484957",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [
+        "async-functions"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/class-declaration-explicit-ctor.js",
+      "contentSha256": "fda13c75e1af7485caa89902e563d3266f46f868e566e519df42b0338868ee63",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/class-declaration-implicit-ctor.js",
+      "contentSha256": "3a33daa74f783028e03c55f9a0307f0c46d82e1ec89c7702830f81848485d76c",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/getter-class-statement.js",
+      "contentSha256": "07871b2983d13a8b4fe459ab47d48579e9de820dc5af9794378f3facd53db2a0",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/method-class-expression-static.js",
+      "contentSha256": "8f8464cd3b87753e8cd571ca179809a921f0f48f2ab5e20024b9b6e2aac52d84",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/method-class-statement-static.js",
+      "contentSha256": "d61cb2fb4dd7ec8ced6dd55e5ff2944f04f36c24a0ebc04efd13056d498b6d46",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Function/prototype/toString/method-class-statement.js",
+      "contentSha256": "ccd5603e47d598d5aa452cab125e8bde6015f6efebe9a94230edb61b41567293",
+      "flags": [],
+      "includes": [
+        "nativeFunctionMatcher.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/15.12-0-1.js",
+      "contentSha256": "82db5162e4bbdc73aa2fb23c4182aae629ec611bb727a21632d737ec1ea61f54",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/15.12-0-4.js",
+      "contentSha256": "d24141085365089ad18045418198ad19b238d80669d0fb284538da991c95ccd9",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/isRawJSON/length.js",
+      "contentSha256": "c96a4b0b0fe64157bd2aa446d5e854259b42f43b54ec8ffce0dcca9bfc3d628e",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "json-parse-with-source"
+      ],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/15.12.1.1-g4-2.js",
+      "contentSha256": "c741632d491dd4016827d6fc126e919ea54c93add4da138d24dcc1b480929a0f",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/15.12.1.1-g5-1.js",
+      "contentSha256": "182f766fd54c7ea509ed71679f86725ca274803f4c87010f14150205d38dd037",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/15.12.1.1-g5-3.js",
+      "contentSha256": "b3f5db35f2dec019195707abf4dea347c070b5a7dac538366d5f44d90d538032",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/15.12.1.1-g6-1.js",
+      "contentSha256": "16d46c09d06af77dddb9f828638a41267947755a20cceac1907a7269192429be",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/15.12.1.1-g6-7.js",
+      "contentSha256": "e17a5d954919313e7d9779b1151798c9322886e860b279da83b35b2ef3016447",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/15.12.2-2-10.js",
+      "contentSha256": "ac0437c49bc36d59ec855c1f6e2d096575dab413b6fe5b8a97d02a3952d23f86",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/15.12.2-2-8.js",
+      "contentSha256": "8b32cdb8128c95ef712922e6bcf86e816415c24c39256ecbdc8f4810c90ba48f",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/reviver-array-length-coerce-err.js",
+      "contentSha256": "9310ebcf26baf38cc14f4facba4857e3c35c2c94aadcccc265614ffd99224d56",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Proxy"
+      ],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/reviver-array-non-configurable-prop-create.js",
+      "contentSha256": "2d6c1dd2030e0856e259d175799299784fdc140e637999ff7c0f5c91e86c2ace",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/reviver-call-order.js",
+      "contentSha256": "a93935e02c98404293788f82f15c0c73641bdac39f464645232cdf7f899a4257",
+      "flags": [],
+      "includes": [
+        "compareArray.js"
+      ],
+      "features": [
+        "for-in-order"
+      ],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js",
+      "contentSha256": "e82dd30f25f9238152a3b67c12f192bd0a6ea0cdd32194b36b1766e76daf7b1c",
+      "flags": [],
+      "includes": [
+        "compareArray.js",
+        "propertyHelper.js"
+      ],
+      "features": [
+        "json-parse-with-source"
+      ],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/parse/reviver-object-non-configurable-prop-create.js",
+      "contentSha256": "0765f5092eede7a0f6a4c9b0cd9b6b9968bae0ae44cb57f8517b82cdbf4ef5f0",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js",
+      "contentSha256": "0c33eb60e50e21947caf3a874d228d14a4edeb93b974a7fac32f342e6df272e9",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "BigInt",
+        "json-parse-with-source"
+      ],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/stringify/replacer-array-number-object.js",
+      "contentSha256": "300cadfec9693d6b56137c3a7783b6fcff1029043346081febff145891a454d1",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/stringify/replacer-array-order.js",
+      "contentSha256": "bae85ab5fd563f632a360e6e3a7160755f3b77849fc2a3645a1a3683fa602441",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/stringify/replacer-function-tojson.js",
+      "contentSha256": "c56c42c37b481c4e32572b1ec8dbb952eb28930efac4d025db19df24018002c7",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "json",
+      "path": "test/built-ins/JSON/stringify/value-tojson-arguments.js",
+      "contentSha256": "70b168004784bfcb7ad549cffae8854a8865fe607a5428db52424b5de4ed5f19",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "json"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Map/iterator-close-failure-after-set-failure.js",
+      "contentSha256": "af0b4949528312d7c7be2163e4a61b3864655fcd86d9df9a12d81f08f4461b40",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/asinh/name.js",
+      "contentSha256": "32323e513da8c5b32713b25c8e72081e668c874e636d9289dccff1d73fde5ecd",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/atan2/length.js",
+      "contentSha256": "089e8cfda294d0db965a2b858052d2dca13c53d79a685250c8133a74385e43e6",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/atan2/S15.8.2.5_A9.js",
+      "contentSha256": "278f419b504fce130f9af8d7ad3a6bfd13df74a9ff459471d1d2595fea273118",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/ceil/length.js",
+      "contentSha256": "accdbbcff1ced56d7be32ee23370843794b903add260670f3bfe498aa2c67d61",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/clz32/infinity.js",
+      "contentSha256": "c24cb6f5994a55aa5c3be621263ab1b64b9ea62930ac42dd13f96f870c0ba9bc",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/cos/not-a-constructor.js",
+      "contentSha256": "3a694e015d412d40f12b1bbb49f5cfb13cb9db0a107348036e3d962930820900",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/exp/S15.8.2.8_A5.js",
+      "contentSha256": "a8e91c8f455d9771ecc9931a591092bc0fb90c5ea543a03add105451904e6017",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/hypot/Math.hypot_Success_2.js",
+      "contentSha256": "671e35456823fc96c6c5ba4e3998c465c1ab52f31af5a1dbff19fc759921293f",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/log/name.js",
+      "contentSha256": "2240c90d0d49dc53c2bbbed046bafe851a441896f7ef3e7d39b7d22f40d17e0c",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/log2/prop-desc.js",
+      "contentSha256": "6380a5df9289aac43881c015c1687da32595159fbd28db7637a0327806bc2e08",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/max/prop-desc.js",
+      "contentSha256": "d3b25d111eba43ea2bff6be109d523b125c03ea8c781d04ecf6aac1ab6796204",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/min/length.js",
+      "contentSha256": "1a2e953ef9e9504da96eb0984a52fdaf6280cb1daa6724ede1b3b93e72652536",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/PI/value.js",
+      "contentSha256": "aef7a70594f87777924f3f44a900bb68961550b1503f842f5ab65323a8669222",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/pow/applying-the-exp-operator_A2.js",
+      "contentSha256": "d50fbc4852523660427b8239ba1e86358d1d0fc35162c19aca9e7da3b1dc1824",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/round/S15.8.2.15_A1.js",
+      "contentSha256": "cbf8ebacc1cb2611c485458b278c579cbb33cb1e7716c1ca07c59d57ac3f7ae2",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/sin/not-a-constructor.js",
+      "contentSha256": "084fab0b31fc2272f4de5ffecf32f66dd65f4813a455bf1ec6100ec85533b64f",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/sinh/name.js",
+      "contentSha256": "f5ee25f645ddd22947fbf002b6059df1fc14f0e03538e5c08c6be0dd65aa73ca",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/tan/prop-desc.js",
+      "contentSha256": "4821a010f2af11b0d3a138149745a4da01200fc6e354d025abe8185094534df5",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/tanh/name.js",
+      "contentSha256": "68315a58afbb403e058d95c10122702a5c9410fa12138f33162461b39f463c9f",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "math",
+      "path": "test/built-ins/Math/trunc/trunc-sampleTests.js",
+      "contentSha256": "7a78839a51694dd088dafc93735bb08a8e1e41b642793159d4509410e3aa2ca2",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "math"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/EvalError/constructor.js",
+      "contentSha256": "dfd885352867b6c931b5cd993cd2609bd197219576656683546ab11a11c4b0d1",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/EvalError/is-error-object.js",
+      "contentSha256": "139bf36430e65aacbb97820c3330710ebf76b505e2522772107c39b725046a1e",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/nativeerror-tostring-message-throws-symbol.js",
+      "contentSha256": "baa07c54f981a37a28103872645a61020bbc63fb3487925101a1951283a36cc8",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol"
+      ],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/RangeError/prop-desc.js",
+      "contentSha256": "d89a7a523d49bb3a8513edd3a8c4f7e059ca0150c9dc28309c594ad20de06efd",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/RangeError/prototype/not-error-object.js",
+      "contentSha256": "36b700a57795bf44d254790cd1a8678c2cb907ce0f832dd73b057c9d468c25b9",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/ReferenceError/prototype/proto.js",
+      "contentSha256": "75821b5a85bd08d6af33bb3f55d22deddbd4825529ddbc58c16bfea782bc1b2b",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/SyntaxError/is-error-object.js",
+      "contentSha256": "626cc44e8089f61dd8bfe78f85fbce6e16915e610860db60c53c1153c8ade60d",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "exceptions",
+      "path": "test/built-ins/NativeErrors/URIError/proto.js",
+      "contentSha256": "a7f13961abc1b5364d04ef50dbffbe4b4b87cc7ad9b1541efa7ff0c88525110c",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "exceptions"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/assign/target-is-non-extensible-property-creation-throws.js",
+      "contentSha256": "72d0c3ba4d028ffd5a0faceaea6d02727c73e2fe56565deaeb1315f2076db2fc",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/create/15.2.3.5-4-138.js",
+      "contentSha256": "7b4d0eabf6d94d6c35c8d97c80d6087a5ad4dee5ac2f6fd6058c01fd5b39e97c",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/create/15.2.3.5-4-145.js",
+      "contentSha256": "5a8623c1f077d1e0ca692d33f83bd92fb2196f803a5c0ee58227b6199f4fb626",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/create/15.2.3.5-4-200.js",
+      "contentSha256": "049fdacf1189408b2d28635add6a2d68b78225aaa04ae6099d7a20a01ec969bc",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/create/15.2.3.5-4-210.js",
+      "contentSha256": "c0b60b746dc9c5b0a0770c79dae99182d6cef46c73bbdc4731b09d8af162d519",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/create/15.2.3.5-4-5.js",
+      "contentSha256": "33cde1452f0b13f5e00b1a845181ed96a06dae70655534f9981b90edd26e2696",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperties/15.2.3.7-5-b-223.js",
+      "contentSha256": "59806e0976c27e630eb0432871255fec0ce9c8cbbaf1732f48a67fc6865df664",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperties/15.2.3.7-5-b-67.js",
+      "contentSha256": "5048b8f8940b3464c651d199d97655819d1c0bd75674f9cbae72e57bb1dde746",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperties/15.2.3.7-6-a-207.js",
+      "contentSha256": "87c5581dc235d9a90797f7b932287b8bc454f0a0c2a5d69d8eed3c0d36dc4f17",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperties/15.2.3.7-6-a-210.js",
+      "contentSha256": "51adffd91f55f068dbc1ff624e9c7bee3dc94e55e7668ef5765f61ecc540f230",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperties/15.2.3.7-6-a-241.js",
+      "contentSha256": "8f7f2a15ef8af57f042c2101365afef7397fcb875f0fdc07bb449fdfebe716c5",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperties/15.2.3.7-6-a-283.js",
+      "contentSha256": "5a4ede3998938b1db6c5042c9a4f7233c3afd3eea1cc716b3a09a07e3c783bc4",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperties/15.2.3.7-6-a-72.js",
+      "contentSha256": "4e591784630559f7afdc5fe041d9e5f2c71467e427728456cfd772ff25885685",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/defineProperties/not-a-constructor.js",
+      "contentSha256": "088b73a8f6923c306012cbd6a7e334f5daa542aa6e42bcb39fbb62fbd1f6f3a6",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-3-175-1.js",
+      "contentSha256": "880e40dfd459bdc4b118dec048f24f9ec83c210af9b6fd9280d570aa2bc55bd4",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-3-224.js",
+      "contentSha256": "cd219ff601ded331c9e9589ce90119c1ec4ac5266f573e8a47363402dd41db78",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-3-238.js",
+      "contentSha256": "c09ea87a2b93f2b7ab63cf34afe0e99a7996929dd616fa9988cb2df43c161ae7",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-4-291-1.js",
+      "contentSha256": "d8b6dfe16ceb4a179ef1f5104fa2508650bbb38a4f98982a4e82841fc715fec9",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-4-450.js",
+      "contentSha256": "03d7e609f108ade354585467ac2495deeab0373ff9f2753f5b24d68f38554610",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-4-538-2.js",
+      "contentSha256": "491a1ee183a2c33c085c8fb4514cb33ba235498d846795f707268cb28604ca89",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-4-546.js",
+      "contentSha256": "7ee83f7af0b624739e009ee5a6ffbd02de1148f7fde39b16c6a895d6fb87823f",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-4-614.js",
+      "contentSha256": "cdc7ac705bd604246f74c39c6f01853b72ae61de664c674dd5e602ef23b07302",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-4-63.js",
+      "contentSha256": "8bede6272a78c5db04e10484a95eee2e70f96b75e1d6bbf077d56a113e7acf2d",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/15.2.3.6-4-82-21.js",
+      "contentSha256": "1046f13edcf10846b01f0c994736dd9aba88db4c12de97bd248800f476671e0a",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/defineProperty/8.12.9-9-c-i_2.js",
+      "contentSha256": "dd144fbcca2af44eec2aa9d3990d19e61f16530b0ef6d6b5de4d23116e7428fb",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/freeze/not-a-constructor.js",
+      "contentSha256": "fadc11200249db117b261741598e329be830293f974774e1d9171e44e4bc2e89",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/freeze/throws-when-false.js",
+      "contentSha256": "4953385e5433f1aa073097fc63935ec1c51c4e54a96934e236a909f0776dbecf",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/fromEntries/not-a-constructor.js",
+      "contentSha256": "67029ea8908bdfca21f590f5e10d97064f079c8a2747f2e0a5a98028cd51f517",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "Object.fromEntries",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/fromEntries/requires-argument.js",
+      "contentSha256": "79997fe6a932b58c9a301db7d5927fbd4987255423bb400a253f5ba5de9f6adf",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Object.fromEntries"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-116.js",
+      "contentSha256": "2af1cd345f1e6ebba0595566bbd6e99167a2a20b6cf0dbc88ea7d7a9d6af93ca",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "descriptors-and-accessors",
+      "path": "test/built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-4-172.js",
+      "contentSha256": "619b6a3ff523a66348e26d8ad220233bec6476e01b332d137dac498d2219fd99",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "descriptors-and-accessors"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/getOwnPropertyDescriptor/not-a-constructor.js",
+      "contentSha256": "f03b0333ba5caa4b8e4db27124438ead0017a5793b0bfaafc50acd58b5474925",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/hasOwn/hasown_own_writable_nonconfigurable_nonenumerable.js",
+      "contentSha256": "82d63e2e9a25a28ec0be4b05143fee17861601d0e0cbb4d4f4ac2ccae68cacb0",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Object.hasOwn"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/isSealed/15.2.3.11-4-10.js",
+      "contentSha256": "949dcb0b4ccc4691a4b6509b5ac5fd8696da9dcb4e5fb4523262c4b102fd0992",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/prototype/__proto__/set-non-extensible.js",
+      "contentSha256": "03532bfde006b68bfc7e4ab4e18d6678f24114a80532b75e5b105211b61aa9f9",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "__proto__"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/prototype/hasOwnProperty/8.12.1-1_42.js",
+      "contentSha256": "b885a8dd1092796b18a2a64aeff0aab1539e6a76c2bc8390d5b83d913acaa8d8",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/prototype/hasOwnProperty/8.12.1-1_46.js",
+      "contentSha256": "2ec4674a593b399cc31df101bddb0d998957ab951e70d05848d57540004305b5",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/prototype/isPrototypeOf/not-a-constructor.js",
+      "contentSha256": "68297e803cf54c40f7dcd5d5cf39d623b71c382e1629d91bb7699c335a569be7",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/prototype/propertyIsEnumerable/not-a-constructor.js",
+      "contentSha256": "ddc9c16f746ad272172cb459a30661b199277f430872e5b5ed715fc7d01b4123",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/prototype/S15.2.4_A4.js",
+      "contentSha256": "1f42235cfbf3b58f22e19f7f417870ba0fdc2d0c9b4ae17350340803b3a06b6e",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/prototype/toLocaleString/not-a-constructor.js",
+      "contentSha256": "3d9158c2211e1f686dc72f88c03c79d17ece183c68414928711fa304f7269f33",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/prototype/valueOf/name.js",
+      "contentSha256": "7db7ac59df27ecad28f86d8060033c07b362d6fbb81284eea2795fecca920564",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Object/prototype/valueOf/S15.2.4.4_A1_T2.js",
+      "contentSha256": "7980480beec43b9784f8b8c1d705e7501b10ccace7a0ae4a597586eb7033aec9",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/setPrototypeOf/not-a-constructor.js",
+      "contentSha256": "90017f04d21976797552c73feb3bdb7bca836cd16a745704da33196366d501fe",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/subclass-object-arg.js",
+      "contentSha256": "90e763f6771877068ab240f2d49605003476b6870f9ccc7864b56bbd49e29b83",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "class",
+        "Reflect",
+        "Reflect.construct"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "classes-and-inheritance",
+      "path": "test/built-ins/Object/values/not-a-constructor.js",
+      "contentSha256": "8fdeb1591076091f6a65f4573b612f3c0a314238b02e042532220b7f1943eb1b",
+      "flags": [],
+      "includes": [
+        "isConstructor.js"
+      ],
+      "features": [
+        "Reflect.construct",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "classes-and-inheritance"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/allSettled/resolve-not-callable-reject-with-typeerror.js",
+      "contentSha256": "08a68ef123f2dd11b2523893e4040198dae652de6033a78950bfc0ccf2df24d3",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "Promise.allSettled",
+        "arrow-function"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/allSettled/resolved-all-fulfilled.js",
+      "contentSha256": "61006938fa6e95527a32199860950cd0c01f5b0513351565b6ef04352e4a26d5",
+      "flags": [
+        "async"
+      ],
+      "includes": [
+        "promiseHelper.js"
+      ],
+      "features": [
+        "Promise.allSettled"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/allSettled/returns-promise.js",
+      "contentSha256": "62bbe2b70d021d05ac9cf0e45fa21859981916a4f41de9db6ade61387103de1f",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Promise.allSettled"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/any/capability-resolve-throws-no-close.js",
+      "contentSha256": "ecc9d2262aeb66ab5bae25de46e8a56e697b62237d31239f0bb5097692fff260",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "Promise.any",
+        "Symbol.iterator"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/any/iter-arg-is-undefined-reject.js",
+      "contentSha256": "299f2ed474d7d4fd51f906f1bf50ac9e2f67f08b0fade7c448bde0a46a2c4f04",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "Promise.any"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/executor-function-property-order.js",
+      "contentSha256": "29e26f074fe59bb93e237e8304277da9779d86a6b3f207bfc013061b547af731",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/executor-function-prototype.js",
+      "contentSha256": "13ac79a3d58567ca67b02ff2999dc0eac4eb25d03e00e2c2c52c2fdf740410a3",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/prototype/S25.4.5_A3.1_T1.js",
+      "contentSha256": "5e55039ed25a1b58dc3664171816327ab22de3e26dcbb30f0d72619b278df952",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/prototype/then/rxn-handler-rejected-invoke-strict.js",
+      "contentSha256": "63b6d75fa84281f0286fb270fea862fdfac684b473dd2e42b641bbd15b619450",
+      "flags": [
+        "async",
+        "onlyStrict"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/prototype/then/rxn-handler-rejected-return-normal.js",
+      "contentSha256": "66cd86d0ca94a93410ddcd23357da3a62f7bcf086f4b0ee9d2f093446c44f4b2",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/race/invoke-resolve-error-close.js",
+      "contentSha256": "57a6371e9dfda066b899bc4ffcd93f139b5de1559128bb9f89827aac5557693e",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/race/iter-assigned-undefined-reject.js",
+      "contentSha256": "02103046339f06e7b2a8de4a2c8e70de3336332b9a523077a0adfc1dffee4de3",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/race/iter-returns-number-reject.js",
+      "contentSha256": "a9ee2a505ed7f1a960d1285ee8decf8e1d1735f4a08636b545b571bcffe38557",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/race/resolve-non-thenable.js",
+      "contentSha256": "4d7634268c08368be3d5c2b50a05b63b19d6381cb7cd0c2cac212f9d59455574",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/race/S25.4.4.3_A7.1_T3.js",
+      "contentSha256": "f172c6f9b733f8cbc4084508bbb2996a13174f8277fae6980deb42354c61e976",
+      "flags": [
+        "async"
+      ],
+      "includes": [
+        "promiseHelper.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/resolve-poisoned-then-immed.js",
+      "contentSha256": "4c4dd4aa62d013af62afa9603c706a19cfc9bf9cb1991acb0437f25fde3e7929",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/resolve-thenable-then-throws-immed.js",
+      "contentSha256": "7cc02083a53e132a313a20b0ec73f4a9621e9b345f74e70b5982173b59cbd987",
+      "flags": [
+        "async"
+      ],
+      "includes": [
+        "asyncHelpers.js"
+      ],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/resolve/arg-non-thenable.js",
+      "contentSha256": "ee1ad4e2ab10a7f65c660e87e3c6ef967cdb3a82bedceacfe586e23b1a1d55d0",
+      "flags": [
+        "async"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/resolve/ctx-ctor-throws.js",
+      "contentSha256": "7c0fdb269d531daac1f4f5c1a66e4c646600b1c3eda952058993788c1e2845c9",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "promises",
+      "path": "test/built-ins/Promise/try/ctx-non-object.js",
+      "contentSha256": "37278473586c34d7d0bc57721c377a2b268a2859429422bf32888eecb063ad15",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "promise-try"
+      ],
+      "negative": null,
+      "selectionGroup": "promises"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Proxy/isExtensible/trap-is-not-callable.js",
+      "contentSha256": "d00354ed11c5415b2b42ff4776b4dc389328975e053a28b7d29d0e97bed2457b",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Proxy"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Proxy/ownKeys/return-type-throws-array.js",
+      "contentSha256": "b8d2b6231e9db91b0d546796ed311c77d9207b504a8700328c611db5e0d29541",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Proxy"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Proxy/preventExtensions/return-false.js",
+      "contentSha256": "597cb4403289a198b3309ae96db5a95f3c9c01d481035d85db41ba13904cebba",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Proxy",
+        "Reflect"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "object-reflect-proxy",
+      "path": "test/built-ins/Proxy/preventExtensions/return-is-abrupt.js",
+      "contentSha256": "fb3bf870dc0ec8e51b75da59ddb73db1f60988c8bb75390dac5e887661375dfd",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Proxy"
+      ],
+      "negative": null,
+      "selectionGroup": "object-reflect-proxy"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/lookBehind/back-references-to-captures.js",
+      "contentSha256": "0b73ca3cc50e81b89347a188abce2f50c68db727d2042e81c3955e181118d6a4",
+      "flags": [],
+      "includes": [
+        "compareArray.js"
+      ],
+      "features": [
+        "regexp-lookbehind"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/generated/Script_-_Egyptian_Hieroglyphs.js",
+      "contentSha256": "2d4fc3de4f820fc322013cbb26b140915a725df3425c20cb1d449a4f6490bd11",
+      "flags": [],
+      "includes": [
+        "regExpUtils.js"
+      ],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Inherited.js",
+      "contentSha256": "5f3ed887784666f83ba15102aefecc47c12a53db484d98a10a095916976e4a28",
+      "flags": [],
+      "includes": [
+        "regExpUtils.js"
+      ],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Mandaic.js",
+      "contentSha256": "bb9c0c9642e47b1bc135e97393058c161155e17122808a0bef74d8d41d261b4c",
+      "flags": [],
+      "includes": [
+        "regExpUtils.js"
+      ],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_SignWriting.js",
+      "contentSha256": "70dc35435c9b7e34f90dc4dbdf966a0894e35add28aec55a46808a02b0ad93f0",
+      "flags": [],
+      "includes": [
+        "regExpUtils.js"
+      ],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tai_Tham.js",
+      "contentSha256": "d9392ccd2147449c43dad7f9cac54a177a4a84189e4ae969f4b9422649815f19",
+      "flags": [],
+      "includes": [
+        "regExpUtils.js"
+      ],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tangsa.js",
+      "contentSha256": "030014bcc9f34911d43d0b12d84a53d2890b388785508030a10e62c6b5143524",
+      "flags": [],
+      "includes": [
+        "regExpUtils.js"
+      ],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/grammar-extension-separator-only.js",
+      "contentSha256": "33c697bb6e7823adbd8678674e1b59ee0be197e7b7b1314488f4b61021b1f103",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/loose-matching-05.js",
+      "contentSha256": "42e1c57911a54c623a5b84a075bf3e20a33301a21a64ced816167a05cb53dbbd",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/property-escapes/unsupported-binary-property-Other_ID_Continue.js",
+      "contentSha256": "65a82bca70f958801ffa884f26feb7c43f4b9faa21c41840a5793a29ff7b24b4",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "regexp-unicode-property-escapes"
+      ],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/prototype/exec/S15.10.6.2_A1_T5.js",
+      "contentSha256": "27fe5b547753f266be5d51b55c40e33c8d6cb8bf5ac5d2ea87725bea7dd990c5",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/prototype/hasIndices/this-val-invalid-obj.js",
+      "contentSha256": "9f4003dad66006d64febbe3c11a4af1ba1528324ee080e166fbde01c7bd09f97",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "regexp-match-indices"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/prototype/Symbol.match/g-zero-matches.js",
+      "contentSha256": "aa289aae8f1ddcb5ffc086348848733cceeaef320624522134f804a787fd20ba",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol.match"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/prototype/Symbol.replace/fn-invoke-this-strict.js",
+      "contentSha256": "f0451abadd8754f43beb61eaaa6d5e2e3aac7199ca219ab3538cf11df3d000b4",
+      "flags": [
+        "onlyStrict"
+      ],
+      "includes": [],
+      "features": [
+        "Symbol.replace"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/prototype/unicodeSets/this-val-regexp.js",
+      "contentSha256": "2dd4aaad0e9f3dfce67015425a0f2daa9cd9ed110fcaca7606b94e06bd6df561",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "regexp-v-flag"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/S15.10.1_A1_T10.js",
+      "contentSha256": "98355aff872dc17304d06217eb2f26c98d684c363adb568b1b05ff4a8c37ea35",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/S15.10.2.15_A1_T39.js",
+      "contentSha256": "7b6831eea9fc29ec693b9122325a2b1f08e20222157cc642eec4104d4ca6c4f8",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/S15.10.2.7_A2_T2.js",
+      "contentSha256": "cde23d294541500aa681976a668c7599ef23b445e6ef9797041d92415926fab7",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/S15.10.4.1_A8_T2.js",
+      "contentSha256": "1f8194aec0ed17d1f859b67be0081fbd9ad66a4a319d8125b221341d039d5762",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "regexp",
+      "path": "test/built-ins/RegExp/unicodeSets/generated/character-difference-character.js",
+      "contentSha256": "d00a9a4b5758c9019a559331c01ba405f16f5453bcb7808e00c5f65acf10e26e",
+      "flags": [],
+      "includes": [
+        "regExpUtils.js"
+      ],
+      "features": [
+        "regexp-v-flag"
+      ],
+      "negative": null,
+      "selectionGroup": "regexp"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/String/prototype/includes/return-abrupt-from-position-as-symbol.js",
+      "contentSha256": "6e5bd4faf28c122843371eb9dbadf9ae0d6bb82327f06377628df85a9748e638",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol",
+        "String.prototype.includes"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/String/prototype/indexOf/S15.5.4.7_A8.js",
+      "contentSha256": "0fa5358e42edef3f5b89cae4a53299ca5a0939fd8ac69bae64c846297a167e8d",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/String/prototype/Symbol.iterator/this-val-non-obj-coercible.js",
+      "contentSha256": "27cf7583900bfb610770f420884e3dcff068787e694f1919c6b3ca26d89e8251",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol.iterator"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/String/prototype/trim/15.5.4.20-4-47.js",
+      "contentSha256": "257a2febfbd3e807e7935ae507eaea6bcdb33cb6628cfc7488737d249e12d691",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/TypedArray/prototype/every/BigInt/callbackfn-arguments-without-thisarg.js",
+      "contentSha256": "54972e5c0aa8c01f68a5ca968f294f4e45a1d48f975a11d6d530b538c8a60250",
+      "flags": [],
+      "includes": [
+        "testTypedArray.js"
+      ],
+      "features": [
+        "BigInt",
+        "TypedArray"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/TypedArrayConstructors/Float64Array/prototype/constructor.js",
+      "contentSha256": "055239e69c7c5451c7deb8c6838a5fc516f749b8c52f339f18265a153be6f17d",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "TypedArray"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/key-is-not-canonical-index.js",
+      "contentSha256": "2b41c0616edafc5088c873a5834e52de2fd600d389583dc3182c57e7b1c35bcc",
+      "flags": [],
+      "includes": [
+        "testTypedArray.js"
+      ],
+      "features": [
+        "BigInt",
+        "Reflect",
+        "TypedArray"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/TypedArrayConstructors/internals/Set/bigint-tonumber.js",
+      "contentSha256": "d5eb1e4b4d4d98713a225e1253fd90ebc1d1758884c728c670b2ef53bd1e7aa4",
+      "flags": [],
+      "includes": [
+        "testTypedArray.js"
+      ],
+      "features": [
+        "align-detached-buffer-semantics-with-web-reality",
+        "BigInt",
+        "TypedArray"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "arrays-and-data",
+      "path": "test/built-ins/Uint8Array/prototype/setFromBase64/descriptor.js",
+      "contentSha256": "7bfb63a25853dc12b2af60ea09e1194f9fab658d63200e9e50d27ca656f46024",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "uint8array-base64",
+        "TypedArray"
+      ],
+      "negative": null,
+      "selectionGroup": "arrays-and-data"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/arguments-object/async-gen-meth-args-trailing-comma-multiple.js",
+      "contentSha256": "9d2aaddf3ca934cbf0469194f6ec68fdbdd73ccc589611de45469d2996f32462",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/arguments-object/cls-decl-async-gen-func-args-trailing-comma-single-args.js",
+      "contentSha256": "4d83c74fd1edba5cb79216b0db3ca48eab0dec3d1e231127b220593c2a2e72a8",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/arguments-object/cls-decl-meth-args-trailing-comma-spread-operator.js",
+      "contentSha256": "a86dee69a00608d2c194f508be7e7be745ecd56f1b2ca6b92b2ee38b62fa06fb",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/arguments-object/func-decl-args-trailing-comma-undefined.js",
+      "contentSha256": "f355a301a3818d20f941c957554951a123a0dec11d385f4f103405977162c884",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/arguments-object/S10.6_A1.js",
+      "contentSha256": "c71c588107e9117bf97e02c80fe27c91e6cb85a9bb503f72fb330ca3ac998297",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/block-scope/leave/outermost-binding-updated-in-catch-block-nested-block-let-declaration-unseen-outside-of-block.js",
+      "contentSha256": "e032d1e4fccf1d1466d12c4933edeee7c47dfa5e0a5c40628dbdabf2c82bef41",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/block-scope/leave/verify-context-in-labelled-block.js",
+      "contentSha256": "2a8160799403fc8d8a76fcddb5d6d99154c6d91af70ba6a5f6d82e448873a23d",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/block-scope/syntax/for-in/acquire-properties-from-array.js",
+      "contentSha256": "2d73290d1646f6dc8c9dba1294f15b71a2924bd97fec257464b4ad39214b6908",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/block-scope/syntax/redeclaration/class-name-redeclaration-attempt-with-class.js",
+      "contentSha256": "9693562ffbc08119daa98d9c79ee7334ec8dea737796c38d8d34264f6c8b02e2",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/block-scope/syntax/redeclaration/class-name-redeclaration-attempt-with-var.js",
+      "contentSha256": "d483c5f4c1625db53e3dcbe56ced431d7c4e513c06a80f62a8400f34a19452c5",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/block-scope/syntax/redeclaration/generator-name-redeclaration-attempt-with-generator.js",
+      "contentSha256": "43cbf5493b5c96517751d94fbefb74acc2ef3cc9b9d02d488cb97ee173bcaa52",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "generators"
+      ],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/block-scope/syntax/redeclaration/var-name-redeclaration-attempt-with-class.js",
+      "contentSha256": "8b3a8789f6d0e4d717442c71bd82e4861cb2ff9f5480ac5a6b9fb03b5780ec4b",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/destructuring/binding/syntax/destructuring-array-parameters-function-arguments-length.js",
+      "contentSha256": "08646cfb3ad73206b2593b0f2ce1774794d30e5d19b414afd39658803a6284a1",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/directive-prologue/10.1.1-29-s.js",
+      "contentSha256": "b99bf3876269864e4ed29ff3a8e53d2a2711707d0c3060e84f8fa76e3ba1d99c",
+      "flags": [
+        "noStrict"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/addition/S11.6.1_A2.2_T1.js",
+      "contentSha256": "025e33f770e268d64f2cffabb000afd7b081b5728b17db2dc94298961a44174c",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/arrow-function/dstr/dflt-ary-ptrn-rest-id-iter-val-err.js",
+      "contentSha256": "aa994d801c822849461f35881cdc2fae20b9f209dc215866a1a26f3372911530",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "Symbol.iterator",
+        "destructuring-binding",
+        "default-parameters"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/assignmenttargettype/direct-unaryexpression-exclamation-unaryexpression-1.js",
+      "contentSha256": "722d28a711f6b6aba8043ca9b162016264e7b29b27e1edbad139bfc998be1cce",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/assignmenttargettype/parenthesized-bitwisexorexpression-bitwise-xor-bitwiseandexpression-0.js",
+      "contentSha256": "437a417edea9e3a1bcc7c68dfbbd05c3a5ea8d73f965be0039d57b322e8c1e23",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/async-generator/dstr/ary-ptrn-elem-obj-val-undef.js",
+      "contentSha256": "9c0f6a29961051886e069d295f5d27c7b89ee0f7ece3e440fcf4cc8e288eb23a",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/class/dstr/gen-meth-static-obj-ptrn-prop-ary.js",
+      "contentSha256": "f400904a399dde7398fc4784400cae0cc2cf595c735d4bfa0c940b0d23939ec6",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "generators",
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/class/dstr/meth-obj-ptrn-prop-obj-init.js",
+      "contentSha256": "5a8d4f25ad123fb36cf708a4a8ff358602198cf06427c87df06d6bb00a8b923d",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/class/dstr/meth-static-ary-ptrn-rest-init-obj.js",
+      "contentSha256": "fb42e0ffec0c0fa9aaae9763fa586aad28ff3568b7f70e97f0b3fb24dfba8af4",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding"
+      ],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/class/dstr/private-meth-obj-ptrn-prop-id-trailing-comma.js",
+      "contentSha256": "bc392f08478bbd31f81437e6348c6ee3db659a668fe248a881af4c220a1ccf44",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "class",
+        "class-methods-private",
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/class/elements/escaped-static-field-asi-before-computed-field.js",
+      "contentSha256": "36121f14771a58bf038fd0acfa8ebe75ff421758d352d7c3d1e4844f18e32edd",
+      "flags": [
+        "generated"
+      ],
+      "includes": [
+        "compareArray.js"
+      ],
+      "features": [
+        "class-fields-public",
+        "class-static-fields-public",
+        "computed-property-names",
+        "class"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/class/elements/new-sc-line-gen-literal-names-asi.js",
+      "contentSha256": "c4ceedc97995035ff3dc4b0ac4077da2aec67c96ec04266aaf0e3346a6bcc95e",
+      "flags": [
+        "generated"
+      ],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "class-fields-public",
+        "class",
+        "generators"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/compound-assignment/S11.13.2_A7.11_T2.js",
+      "contentSha256": "e87c728a1afa9e89c96cc7a934f536a33ce2edec92f7c8329a2193507126b716",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/dynamic-import/syntax/invalid/nested-block-labeled-typeof-import-source.js",
+      "contentSha256": "f5947bb45be8b2191e7ec8b4c08ca37ea70cdbd8a0a1fa082075fb96985c000f",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "source-phase-imports",
+        "dynamic-import"
+      ],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/dynamic-import/syntax/valid/nested-with-import-defer-script-code-valid.js",
+      "contentSha256": "288addca5854ac1f5ad6d6aa3758e246106fc07c892347def998c04fa149e25e",
+      "flags": [
+        "generated",
+        "noStrict"
+      ],
+      "includes": [],
+      "features": [
+        "import-defer",
+        "dynamic-import"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/greater-than-or-equal/S11.8.4_A4.8.js",
+      "contentSha256": "ff5648bd2e15e1a4b02f8c2f63d44fe8a60dfe1fb081701484120c01ed1e954c",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/modulus/S11.5.3_A3_T1.4.js",
+      "contentSha256": "a0405b294b8cda6a34dbe6bf238752e611e3f96082d55fbb5ff2376506588363",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/object/ident-name-prop-name-literal-default-escaped-ext.js",
+      "contentSha256": "21a2d5b10871a4e47bc37567332701e6b8650b706391aed0001f4ffe4c08ba33",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/object/method-definition/name-name-prop-symbol.js",
+      "contentSha256": "a89bcade89d6c82d9e722fce80dee8b4311458b5c7420baf0b953c887111375a",
+      "flags": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "Symbol"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/postfix-decrement/arguments-nostrict.js",
+      "contentSha256": "70bfc92b5c7d1cd94734790e0c97acbd3f6d6bc4ef5242a6ca0216374d95b4a7",
+      "flags": [
+        "noStrict"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "language-expressions",
+      "path": "test/language/expressions/yield/then-return.js",
+      "contentSha256": "54ffc15779718cb2155b78a4c2d429641f85f496adcceec4ba5c7c453dbe4c00",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "generators"
+      ],
+      "negative": null,
+      "selectionGroup": "language-expressions"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/function-code/10.4.3-1-36gs.js",
+      "contentSha256": "486aa8be0f254639bf94e01d5399bf6ce4ce619bba853de33291695111789c74",
+      "flags": [
+        "noStrict"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/function-code/10.4.3-1-44-s.js",
+      "contentSha256": "255e0c87733e15365a926a11b384a705c21e6c13fca7b08589f6fdcbf6e9a96f",
+      "flags": [
+        "noStrict"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/function-code/10.4.3-1-56-s.js",
+      "contentSha256": "c2cb4934e3a1a803208a27e1930f043eb95c27e240d8ccef13fff63d07d97469",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/function-code/10.4.3-1-70gs.js",
+      "contentSha256": "c58bb5013ce2fc12c203e223d3164862d4ad2690664e9687515b1d658bbb9789",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/function-code/10.4.3-1-76gs.js",
+      "contentSha256": "154494c39113fe5982d42004fa0c80f6932ed9ed04ee65c63e5bde33c84d08e3",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "functions-closures-and-scope",
+      "path": "test/language/function-code/10.4.3-1-96gs.js",
+      "contentSha256": "91e932e73aea2f79441a635b5f3ebdf0709116700debd9f7a6e8b0b712d1978d",
+      "flags": [
+        "noStrict"
+      ],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "functions-closures-and-scope"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/async-generator/dstr/dflt-ary-ptrn-elem-id-init-fn-name-class.js",
+      "contentSha256": "f8900b49b52623fbac67f94d4f402ee6e47827aa3e98176b5b9dd3ac78ffda1e",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/accessor-name-inst/literal-string-hex-escape.js",
+      "contentSha256": "a0c9a822f429118ff0e104d3ca5b6bda0024259ed828726fac8af89f06bd331d",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "class"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/dstr/gen-meth-dflt-obj-ptrn-rest-val-obj.js",
+      "contentSha256": "d8b9dd37c595fa056bc3460b2af603110ef11063bc04e1df7a7875b4a9b8885e",
+      "flags": [
+        "generated"
+      ],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "object-rest",
+        "generators",
+        "destructuring-binding",
+        "default-parameters"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/dstr/gen-meth-static-dflt-obj-ptrn-id-init-skipped.js",
+      "contentSha256": "73c73720c5baa80a5734c85987f51f15ec832448dfd8837be7048b120b9ae0cc",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "generators",
+        "destructuring-binding",
+        "default-parameters"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/dstr/meth-ary-ptrn-rest-id-iter-step-err.js",
+      "contentSha256": "075b676fcaa7f5a9b80580a17bc552c53059917be0d5be7a4c71f44ffcc06792",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "generators",
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/dstr/meth-static-ary-ptrn-elem-id-iter-done.js",
+      "contentSha256": "47c6c86a180fe3f58e23468d13ade30d18e61262adda0965a7c44dd92ff52413",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/dstr/meth-static-dflt-ary-ptrn-elem-obj-id-init.js",
+      "contentSha256": "ecb4e6af8a41780da9bac30ce2224196a8b1ca2f56d97d5bd34482f1d40e4496",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding",
+        "default-parameters"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/elements/same-line-async-method-rs-privatename-identifier-initializer.js",
+      "contentSha256": "9359573a5ac465d61e57fe941e79361e673cb32fa312f1542d6eb09efe9ba1c6",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "class-fields-private",
+        "class",
+        "class-fields-public",
+        "async-functions"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/elements/syntax/early-errors/grammar-privatename-constructor.js",
+      "contentSha256": "7ae7c385e524804b62ed4d2aae55612f3135820ea5980a5e0220a7233e71fed2",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "class-fields-private",
+        "class"
+      ],
+      "negative": {
+        "phase": "parse",
+        "type": "SyntaxError"
+      },
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/subclass/builtin-objects/Symbol/new-symbol-with-super-throws.js",
+      "contentSha256": "586c24dc18bef934630684a475a03c76469abd319484a63a01c0f9a8074b12d6",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "Symbol"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/class/super/in-static-setter.js",
+      "contentSha256": "aa3974c076bdf53f9faeb38f3d3ade040e7bf9bcba4de4a4c5ff58d1738e8d41",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/const/global-use-before-initialization-in-declaration-statement.js",
+      "contentSha256": "833b4091c9fc08da08e5adffe63c10e4271b17fa874592b84682e78fe62db8ed",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/const/global-use-before-initialization-in-prior-statement.js",
+      "contentSha256": "54abbcfd8d2a15136a05a589592086476eb24a4a9e2bf6044ec6934282fc5b89",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/const/syntax/const.js",
+      "contentSha256": "cff2be796d2c320d9fa80bd6bbc2ce4ae7051af6c9856425f0e5152aa6f49a9b",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/for-await-of/async-func-decl-dstr-obj-id-identifier-resolution-first.js",
+      "contentSha256": "410bfaee4ac02398cb200a1cffbb4f308d25584e90cdfaece2205e6be0aa4643",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding",
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/for-await-of/async-func-dstr-var-ary-ptrn-elem-ary-empty-iter.js",
+      "contentSha256": "7cc83b74241c051b083300b08d326d9efb777ca8dc08f91f449ffd1c8d64a49c",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding",
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/for-await-of/async-gen-dstr-let-ary-ptrn-elem-id-init-hole.js",
+      "contentSha256": "b888b87a7db8cd7592aa15beb80e847f06e28fe1d0afed70d9d914343e09393b",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding",
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/for-await-of/async-gen-dstr-var-async-ary-ptrn-rest-ary-elem.js",
+      "contentSha256": "e29801ab1084336f15e27712e9435cae49280212d951bcd1202f3607beaf7e76",
+      "flags": [
+        "generated",
+        "async"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding",
+        "async-iteration"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/for-of/dstr/array-elem-nested-obj-undefined-hole.js",
+      "contentSha256": "915ead2c725bddd2bc3ab92bc44648a9530499dea10778a5e3108e137c5796c5",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/for-of/dstr/array-empty-val-undef.js",
+      "contentSha256": "716495c263fba2a3e7b4a99c5f3022f5f17b8018680a676cda2b023768fd96d8",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/for/dstr/let-obj-ptrn-rest-skip-non-enumerable.js",
+      "contentSha256": "0c286a875351e2113acd21bb6327e24796bdc4440a5485f41180db9c3a6ced1b",
+      "flags": [
+        "generated"
+      ],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "features": [
+        "object-rest",
+        "destructuring-binding"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/generators/dstr/dflt-ary-ptrn-rest-ary-elision.js",
+      "contentSha256": "1c24b788171988ff7550df246e94eab92828e4078b93025f2785698e96122359",
+      "flags": [
+        "generated"
+      ],
+      "includes": [],
+      "features": [
+        "generators",
+        "destructuring-binding",
+        "default-parameters"
+      ],
+      "negative": null,
+      "selectionGroup": "language-statements"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/let/global-use-before-initialization-in-declaration-statement.js",
+      "contentSha256": "841de5082a955cbaf965ecf81c9b52e46ee5ff8d82a598938b2cb8e98846d703",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/let/global-use-before-initialization-in-prior-statement.js",
+      "contentSha256": "528ca7f5a56663c102c4489c7fa6285d85ad77333994401c48497f174870b94d",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/switch/scope-lex-async-function.js",
+      "contentSha256": "25d11ec08186a5a53dc82a5052f9aa6e133eb41c823a60a097639d2b68fe19fe",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/switch/scope-lex-async-generator.js",
+      "contentSha256": "b361695fb018c615d5217dd7450172c07ecc6553ed71eedee8aaa1b3ac4d0de3",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/switch/scope-lex-class.js",
+      "contentSha256": "3da01e5a061f44474d902323e84c09c24890a345fa6111ee059490971554e750",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/switch/scope-lex-const.js",
+      "contentSha256": "0b63e6c2a19e1b2e86c04c1ff4bfe672a8aa2492da5d74ed6193d2bbcec37421",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/switch/scope-lex-generator.js",
+      "contentSha256": "5f9e788499904e165eb5c9c88ec5097553267d053e2efc974220f480c4ce90fb",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/switch/scope-lex-let.js",
+      "contentSha256": "5488eb40e784086d64aaa30ce8944892ef65f1da2d898c17e54550205417d4c2",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/using/global-use-before-initialization-in-declaration-statement.js",
+      "contentSha256": "d86f59b519ee6cf9c8f682411164e8e4dc670559d5730e691fd1aa6a36ad985b",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "explicit-resource-management"
+      ],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "language-statements",
+      "path": "test/language/statements/using/global-use-before-initialization-in-prior-statement.js",
+      "contentSha256": "2bdc6727c58bef27471f4f0607f05124e7436be68c0f58b0ec87cb34e6bb4b1c",
+      "flags": [],
+      "includes": [],
+      "features": [
+        "explicit-resource-management"
+      ],
+      "negative": {
+        "phase": "runtime",
+        "type": "ReferenceError"
+      },
+      "selectionGroup": "negative-runtime-cases"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/explicit-resource-management/await-using-in-async-function-call-with-await.js",
+      "contentSha256": "231717d3dd0c975d2b49c8d4b976abdf6dfedf9d30712ea6ec6aef9793a337e4",
+      "flags": [
+        "async"
+      ],
+      "includes": [
+        "asyncHelpers.js",
+        "compareArray.js"
+      ],
+      "features": [
+        "explicit-resource-management"
+      ],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/async-contains-unicode-escape.js",
+      "contentSha256": "9435eabd93e8772a5565dc8281392a936c4d11795f35cffb74403b1e5c7ec970",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/await-in-arrow-parameters.js",
+      "contentSha256": "11b4ed2fa2ca9b8a8434726f9ad1052909e8254d1dc7c3f133f1a2b1fab06709",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/await-in-parameters-of-async-func.js",
+      "contentSha256": "3be3bd5e89b8eba3a635394bb52053e24ce5f831f42c8edaa24b5367cbe93ab8",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/constructor.js",
+      "contentSha256": "661fcd42bcf97408f30c7ce430adf8a2d48254ed0f7a10e0bec42201d03c251e",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/create-function-parse-before-getprototype.js",
+      "contentSha256": "bd0e79c140063d8abee95ef0f79c47c21c566ba0fbe78a5430f122de90bdd04f",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/inner-caller.js",
+      "contentSha256": "ecbc4a202b0f7988e9332e1cfd82d48550b9dce140c3316683e3b8f3bb4865f5",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/length.js",
+      "contentSha256": "f9358660c9556a26706d8566aa66e2c59fc83e8fd307a4115d9cb4221cd664e8",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    },
+    {
+      "group": "async-functions-and-await",
+      "path": "test/staging/sm/async-functions/property.js",
+      "contentSha256": "a56fee77686de5652e83aa596d8a029641d51080478c98c45b794c04a7c78f9d",
+      "flags": [],
+      "includes": [],
+      "features": [],
+      "negative": null,
+      "selectionGroup": "async-functions-and-await"
+    }
+  ]
+}

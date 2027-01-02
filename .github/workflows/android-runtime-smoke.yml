@@ -45,6 +45,9 @@ on:
       - "tests/text-backend.mjs"
       - "scripts/build-android-runtime-smoke.sh"
       - "scripts/run-android-emulator-smoke.sh"
+      - "scripts/run-js1d-android-paired-benchmark.sh"
+      - "scripts/collect-js1d-android-paired-benchmark.py"
+      - "scripts/validate-js1d-benchmark.mjs"
       - "scripts/android-fixture-server.py"
       - "scripts/build-android-engine.mjs"
       - "package.json"
@@ -93,11 +96,20 @@ on:
       - "tests/text-backend.mjs"
       - "scripts/build-android-runtime-smoke.sh"
       - "scripts/run-android-emulator-smoke.sh"
+      - "scripts/run-js1d-android-paired-benchmark.sh"
+      - "scripts/collect-js1d-android-paired-benchmark.py"
+      - "scripts/validate-js1d-benchmark.mjs"
       - "scripts/android-fixture-server.py"
       - "scripts/build-android-engine.mjs"
       - "package.json"
       - "bun.lock"
   workflow_dispatch:
+    inputs:
+      skip_js1d_paired_benchmark:
+        description: Run Android aggregate instrumentation while preserving previously accepted paired benchmark artifacts
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -196,6 +208,7 @@ jobs:
         shell: bash
         env:
           APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_JS1D_BUILD_PAIRED: "1"
         run: bash scripts/build-android-runtime-smoke.sh
 
       - name: Verify APK archives and signatures
@@ -205,6 +218,8 @@ jobs:
           set -euo pipefail
           for apk in \
             android/runtime/build/runtime-smoke/aurora-browser-smoke.apk \
+            android/runtime/build/runtime-smoke/aurora-browser-shared.apk \
+            android/runtime/build/runtime-smoke/aurora-browser-legacy.apk \
             android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk; do
             unzip -t "$apk"
             "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
@@ -212,6 +227,8 @@ jobs:
             grep -Fxq "lib/arm64-v8a/libaurora_qjs_jni.so" <<< "$entries"
             grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
           done
+          cat android/runtime/build/runtime-smoke/js1d-native-build-identities.json
+          node -e 'const fs=require("node:fs");const x=JSON.parse(fs.readFileSync("android/runtime/build/runtime-smoke/js1d-native-build-identities.json"));if(x.routes.legacy.engineBundleSha256===x.routes.shared.engineBundleSha256)throw Error("legacy/shared bundles unexpectedly identical");if(x.routes.legacy.sourceSha!==x.checkoutSha||x.routes.shared.sourceSha!==x.checkoutSha)throw Error("route source identity mismatch");console.log("JS1D_NATIVE_ROUTE_APKS_OK same-source shared and legacy, common native library")'
           browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
           entries="$(unzip -Z1 "$browser_apk")"
           grep -Fxq "assets/aurora-engine.js" <<< "$entries"
@@ -301,6 +318,8 @@ jobs:
       - name: Launch smoke app and run Android instrumentation
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          AURORA_SKIP_JS1D_PAIRED_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_js1d_paired_benchmark && 'true' || 'false' }}
         with:
           api-level: 35
           target: google_apis

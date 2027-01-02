@@ -14,6 +14,9 @@ import { fontMetrics } from '../../src/engine/text/metrics';
 import { DOM_MATRIX_API_SOURCE } from '../../src/engine/js/geometry';
 import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
+import { dispatchDomTokenList, DOM_TOKEN_LIST_GUEST_FACADE_SOURCE } from '../../src/engine/js/shared/dom-token-list';
+
+declare const __AURORA_JS1D_QUALIFICATION_ROUTE__: 'legacy' | 'shared';
 import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
 import { parseStylesheet } from '../../src/engine/css/parser';
 import { HTMLParser } from '../../src/engine/html/parser';
@@ -26,6 +29,7 @@ import {
   disconnectMutationObserver,
   observeMutations,
   takeMutationRecords,
+  mutationObserverOwnership,
 } from '../../src/engine/dom/mutation';
 
 type GuestEval = (source: string, filename: string, module: boolean, origin: string) => unknown;
@@ -562,25 +566,7 @@ const BOOTSTRAP = [
   '    });',
   '  }',
   '  const camelToCss = value => value.replace(/[A-Z]/g, char => "-" + char.toLowerCase());',
-  '  function classList(id) {',
-  '    const proxy = new Proxy(Object.create(null), {',
-  '      get(_target, key) {',
-  '        if (key === Symbol.toStringTag) return "DOMTokenList";',
-  '        if (key === Symbol.iterator) return function* () { const length = rpc({ op: "classList.get", id, key: "length" }); for (let index = 0; index < length; index++) yield rpc({ op: "classList.call", id, method: "item", args: [index] }); };',
-  '        if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return rpc({ op: "classList.call", id, method: "item", args: [Number(key)] }) ?? undefined;',
-  '        if (["add", "remove", "contains", "toggle", "item", "replace"].includes(key)) return (...args) => rpc({ op: "classList.call", id, method: String(key), args: args.map(encode) });',
-  '        if (key === "forEach") return (callback, thisArg) => { const length = rpc({ op: "classList.get", id, key: "length" }); for (let index = 0; index < length; index++) { const token = rpc({ op: "classList.call", id, method: "item", args: [index] }); callback.call(thisArg, token, index, proxy); } };',
-  '        if (key === "length" || key === "value") return rpc({ op: "classList.get", id, key: String(key) });',
-  '        if (key === "toString") return () => rpc({ op: "classList.get", id, key: "value" });',
-  '        return undefined;',
-  '      },',
-  '      set(_target, key, value) { if (key === "value") { rpc({ op: "classList.set", id, value: String(value) }); return true; } return false; },',
-  '      has(_target, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < rpc({ op: "classList.get", id, key: "length" }); return ["length", "value", "item", "contains", "add", "remove", "replace", "toggle", "forEach"].includes(key); },',
-  '      ownKeys() { const length = rpc({ op: "classList.get", id, key: "length" }); return Array.from({ length }, (_value, index) => String(index)); },',
-  '      getOwnPropertyDescriptor(_target, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key), length = rpc({ op: "classList.get", id, key: "length" }); return index < length ? { configurable: true, enumerable: true, value: rpc({ op: "classList.call", id, method: "item", args: [index] }), writable: false } : undefined; } return undefined; },',
-  '    });',
-  '    return proxy;',
-  '  }',
+  '__AURORA_SHARED_DOM_TOKEN_LIST_FACADE__',
   '  function dataset(id) {',
   '    const toAttr = key => "data-" + String(key).replace(/[A-Z]/g, char => "-" + char.toLowerCase());',
   '    return new Proxy(Object.create(null), {',
@@ -1254,7 +1240,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       else previousOnError(error, source);
     };
     try {
-      this.evaluateGuest([BOOTSTRAP, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), bootstrapFilename);
+      const route = typeof __AURORA_JS1D_QUALIFICATION_ROUTE__ === 'undefined'
+        ? 'shared' : __AURORA_JS1D_QUALIFICATION_ROUTE__;
+      const sharedFacade = `${DOM_TOKEN_LIST_GUEST_FACADE_SOURCE}\nconst classListCache = new Map();\nfunction classList(id) { if (classListCache.has(id)) return classListCache.get(id); const list = createAuroraDomTokenList(Object.create(null), { get: key => rpc({ op: 'classList.get', id, key }), set: value => rpc({ op: 'classList.set', id, value }), call: (method, args) => rpc({ op: 'classList.call', id, method, args: args.map(encode) }) }, { iterableHelpers: false, reflectTarget: false, toStringFallback: true }); classListCache.set(id, list); return list; }`;
+      // Reconstructed from the JS-1D historical guest facade. This trusted
+      // build-only route preserves the same host RPC contract and current fixes.
+      const legacyFacade = `const classListCache = new Map();\nfunction classList(id) { if (classListCache.has(id)) return classListCache.get(id); const proxy = new Proxy(Object.create(null), { get(_target, key) { if (key === Symbol.toStringTag) return 'DOMTokenList'; if (key === Symbol.iterator) return function*(){ const length = rpc({ op: 'classList.get', id, key: 'length' }); for (let index = 0; index < length; index++) yield rpc({ op: 'classList.call', id, method: 'item', args: [index] }); }; if (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key)) return rpc({ op: 'classList.call', id, method: 'item', args: [Number(key)] }) ?? undefined; if (['add','remove','contains','toggle','item','replace'].includes(key)) return (...args) => rpc({ op: 'classList.call', id, method: String(key), args: args.map(encode) }); if (key === 'forEach') return (callback, thisArg) => { const length = rpc({ op: 'classList.get', id, key: 'length' }); for (let index = 0; index < length; index++) callback.call(thisArg, rpc({ op: 'classList.call', id, method: 'item', args: [index] }), index, proxy); }; if (key === 'length' || key === 'value') return rpc({ op: 'classList.get', id, key: String(key) }); if (key === 'toString') return () => rpc({ op: 'classList.get', id, key: 'value' }); return undefined; }, set(_target, key, value) { if (key === 'value') { rpc({ op: 'classList.set', id, value: String(value) }); return true; } return false; } }); classListCache.set(id, proxy); return proxy; }`;
+      const sharedBootstrap = BOOTSTRAP.replace('__AURORA_SHARED_DOM_TOKEN_LIST_FACADE__', route === 'shared' ? sharedFacade : legacyFacade);
+      this.evaluateGuest([sharedBootstrap, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), bootstrapFilename);
     } finally {
       this.onError = previousOnError;
     }
@@ -1277,6 +1270,38 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.documentVisibilityState = state;
     this.evaluateGuest('document.dispatchEvent(new Event("visibilitychange"))', '<visibilitychange>');
     return true;
+  }
+
+  /** Host-context-only snapshot for trusted JS-1D qualification. */
+  qualificationOwnershipSnapshot() {
+    return {
+      route: typeof __AURORA_JS1D_QUALIFICATION_ROUTE__ === 'undefined'
+        ? 'shared' : __AURORA_JS1D_QUALIFICATION_ROUTE__,
+      disposed: this.disposed,
+      retainedNodeReferences: this.nodeById.size,
+      retainedEventReferences: this.eventsById.size,
+      eventListeners: this.eventListeners.size,
+      windowListeners: this.windowListeners.size,
+      queuedGuestCallbacks: this.queuedGuestCalls.length,
+      guestTimers: this.guestTimers.size,
+      guestTimerCallbacks: [...this.guestTimers.values()].filter(timer => timer.kind === 'timer').length,
+      guestFrameCallbacks: [...this.guestTimers.values()].filter(timer => timer.kind === 'frame').length,
+      mutationObserverHandles: this.mutationObservers.size,
+      mutationObserverActiveRegistrations: [...this.mutationObservers.values()]
+        .reduce((total, id) => total + mutationObserverOwnership(id).activeRegistrations, 0),
+      mutationObserverQueuedRecords: [...this.mutationObservers.values()]
+        .reduce((total, id) => total + mutationObserverOwnership(id).queuedRecords, 0),
+      mutationObserverDeliveryQueued: [...this.mutationObservers.values()]
+        .some(id => mutationObserverOwnership(id).deliveryQueued),
+      resizeObserverTargets: this.resizeObserverTargetCount,
+      intersectionObserverTargets: this.intersectionObserverTargetCount,
+      fetchRequests: this.fetchRequests.size,
+      cssReplacementCallbacks: this.cssReplacements.size,
+      canvasReferences: this.pageCanvases.size + this.canvasGradients.size + this.canvasPatterns.size
+        + this.canvasPaths.size + this.canvasPixelTransfers.size,
+      imageDecodeCallbacks: this.imageDecodeTransfers.size,
+      textDecoderReferences: this.textDecoders.size + this.activeNativeTextDecoders.size,
+    };
   }
 
   fireWindowEvent(event: EngineEvent): void {
@@ -3356,14 +3381,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private classListGet(id: unknown, key: unknown): any {
     const node = this.node(id);
     if (!node.classList || !['length', 'value'].includes(String(key))) throw new Error('Unsupported Aurora classList property');
-    return key === 'value' ? node.className : node.classList.length;
+    return dispatchDomTokenList(node, { kind: 'get', key: String(key) as 'length' | 'value' });
   }
 
   private classListSet(id: unknown, rawValue: unknown): boolean {
     const node = this.node(id);
     if (!node.classList) throw new Error('Unsupported Aurora classList write');
-    node.className = boundedString(rawValue, 8192);
-    return true;
+    return dispatchDomTokenList(node, { kind: 'set', key: 'value', value: boundedString(rawValue, 8192) }) as boolean;
   }
 
   private classListCall(id: unknown, method: unknown, rawArgs: unknown): any {
@@ -3371,7 +3395,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (!node.classList || !Array.isArray(rawArgs) || rawArgs.length > 32) throw new Error('Invalid Aurora classList call');
     if (!['add', 'remove', 'contains', 'toggle', 'item', 'replace'].includes(String(method))) throw new Error('Unsupported Aurora classList method');
     const args = rawArgs.map(value => this.decode(value));
-    return this.value(node.classList[method as string](...args));
+    return this.value(dispatchDomTokenList(node, { kind: 'call', method: String(method) as any, args }));
   }
 
   private addGuestListener(request: Record<string, any>): boolean {

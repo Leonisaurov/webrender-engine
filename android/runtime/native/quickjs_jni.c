@@ -92,12 +92,42 @@ struct AuroraRuntime {
     size_t last_gc_unaccounted_bytes;
     AuroraGuestRuntime *guest;
     int guest_eval_active;
+    int qualification_active;
+    uint64_t qualification_generation;
+    uint64_t qualification_guest_host_rpc;
+    uint64_t qualification_request_bytes;
+    uint64_t qualification_response_bytes;
+    uint64_t qualification_copy_operations;
+    uint64_t qualification_copied_bytes;
+    uint64_t qualification_java_to_native_entries;
+    uint64_t qualification_native_to_java_entries;
+    uint64_t qualification_guest_execution_ns;
+    uint64_t qualification_start_mono_ns;
+    uint64_t qualification_start_cpu_ns;
+    JSMemoryUsage qualification_engine_before;
+    JSMemoryUsage qualification_guest_before;
 };
 
 static int64_t monotonic_now_ns(void) {
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
     return ((int64_t)now.tv_sec * 1000000000LL) + now.tv_nsec;
+}
+
+static uint64_t thread_cpu_now_ns(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) != 0) return 0;
+    return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+}
+
+static void qualification_add(uint64_t *counter, uint64_t amount) {
+    if (UINT64_MAX - *counter < amount) *counter = UINT64_MAX;
+    else *counter += amount;
+}
+
+static void qualification_jni_callback(AuroraRuntime *state) {
+    if (state != NULL && state->qualification_active)
+        qualification_add(&state->qualification_native_to_java_entries, 1);
 }
 
 /* Prefer prompt page release on Android versions that expose Bionic decay tuning. */
@@ -326,6 +356,7 @@ static JSValue native_resource_request(JSContext *context, JSValueConst this_val
         return JS_ThrowInternalError(context, "Unable to pass request metadata to Android");
     }
 
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->resource_request_method,
         java_url, java_destination, java_method);
@@ -432,6 +463,7 @@ static JSValue native_resource_start(JSContext *context, JSValueConst this_value
         if (java_options != NULL) (*env)->DeleteLocalRef(env, java_options);
         return JS_ThrowInternalError(context, "Unable to pass asynchronous request metadata to Android");
     }
+    qualification_jni_callback(state);
     jlong id = (*env)->CallStaticLongMethod(env, state->runtime_class, state->resource_start_method,
         (jlong)(intptr_t)state, java_url, java_destination, java_method, java_options);
     (*env)->DeleteLocalRef(env, java_url);
@@ -457,6 +489,7 @@ static JSValue native_resource_poll(JSContext *context, JSValueConst this_value,
     int64_t id = 0;
     if (JS_ToInt64(context, &id, argv[0]) < 0 || id <= 0) return JS_ThrowRangeError(context, "Invalid resource identifier");
     JNIEnv *env = state->current_env;
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->resource_poll_method, (jlong)id);
     if ((*env)->ExceptionCheck(env)) {
@@ -485,6 +518,7 @@ static JSValue native_resource_cancel(JSContext *context, JSValueConst this_valu
     if (argc != 1 || !JS_IsNumber(argv[0])) return JS_ThrowTypeError(context, "Resource cancellation expects an identifier");
     int64_t id = 0;
     if (JS_ToInt64(context, &id, argv[0]) < 0 || id <= 0) return JS_ThrowRangeError(context, "Invalid resource identifier");
+    qualification_jni_callback(state);
     (*state->current_env)->CallStaticVoidMethod(state->current_env, state->runtime_class,
         state->resource_cancel_method, (jlong)id);
     if ((*state->current_env)->ExceptionCheck(state->current_env)) {
@@ -523,6 +557,7 @@ static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
     JS_FreeCString(context, request);
     if (java_request == NULL) return JS_NewString(context, "null");
 
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->text_measure_method, java_request);
     (*env)->DeleteLocalRef(env, java_request);
@@ -563,6 +598,7 @@ static JSValue native_crypto_random(JSContext *context, JSValueConst this_value,
     }
 
     JNIEnv *env = state->current_env;
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->crypto_random_method, (jint)requested);
     if ((*env)->ExceptionCheck(env)) {
@@ -622,6 +658,7 @@ static JSValue native_crypto_digest(JSContext *context, JSValueConst this_value,
         if (java_input != NULL) (*env)->DeleteLocalRef(env, java_input);
         return JS_ThrowInternalError(context, "Unable to pass secure digest data to Android");
     }
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->crypto_digest_method, java_algorithm, java_input);
     (*env)->DeleteLocalRef(env, java_algorithm);
@@ -666,6 +703,7 @@ static JSValue native_text_decoder_canonicalize(JSContext *context, JSValueConst
     jstring java_label = utf8_to_java_string(state->current_env, label, label_length);
     JS_FreeCString(context, label);
     if (java_label == NULL) return JS_ThrowInternalError(context, "Unable to pass TextDecoder label to Android");
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*state->current_env)->CallStaticObjectMethod(
         state->current_env, state->runtime_class, state->text_decoder_canonicalize_method,
         java_label, (jboolean)JS_ToBool(context, argv[1]), (jboolean)JS_ToBool(context, argv[2]));
@@ -730,6 +768,7 @@ static JSValue native_text_decoder_decode(JSContext *context, JSValueConst this_
         if (java_encoded != NULL) (*env)->DeleteLocalRef(env, java_encoded);
         return JS_ThrowInternalError(context, "Unable to pass TextDecoder bytes to Android");
     }
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->text_decoder_decode_method, (jint)decoder_id, java_label,
         (jboolean)JS_ToBool(context, argv[2]), (jboolean)JS_ToBool(context, argv[3]),
@@ -766,6 +805,7 @@ static JSValue native_text_decoder_release(JSContext *context, JSValueConst this
     if (argc != 1 || !JS_IsNumber(argv[0]) || JS_ToInt32(context, &decoder_id, argv[0]) < 0 || decoder_id <= 0) {
         return JS_ThrowTypeError(context, "Android TextDecoder release expects an identifier");
     }
+    qualification_jni_callback(state);
     (*state->current_env)->CallStaticVoidMethod(state->current_env, state->runtime_class,
         state->text_decoder_release_method, (jint)decoder_id);
     if ((*state->current_env)->ExceptionCheck(state->current_env)) {
@@ -821,6 +861,7 @@ static JSValue native_canvas_read(JSContext *context, JSValueConst this_value,
     jstring java_request = utf8_to_java_string(env, request, request_length);
     JS_FreeCString(context, request);
     if (java_request == NULL) return JS_ThrowInternalError(context, "Unable to transfer the Canvas display list");
+    qualification_jni_callback(state);
     jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
         env, state->runtime_class, state->canvas_read_method, java_request,
         (jdouble)x, (jdouble)y, (jint)width_number, (jint)height_number,
@@ -860,6 +901,7 @@ static JSValue native_request_frame(JSContext *context, JSValueConst this_value,
         return JS_ThrowTypeError(context, "Android frame scheduling expects a positive integer ID");
     }
     JNIEnv *env = state->current_env;
+    qualification_jni_callback(state);
     (*env)->CallStaticVoidMethod(env, state->runtime_class, state->request_frame_method,
                                  (jlong)(intptr_t)state, id);
     if ((*env)->ExceptionCheck(env)) {
@@ -882,6 +924,7 @@ static JSValue native_cancel_frame(JSContext *context, JSValueConst this_value,
         return JS_ThrowTypeError(context, "Android frame cancellation expects a positive integer ID");
     }
     JNIEnv *env = state->current_env;
+    qualification_jni_callback(state);
     (*env)->CallStaticVoidMethod(env, state->runtime_class, state->cancel_frame_method,
                                  (jlong)(intptr_t)state, id);
     if ((*env)->ExceptionCheck(env)) {
@@ -907,6 +950,7 @@ static JSValue native_schedule_timer(JSContext *context, JSValueConst this_value
     }
     jboolean repeat = JS_ToBool(context, argv[2]);
     JNIEnv *env = state->current_env;
+    qualification_jni_callback(state);
     (*env)->CallStaticVoidMethod(env, state->runtime_class, state->schedule_timer_method,
                                  (jlong)(intptr_t)state, id, (jlong)delay, repeat);
     if ((*env)->ExceptionCheck(env)) {
@@ -929,6 +973,7 @@ static JSValue native_cancel_timer(JSContext *context, JSValueConst this_value,
         return JS_ThrowTypeError(context, "Android timer cancellation expects a positive integer ID");
     }
     JNIEnv *env = state->current_env;
+    qualification_jni_callback(state);
     (*env)->CallStaticVoidMethod(env, state->runtime_class, state->cancel_timer_method,
                                  (jlong)(intptr_t)state, id);
     if ((*env)->ExceptionCheck(env)) {
@@ -964,6 +1009,8 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
         return JS_ThrowInternalError(context, "Aurora guest RPC is unavailable");
     }
     const int64_t call_started_ns = monotonic_now_ns();
+    if (guest->host->qualification_active)
+        qualification_add(&guest->host->qualification_guest_host_rpc, 1);
     if (call_started_ns >= guest->deadline_ns) {
         guest->interrupted = 1;
         return JS_ThrowInternalError(context, "Aurora guest execution budget was exceeded");
@@ -982,6 +1029,11 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
     if (request_length == 0 || request_length > AURORA_MAX_GUEST_RPC_BYTES) {
         JS_FreeCString(context, request);
         return JS_ThrowRangeError(context, "Aurora guest RPC request exceeds its size limit");
+    }
+    if (guest->host->qualification_active) {
+        qualification_add(&guest->host->qualification_request_bytes, request_length);
+        qualification_add(&guest->host->qualification_copy_operations, 1);
+        qualification_add(&guest->host->qualification_copied_bytes, request_length);
     }
 
     JSContext *host_context = guest->host->context;
@@ -1004,6 +1056,10 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
     }
 
     JSValue host_request = JS_NewStringLen(host_context, request, request_length);
+    if (guest->host->qualification_active && !JS_IsException(host_request)) {
+        qualification_add(&guest->host->qualification_copy_operations, 1);
+        qualification_add(&guest->host->qualification_copied_bytes, request_length);
+    }
     JS_FreeCString(context, request);
     if (JS_IsException(host_request)) {
         JSValue host_exception = JS_GetException(host_context);
@@ -1049,7 +1105,16 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
         JS_FreeCString(host_context, response_utf8);
         return JS_ThrowRangeError(context, "Aurora guest RPC response exceeds its size limit");
     }
+    if (guest->host->qualification_active) {
+        qualification_add(&guest->host->qualification_response_bytes, response_length);
+        qualification_add(&guest->host->qualification_copy_operations, 1);
+        qualification_add(&guest->host->qualification_copied_bytes, response_length);
+    }
     JSValue guest_response = JS_NewStringLen(context, response_utf8, response_length);
+    if (guest->host->qualification_active && !JS_IsException(guest_response)) {
+        qualification_add(&guest->host->qualification_copy_operations, 1);
+        qualification_add(&guest->host->qualification_copied_bytes, response_length);
+    }
     JS_FreeCString(host_context, response_utf8);
     if (JS_IsException(guest_response)) return JS_EXCEPTION;
     return guest_response;
@@ -1075,6 +1140,7 @@ static char *android_module_normalize(JSContext *context, const char *base_name,
         JS_ThrowOutOfMemory(context);
         return NULL;
     }
+    qualification_jni_callback(guest->host);
     jstring java_resolved = (jstring)(*env)->CallStaticObjectMethod(
         env, guest->host->runtime_class, guest->host->module_resolve_method,
         java_base, java_specifier, java_origin);
@@ -1159,6 +1225,7 @@ static JSModuleDef *android_module_load(JSContext *context, const char *module_n
         return NULL;
     }
     const uint64_t network_started_ns = monotonic_now_ns();
+    qualification_jni_callback(guest->host);
     jstring java_source = (jstring)(*env)->CallStaticObjectMethod(
         env, guest->host->runtime_class, guest->host->module_load_method,
         java_url, java_origin);
@@ -1498,6 +1565,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     }
     guest->deadline_ns = monotonic_now_ns() + guest_time_budget_ms * 1000000LL;
     guest->interrupt_enabled = 1;
+    const uint64_t guest_eval_started_ns = host->qualification_active ? (uint64_t)monotonic_now_ns() : 0;
     JSValue result;
     if (module_mode) {
         result = JS_Eval(guest->context, source, source_length, filename,
@@ -1523,24 +1591,35 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         JS_FreeValue(guest->context, guest_exception);
     }
     int jobs = 0;
-    while (!failed && JS_IsJobPending(guest->runtime) && jobs++ < AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+    int job_limit_exceeded = 0;
+    /* A script exception does not cancel Promise jobs queued by that script.
+       Drain this task's jobs under the same deadline, while preserving the
+       original exception as the reported failure. */
+    while (JS_IsJobPending(guest->runtime) && jobs < AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
         if (monotonic_now_ns() >= guest->deadline_ns) {
             guest->interrupted = 1;
             failed = 1;
             break;
         }
+        jobs++;
         JSContext *job_context = NULL;
         if (JS_ExecutePendingJob(guest->runtime, &job_context) < 0) {
+            failed = 1;
             if (job_context != NULL) {
                 JSValue exception = JS_GetException(job_context);
-                guest_error_category = safe_guest_error_category(job_context, exception,
-                                                                 &guest_missing_global);
+                if (guest_error_category == NULL) {
+                    guest_error_category = safe_guest_error_category(job_context, exception,
+                                                                     &guest_missing_global);
+                }
                 JS_FreeValue(job_context, exception);
             }
-            failed = 1;
         }
     }
-    if (!failed && JS_IsJobPending(guest->runtime)) failed = 1;
+    job_limit_exceeded = JS_IsJobPending(guest->runtime);
+    if (job_limit_exceeded) failed = 1;
+    if (host->qualification_active)
+        qualification_add(&host->qualification_guest_execution_ns,
+                          (uint64_t)monotonic_now_ns() - guest_eval_started_ns);
     guest->interrupt_enabled = 0;
     guest->eval_active = 0;
     host->guest_eval_active = 0;
@@ -1552,8 +1631,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     const int interrupted = guest->interrupted;
     const int host_interrupted = guest->host_interrupted;
     const int disposed = guest->dispose_requested;
-    if (disposed || interrupted || host_interrupted ||
-        jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+    if (disposed || interrupted || host_interrupted || job_limit_exceeded) {
         destroy_guest_runtime(host);
     }
     if (failed) {
@@ -1564,7 +1642,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
             return guest_eval_error_result(context, "Android guest script exceeded its execution budget");
         }
         if (disposed) return guest_eval_error_result(context, "Android guest runtime was disposed");
-        if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+        if (job_limit_exceeded) {
             return guest_eval_error_result(context, "Android guest script exceeded its job limit");
         }
         if (guest_error_category != NULL) {
@@ -1769,6 +1847,100 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jcla
     }
     if (length < 0 || (size_t)length >= sizeof(summary)) {
         throw_native_state(env, "Unable to format QuickJS memory diagnostics");
+        return NULL;
+    }
+    return (*env)->NewStringUTF(env, summary);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativePendingJobDiagnostics(JNIEnv *env, jclass type, jlong handle) {
+    (void)type;
+    AuroraRuntime *state = runtime_for_owner_thread(env, handle);
+    if (state == NULL) return NULL;
+    const int engine_pending = JS_IsJobPending(state->runtime);
+    const int guest_pending = state->guest != NULL && state->guest->runtime != NULL
+        ? JS_IsJobPending(state->guest->runtime) : 0;
+    char summary[128];
+    (void)snprintf(summary, sizeof(summary),
+                   "{\"enginePending\":%s,\"pageGuestPending\":%s}",
+                   engine_pending ? "true" : "false", guest_pending ? "true" : "false");
+    return (*env)->NewStringUTF(env, summary);
+}
+
+JNIEXPORT void JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeBeginQualification(JNIEnv *env, jclass type,
+                                                                       jlong handle, jlong generation) {
+    (void)type;
+    AuroraRuntime *state = runtime_for_owner_thread(env, handle);
+    if (state == NULL) return;
+    if (generation < 0 || state->guest_eval_active) {
+        throw_native_state(env, "Qualification measurement requires an idle runtime and valid generation");
+        return;
+    }
+    state->qualification_active = 0;
+    state->qualification_generation = (uint64_t)generation;
+    state->qualification_guest_host_rpc = 0;
+    state->qualification_request_bytes = 0;
+    state->qualification_response_bytes = 0;
+    state->qualification_copy_operations = 0;
+    state->qualification_copied_bytes = 0;
+    state->qualification_java_to_native_entries = 0;
+    state->qualification_native_to_java_entries = 0;
+    state->qualification_guest_execution_ns = 0;
+    JS_ComputeMemoryUsage(state->runtime, &state->qualification_engine_before);
+    if (state->guest != NULL && state->guest->runtime != NULL)
+        JS_ComputeMemoryUsage(state->guest->runtime, &state->qualification_guest_before);
+    else memset(&state->qualification_guest_before, 0, sizeof(state->qualification_guest_before));
+    state->qualification_start_mono_ns = monotonic_now_ns();
+    state->qualification_start_cpu_ns = thread_cpu_now_ns();
+    state->qualification_active = 1;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEndQualification(JNIEnv *env, jclass type, jlong handle) {
+    (void)type;
+    AuroraRuntime *state = runtime_for_owner_thread(env, handle);
+    if (state == NULL) return NULL;
+    if (!state->qualification_active || state->guest_eval_active) {
+        throw_native_state(env, "Qualification measurement is not active or runtime is busy");
+        return NULL;
+    }
+    JSMemoryUsage engine_after;
+    JSMemoryUsage guest_after;
+    JS_ComputeMemoryUsage(state->runtime, &engine_after);
+    if (state->guest != NULL && state->guest->runtime != NULL)
+        JS_ComputeMemoryUsage(state->guest->runtime, &guest_after);
+    else memset(&guest_after, 0, sizeof(guest_after));
+    const uint64_t end_mono = (uint64_t)monotonic_now_ns();
+    const uint64_t end_cpu = thread_cpu_now_ns();
+    const uint64_t wall_ns = end_mono >= (uint64_t)state->qualification_start_mono_ns
+        ? end_mono - (uint64_t)state->qualification_start_mono_ns : 0;
+    const uint64_t cpu_ns = end_cpu >= state->qualification_start_cpu_ns
+        ? end_cpu - state->qualification_start_cpu_ns : 0;
+    state->qualification_active = 0;
+    char summary[2048];
+    const int length = snprintf(summary, sizeof(summary),
+        "{\"generation\":%llu,\"hostWallNs\":%llu,\"runtimeThreadCpuNs\":%llu,\"javaToNativeEntries\":%llu,\"nativeToJavaEntries\":%llu,\"guestHostRpcCrossings\":%llu,\"requestBytes\":%llu,\"responseBytes\":%llu,\"bridgeCopyOperations\":%llu,\"bridgeCopiedBytes\":%llu,\"guestExecutionNs\":%llu,\"engineMemoryBefore\":%llu,\"engineMemoryAfter\":%llu,\"engineAllocatedBefore\":%llu,\"engineAllocatedAfter\":%llu,\"guestMemoryBefore\":%llu,\"guestMemoryAfter\":%llu,\"guestAllocatedBefore\":%llu,\"guestAllocatedAfter\":%llu}",
+        (unsigned long long)state->qualification_generation,
+        (unsigned long long)wall_ns, (unsigned long long)cpu_ns,
+        (unsigned long long)state->qualification_java_to_native_entries,
+        (unsigned long long)state->qualification_native_to_java_entries,
+        (unsigned long long)state->qualification_guest_host_rpc,
+        (unsigned long long)state->qualification_request_bytes,
+        (unsigned long long)state->qualification_response_bytes,
+        (unsigned long long)state->qualification_copy_operations,
+        (unsigned long long)state->qualification_copied_bytes,
+        (unsigned long long)state->qualification_guest_execution_ns,
+        (unsigned long long)state->qualification_engine_before.memory_used_size,
+        (unsigned long long)engine_after.memory_used_size,
+        (unsigned long long)state->qualification_engine_before.malloc_size,
+        (unsigned long long)engine_after.malloc_size,
+        (unsigned long long)state->qualification_guest_before.memory_used_size,
+        (unsigned long long)guest_after.memory_used_size,
+        (unsigned long long)state->qualification_guest_before.malloc_size,
+        (unsigned long long)guest_after.malloc_size);
+    if (length < 0 || (size_t)length >= sizeof(summary)) {
+        throw_native_state(env, "Qualification counter snapshot exceeded its fixed bound");
         return NULL;
     }
     return (*env)->NewStringUTF(env, summary);
@@ -2015,6 +2187,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     (void)type;
     AuroraRuntime *state = runtime_for_owner_thread(env, handle);
     if (state == NULL) return NULL;
+    if (state->qualification_active)
+        qualification_add(&state->qualification_java_to_native_entries, 1);
     if (source == NULL) {
         throw_java(env, "java/lang/NullPointerException", "source");
         return NULL;
@@ -2050,28 +2224,32 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     state->text_measure_calls = 0;
     state->canvas_read_calls = 0;
     JSValue result = JS_Eval(state->context, source_utf8, source_length, filename_utf8, JS_EVAL_TYPE_GLOBAL);
+    const int evaluation_failed = JS_IsException(result);
+    JSValue evaluation_exception = JS_UNDEFINED;
+    if (evaluation_failed) {
+        evaluation_exception = JS_GetException(state->context);
+        result = JS_UNDEFINED;
+    }
     int jobs = 0;
     JSContext *failed_job_context = NULL;
-    if (!JS_IsException(result)) {
-        while (JS_IsJobPending(state->runtime) && jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION &&
-               (!await_promise || !JS_IsPromise(result) ||
-                JS_PromiseState(state->context, result) == JS_PROMISE_PENDING)) {
-            JSContext *job_context = NULL;
-            if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
-                failed_job_context = job_context;
-                break;
-            }
-            jobs++;
+    while (JS_IsJobPending(state->runtime) && jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION &&
+           (evaluation_failed || !await_promise || !JS_IsPromise(result) ||
+            JS_PromiseState(state->context, result) == JS_PROMISE_PENDING)) {
+        JSContext *job_context = NULL;
+        if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
+            failed_job_context = job_context;
+            break;
         }
-        while (failed_job_context == NULL && JS_IsJobPending(state->runtime) &&
-               jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION) {
-            JSContext *job_context = NULL;
-            if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
-                failed_job_context = job_context;
-                break;
-            }
-            jobs++;
+        jobs++;
+    }
+    while (failed_job_context == NULL && JS_IsJobPending(state->runtime) &&
+           jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION) {
+        JSContext *job_context = NULL;
+        if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
+            failed_job_context = job_context;
+            break;
         }
+        jobs++;
     }
     if (failed_job_context != NULL) {
         state->interrupt_enabled = 0;
@@ -2086,6 +2264,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             throw_native_state(env, "QuickJS promise job failed");
         }
         JS_FreeValue(state->context, result);
+        if (evaluation_failed) JS_FreeValue(state->context, evaluation_exception);
         return NULL;
     }
     if (JS_IsJobPending(state->runtime) && jobs >= AURORA_MAX_HOST_JOBS_PER_EVALUATION) {
@@ -2095,8 +2274,10 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
         free(source_utf8);
         throw_native_state(env, "QuickJS promise job limit exceeded");
         JS_FreeValue(state->context, result);
+        if (evaluation_failed) JS_FreeValue(state->context, evaluation_exception);
         return NULL;
     }
+    if (evaluation_failed) result = JS_Throw(state->context, evaluation_exception);
     state->interrupt_enabled = 0;
     state->current_env = NULL;
     free(filename_utf8);

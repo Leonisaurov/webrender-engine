@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "phase": "JS-1B",
+  "status": "qualified focused lifecycle baseline; cumulative qualification completed on executable candidate b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+  "runtime": {
+    "engine": "Aurora RenderEngine with production ScriptRuntime and QuickJS WASM guest",
+    "chromium": "Chrome for Testing 158.0.8127.88",
+    "chromiumRevision": "1727472",
+    "chromiumArchiveSha256": "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+    "productionLimitsPreserved": {
+      "memoryBytes": 268435456,
+      "stackBytes": 1048576,
+      "interruptBudgetMs": 2000
+    }
+  },
+  "beforeFix": {
+    "candidateSha": "bcb35fc3bd2e795aec8c18117a911b9f19dc5d51",
+    "runId": 52880499828,
+    "jobId": 163707753335,
+    "artifactId": 18294562422,
+    "result": "failed",
+    "observed": "QuickJSUseAfterFree: Lifetime not alive while the production guest timer sequence exercised an interval cancelling itself. The uncorrected runtime disposed the callback handle during its active guest invocation.",
+    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52880499828"
+  },
+  "afterFixRuns": [
+    {
+      "candidateSha": "bc03d67560e2288f777890a4e35c535e2176556c",
+      "runId": 52881143960,
+      "jobId": 163709894331,
+      "artifactId": 18294732379,
+      "passed": 10,
+      "failed": 0,
+      "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881143960"
+    },
+    {
+      "candidateSha": "ae359480741106d08601601f0cad149b07342991",
+      "runId": 52881474993,
+      "jobId": 163711010196,
+      "artifactId": 18294598728,
+      "passed": 16,
+      "failed": 0,
+      "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881474993"
+    },
+    {
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "passed": 19,
+      "failed": 0,
+      "checkedOutSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "artifactSha256": "5e200e18e932ff776c43e302a92b6a996f3d71333676e44f28c45af217d08aef",
+      "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882472340"
+    }
+  ],
+  "focusedCases": [
+    "host and guest timer identifiers diverge without misdirecting cancellation",
+    "timeout callback executes exactly once with extra arguments and Window receiver",
+    "timeout and interval IDs share cancellation semantics in both directions",
+    "interval self-cancellation defers QuickJS handle release until return",
+    "a callback cancels another pending timeout",
+    "animation-frame IDs remain independent from timer IDs",
+    "animation-frame cancellation during frame delivery suppresses a later callback",
+    "a callback-scheduled animation frame runs on the next frame and receives its timestamp",
+    "a throwing timer callback still reaches its guest microtask checkpoint",
+    "document replacement removes pending old-document timers and frames",
+    "128 repeated timeout, interval and frame registrations/cancellations return all measured ownership counts to zero",
+    "two RenderEngine instances retain separate callback ownership",
+    "the real browser scheduler delivers a callback into the QuickJS guest",
+    "reload initiated from a guest timer callback disposes the old realm and pending work",
+    "idempotent engine destruction clears pending timers and frames",
+    "pinned Chromium native timer receiver, extra argument and frame timestamp oracle"
+  ],
+  "dynamicBoundaries": {
+    "actualQuickJsGuest": true,
+    "realScheduler": true,
+    "deterministicScheduler": true,
+    "pinnedChromiumOracle": true,
+    "test262OrWptCorpusExpanded": false,
+    "rssUsedAsLeakProof": false
+  },
+  "cumulativeQualification": {
+    "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+    "inventory": {
+      "runId": 52882472479,
+      "conclusion": "success"
+    },
+    "differential": {
+      "runId": 52882472276,
+      "jobId": 163714315123,
+      "artifactId": 18295593765,
+      "conclusion": "conformance-failure-preserved",
+      "cases": 35,
+      "measuredCases": 34,
+      "selectedAssertions": 120,
+      "measuredAssertions": 119,
+      "auroraPassed": 101,
+      "auroraFailed": 18,
+      "chromiumNormativePassed": 119,
+      "unsupportedPrerequisites": 1,
+      "executionFailures": 0,
+      "timeouts": 0,
+      "omissions": 0
+    },
+    "test262": {
+      "runId": 52882472399,
+      "jobId": 163714315214,
+      "artifactId": 18294349756,
+      "conclusion": "conformance-failure-preserved",
+      "sourceFiles": 272,
+      "variants": 536,
+      "passed": 507,
+      "failed": 29,
+      "harnessIntegrity": "15/15",
+      "js1aPageIntegration": "14/14",
+      "js0bPageIntegration": "7/7"
+    },
+    "coreLua": {
+      "runId": 52882472366,
+      "conclusion": "success-after-single-bounded-failed-job-rerun",
+      "expectedJobs": 31,
+      "successfulJobs": 31,
+      "npmJobId": 163716581147,
+      "npm": "152/152",
+      "retriedGeometryParityJobId": 163716582386
+    },
+    "graphics": {
+      "runId": 52882472223,
+      "conclusion": "success"
+    },
+    "media": {
+      "runId": 52882472100,
+      "conclusion": "success"
+    },
+    "android": {
+      "runId": 52882476408,
+      "jobId": 163714327803,
+      "artifactId": 18296336394,
+      "mergeCheckoutSha": "6d7a922f407555a543843438fe5fed458a60de02",
+      "prHeadSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "conclusion": "success",
+      "timerAndFrameLifecycle": "passed",
+      "executionBudgetFailure": "not observed",
+      "timerOrRafTypeErrors": "not observed"
+    },
+    "androidArtifactUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882476408/artifacts/18296336394",
+    "prMergeCoreRetry": {
+      "runId": 52882476494,
+      "mergeCheckoutSha": "6d7a922f407555a543843438fe5fed458a60de02",
+      "initialFailedJobId": 163714435709,
+      "initialFailure": "Chromium DevTools unavailable within existing 20000 ms startup budget",
+      "rerunJobId": 163720069963,
+      "rerunConclusion": "success",
+      "workflowConclusion": "success after one bounded retry"
+    }
+  },
+  "assertions": [
+    {
+      "id": "js1b.timer.timeout-once-arguments-window-receiver",
+      "test": "timeout fires once with arguments and Window receiver",
+      "capabilityIds": [
+        "global.setTimeout"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 230
+    },
+    {
+      "id": "js1b.timer.timeout-handle-release",
+      "test": "timeout callback arguments are released after delivery",
+      "capabilityIds": [
+        "global.setTimeout"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 231
+    },
+    {
+      "id": "js1b.timer.cancel-guest-by-id",
+      "test": "clearTimeout maps to the guest registration",
+      "capabilityIds": [
+        "global.clearTimeout",
+        "global.clearInterval"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 229
+    },
+    {
+      "id": "js1b.timer.timeout-interval-shared-cancel",
+      "test": "timeout and interval cancellation share one namespace",
+      "capabilityIds": [
+        "global.clearTimeout",
+        "global.clearInterval"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 232
+    },
+    {
+      "id": "js1b.timer.interval-self-cancel",
+      "test": "interval self-cancellation releases its registration",
+      "capabilityIds": [
+        "global.setInterval",
+        "global.clearTimeout",
+        "global.clearInterval"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 234
+    },
+    {
+      "id": "js1b.raf.host-guest-id-divergence",
+      "test": "rAF host and guest IDs diverge",
+      "capabilityIds": [
+        "global.requestAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 235
+    },
+    {
+      "id": "js1b.raf.cancel-independent",
+      "test": "cancelAnimationFrame maps independently",
+      "capabilityIds": [
+        "global.cancelAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 236
+    },
+    {
+      "id": "js1b.raf.cancel-during-delivery",
+      "test": "cancellation during frame delivery is honored",
+      "capabilityIds": [
+        "global.cancelAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 237
+    },
+    {
+      "id": "js1b.raf.next-frame-order-timestamp",
+      "test": "new rAF callbacks run on a later frame with the supplied timestamp",
+      "capabilityIds": [
+        "global.requestAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 238
+    }
+  ]
+}

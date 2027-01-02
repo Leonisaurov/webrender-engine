@@ -107,7 +107,14 @@ keytool -genkeypair -noprompt \
 
 engine_bundle="${temporary_root}/aurora-engine.js"
 [[ -d "${repo_root}/node_modules/esbuild" ]] || fail 'install the pinned JavaScript dependencies (bun install --frozen-lockfile) before building the Android engine'
-npm run build:android-engine -- "$engine_bundle"
+paired_qualification="${AURORA_JS1D_BUILD_PAIRED:-0}"
+[[ "$paired_qualification" == 0 || "$paired_qualification" == 1 ]] || fail 'AURORA_JS1D_BUILD_PAIRED must be 0 or 1'
+qualification_source_sha="$(git -C "$repo_root" rev-parse HEAD)"
+if [[ "$paired_qualification" == 1 ]]; then
+  AURORA_JS1D_QUALIFICATION_BUILD=1 AURORA_JS1D_QUALIFICATION_ROUTE=shared npm run build:android-engine -- "$engine_bundle"
+else
+  npm run build:android-engine -- "$engine_bundle"
+fi
 [[ -s "$engine_bundle" ]] || fail 'the Android engine build did not produce a non-empty bundle'
 
 stage_root="${temporary_root}/projects"
@@ -172,7 +179,27 @@ build_apk() {
   cp "${stage_root}/${project}/build/app.apk" "${temporary_artifacts}/${output_name}"
 }
 
-build_apk browser aurora-browser-smoke.apk
+if [[ "$paired_qualification" == 1 ]]; then
+  shared_sha="$(sha256sum "$engine_bundle" | cut -d' ' -f1)"
+  cp "$engine_bundle" "${temporary_artifacts}/aurora-engine-shared.js"
+  cp "$engine_bundle" "${stage_root}/browser/assets/aurora-engine.js"
+  printf '{"schemaVersion":1,"route":"shared","sourceSha":"%s","engineBundleSha256":"%s","nativeRoute":"same-source shared binding"}\n' \
+    "$qualification_source_sha" "$shared_sha" \
+    > "${stage_root}/browser/assets/js1d-qualification-route.json"
+  build_apk browser aurora-browser-shared.apk
+  AURORA_JS1D_QUALIFICATION_BUILD=1 AURORA_JS1D_QUALIFICATION_ROUTE=legacy npm run build:android-engine -- "$engine_bundle"
+  [[ -s "$engine_bundle" ]] || fail 'the Android legacy qualification bundle is empty'
+  legacy_sha="$(sha256sum "$engine_bundle" | cut -d' ' -f1)"
+  cp "$engine_bundle" "${temporary_artifacts}/aurora-engine-legacy.js"
+  cp "$engine_bundle" "${stage_root}/browser/assets/aurora-engine.js"
+  printf '{"schemaVersion":1,"route":"legacy","sourceSha":"%s","engineBundleSha256":"%s","nativeRoute":"same-source legacy guest Proxy"}\n' \
+    "$qualification_source_sha" "$legacy_sha" \
+    > "${stage_root}/browser/assets/js1d-qualification-route.json"
+  build_apk browser aurora-browser-legacy.apk
+  cp "${temporary_artifacts}/aurora-browser-shared.apk" "${temporary_artifacts}/aurora-browser-smoke.apk"
+else
+  build_apk browser aurora-browser-smoke.apk
+fi
 build_apk smoke-test-app aurora-runtime-smoke-test.apk
 
 verify_apk() {
@@ -192,7 +219,7 @@ verify_apk() {
     assets/licenses/QUICKJS-NG-MIT.txt; do
     grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
   done
-  if [[ "$apk_name" == aurora-browser-smoke.apk ]]; then
+  if [[ "$apk_name" == aurora-browser-*.apk ]]; then
     for expected in \
       assets/aurora-engine.js \
       assets/fixtures/hello.html \
@@ -204,6 +231,14 @@ verify_apk() {
       assets/fixtures/fetch.json; do
       grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
     done
+    if [[ "$paired_qualification" == 1 ]]; then
+      grep -Fxq 'assets/js1d-qualification-route.json' <<< "$entries" || fail "${apk_name} is missing its trusted route identity"
+      route_identity="$(unzip -p "$apk" assets/js1d-qualification-route.json)"
+      route_bundle_sha="$(unzip -p "$apk" assets/aurora-engine.js | sha256sum | cut -d' ' -f1)"
+      grep -Fq "\"engineBundleSha256\":\"${route_bundle_sha}\"" <<< "$route_identity" || fail "${apk_name} route identity does not match its engine bundle"
+      if [[ "$apk_name" == aurora-browser-legacy.apk ]]; then grep -Fq '"route":"legacy"' <<< "$route_identity" || fail 'legacy APK route identity mismatch'; fi
+      if [[ "$apk_name" == aurora-browser-shared.apk || "$apk_name" == aurora-browser-smoke.apk ]]; then grep -Fq '"route":"shared"' <<< "$route_identity" || fail 'shared APK route identity mismatch'; fi
+    fi
     local bundle_bytes
     bundle_bytes="$(unzip -p "$apk" assets/aurora-engine.js | wc -c | tr -d '[:space:]')"
     [[ "$bundle_bytes" -gt 0 && "$bundle_bytes" -le 4194304 ]] || \
@@ -212,11 +247,26 @@ verify_apk() {
   printf 'Verified APK archive and signature: %s\n' "$apk"
 }
 
-verify_apk "${temporary_artifacts}/aurora-browser-smoke.apk"
+if [[ "$paired_qualification" == 1 ]]; then
+  verify_apk "${temporary_artifacts}/aurora-browser-shared.apk"
+  verify_apk "${temporary_artifacts}/aurora-browser-legacy.apk"
+else
+  verify_apk "${temporary_artifacts}/aurora-browser-smoke.apk"
+fi
 verify_apk "${temporary_artifacts}/aurora-runtime-smoke-test.apk"
 
 rm -rf "$output_root"
 mkdir -p "$output_root"
 cp "$temporary_artifacts/aurora-browser-smoke.apk" "$output_root/"
+if [[ "$paired_qualification" == 1 ]]; then
+  cp "$temporary_artifacts/aurora-browser-shared.apk" "$output_root/"
+  cp "$temporary_artifacts/aurora-browser-legacy.apk" "$output_root/"
+  cp "$temporary_artifacts/aurora-engine-shared.js" "$output_root/"
+  cp "$temporary_artifacts/aurora-engine-legacy.js" "$output_root/"
+  printf '{"schemaVersion":1,"checkoutSha":"%s","quickjsNgSha":"%s","abi":"x86_64","routes":{"shared":{"sourceSha":"%s","apk":"aurora-browser-shared.apk","engineBundleSha256":"%s"},"legacy":{"sourceSha":"%s","apk":"aurora-browser-legacy.apk","engineBundleSha256":"%s"}},"sameNativeLibraryBuild":true}\n' \
+    "$qualification_source_sha" "$QUICKJS_NG_COMMIT" "$qualification_source_sha" "$shared_sha" \
+    "$qualification_source_sha" "$legacy_sha" \
+    > "$output_root/js1d-native-build-identities.json"
+fi
 cp "$temporary_artifacts/aurora-runtime-smoke-test.apk" "$output_root/"
 printf 'Android runtime smoke APKs are ready in %s\n' "$output_root"

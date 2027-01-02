@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "family": "Element.classList / DOMTokenList existing subset",
+  "noCapabilityExpansion": true,
+  "cases": [
+    {"id":"identity-live","operations":["acquire classList twice","set class attribute","read prior wrapper value/index/item/iterator"],"expected":"same wrapper identity; live class value and ordered tokens"},
+    {"id":"methods","operations":["add two tokens","replace second token","toggle first with false force","toggle with omitted and undefined force"],"expected":"existing booleans and serialized class attribute; undefined force follows the existing omitted-argument path"},
+    {"id":"for-each","operations":["forEach callback with thisArg and owner"],"expected":"ordered token/index pairs and canonical owner wrapper"},
+    {"id":"indexed","operations":["read valid index","read index equal to length","in operator"],"expected":"valid token, undefined, and current index exposure"},
+    {"id":"document-isolation","operations":["mutate one element in document A","read element in document B"],"expected":"no class state crosses documents"},
+    {"id":"trusted-input","platform":"android-native-instrumentation","operations":["actual MotionEvent click","classList.add in guest listener","Promise reaction","queueMicrotask","throw from callback","timer reads state"],"expected":"hit token; Promise and queueMicrotask order retained; later timer runs"}
+  ],
+  "knownBoundary": "The existing Aurora ClassList behavior remains authoritative, including current validation/error differences. The pilot does not add constructors, methods, or browser-native semantics."
+}

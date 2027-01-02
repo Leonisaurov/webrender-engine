@@ -116,6 +116,14 @@ export function createAndroidScheduler(native: AndroidNativeScheduler, now = () 
       }
       return true;
     },
+    qualificationDiagnostics() {
+      return {
+        guestFrameRegistrations: frames.size,
+        guestTimerRegistrations: timers.size,
+        frameIds: [...frames.keys()].slice(0, 128),
+        timerIds: [...timers.keys()].slice(0, 256),
+      };
+    },
     dispose(): void {
       for (const id of frames.keys()) native.cancelFrame(id);
       for (const id of timers.keys()) native.cancelTimer(id);

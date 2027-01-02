@@ -1,0 +1,135 @@
+name: JS-1C script isolation and runtime failures
+
+on:
+  push:
+    branches: [consolidation/js-fidelity]
+    paths:
+      - '.github/workflows/js1c-runtime-isolation.yml'
+      - 'src/engine/engine.ts'
+      - 'src/engine/js/runtime.ts'
+      - 'tests/js1c-script-isolation.mjs'
+      - 'tests/js1c-stale-script-reproduction.mjs'
+      - 'tests/js1c-runtime-failures.mjs'
+      - 'tests/js1b-timer-lifecycle.mjs'
+      - 'tests/js0b-page-integration.mjs'
+      - 'tests/script-runtime-lazy.mjs'
+      - 'scripts/install-js-fidelity-chromium.sh'
+      - 'package.json'
+      - 'bun.lock'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/js1c-runtime-isolation.yml'
+      - 'src/engine/engine.ts'
+      - 'src/engine/js/runtime.ts'
+      - 'tests/js1c-script-isolation.mjs'
+      - 'tests/js1c-stale-script-reproduction.mjs'
+      - 'tests/js1c-runtime-failures.mjs'
+      - 'tests/js1b-timer-lifecycle.mjs'
+      - 'tests/js0b-page-integration.mjs'
+      - 'tests/script-runtime-lazy.mjs'
+      - 'scripts/install-js-fidelity-chromium.sh'
+      - 'package.json'
+      - 'bun.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js1c-runtime-isolation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  script-isolation-and-failures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact candidate SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/js1c
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          printf 'checkedOutSha=%s\neventSha=%s\n' "$actual" "$GITHUB_SHA" | tee artifacts/js1c/checked-out-sha.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record versions and install frozen dependencies
+        run: |
+          node --version | tee artifacts/js1c/node-version.txt
+          bun --version | tee artifacts/js1c/bun-version.txt
+          bun install --frozen-lockfile
+      - name: Typecheck and build production runtime
+        run: npm run typecheck && npm run build
+      - name: Install pinned Chrome for Testing
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(scripts/install-js-fidelity-chromium.sh "$RUNNER_TEMP/js1c-chrome-158")"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+          "$chrome" --version | tee artifacts/js1c/chromium-version.txt
+          sha256sum "$RUNNER_TEMP/js1c-chrome-158/chrome-linux64.zip" | tee artifacts/js1c/chromium-archive-sha256.txt
+      - name: Reproduce stale-document behavior at the starting checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/js1c-before-fix"
+          git worktree add --detach "$baseline" 69ca8b65721c3fc37070384542ee112424429c90
+          cp tests/js1c-stale-script-reproduction.mjs "$baseline/tests/js1c-stale-script-reproduction.mjs"
+          cd "$baseline"
+          bun install --frozen-lockfile
+          npm run build
+          node scripts/serve.mjs --port 3001 --dir dist > "$RUNNER_TEMP/js1c-before-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
+          set +e
+          BASE_URL=http://127.0.0.1:3001 node tests/js1c-stale-script-reproduction.mjs > "$RUNNER_TEMP/js1c-before-fix.log" 2>&1
+          cp "$RUNNER_TEMP/js1c-before-fix.log" "$GITHUB_WORKSPACE/artifacts/js1c/before-fix.log"
+          cp "$RUNNER_TEMP/js1c-before-server.log" "$GITHUB_WORKSPACE/artifacts/js1c/before-fix-server.log"
+          cat "$RUNNER_TEMP/js1c-before-fix.log"
+          node --input-type=module - "$RUNNER_TEMP/js1c-before-fix.log" <<'NODE'
+          import fs from 'node:fs';
+          const text=fs.readFileSync(process.argv[2],'utf8');
+          const line=text.split('\n').find(row=>row.startsWith('JS1C_STALE_SCRIPT_REPRODUCTION '));
+          if(!line) throw new Error('before-fix production fixture emitted no structured result');
+          const result=JSON.parse(line.slice('JS1C_STALE_SCRIPT_REPRODUCTION '.length));
+          if(result.replacementReady!==true || result.staleScriptExecuted!==true) throw new Error(`starting-checkpoint stale script behavior did not reproduce: ${JSON.stringify(result)}`);
+          fs.writeFileSync(process.env.GITHUB_WORKSPACE+'/artifacts/js1c/before-fix-reproduction.json',JSON.stringify({checkedOutSha:'69ca8b65721c3fc37070384542ee112424429c90',reproduction:'delayed old-document external script executed in the replacement guest',observed:result},null,2)+'\n');
+          NODE
+          cd "$GITHUB_WORKSPACE"
+          git worktree remove --force "$baseline"
+          trap - EXIT
+      - name: Run production guest and lifecycle suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/js1c/aurora-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          node tests/js1c-script-isolation.mjs 2>&1 | tee artifacts/js1c/script-isolation.log
+          node tests/js1c-runtime-failures.mjs 2>&1 | tee artifacts/js1c/runtime-failures.log
+          node tests/js1b-timer-lifecycle.mjs 2>&1 | tee artifacts/js1c/js1b-lifecycle.log
+          node tests/script-runtime-lazy.mjs 2>&1 | tee artifacts/js1c/script-runtime-lazy.log
+          node tests/js0b-page-integration.mjs 2>&1 | tee artifacts/js1c/js0b-page-integration.log
+      - name: Check whitespace errors
+        if: always()
+        run: git diff --check
+      - name: Upload JS-1C evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js1c-runtime-isolation-${{ github.sha }}
+          path: artifacts/js1c/
+          if-no-files-found: error
+          retention-days: 30

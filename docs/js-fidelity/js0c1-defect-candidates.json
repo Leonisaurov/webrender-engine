@@ -1,0 +1,513 @@
+{
+  "schemaVersion": 1,
+  "status": "Historical differential baseline preserved; JS-1A production remediation in progress.",
+  "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+  "chromium": {
+    "product": "Chrome/158.0.8127.88",
+    "revision": "@0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e",
+    "expectedChromeForTestingRevision": "1727472",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "executable": "/home/runner/work/_temp/js0c-chrome-158/chrome-linux64/chrome",
+    "executableSha256": "1ce7865c612bd8a55b4a07b2df89350e408d603a52763b5902b48143b8033903",
+    "executableMode": "0755",
+    "archiveUrl": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip",
+    "archiveSha256": "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e"
+  },
+  "failuresPreserved": 19,
+  "candidates": [
+    {
+      "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-EVENTTARGET-GLOBAL",
+      "caseId": "webidl-eventtarget",
+      "assertionId": "webidl-eventtarget.eventtarget-global",
+      "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "function",
+      "observedAurora": "undefined",
+      "observedChromium": "function",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora guest constructor/prototype binding; exact ownership and advertised scope require source-census reconciliation",
+      "normativeReferences": [
+        "webidl-interfaces"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-NODE-GLOBAL",
+      "caseId": "webidl-eventtarget",
+      "assertionId": "webidl-eventtarget.node-global",
+      "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "function",
+      "observedAurora": "undefined",
+      "observedChromium": "function",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora guest constructor/prototype binding; exact ownership and advertised scope require source-census reconciliation",
+      "normativeReferences": [
+        "webidl-interfaces"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-ADD-LISTENER-DESCRIPTOR",
+      "caseId": "webidl-eventtarget",
+      "assertionId": "webidl-eventtarget.add-listener-descriptor",
+      "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "function",
+      "observedAurora": "undefined",
+      "observedChromium": "function",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora guest constructor/prototype binding; exact ownership and advertised scope require source-census reconciliation",
+      "normativeReferences": [
+        "webidl-interfaces"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-ADD-LISTENER-ENUMERABLE",
+      "caseId": "webidl-eventtarget",
+      "assertionId": "webidl-eventtarget.add-listener-enumerable",
+      "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": true,
+      "observedAurora": null,
+      "observedChromium": true,
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora guest constructor/prototype binding; exact ownership and advertised scope require source-census reconciliation",
+      "normativeReferences": [
+        "webidl-interfaces"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-APPEND-CHILD-DESCRIPTOR",
+      "caseId": "webidl-eventtarget",
+      "assertionId": "webidl-eventtarget.append-child-descriptor",
+      "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "function",
+      "observedAurora": "undefined",
+      "observedChromium": "function",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora guest constructor/prototype binding; exact ownership and advertised scope require source-census reconciliation",
+      "normativeReferences": [
+        "webidl-interfaces"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-APPEND-CHILD-ENUMERABLE",
+      "caseId": "webidl-eventtarget",
+      "assertionId": "webidl-eventtarget.append-child-enumerable",
+      "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": true,
+      "observedAurora": null,
+      "observedChromium": true,
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora guest constructor/prototype binding; exact ownership and advertised scope require source-census reconciliation",
+      "normativeReferences": [
+        "webidl-interfaces"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-NODE-APPEND-NULL-THROWS-TYPEERROR",
+      "caseId": "node-append",
+      "assertionId": "node-append.null-throws-typeerror",
+      "upstreamWptPath": "dom/nodes/Node-appendChild.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "00ea4843f8e8a15f0cf24940d538502f1a464fed63b306c5befc5d903a4fda7d",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "TypeError",
+      "observedAurora": null,
+      "observedChromium": "TypeError",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora DOM/Web IDL operation bridge",
+      "normativeReferences": [
+        "webidl-interfaces",
+        "dom-node-append"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-NODE-REMOVE-MISSING-CHILD",
+      "caseId": "node-remove",
+      "assertionId": "node-remove.missing-child",
+      "upstreamWptPath": "dom/nodes/Node-removeChild.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "d228cd11cd6345823228b1f6cf38b52258cbf0227157c40b603330e02154dafd",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "NotFoundError",
+      "observedAurora": null,
+      "observedChromium": "NotFoundError",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora DOM/Web IDL operation bridge",
+      "normativeReferences": [
+        "dom-node-remove"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-NODE-REMOVE-NON-NODE-ARGUMENT",
+      "caseId": "node-remove",
+      "assertionId": "node-remove.non-node-argument",
+      "upstreamWptPath": "dom/nodes/Node-removeChild.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "d228cd11cd6345823228b1f6cf38b52258cbf0227157c40b603330e02154dafd",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "TypeError",
+      "observedAurora": null,
+      "observedChromium": "TypeError",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora DOM/Web IDL operation bridge",
+      "normativeReferences": [
+        "webidl-interfaces",
+        "dom-node-remove"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-EVENT-DISPATCH-UNINITIALIZED-EVENT",
+      "caseId": "event-dispatch",
+      "assertionId": "event-dispatch.uninitialized-event",
+      "upstreamWptPath": "dom/events/EventTarget-dispatchEvent.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "cb0274eab542bb669c192672112f8f1f377f2c1d14d5f483301c7453e4c9005c",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "InvalidStateError",
+      "observedAurora": null,
+      "observedChromium": "InvalidStateError",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora event dispatch implementation",
+      "normativeReferences": [
+        "dom-event-dispatch"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-EVENT-DISPATCH-NULL-DISPATCH",
+      "caseId": "event-dispatch",
+      "assertionId": "event-dispatch.null-dispatch",
+      "upstreamWptPath": "dom/events/EventTarget-dispatchEvent.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "cb0274eab542bb669c192672112f8f1f377f2c1d14d5f483301c7453e4c9005c",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "TypeError",
+      "observedAurora": null,
+      "observedChromium": "TypeError",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora event dispatch implementation",
+      "normativeReferences": [
+        "webidl-interfaces",
+        "dom-event-dispatch"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-EVENT-PROPAGATION-STOP-PROPAGATION",
+      "caseId": "event-propagation",
+      "assertionId": "event-propagation.stop-propagation",
+      "upstreamWptPath": "dom/events/Event-stopPropagation-cancel-bubbling.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "d6f64889f77da4bbf9e9fd0f4a3b47040ec797ad0db1a0fe1411de0f2bca7be9",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": [
+        "ancestor-capture",
+        "target-capture"
+      ],
+      "observedAurora": [
+        "ancestor-capture",
+        "target-capture",
+        "target-bubble"
+      ],
+      "observedChromium": [
+        "ancestor-capture",
+        "target-capture"
+      ],
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora event dispatch implementation",
+      "normativeReferences": [
+        "dom-event-dispatch"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-RANGE-SET-RANGE-INVALID-OFFSET",
+      "caseId": "range-set",
+      "assertionId": "range-set.range-invalid-offset",
+      "upstreamWptPath": "dom/ranges/Range-set.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "726adebf6c11e7006767e1c539475930dd9a02414bd5fc5b516c8ef75ef47f57",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "IndexSizeError",
+      "observedAurora": "RangeError",
+      "observedChromium": "IndexSizeError",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora Range API bridge",
+      "normativeReferences": [
+        "dom-range"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-CLASSIC-MICROTASK-LIFECYCLE-MICROTASK-PUMPED",
+      "caseId": "classic-microtask-lifecycle",
+      "assertionId": "classic-microtask-lifecycle.microtask-pumped",
+      "upstreamWptPath": "html/semantics/scripting-1/the-script-element/script-text.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "aed87a9ec10e8bb9ecf0fbb81f7d4c47774b000b2a3241f81f078ad8cb690b78",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": true,
+      "observedAurora": false,
+      "observedChromium": true,
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora ScriptRuntime page lifecycle/pending-job scheduling",
+      "normativeReferences": [
+        "html-script-text"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1A production correction",
+      "qualificationStatus": "Historical exact-candidate failure preserved; candidate correction awaits exact-SHA browser qualification.",
+      "productionDiagnosis": "executePendingJobs DisposableResult was treated as a number; exceptional evalScript/callFunction paths skipped pumping; queueMicrotask used the host Promise queue."
+    },
+    {
+      "id": "JS0C1-CAND-REAL-POINTER-CLICK-POINTER-EVENT-SEQUENCE",
+      "caseId": "real-pointer-click",
+      "assertionId": "real-pointer-click.pointer-event-sequence",
+      "upstreamWptPath": "pointerevents/pointerevent_click_is_a_pointerevent.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ec02566b4957e39e158c495f6c1807c2b8c69346280a872a674c86ef13c34eab",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": [
+        "pointerdown",
+        "pointerup",
+        "click"
+      ],
+      "observedAurora": [],
+      "observedChromium": [
+        "pointerdown",
+        "pointerup",
+        "click"
+      ],
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora host-input to guest event integration",
+      "normativeReferences": [
+        "pointerevents-click"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-REAL-POINTER-CLICK-CLICK-POINTER-CLASS",
+      "caseId": "real-pointer-click",
+      "assertionId": "real-pointer-click.click-pointer-class",
+      "upstreamWptPath": "pointerevents/pointerevent_click_is_a_pointerevent.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ec02566b4957e39e158c495f6c1807c2b8c69346280a872a674c86ef13c34eab",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": "PointerEvent",
+      "observedAurora": null,
+      "observedChromium": "PointerEvent",
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora host-input to guest event integration",
+      "normativeReferences": [
+        "pointerevents-click"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-REAL-POINTER-CLICK-CLICK-POINTER-ID",
+      "caseId": "real-pointer-click",
+      "assertionId": "real-pointer-click.click-pointer-id",
+      "upstreamWptPath": "pointerevents/pointerevent_click_is_a_pointerevent.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "ec02566b4957e39e158c495f6c1807c2b8c69346280a872a674c86ef13c34eab",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": true,
+      "observedAurora": false,
+      "observedChromium": true,
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora host-input to guest event integration",
+      "normativeReferences": [
+        "pointerevents-click"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-REAL-KEYPRESS-SEQUENCE-PLAIN-KEYPRESS",
+      "caseId": "real-keypress-sequence",
+      "assertionId": "real-keypress-sequence.plain-keypress",
+      "upstreamWptPath": "uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "e1d52be39bc8031d356eaa272a5c3ca306678cf65a82c85109fc0e7fb1899223",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": true,
+      "observedAurora": false,
+      "observedChromium": true,
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora host-input to guest event integration",
+      "normativeReferences": [
+        "uievents-keypress"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    },
+    {
+      "id": "JS0C1-CAND-REAL-KEYPRESS-SEQUENCE-REAL-KEY-EVENTS",
+      "caseId": "real-keypress-sequence",
+      "assertionId": "real-keypress-sequence.real-key-events",
+      "upstreamWptPath": "uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html",
+      "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "fixtureSha256": "e1d52be39bc8031d356eaa272a5c3ca306678cf65a82c85109fc0e7fb1899223",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+      "expected": [
+        "keydown",
+        "keypress",
+        "keyup",
+        "keydown",
+        "keydown",
+        "keyup",
+        "keyup"
+      ],
+      "observedAurora": [],
+      "observedChromium": [
+        "keydown",
+        "keypress",
+        "keyup",
+        "keydown",
+        "keydown",
+        "keyup",
+        "keyup"
+      ],
+      "discrepancyCategory": "AURORA_IMPLEMENTATION_FAILURE",
+      "runtimeIdentity": {
+        "layer": "aurora-quickjs-page-guest",
+        "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+      },
+      "originCandidate": "Aurora host-input to guest event integration",
+      "normativeReferences": [
+        "uievents-keypress"
+      ],
+      "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
+      "phase": "JS-1 triage; no remediation started",
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+    }
+  ]
+}

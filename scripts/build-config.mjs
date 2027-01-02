@@ -24,3 +24,16 @@ export const buildOptions = {
     '.svg': 'file',
   },
 };
+
+const qualificationBuild = process.env.AURORA_JS1D_QUALIFICATION_BUILD === '1';
+const requestedRoute = process.env.AURORA_JS1D_QUALIFICATION_ROUTE;
+if (requestedRoute && !qualificationBuild) {
+  throw new Error('AURORA_JS1D_QUALIFICATION_ROUTE requires AURORA_JS1D_QUALIFICATION_BUILD=1');
+}
+if (requestedRoute && requestedRoute !== 'legacy' && requestedRoute !== 'shared') {
+  throw new Error(`Unsupported JS-1D qualification route: ${requestedRoute}`);
+}
+buildOptions.define = {
+  __AURORA_JS1D_QUALIFICATION_BUILD__: qualificationBuild ? 'true' : 'false',
+  __AURORA_JS1D_QUALIFICATION_ROUTE__: JSON.stringify(qualificationBuild ? (requestedRoute ?? 'shared') : 'shared'),
+};

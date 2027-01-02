@@ -145,36 +145,93 @@ echo "Aurora smoke: welcome page verified, capturing screenshot"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
 
 echo "Aurora smoke: starting instrumentation"
+set +e
 timeout --foreground 240s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/instrumentation.log"
-grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_WEB_FONT_OK CSS and guest/local FontFace, FontFaceSet events" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: cssom=AURORA_CSSOM_OK sheet/rule mutation, media and replace" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: crypto=AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_TOUCH_STRESS_MEASURED" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_TOUCH_REPAINTS_OK frames=" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_MEMORY_LIMIT_OK PSS=" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pointerEvents=AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pointerCapture=AURORA_POINTER_CAPTURE_OK set/has/got/lost and move/up retargeting" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: multiTouch=AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: touchEvents=AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"
-grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, AURORA_FORMDATA_OK, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageXhr=AURORA_XHR_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageXhrArrayBuffer=AURORA_XHR_ARRAYBUFFER_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageXhrBlob=AURORA_XHR_BLOB_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageXhrFormData=AURORA_XHR_FORMDATA_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: pageCors=AURORA_CORS_OK" "$output_dir/instrumentation.log"
-grep -Fq "INSTRUMENTATION_STATUS: scriptNavigation=AURORA_SCRIPT_NAVIGATION_OK" "$output_dir/instrumentation.log"
-grep -F "AURORA_TOUCH_STRESS_MEASURED" "$output_dir/instrumentation.log" \
-  > "$output_dir/browser-memory-after-touch-stress.txt"
-timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
-grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
-grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
-grep -Fq "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed" \
-  "$output_dir/activity-window.xml"
+instrumentation_status=${PIPESTATUS[0]}
+set -e
+instrumentation_result_code="$(sed -n 's/^INSTRUMENTATION_CODE: //p' "$output_dir/instrumentation.log" | tail -n 1)"
+echo "Android instrumentation command_status=$instrumentation_status result_code=${instrumentation_result_code:-not-reported}"
+if grep -Fq "js1dAndroidBenchmark=CLASSLIST_READY | JS1D_NATIVE_CLASSLIST:" "$output_dir/instrumentation.log"; then
+  python3 scripts/collect-js1d-android-benchmark.py \
+    "$output_dir/instrumentation.log" "$output_dir/js1d-android-native-benchmark.json"
+else
+  echo "JS-1D benchmark record missing; no benchmark artifact can be collected"
+fi
+aggregate_status=$instrumentation_status
+if [[ "$aggregate_status" -eq 0 ]] && ! grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"; then
+  aggregate_status=1
+fi
+if [[ "$aggregate_status" -ne 0 ]]; then
+  echo "Android aggregate instrumentation did not pass (process status $instrumentation_status); retaining its failure and continuing to independent paired evidence"
+fi
+if [[ "$aggregate_status" -eq 0 ]]; then
+  require_aggregate_marker() {
+    local source_file="$1"
+    local marker="$2"
+    local description="$3"
+    if ! grep -Fq -- "$marker" "$source_file"; then
+      echo "Android aggregate marker missing ($description): $marker"
+      aggregate_status=1
+    fi
+  }
+  require_aggregate_marker "$output_dir/instrumentation.log" "QUICKJS_INSTRUMENTATION_OK" "instrumentation completion"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_HTTP_NAVIGATION_OK" "HTTP navigation"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: webFont=AURORA_WEB_FONT_OK CSS and guest/local FontFace, FontFaceSet events" "Web Font"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: cssom=AURORA_CSSOM_OK sheet/rule mutation, media and replace" "CSSOM"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: crypto=AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest" "crypto"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "Activity HTTP navigation"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_TOUCH_STRESS_MEASURED" "touch stress"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_TOUCH_REPAINTS_OK frames=" "touch repaint"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_MEMORY_LIMIT_OK PSS=" "memory limit"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pointerEvents=AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script" "pointer events"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pointerCapture=AURORA_POINTER_CAPTURE_OK set/has/got/lost and move/up retargeting" "pointer capture"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: multiTouch=AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists" "multi-touch"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: touchEvents=AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script" "single-touch events"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_ANDROID_IME_OK" "IME"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_ANDROID_IMAGE_OK" "image"
+  require_aggregate_marker "$output_dir/instrumentation.log" "AURORA_CSS_ANIMATION_OK" "animation"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, AURORA_FORMDATA_OK, and AURORA_MANUAL_REDIRECT_OK" "Fetch"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pageXhr=AURORA_XHR_OK" "XHR"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pageXhrArrayBuffer=AURORA_XHR_ARRAYBUFFER_OK" "XHR ArrayBuffer"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pageXhrBlob=AURORA_XHR_BLOB_OK" "XHR Blob"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pageXhrFormData=AURORA_XHR_FORMDATA_OK" "XHR FormData"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: pageCors=AURORA_CORS_OK" "CORS"
+  require_aggregate_marker "$output_dir/instrumentation.log" "INSTRUMENTATION_STATUS: scriptNavigation=AURORA_SCRIPT_NAVIGATION_OK" "script navigation"
+  if ! grep -F "AURORA_TOUCH_STRESS_MEASURED" "$output_dir/instrumentation.log" \
+      > "$output_dir/browser-memory-after-touch-stress.txt"; then
+    echo "Android touch-stress memory evidence is missing"
+    aggregate_status=1
+  fi
+  set +e
+  timeout 30s adb logcat -d -t 20000 > "$output_dir/logcat.txt" 2> "$output_dir/logcat-command.err"
+  logcat_status=$?
+  set -e
+  if [[ "$logcat_status" -ne 0 ]]; then
+    echo "Android aggregate logcat collection failed with status $logcat_status"
+    aggregate_status=1
+  elif ! grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"; then
+    echo "Android aggregate completion phase was absent from the bounded 20000-line logcat snapshot"
+    aggregate_status=1
+  fi
+  require_aggregate_marker "$output_dir/activity-window.xml" "Aurora fixture verified" "Activity fixture"
+  require_aggregate_marker "$output_dir/activity-window.xml" "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed" "Canvas fixture"
+fi
+
+if [[ "${AURORA_SKIP_JS1D_PAIRED_BENCHMARK:-false}" == "true" ]]; then
+  echo "JS-1D paired benchmark skipped by trusted workflow dispatch input; previously accepted paired artifacts are preserved"
+  paired_status=0
+else
+  echo "Aurora smoke: running counterbalanced same-emulator legacy/shared JS-1D pair"
+  set +e
+  bash scripts/run-js1d-android-paired-benchmark.sh "$output_dir"
+  paired_status=$?
+  set -e
+fi
+if [[ "$aggregate_status" -ne 0 ]]; then
+  exit "$aggregate_status"
+fi
+if [[ "$paired_status" -ne 0 ]]; then
+  exit "$paired_status"
+fi
