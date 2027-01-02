@@ -64,14 +64,19 @@ def tree_action(win,name,selected=None,offset=0):
     wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',before)
     return before,tree_rows(before)
 def reveal_tree(win,name,offset=0):
-    tree=rect('tree-scroll',offset)
-    for direction in (4,5):
-        for _ in range(32):
+    tree=rect('tree-scroll',offset);time.sleep(.35)
+    for direction in ((5,4) if name.startswith('page-') else (4,5)):
+        for _ in range(64):
             hits=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',read()[offset:],re.M)
             if hits:
                 x,y,w,h=map(int,hits[-1])
-                if w>0 and h>0:return offset
-            before=len(read());xd('mousemove','--window',win,*tree,'click',direction);time.sleep(.20)
+                if w>=20 and h>=20:return offset
+            positions=re.findall(r'^DEVTOOLS_TREE_SCROLL (\d+) (\d+) (\d+)$',read(),re.M)
+            if positions:
+                y,upper,page=map(int,positions[-1])
+                if page>20 and upper>page+5 and ((direction==4 and y<=1) or (direction==5 and y+page>=upper-1)):
+                    break
+            before=len(read());xd('mousemove','--window',win,*tree,'click',direction);time.sleep(.32)
             offset=before
     raise AssertionError('Could not physically reveal '+name+'\n'+read()[-2500:])
 def tree_palette(path,light):
@@ -99,7 +104,8 @@ def rect(name,offset=0):
         matches=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',read()[offset:],re.M)
         for raw in reversed(matches):
             x,y,w,h=map(int,raw)
-            if w>0 and h>0:return x+w//2,y+h//2
+            minimum=10 if name=='node-text-expander' else 20 if name.startswith(('node-','toggle-','page-','crumb-')) else 1
+            if w>=minimum and h>=minimum:return x+w//2,y+h//2
         time.sleep(.05)
     raise AssertionError('Missing physical control geometry '+name+'\n'+read()[-2000:])
 def named(win,name,offset=0):click(win,*rect(name,offset))
@@ -164,7 +170,22 @@ try:
     off,rows=tree_action(dt,'node-'+str(deepid),selected=deepid,offset=off)
     assert any(uid==root for uid,_,_,_ in rows) and any(uid==retained for uid,_,_,_ in rows)
     time.sleep(.2);shot(dt,'elements-deep')
-    off=reveal_tree(dt,'node-'+str(root),off)
+    off=reveal_tree(dt,'toggle-'+str(deepid),off)
+    off,rows=tree_action(dt,'toggle-'+str(deepid),selected=deepid,offset=off)
+    small=next(uid for uid,d,_,tag in rows if d==15 and tag=='small')
+    off=reveal_tree(dt,'toggle-'+str(small),off)
+    off,rows=tree_action(dt,'toggle-'+str(small),selected=deepid,offset=off)
+    long_id=next(uid for uid,d,_,tag in rows if d==16 and tag=='#text')
+    off=reveal_tree(dt,'node-'+str(long_id),off)
+    off,rows=tree_action(dt,'node-'+str(long_id),selected=long_id,offset=off)
+    shot(dt,'elements-long-compact')
+    expand_off=len(read());named(dt,'node-text-expander',off);time.sleep(.25)
+    named(dt,'node-text',expand_off);key('ctrl+a','ctrl+c');time.sleep(.15)
+    raw=clipboard();assert 'Deep text sample and <escaped> characters;' in raw and 'long node text' in raw and len(raw)<=512,raw
+    shot(dt,'elements-long-expanded')
+    # The text expander must not consume the tree's viewport for the next target.
+    close_off=len(read());named(dt,'node-text-expander',expand_off);time.sleep(.25)
+    off=reveal_tree(dt,'node-'+str(root),close_off)
     before=len(read());named(dt,'node-'+str(root),off);mm=wait(r'^DEVTOOLS_VIEW tab=1 document=1 node=(\d+) children=(\d+) styles=(\d+) console=(\d+)$',before)
     assert int(mm[1])==root;shot(dt,'selected-child')
     named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text');shot(dt,'styles')
@@ -220,7 +241,7 @@ try:
     named(wid,'dock',off);wait(r'^DEVTOOLS_DOCKED 0$',off);dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt,'detached')
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
     off=len(read());key('ctrl+shift+i');wait(r'^DEVTOOLS_VIEW tab=1 document=2 ',off);dt2=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt2,'reopened')
-    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'continuousTree':True,'actualBreadcrumb':True,'actualTreeThemes':True,'widePaged':True,'deepTree':True,'networkSelected':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
+    (out/'report.json').write_text(json.dumps({'physicalSelection':True,'continuousTree':True,'actualBreadcrumb':True,'actualTreeThemes':True,'widePaged':True,'deepTree':True,'longTextExpandedAndCopied':True,'networkSelected':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True,'contextMenuHit':True,'inlineCssPixel':True,'realNetwork':True,'realRuntimeMemory':True,'dockDetach':True},indent=2)+'\n')
     print('LINUX_DEVTOOLS_NATIVE_OK')
 finally:
     proc.terminate()
