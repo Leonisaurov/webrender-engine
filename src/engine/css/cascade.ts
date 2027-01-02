@@ -1006,6 +1006,10 @@ export class ComputedStyle {
   }
 
   get(prop: string): string {
+    if (prop === 'text-decoration-color') {
+      const color = this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? 'currentColor';
+      return color.toLowerCase() === 'currentcolor' ? this.get('color') : color;
+    }
     if (prop === 'text-decoration') {
       return serializeTextDecoration(this.get('text-decoration-line'), this.get('text-decoration-style'),
         this.get('text-decoration-color'), this.get('text-decoration-thickness'), this.get('color'));

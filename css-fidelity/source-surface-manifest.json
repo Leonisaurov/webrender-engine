@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "ff7672b8b228a1b9bff480d3f667f66cca6780ab8c8297d79818df78ce6ee28b",
+  "sourceDigest": "52b8c5c34ea675faf13af829c13b88b52da679658971b247723da4d29c7be98e",
   "groups": [
     {
       "id": "property-registry",
@@ -15,8 +15,8 @@
         },
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "299fc539a713aa2137815f4e7f077d6c8642c40c844b4f7515c704d368de7ac0",
-          "bytes": 157902
+          "sha256": "470d17cda4719fbc24e32a34f338b3a4fb8a2062847379b1f8eada2348dc6771",
+          "bytes": 158121
         },
         {
           "path": "src/engine/css/font-shorthand.ts",
@@ -64,7 +64,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "004c641df8caf087ab6b4cfbb6b5fbea8cf812a783cbed57a0e5a22ce08cae29"
+      "fingerprint": "aa93706469e9171989bf285145835a749d82ae716b1a6f52b8af7d765761f3ed"
     },
     {
       "id": "tokenization-parsing-selectors",

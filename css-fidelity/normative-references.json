@@ -783,7 +783,7 @@
       "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
       "path": "css-text-decor-4/Overview.bs",
       "anchors": ["#propdef-text-decoration", "#text-decoration-thickness-property", "#underline-offset"],
-      "usedFor": "Text decoration shorthand grammar, component reset behavior, signed thickness grammar and computed values, plus inherited text-underline-offset semantics.",
+      "usedFor": "Text decoration shorthand grammar, component reset behavior, signed thickness grammar and computed values, computed currentColor resolution, plus inherited text-underline-offset semantics.",
       "execution": "reference-only"
     },
     {

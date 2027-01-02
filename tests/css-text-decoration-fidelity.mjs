@@ -29,6 +29,7 @@ function measureTextDecoration(selectedInputs) {
     return {
       cssText: element.style.cssText,
       declared: Object.fromEntries(properties.map(property => [property, element.style.getPropertyValue(property)])),
+      computedColor: computed.getPropertyValue('color'),
       declaredAccessors: Object.fromEntries(properties.map((property, index) => [property,
         String(element.style[accessors[index]] ?? '')])),
       computed: Object.fromEntries(properties.map(property => [property, computed.getPropertyValue(property)])),
@@ -192,6 +193,8 @@ try {
       assert.equal(side.direct.validThicknessCalc.after.computed['text-decoration-thickness'], '3px');
       assert.equal(side.direct.percentageThickness.after.computed['text-decoration-thickness'], '10%');
       assert.equal(side.direct.cssWide.after.computed['text-decoration-line'], 'none');
+      assert.equal(side.direct.cssWide.after.computed['text-decoration-color'], side.direct.cssWide.after.computedColor);
+      assert.equal(side.direct.cssWide.after.computed['text-decoration'], 'none');
       assert.equal(side.direct.cssWide.after.computed['text-underline-offset'], '7px');
       assert.equal(side.priority.style, 'important');
       assert.equal(side.priority.read.computed['text-decoration-line'], 'underline');
