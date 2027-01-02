@@ -1,7 +1,7 @@
 name: Native DevTools polish qualification
 on:
   push:
-    branches: [diagnostic/linux-devtools-rules-visual]
+    branches: [diagnostic/linux-devtools-contrast]
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,5 +48,6 @@ jobs:
             artifacts/aurora-linux/devtools/*.png
             artifacts/aurora-linux/devtools/*.log
             artifacts/aurora-linux/devtools/report.json
+            artifacts/aurora-linux/devtools/syntax-contrast.json
             artifacts/aurora-linux/errors/*.png
             artifacts/aurora-linux/errors/*.log

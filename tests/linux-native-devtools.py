@@ -30,6 +30,27 @@ def xd(*args):return subprocess.check_output(['xdotool',*map(str,args)],text=Tru
 def key(*k):xd('key',*k)
 def click(win,x,y):xd('mousemove','--window',win,x,y,'click',1)
 def shot(win,name):subprocess.run(['import','-window',win,str(out/(name+'.png'))],check=True,timeout=10)
+def contrast_report(path):
+    from collections import Counter
+    im=Image.open(path).convert('RGB')
+    im=im.crop((0,min(145,im.height//3),im.width,im.height))
+    counts=Counter(im.getdata())
+    def lum(rgb):
+        c=[v/255 for v in rgb]
+        l=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in c]
+        return .2126*l[0]+.7152*l[1]+.0722*l[2]
+    backgrounds=[rgb for rgb,count in counts.most_common() if lum(rgb)<.15 and count>=100][:3]
+    assert backgrounds,'No observed dark native panel backgrounds'
+    results={}
+    for name,target in {'property':(225,211,255),'value':(255,230,160),'selector':(166,242,216)}.items():
+        matches=[(rgb,count) for rgb,count in counts.items() if max(abs(x-y) for x,y in zip(rgb,target))<=8]
+        assert sum(count for _,count in matches)>=3,(name,target,'Palette not drawn')
+        measured=max(matches,key=lambda p:p[1])[0]
+        ratio=min((lum(measured)+.05)/(lum(bg)+.05) for bg in backgrounds)
+        assert ratio>=4.5,(name,measured,backgrounds,ratio)
+        results[name]={'pixel':measured,'against':backgrounds,'minContrast':round(ratio,3)}
+    (out/'syntax-contrast.json').write_text(json.dumps(results,indent=2)+'\n')
+    print('SYNTAX_CONTRAST',json.dumps(results))
 def clipboard():return subprocess.check_output(['xclip','-selection','clipboard','-o'],timeout=5).decode()
 def rect(name,offset=0):
     until=time.monotonic()+5
@@ -81,7 +102,7 @@ try:
     named(dt,'Styles');time.sleep(.3);styles=copied(dt,'raw-switch','styles-text')
     assert '#target' in styles and '[Author]' in styles and '[lower rank]' in styles,styles[-2500:]
     shot(dt,'matched-target-rules')
-    off=len(read());named(dt,'rules-switch');time.sleep(.35);shot(dt,'editable-rules')
+    off=len(read());named(dt,'rules-switch');time.sleep(.35);shot(dt,'editable-rules');contrast_report(out/'editable-rules.png')
     x,y=rect('author-background-display',off);hover_off=len(read());xd('mousemove','--window',dt,x,y);wait(r'^DEVTOOLS_RULE_HOVER$',hover_off);assert 'DEVTOOLS_RULE_EDITOR_OPEN' not in read()[hover_off:];shot(dt,'rule-hover')
     edit_off=len(read());click(dt,x,y);wait(r'^DEVTOOLS_RULE_EDITOR_OPEN$',edit_off);time.sleep(.3)
     named(dt,'author-background-value',edit_off);key('ctrl+a');xd('type','rgb(99, 88, 77)')

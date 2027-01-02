@@ -91,7 +91,9 @@ static void dt_rule_focus(GtkEventControllerFocus*c,gpointer opaque){(void)c;dt_
 static void dt_rule_unfocus(GtkEventControllerFocus*c,gpointer opaque){(void)c;dt_rule_reveal(opaque,FALSE);}
 static GtkWidget*dt_rule_label(App*a,const char*name,const char*value,gboolean important,gboolean lower,gboolean disabled,int index){
     GtkWidget*l=gtk_label_new(NULL);char*pn=g_markup_escape_text(name,-1),*pv=g_markup_escape_text(value,-1);
-    const char*prop=a->shell->effective_dark?"#c4b5fd":"#6045a3",*val=a->shell->effective_dark?"#fde68a":"#77570c";
+    /* Native chrome is deliberately dark, independent of the guest page color-scheme.
+     * Both GTK notebook and explicit #aurora-devtools panel use dark surfaces. */
+    (void)a;const char*prop="#e1d3ff",*val="#ffe6a0";
     char*markup=index<0?g_strdup("<span font_family='monospace'>+ Add declaration</span>"):g_strdup_printf("<span font_family='monospace'>%s<span foreground='%s'>%s:</span> <span foreground='%s'>%s%s;</span>%s%s</span>",lower||disabled?"<s>":"",prop,pn,val,pv,important?" !important":"",lower||disabled?"</s>":"",disabled?"  (disabled)":"");
     gtk_label_set_markup(GTK_LABEL(l),markup);g_free(markup);g_free(pn);g_free(pv);gtk_label_set_xalign(GTK_LABEL(l),0);gtk_label_set_wrap(GTK_LABEL(l),TRUE);gtk_label_set_wrap_mode(GTK_LABEL(l),PANGO_WRAP_WORD_CHAR);return l;
 }
@@ -386,7 +388,7 @@ static void devtools_publish(App*a,Result*r){
     JsonArray*rules=json_object_get_array_member(o,"rules");
     for(guint i=0;rules&&i<json_array_get_length(rules)&&i<64;i++){
       JsonObject*group=json_array_get_object_element(rules,i);guint id=dt_uint(group,"id");gboolean editable=boolean(group,"editable");
-      GtkWidget*heading=gtk_label_new(NULL);char*title=g_strdup_printf("%s · %s {",dt_string(group,"source"),dt_string(group,"selector"));gtk_label_set_text(GTK_LABEL(heading),title);g_free(title);gtk_label_set_xalign(GTK_LABEL(heading),0);gtk_label_set_wrap(GTK_LABEL(heading),TRUE);gtk_widget_add_css_class(heading,"heading");gtk_box_append(GTK_BOX(rule_box),heading);
+      GtkWidget*heading=gtk_label_new(NULL);char*origin=g_markup_escape_text(dt_string(group,"source"),-1),*selector=g_markup_escape_text(dt_string(group,"selector"),-1);char*title=g_strdup_printf("<span foreground=\"#bed3e9\">%s · </span><span foreground=\"#a6f2d8\" font_family=\"monospace\">%s {</span>",origin,selector);gtk_label_set_markup(GTK_LABEL(heading),title);g_free(origin);g_free(selector);g_free(title);gtk_label_set_xalign(GTK_LABEL(heading),0);gtk_label_set_wrap(GTK_LABEL(heading),TRUE);gtk_widget_add_css_class(heading,"heading");gtk_box_append(GTK_BOX(rule_box),heading);
       JsonArray*decl=json_object_get_array_member(group,"declarations");for(guint j=0;decl&&j<json_array_get_length(decl);j++){
         JsonObject*d=json_array_get_object_element(decl,j);dt_rule_row(a,rule_box,id,(int)dt_uint(d,"index"),dt_string(d,"name"),dt_string(d,"value"),boolean(d,"important"),boolean(d,"editable"),boolean(d,"lower"),boolean(d,"disabled"),id!=0&&editable&&json_array_get_length(decl)>1);
       }
