@@ -138,16 +138,21 @@ static void dt_tree_dispatch(App*a,const char*op,guint id,guint offset){
     char*payload=g_strdup_printf("{\"op\":\"%s\",\"generation\":%u,\"id\":%u,\"offset\":%u}",op,a->devtools_generation,id,offset);
     enqueue(a,DEVTOOLS,payload,0,0,0,0);g_free(payload);
 }
+static gboolean dt_tree_activation(App*a,GtkWidget*w,const char*action){
+    gboolean allowed=dt_tree_admitted(a,w);
+    if(a->evidence){g_print("DEVTOOLS_TREE_ACTION action=%s id=%u allowed=%d generation=%u current=%u pending=%d\n",action,GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(w),"node-id")),allowed,GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(w),"generation")),a->devtools_generation,devtools_opened(a)&&g_object_get_data(G_OBJECT(a->devtools_panel),"tree-pending")!=NULL);fflush(stdout);}
+    return allowed;
+}
 static void devtools_child(GtkButton*b,gpointer opaque){
-    App*a=opaque;if(!dt_tree_admitted(a,GTK_WIDGET(b)))return;
+    App*a=opaque;if(!dt_tree_activation(a,GTK_WIDGET(b),"select"))return;
     guint id=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(b),"node-id"));if(id)devtools_request(a,id,0,FALSE);
 }
 static void devtools_toggle(GtkButton*b,gpointer opaque){
-    App*a=opaque;if(!dt_tree_admitted(a,GTK_WIDGET(b)))return;
+    App*a=opaque;if(!dt_tree_activation(a,GTK_WIDGET(b),"toggle"))return;
     guint id=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(b),"node-id"));if(id)dt_tree_dispatch(a,"treeToggle",id,0);
 }
 static void devtools_page(GtkButton*b,gpointer opaque){
-    App*a=opaque;if(!dt_tree_admitted(a,GTK_WIDGET(b)))return;
+    App*a=opaque;if(!dt_tree_activation(a,GTK_WIDGET(b),"page"))return;
     guint id=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(b),"node-id")),offset=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(b),"offset"));
     if(id)dt_tree_dispatch(a,"treePage",id,offset);
 }
@@ -256,6 +261,7 @@ static void dt_tree_evidence_rect(App*a,const char*name,GtkWidget*w,GtkWidget*su
 }
 static gboolean dt_evidence_layout(gpointer opaque){
     App*a=opaque;if(!a->closing&&devtools_opened(a)&&a->evidence){
+        g_print("DEVTOOLS_TREE_LAYOUT revision=%u\n",GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(a->devtools_panel),"tree-revision")));
         const char*labels[]={"Elements","Styles","Console","Network","Performance"};
         for(int i=0;i<5;i++){GtkWidget*page=gtk_notebook_get_nth_page(GTK_NOTEBOOK(a->dt_book),i);dt_evidence_rect(a,labels[i],gtk_notebook_get_tab_label(GTK_NOTEBOOK(a->dt_book),page));}
         dt_evidence_rect(a,"inline-editor",g_object_get_data(G_OBJECT(a->devtools_panel),"inline-editor"));dt_evidence_rect(a,"property",a->dt_property);dt_evidence_rect(a,"value",a->dt_value);dt_evidence_rect(a,"apply",a->dt_apply);dt_evidence_rect(a,"dock",a->dt_dock);dt_evidence_rect(a,"close",a->dt_close);
@@ -518,7 +524,9 @@ static void dt_tree_render(App*a,JsonObject*o,guint previous){
     }
     g_object_set_data(G_OBJECT(a->devtools_panel),"tree-selected-row",selected_row);
     a->dt_rebuilding=FALSE;
-    if(a->evidence){g_print("DEVTOOLS_TREE_VIEW selected=%u rows=%u limited=%d\n",a->devtools_target,row_count,boolean(o,"treeLimited"));fflush(stdout);}
+    guint revision=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(a->devtools_panel),"tree-revision"))+1;
+    g_object_set_data(G_OBJECT(a->devtools_panel),"tree-revision",GUINT_TO_POINTER(revision));
+    if(a->evidence){g_print("DEVTOOLS_TREE_REVISION %u\nDEVTOOLS_TREE_VIEW selected=%u rows=%u limited=%d\n",revision,a->devtools_target,row_count,boolean(o,"treeLimited"));fflush(stdout);}
 }
 static gboolean dt_tree_scroll(gpointer opaque){
     App*a=opaque;

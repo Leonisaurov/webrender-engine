@@ -53,12 +53,28 @@ def contrast_report(path):
         results[name]={'pixel':measured,'against':backgrounds,'minContrast':round(ratio,3)}
     (out/'syntax-contrast.json').write_text(json.dumps(results,indent=2)+'\n')
     print('SYNTAX_CONTRAST',json.dumps(results))
+def tree_layout(offset=0):
+    text=read()
+    revisions=re.findall(r'^DEVTOOLS_TREE_REVISION (\d+)$',text,re.M)
+    if not revisions:return ''
+    layouts=list(re.finditer(r'^DEVTOOLS_TREE_LAYOUT revision=(\d+)$',text,re.M))
+    if not layouts or layouts[-1][1]!=revisions[-1] or layouts[-1].start()<offset:return ''
+    return text[layouts[-1].start():]
 def tree_rows(offset=0):
     matches=re.findall(r'^DEVTOOLS_TREE_ROW id=(\d+) depth=(\d+) expanded=([01]) tag=([^\n]+)$',read()[offset:],re.M)
     return [(int(uid),int(depth),int(expanded),tag) for uid,depth,expanded,tag in matches]
 def tree_action(win,name,selected=None,offset=0):
-    before=len(read());named(win,name,offset)
-    m=wait(r'^DEVTOOLS_TREE_VIEW selected=(\d+) rows=(\d+) limited=([01])$',before)
+    before=len(read());x,y=rect(name,offset)
+    xd('mousemove','--window',win,x,y);time.sleep(.18)
+    print('PHYSICAL_TREE',name,x,y,tree_layout().splitlines()[0] if tree_layout() else 'layout unavailable',flush=True)
+    xd('mousedown',1);time.sleep(.08);xd('mouseup',1)
+    action='toggle' if name.startswith('toggle-') else 'page' if name.startswith('page-') else 'select'
+    try:
+        receipt=wait(r'^DEVTOOLS_TREE_ACTION action='+action+r' id=(\d+) allowed=([01]) generation=(\d+) current=(\d+) pending=([01])$',before,timeout=5)
+        assert int(receipt[1])==int(name.split('-')[1]) and receipt[2]=='1' and receipt[3]==receipt[4],receipt.groups()
+        m=wait(r'^DEVTOOLS_TREE_VIEW selected=(\d+) rows=(\d+) limited=([01])$',before)
+    except Exception:
+        shot(win,'failed-'+name);raise
     if selected is not None:assert int(m[1])==selected,m.groups()
     assert 0<int(m[2])<=384,m.groups()
     wait(r'^DEVTOOLS_VIEW tab=1 document=1 ',before)
@@ -67,11 +83,11 @@ def reveal_tree(win,name,offset=0):
     tree=rect('tree-scroll',offset);time.sleep(.35)
     for direction in ((5,4) if name.startswith('page-') else (4,5)):
         for _ in range(64):
-            hits=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',read()[offset:],re.M)
+            hits=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',tree_layout(offset),re.M)
             if hits:
                 x,y,w,h=map(int,hits[-1])
                 if w>=20 and h>=20:return offset
-            positions=re.findall(r'^DEVTOOLS_TREE_SCROLL (\d+) (\d+) (\d+)$',read(),re.M)
+            positions=re.findall(r'^DEVTOOLS_TREE_SCROLL (\d+) (\d+) (\d+)$',tree_layout(),re.M)
             if positions:
                 y,upper,page=map(int,positions[-1])
                 if page>20 and upper>page+5 and ((direction==4 and y<=1) or (direction==5 and y+page>=upper-1)):
@@ -101,7 +117,8 @@ def clipboard():return subprocess.check_output(['xclip','-selection','clipboard'
 def rect(name,offset=0):
     until=time.monotonic()+5
     while time.monotonic()<until:
-        matches=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',read()[offset:],re.M)
+        source=tree_layout(offset) if name.startswith(('node-','toggle-','page-','crumb-','tree-')) else read()[offset:]
+        matches=re.findall(r'^DEVTOOLS_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',source,re.M)
         for raw in reversed(matches):
             x,y,w,h=map(int,raw)
             minimum=10 if name=='node-text-expander' else 20 if name.startswith(('node-','toggle-','page-','crumb-')) else 1
