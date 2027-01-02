@@ -360,7 +360,7 @@ function containerQueryParts(source: string): string[] {
 function evaluateContainerStyleQuery(source: string, style: ComputedStyle): boolean {
   const equality = source.trim().match(/^(--[\w-]+)\s*:\s*([\s\S]+)$/);
   if (!equality) return false;
-  const actual = style.customProps.get(equality[1]);
+  const actual = style.customPropertyValue(equality[1]);
   if (actual === undefined) return false;
   const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
   return normalize(actual) === normalize(equality[2]);
@@ -1261,9 +1261,7 @@ export class RenderEngine {
     // Si no cambian, los hijos no re-evalúan aunque el padre se recalcule.
     const inheritedChanged = (oldCs: ComputedStyle, newCs: ComputedStyle): boolean => {
       if (oldCs.fontSizePx !== newCs.fontSizePx || oldCs.fontWeight !== newCs.fontWeight) return true;
-      const oc = oldCs.customProps, nc = newCs.customProps;
-      if (oc.size !== nc.size) return true;
-      for (const [k, v] of oc) { const nv = nc.get(k); if (nv !== v) return true; }
+      if (!oldCs.sameCustomProperties(newCs)) return true;
       const o = oldCs.longhands, n = newCs.longhands;
       if (o.size !== n.size) return true;
       for (const [k, v] of o) {

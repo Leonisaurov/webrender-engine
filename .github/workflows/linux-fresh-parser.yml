@@ -1,7 +1,7 @@
 name: Qualify fresh full-document parser construction
 on:
   push:
-    branches: [diagnostic/github-fresh-parser-qualified]
+    branches: [diagnostic/github-token-snapshot-qualified]
 permissions:
   contents: read
 jobs:

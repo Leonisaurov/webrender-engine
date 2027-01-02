@@ -8,7 +8,7 @@ on:
     branches:
       - main
       - preview/linux-v16-selector-qualification
-      - diagnostic/github-fresh-parser-qualified
+      - diagnostic/github-token-snapshot-qualified
   workflow_dispatch:
 
 permissions:
