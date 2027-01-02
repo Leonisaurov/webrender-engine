@@ -26,7 +26,7 @@ import { ResourceLoader } from './resources/resources';
 import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
-import { LuaScriptRuntime } from './lua/runtime';
+import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
 import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 
@@ -415,6 +415,9 @@ export interface EngineOptions {
   textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
   scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
+  /** Trusted host-provided native Lua ABI; never installed in a page runtime. */
+  luaModuleFactory?: LuaModuleFactory;
+  luaPilotLocalOnly?: boolean;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
@@ -493,6 +496,10 @@ export class RenderEngine {
   private readonly scheduler: SchedulerBackend;
   readonly networkBackend: NetworkBackend;
   private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
+  readonly luaModuleFactory?: LuaModuleFactory;
+  readonly luaPilotLocalOnly: boolean;
+  luaPilotExecutions = 0;
+  luaPilotFailures = 0;
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -610,6 +617,8 @@ export class RenderEngine {
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
     this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
+    this.luaModuleFactory = opts.luaModuleFactory;
+    this.luaPilotLocalOnly = opts.luaPilotLocalOnly === true && !!opts.luaModuleFactory;
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
@@ -1183,8 +1192,12 @@ export class RenderEngine {
     if (!this.pageScripting.lua) return false;
     try {
       this.luaRuntime ??= await LuaScriptRuntime.create(this);
-      return this.luaRuntime.execute(code, filename);
+      if (this.luaPilotLocalOnly) this.luaPilotExecutions++;
+      const result = this.luaRuntime.execute(code, filename);
+      if (this.luaPilotLocalOnly && !result) this.luaPilotFailures++;
+      return result;
     } catch (error: any) {
+      if (this.luaPilotLocalOnly) this.luaPilotFailures++;
       this.reportError(error, filename);
       return false;
     }
