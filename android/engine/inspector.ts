@@ -20,9 +20,26 @@ const MAX_DOM_EDIT_DEPTH=64;
 const PASSIVE_TAGS=new Set('div span p section article aside header footer main nav h1 h2 h3 h4 h5 h6 ul ol li dl dt dd strong em b i small mark code pre blockquote figure figcaption'.split(' '));
 const SECRET_ATTR=/(?:token|password|passcode|secret|credential|authorization|cookie|session|authcode|one-time|otp|(?:^|[-_])pin(?:$|[-_])|cvv|cvc|cardnumber|creditcard)/i;
 const RESERVED_ATTR=/^(?:on|src|href|action|formaction|ping|poster|srcdoc|xlink|xmlns|integrity|nonce|value|contenteditable|autofocus|form|download|target)/i;
-const SAFE_ATTR=/^(?:id|class|name|title|lang|dir|role|hidden|(?:aria|data)-[a-z0-9][a-z0-9_-]{0,90})$/;
+const SAFE_ATTR=/^(?:id|class|name|title|lang|dir|role|hidden|width|height|style|(?:aria|data)-[a-z0-9][a-z0-9_-]{0,90})$/;
 const safeAttributeName=(name:string)=>SAFE_ATTR.test(name)&&!SECRET_ATTR.test(name)&&!RESERVED_ATTR.test(name);
-const safeAttributeValue=(name:string,value:string)=>value.length<=128&&cut(value,128)===value&&(name!=='dir'||['','ltr','rtl','auto'].includes(value));
+const MAX_ATTR_EDIT=2048;
+const SAFE_LOCAL_STYLE=/^(?:color|background-color|opacity|display|visibility|position|top|right|bottom|left|z-index|box-sizing|font-size|font-weight|line-height|letter-spacing|word-spacing|text-align|(?:min-|max-)?(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?|border(?:-(?:top|right|bottom|left))?-(?:color|width|style)|border-radius|flex(?:-grow|-shrink|-basis|-direction|-wrap)?|justify-content|align-items|align-self|gap|row-gap|column-gap|overflow(?:-x|-y)?)$/;
+function safeAttributeValue(name:string,value:string):boolean {
+  if(value.length>MAX_ATTR_EDIT||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value))return false;
+  if(name==='dir')return ['','ltr','rtl','auto'].includes(value);
+  if(name==='width'||name==='height')return /^\d{1,6}$/.test(value);
+  if(name!=='style')return true;
+  if(/[{}@\\]/.test(value)||/(?:url|image-set)\s*\(/i.test(value))return false;
+  const items=value.split(';').map(s=>s.trim()).filter(Boolean);
+  if(items.length>32)return false;
+  for(const item of items){const i=item.indexOf(':');if(i<=0)return false;
+    const key=item.slice(0,i).trim().toLowerCase();const val=item.slice(i+1).trim().replace(/\s*!important$/i,'').trim();
+    if(!SAFE_LOCAL_STYLE.test(key)||!val||!supportsEngineDeclaration(key,val))return false;}
+  return true;
+}
+const editableElement=(node:DomNode)=>passive(node)||node.nodeType===1&&(node as Element).namespaceURI==='http://www.w3.org/1999/xhtml'&&(node as Element).tagName==='img';
+const attributeRedacted=(name:string)=>/^(?:value|nonce|integrity|authorization|cookie)$/i.test(name)||SECRET_ATTR.test(name);
+const visibleAttr=(value:string)=>value.replace(/[\u202a-\u202e\u2066-\u2069]/g,'\ufffd');
 const passive=(node:DomNode)=>node.nodeType===1&&(node as Element).namespaceURI==='http://www.w3.org/1999/xhtml'&&PASSIVE_TAGS.has((node as Element).tagName);
 const cut = (value: unknown, max = 256): string => typeof value === 'string' ? value.slice(0, max).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ') : '';
 
@@ -78,16 +95,16 @@ export class AndroidInspector {
     }
     const textOnly = el.childNodes.length > 0 && el.childNodes.length <= 64 && el.childNodes.every(child => child.nodeType === 3);
     const tag = cut(el.tagName, 64);
-    let attrs = '';
-    const attributes: Array<{name:string;value:string;editable:boolean}>=[];
-    let attributesTruncated=false;
-    let count = 0;
+    const attributes: Array<{name:string;value:string;editable:boolean;truncated?:boolean;redacted?:boolean}>=[];
+    let attributesTruncated=false,chars=0;
     for(const [name,value] of el._attrs) {
-      if(count++>=12||attrs.length>=512){attrs+=' …';attributesTruncated=true;break;}
-      const redacted=/^(?:value|nonce|integrity|authorization|cookie)$/i.test(name)||SECRET_ATTR.test(name);
-      const safeName=cut(name,64),safeValue=redacted?'[redacted]':cut(value,128);
-      attributes.push({name:safeName,value:safeValue,editable:passive(el)&&!redacted&&safeName===name&&safeValue===value&&safeAttributeName(name)&&safeAttributeValue(name,value)});
-      attrs+=' '+safeName+'='+JSON.stringify(safeValue);
+      if(attributes.length>=64||chars>=8192){attributesTruncated=true;break;}
+      const redacted=attributeRedacted(name);
+      const safeName=visibleAttr(name).slice(0,256),safeValue=redacted?'[redacted]':visibleAttr(value).slice(0,Math.min(2048,8192-chars));
+      const truncated=!redacted&&(safeValue!==value||safeName!==name);
+      attributes.push({name:safeName,value:safeValue,editable:editableElement(el)&&!redacted&&!truncated&&safeAttributeName(name)&&safeAttributeValue(name,value),truncated,redacted});
+      chars+=safeName.length+safeValue.length;
+      if(truncated)attributesTruncated=true;
     }
     const id = cut(el.id, 100);
     const classes = cut(el.getAttribute('class'), 128).trim().split(/\s+/).filter(Boolean).slice(0,3);
@@ -105,6 +122,17 @@ export class AndroidInspector {
     const nodes = children.slice(offset, offset + PAGE_SIZE).map((el, n) => this.describe(el, offset + n));
     return { generation: this.generation, parentId, offset, total: children.length, nodes,
       nextOffset: offset + nodes.length < children.length ? offset + nodes.length : null };
+  }
+
+  attributeDetails(expected:number,id:number,index:number,offset:number){
+    const root=this.root(expected),node=root&&this.find(root,id);
+    if(!node||node.uid!==this.selectedId||node.nodeType!==1||!Number.isSafeInteger(index)||index<0||!Number.isSafeInteger(offset)||offset<0)return null;
+    const el=node as Element;if(index>=el._attrs.size)return null;
+    let position=0;for(const [name,value] of el._attrs){if(position++!==index)continue;
+      const redacted=attributeRedacted(name),full=redacted?'[redacted]':visibleAttr(value);
+      if(offset>full.length)return null;
+      const chunk=full.slice(offset,offset+4096);return {name:visibleAttr(name).slice(0,1024),value:chunk,offset,totalValue:full.length,total:el._attrs.size,index,nextOffset:offset+chunk.length<full.length?offset+chunk.length:null,editable:offset===0&&full.length<=MAX_ATTR_EDIT&&editableElement(el)&&!redacted&&full===value&&safeAttributeName(name)&&safeAttributeValue(name,value)};
+    }return null;
   }
 
   /** Small trusted browser-shell projection. Never expose page globals or evaluate page code. */
@@ -309,7 +337,7 @@ export class AndroidInspector {
     }
     this.selectedId=target.uid;
     const canDelete=this.canDelete(root,target);
-    const domPolicy={canAdd:!!el&&passive(el)&&el._attrs.size<12,canRename:!!el&&passive(el)&&canDelete&&this.retainedAttrs(el),canDelete};
+    const domPolicy={canAdd:!!el&&editableElement(el)&&el._attrs.size<64,canRename:!!el&&passive(el)&&canDelete&&this.retainedAttrs(el),canDelete};
     return { generation: this.generation, selected, ancestors, bounds, computed, matched, truncated, domPolicy };
   }
 
@@ -401,7 +429,7 @@ export class AndroidInspector {
   private retainedAttrs(el:Element):boolean {
     // Rename never silently drops or rewrites existing attributes. If a
     // target has anything outside the ordinary safe set, refuse replacement.
-    return el._attrs.size<=12&&Array.from(el._attrs).every(([name,value])=>safeAttributeName(name)&&safeAttributeValue(name,value));
+    return el._attrs.size<=64&&Array.from(el._attrs).every(([name,value])=>safeAttributeName(name)&&safeAttributeValue(name,value));
   }
   editDom(expected:number,id:number,operation:unknown,originalTag:unknown,originalName:unknown,originalValue:unknown,name:unknown,value:unknown){
     const reject=(editError:string):never=>{throw new Error(editError);};
@@ -413,7 +441,7 @@ export class AndroidInspector {
     if(!parent)return reject('Protected document node');
     let selection=node;
     if(operation==='attribute'||operation==='removeAttribute'){
-      if(!passive(node)||typeof originalName!=='string'||typeof originalValue!=='string'||typeof name!=='string'||typeof value!=='string')return reject('Protected attribute or element');
+      if(!editableElement(node)||typeof originalName!=='string'||typeof originalValue!=='string'||typeof name!=='string'||typeof value!=='string')return reject('Protected attribute or element');
       const el=node as Element;
       const prior=originalName!==''?el.getAttribute(originalName):null;
       if(originalName!==''&&(!safeAttributeName(originalName)||!safeAttributeValue(originalName,originalValue)||prior!==originalValue))return reject('Attribute changed or protected; refresh');
@@ -422,9 +450,9 @@ export class AndroidInspector {
         el.removeAttribute(originalName);
       }else{
         const key=name.trim().toLowerCase();
-        if(!safeAttributeName(key)||!safeAttributeValue(key,value))return reject('Only ordinary local id/class/name/title/lang/dir/role/hidden/data/aria attributes are editable');
+        if(!safeAttributeName(key)||!safeAttributeValue(key,value))return reject('Only safe local attributes or bounded local inline styles are editable');
         if(key!==originalName&&el.hasAttribute(key))return reject('Attribute already exists');
-        if(originalName===''&&el._attrs.size>=12)return reject('Attribute display budget reached');
+        if(originalName===''&&el._attrs.size>=64)return reject('Attribute display budget reached');
         el.setAttribute(key,value);
         if(originalName!==''&&key!==originalName)el.removeAttribute(originalName);
       }

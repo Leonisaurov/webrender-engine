@@ -62,6 +62,7 @@ on:
       - preview/android-v9-shared-parity
       - preview/android-v10-index-parser-parity
       - preview/android-inspector-dom-edit
+      - preview/android-inspector-authored-markup
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
@@ -390,7 +391,7 @@ jobs:
           script: timeout --foreground 360s bash scripts/run-android-lab-emulator-smoke.sh context-menu
 
       - name: Cold boot focused native inspector DOM edit and pixels
-        if: always() && github.ref_name == 'preview/android-inspector-dom-edit' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        if: always() && (github.ref_name == 'preview/android-inspector-dom-edit' || github.ref_name == 'preview/android-inspector-authored-markup') && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35

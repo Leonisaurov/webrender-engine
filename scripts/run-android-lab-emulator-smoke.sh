@@ -57,7 +57,7 @@ cleanup() {
     done
   fi
   if [[ "$suite" == dom-inspector ]]; then
-    for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-close-failure devtools-dom-menu-failure; do
+    for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-close-failure devtools-dom-menu-failure devtools-dom-inline-style-edited devtools-dom-inline-style-restored devtools-dom-long-markup devtools-dom-node-context; do
       target="${artifact_prefix}-${name}.png"
       [[ -s "$target" ]] && continue
       timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1 || rm -f "$target"
@@ -144,7 +144,7 @@ echo "Aurora native lab: invoking native entry-point instrumentation"
       fi
     fi
     if [[ "$suite" == dom-inspector ]]; then
-      for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-close-failure devtools-dom-menu-failure; do
+      for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-close-failure devtools-dom-menu-failure devtools-dom-inline-style-edited devtools-dom-inline-style-restored devtools-dom-long-markup devtools-dom-node-context; do
         image="${artifact_prefix}-${name}.png"
         if [[ ! -s "$image" ]] && grep -Fq "AURORA_ANDROID_LAB_PHASE DOM_INSPECTOR_SCREEN $name" "${artifact_prefix}-instrumentation.log" "${artifact_prefix}-logcat-live.txt"; then
           timeout 4s adb exec-out screencap -p > "$image" 2>/dev/null || rm -f "$image"
@@ -186,7 +186,7 @@ if [[ "$suite" == context-menu ]]; then
   done
 elif [[ "$suite" == dom-inspector ]]; then
   grep -Fq AURORA_ANDROID_NATIVE_DOM_EDIT_OK "${artifact_prefix}-instrumentation.log"
-  for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused; do
+  for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused devtools-dom-inline-style-edited devtools-dom-inline-style-restored devtools-dom-long-markup devtools-dom-node-context; do
     [[ -s "${artifact_prefix}-${name}.png" ]] || timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
   done
 elif [[ "$suite" == focused-search-live ]]; then

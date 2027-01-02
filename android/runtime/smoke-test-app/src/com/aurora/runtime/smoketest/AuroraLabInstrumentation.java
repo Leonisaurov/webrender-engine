@@ -152,8 +152,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
             String root="http://127.0.0.1:"+server.getLocalPort();
             java.util.concurrent.atomic.AtomicInteger next=new java.util.concurrent.atomic.AtomicInteger();
-            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px;background:#123456}p[data-state='changed']{background:#ff0000}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p id='context-target'>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
-            final String fixture=domOnly?page+"<div style='position:absolute;left:240px;top:230px;width:24px;height:35px;background:#123456'></div><div style='position:absolute;left:270px;top:230px;width:24px;height:35px;background:#ff0000'></div>":page;
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;font:16px sans-serif;background:white;color:black}a,input,p{position:absolute;left:12px;box-sizing:border-box;margin:0;height:35px;width:220px}a{top:50px}input{top:100px}input[type=password]{top:155px}p{top:230px;background:#123456}p[data-state='changed']{background:#ff0000}a:last-child{top:280px}</style><h1>Context fixture</h1><a href='/next'>Context link</a><input value='sample text' /><input type='password' value='fixture-private' /><p id='context-target' style='width:220px'>Context plain</p><a href='javascript:void(0)'>Unsafe link</a>";
+            final String fixture=domOnly?page+"<div style='position:absolute;left:240px;top:230px;width:24px;height:35px;background:#123456'></div><div style='position:absolute;left:270px;top:230px;width:24px;height:35px;background:#ff0000'></div><img id='fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9' class='fixture image' style='position:absolute;left:20px;top:310px' width='20' height='20' src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n1cAAAAASUVORK5CYII=' title='A full final attribute'>":page;
             Thread host=localFixtureHost(server,stopped,path->{
                 if("/page".equals(path))return new LocalReply("text/html",fixture);
                 if("/next".equals(path)){next.incrementAndGet();return new LocalReply("text/html","<h1>Context destination</h1>");}
@@ -2816,6 +2816,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi("Actual passive tag changed",()->selectedStyle(activity)!=null&&"span".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
         openDomMenu(activity,edit);domRow("Cambiar etiqueta");domField("DOM edit name","p");domRow("Aplicar");
         waitForUi("Actual passive tag restored",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+        openDomMenu(activity,edit);domRow("style = width:220px");domField("DOM edit value","width:200px;background-color:#ff0000");domRow("Aplicar");
+        waitForUi("Actual inline style geometry changed",()->selectedStyle(activity)!=null&&Math.abs(selectedStyle(activity).optJSONObject("bounds").optDouble("width")-200)<0.1&&!before.equals(computedStyle(activity,"background-color")));
+        contextDomPixelAndReselect(activity,surface,0xff0000,"devtools-dom-inline-style-edited");
+        openDomMenu(activity,edit);domRow("style = width:200px;background-color:#ff0000");domField("DOM edit value","width:220px");domRow("Aplicar");
+        waitForUi("Actual inline style geometry restored",()->selectedStyle(activity)!=null&&Math.abs(selectedStyle(activity).optJSONObject("bounds").optDouble("width")-220)<0.1&&before.equals(computedStyle(activity,"background-color")));
+        contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-inline-style-restored");
         org.json.JSONObject prior=selectedStyle(activity);long staleGeneration=prior.getLong("generation"),staleId=prior.getJSONObject("selected").getLong("id");
         tapView(view(activity,"Close Aurora DevTools",Button.class));
         navigateNative(activity,page,"Context fixture");
@@ -2830,6 +2836,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         });thread.execute(stale);
         require(stale.get(7,java.util.concurrent.TimeUnit.SECONDS).contains("changed; refresh"),"Actual old document edit must be refused");
         contextDomPixelAndReselect(activity,surface,0x123456,"devtools-dom-stale-refused");
+        tapView(view(activity,"Close Aurora DevTools",Button.class));
+        waitForUi("Page visible for image inspection",()->!view(activity,"Aurora native DevTools",View.class).isShown());
+        float[] image=contextPoint(activity,surface,28,318);longPressContext(image[0],image[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
+        waitForUi("Actual authored image attributes and complete closing bracket",()->{
+            if(selectedStyle(activity)==null||!"img".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")))return false;
+            TextView label=findMarkupView(tree,"fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9");
+            if(label==null||label.getLayout()==null)return false;
+            String markup=label.getText().toString();int lines=label.getLayout().getLineCount();
+            return markup.contains("id=\"fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9\"")&&markup.contains("class=\"fixture image\"")
+                &&markup.contains("width=\"20\"")&&markup.contains("height=\"20\"")&&markup.contains("src=\"data:image/png;base64,")
+                &&markup.endsWith("title=\"A full final attribute\">")&&!markup.contains("</img>")&&lines>2
+                &&label.getLayout().getLineEnd(lines-1)==markup.length();
+        });
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-long-markup");SystemClock.sleep(1200);contextScreenshot("devtools-dom-long-markup");
+        TextView[] imageRow={null};onMainBounded(()->imageRow[0]=findMarkupView(tree,"fixture-logo-long-segment0-long-segment1-long-segment2-long-segment3-long-segment4-long-segment5-long-segment6-long-segment7-long-segment8-long-segment9"));
+        Rect visible=new Rect();onMainBounded(()->{require(imageRow[0]!=null,"Real image markup row");setScreenBounds(imageRow[0],visible);Rect viewport=new Rect();setScreenBounds(tree,viewport);require(visible.intersect(viewport)&&!visible.isEmpty(),"Real visible image node row");});
+        longPressContext(visible.centerX(),visible.centerY());domRow("Ver atributos completos");
+        awaitDialogNode(getUiAutomation(),"Cerrar",true);
+        phase("DOM_INSPECTOR_SCREEN devtools-dom-node-context");SystemClock.sleep(1200);contextScreenshot("devtools-dom-node-context");
+        domRow("Cerrar");
+
     }
 
     private void verifyNativeStyleEdit(Activity lab,View surface) throws Exception {
@@ -2878,6 +2905,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         applyNativeStyleDialog(lab,automation,"display in "+uaSelector[0],uaDisplay[0]);
         waitForUi("UA rule and computed display restored",()->uaDisplay[0].equals(authoredStyle(lab,uaSelector[0],"display"))
                 &&uaDisplay[0].equals(computedStyle(lab,"display")));
+    }
+
+    private static TextView findMarkupView(View current,String marker){
+        if(current instanceof TextView&&((TextView)current).getText().toString().contains(marker))return (TextView)current;
+        if(current instanceof ViewGroup){ViewGroup group=(ViewGroup)current;for(int i=0;i<group.getChildCount();i++){TextView found=findMarkupView(group.getChildAt(i),marker);if(found!=null)return found;}}
+        return null;
     }
 
     private static boolean nativeTreeHas(ListView tree,String marker){

@@ -1101,6 +1101,7 @@ host.AuroraAndroid = Object.freeze({
   inspectSelect(generation: number, id: number) { return inspector.select(generation, id); },
   inspectTree(generation?: number, parentId = 0, offset = 0) { return inspector.tree(generation, parentId, offset); },
   inspectMetadata() { return inspector.metadata(); },
+  inspectAttributeDetails(generation:number,id:number,index:number,offset:number){return inspector.attributeDetails(generation,id,index,offset);},
   inspectClear() { return inspector.clear(); },
   inspectConsole() { return inspector.console(); },
   inspectEdit(generation: number, nodeId: number, ruleId: number, name: string, value: string, important: boolean, original?: {index:number;name:string;value:string;important:boolean}) {
