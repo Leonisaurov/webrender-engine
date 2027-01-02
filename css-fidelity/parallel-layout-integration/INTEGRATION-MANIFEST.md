@@ -54,3 +54,53 @@ Add the exact CI run, checkout, job, artifact, measured candidate results, and a
 ## Integration boundary
 
 No canonical branch ref or PR #7 was modified. The candidate is bounded to the existing anonymous table box and float exclusion mechanisms, its paired regression assertions, additive normative references, regenerated fingerprints, and staging qualification workflow. It does not establish CSS-2 conformance or CSS-1 closure.
+
+## Current isolated qualification
+
+- Exact executable candidate: `e3363eb18e07d032fa265665c34e1f84089bf6f6`
+- Baseline canonical renderer: `a3f59611e0d62d4d26c481dd7d4ab3c251eccce0`
+- Final successful workflow: [GitHub Actions run 53246187063](https://github.com/Leonisaurov/webrender-engine/actions/runs/53246187063)
+- Job: `164892666762`
+- Checkout: `e3363eb18e07d032fa265665c34e1f84089bf6f6`
+- Artifact: `18445268541` (`css-parallel-layout-integration-e3363eb18e07d032fa265665c34e1f84089bf6f6`)
+- Artifact SHA-256: `3eed7276abcef0f01b2bb85fd27a58874427d0be3449ecc973e9c8cfce338d4c`
+- Artifact download from the runner environment returned HTTP 403; its run, job, artifact, and API-reported digest are recorded above.
+
+The successful workflow ran the pinned canonical baseline and combined candidate, the assertion-enabled table and float fixtures, the canonical CSS laboratory controls, the Android guest computed-style adapter (Node test, no emulator), typecheck, the npm regression suite, and the historical Wikipedia comparison. Two earlier staging workflow attempts were setup failures: run `53242328186` used a mismatched expected-failure marker, and run `53243998151` exposed that the historical Wikipedia fixture runner had not yet been added. Both were fixed before run `53246187063`; neither is a semantic candidate failure. No additional workflow run is needed for the evidence-only descendant.
+
+### Paired controlled fixture measurements
+
+The following are local reproductions using matching local fixture resources, viewport, DPR, and Chromium conditions. They are separate from the historical isolated artifact values above and from the CI artifact (which could not be downloaded here).
+
+| Case | Canonical baseline Aurora | Combined candidate Aurora | Chromium reference |
+|---|---|---|---|
+| Desktop cross-block float: preceding block, then auto table | `(263,353,180,160)`; `(78.27,473,364.73,24)`, overlap | `(263,457.32,180,160)`; `(101,577.32,162,164.32)`, no overlap | `(263,457.3125,180,160)`; `(101,577.3125,162,164.3125)` |
+| Mobile cross-block float: preceding block, then auto table | `(181,373,180,160)`; `(21,493,340,42)`, overlap | `(181,457.32,180,160)`; `(199,617.32,162,164.32)`, no overlap | `(181,457.3125,180,160)`; `(199,617.3125,162,164.3125)` |
+| Table image layout | Five loaded images had no layout rectangles | All five boxes present, intrinsic and used `250×163` | Image boxes present at intrinsic dimensions |
+| Auto floating table | `(369.15,521.5,353.85,24)` | `(191,947,252,209.5)` | `(211,952,252,210)` |
+| Explicit floating table | `(473,633.5,250,24)` | `(211,1119,252,191.5)` | `(471,1166,252,192)` |
+
+Float candidate assertions confirm occupied-band avoidance, text wrapping, clearance, and isolation across tested flow-root/overflow formatting-context boundaries. The auto and explicit table dimensions are close to Chromium, but later placement remains different, so this does not establish complete table or float fidelity.
+
+Local controlled BFC pixel differences improved from 4.78% to 2.31% desktop and 16.15% to 4.25% mobile at same offsets; aligned regions changed from 20.01% to 15.40% desktop and 23.01% to 4.59% mobile. These local values are distinct from the historical artifact table above.
+
+Corrected mobile width diagnostic: the candidate engine document width and CSSOM root/body scroll widths are 390px; the fixture's rightmost layout bound is 452px because it intentionally contains 440px sections and margins. Chromium scrollable width is 452px. This is not evidence that Aurora's engine document width itself overflowed by 62px. The sections were preserved unchanged.
+
+### Historical Wikipedia snapshot
+
+This fixture is the repository's simplified, historical local article snapshot, not a complete or current Wikipedia page. Local exact-candidate measurements show no material visual change from canonical baseline:
+
+| Viewport | Reference document | Baseline Aurora | Candidate Aurora | Same-offset regions, baseline → candidate |
+|---|---:|---:|---:|---|
+| Desktop 1440×900 | `1440×4996` | `1440×4890.76` | `1440×4890.76` | beginning 8.15→8.15%, text 9.81→9.81%, table 4.07→4.07%, figure/list 10.57→10.57%, lower 7.29→7.37%; bottom aligned 11.06→11.06% |
+| Mobile 390×844 | `390×11089` | `390×10926.06` | `390×10961.37` | beginning 14.92→14.92%, text 17.61→17.61%, table 11.50→11.50%, figure/list 17.75→17.75%, lower 13.26→13.21%; bottom aligned 7.43→7.31% |
+
+No horizontal overflow was reported in this snapshot. Desktop reference resources: 5 available / 1 unavailable; Aurora: 6 / 0. Mobile reference resources: 4 available / 2 unavailable; Aurora: 6 / 0. Missing reference images are kept distinct from renderer differences. No Wikipedia improvement is claimed.
+
+### Evidence reconciliation and current branch status
+
+The canonical evidence files now contain 64 case records and 185 assertion groups. The source-linked derived matrix remains exactly 4,842 rows across nine dimensions, with 654 stale subcases. The two new records are scoped `PARTIAL` evidence whose assertions executed and passed in run `53246187063`; they do not promote unrelated historical outcomes. `npm run check:css-inventory`, `npm run check:css-evidence`, `npm run test:css-evidence` (17 checks), and `npm run test:css-differential-schema` (18 checks) passed after regeneration. The inventory remains 538 records.
+
+At final recheck, canonical remote HEAD had advanced to `01ca1bf476abec4193a55b0f753e2d42f985a7ea`; this staging branch remains pinned to `a3f59611…` per the requested qualification boundary. The parallel visual remote remains `89ed5946…`. The staging branch has not changed either remote branch or PR #7.
+
+Normative references remain pinned to CSSWG `af9dbf9145b90082c69d4f2becfdd2a6dda8a59c` and WPT `542a238f92a317d1c6bb0e4a172f8d75904b3435`. Applicable CSS anonymous table object, CSS display table internal box, table formatting/intrinsic sizing, and float placement/BFC references are recorded additively in the canonical normative manifest. These fixture cases are faithful local adaptations; direct upstream WPT execution was not performed.

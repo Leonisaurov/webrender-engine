@@ -8961,6 +8961,142 @@
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
       }
+    },
+    {
+      "caseId": "parallel-layout-integration:anonymous-table-boxes",
+      "fixture": "tests/css-float-table-intrinsic.mjs",
+      "fixtureRevision": "e3363eb18e07d032fa265665c34e1f84089bf6f6",
+      "fixtureSha256": "87cb89fe903200582148df050672be292c941bccfdf825cc466347a00712ee78",
+      "historical": false,
+      "execution": {
+        "runId": "53246187063",
+        "artifactId": "18445268541",
+        "checkoutSha": "e3363eb18e07d032fa265665c34e1f84089bf6f6",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "layout-consumers",
+        "painting-svg-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "anonymous-table.direct-inflow-image-layout",
+          "inventoryIds": [
+            "canonical-longhand:display",
+            "canonical-longhand:width"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Loaded direct table image and text children are preserved in internal anonymous table row/cell layout boxes and retain their intrinsic dimensions and author-visible content.",
+          "observed": "The assertion-enabled paired production-path fixture passed on the combined candidate; all five formerly missing image layout boxes were present at 250×163 CSS px, and image/text content painted after scrolling.",
+          "method": "Adapted normative anonymous table object regression through the production QuickJS document interface; paired against independent Chromium.",
+          "limitations": [
+            "Covers the focused fixture corpus, not general CSS 2 table conformance.",
+            "Reference resources and fonts are local to the deterministic fixture."
+          ]
+        },
+        {
+          "id": "anonymous-table.float-and-auto-sizing",
+          "inventoryIds": [
+            "canonical-longhand:display",
+            "canonical-longhand:float",
+            "canonical-longhand:width",
+            "canonical-longhand:table-layout"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
+          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
+          "method": "Paired production-path geometry and pixel assertions at fixed viewport/resource conditions.",
+          "limitations": [
+            "The fixture does not establish full automatic table layout conformance.",
+            "Some downstream float placement differs from Chromium."
+          ]
+        },
+        {
+          "id": "anonymous-table-author-dom-and-hit-targets",
+          "inventoryIds": [
+            "canonical-longhand:display"
+          ],
+          "dimension": "interaction-hit-testing",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Anonymous layout boxes remain internal; author DOM identity and hit-testing targets are preserved across repeated layout and style recalculation.",
+          "observed": "Production QuickJS assertions passed for author-facing rectangles, identity, hit targets, and repeated recalculation without duplicate or lost content.",
+          "method": "Adapted anonymous table ownership regression using production document APIs and internal geometry diagnostics.",
+          "limitations": [
+            "Event dispatch coverage is limited to the fixture hit-target assertions."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "layout-consumers": "dc2ddf223c25b18fde5c9d8e7d60d19c43de98a29196f44bef84dc295ce23a0c",
+        "painting-svg-consumers": "f0fc472428c4c8d1e3034cfdedf4ac0ead37d9b7894c22258113414a8318104e"
+      }
+    },
+    {
+      "caseId": "parallel-layout-integration:cross-block-float-exclusion",
+      "fixture": "tests/css-float-bfc-exclusion.mjs",
+      "fixtureRevision": "e3363eb18e07d032fa265665c34e1f84089bf6f6",
+      "fixtureSha256": "096655f368197cabbbfa0660af254cb3f1e6a4fcad27637be5743dbe66206bc7",
+      "historical": false,
+      "execution": {
+        "runId": "53246187063",
+        "artifactId": "18445268541",
+        "checkoutSha": "e3363eb18e07d032fa265665c34e1f84089bf6f6",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "layout-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "float.shared-bfc-occupied-bands",
+          "inventoryIds": [
+            "canonical-longhand:float",
+            "canonical-longhand:clear"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Consecutive in-flow blocks sharing a block formatting context place floats against existing occupied float bands, preserve clearance, and wrap line regions around active exclusions.",
+          "observed": "Candidate assertion passed: desktop preceding float (263,457.32,180,160), following table (101,577.32,162,164.32); mobile preceding float (181,457.32,180,160), following table (199,617.32,162,164.32). No overlap; text avoidance passed. Chromium geometry was within about 0.02 CSS px on the float positions in this paired corpus.",
+          "method": "Adapted CSS float-placement and BFC regression through production QuickJS renderer, paired with independent Chromium.",
+          "limitations": [
+            "Scoped to exercised sibling and formatting-context cases.",
+            "Does not establish complete float placement or clearance conformance."
+          ]
+        },
+        {
+          "id": "float.formatting-context-boundary-isolation",
+          "inventoryIds": [
+            "canonical-longhand:float",
+            "canonical-longhand:clear",
+            "canonical-longhand:display"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Float exclusions are shared within the same formatting context and isolated across established formatting-context boundaries; clear controls account for prior occupied bands.",
+          "observed": "Candidate flow-root and overflow boundary assertions passed, along with clear and wrapping controls.",
+          "method": "Adapted production-path float and BFC fixture with geometry assertions.",
+          "limitations": [
+            "Overflow behavior is tested only for the fixture cases."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "layout-consumers": "dc2ddf223c25b18fde5c9d8e7d60d19c43de98a29196f44bef84dc295ce23a0c"
+      }
     }
   ]
 }

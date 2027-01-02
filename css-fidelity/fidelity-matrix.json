@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "fb5db4c074feee17f92e98a2a93ae14372a26a643d5b669a242eb7a787be5406",
-  "evidenceCaseCount": 62,
-  "assertionCount": 180,
+  "evidenceCaseCount": 64,
+  "assertionCount": 185,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -12540,8 +12540,34 @@
     {
       "inventoryId": "canonical-longhand:clear",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "float.shared-bfc-occupied-bands",
+          "caseId": "parallel-layout-integration:cross-block-float-exclusion",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Consecutive in-flow blocks sharing a block formatting context place floats against existing occupied float bands, preserve clearance, and wrap line regions around active exclusions.",
+          "observed": "Candidate assertion passed: desktop preceding float (263,457.32,180,160), following table (101,577.32,162,164.32); mobile preceding float (181,457.32,180,160), following table (199,617.32,162,164.32). No overlap; text avoidance passed. Chromium geometry was within about 0.02 CSS px on the float positions in this paired corpus.",
+          "limitations": [
+            "Scoped to exercised sibling and formatting-context cases.",
+            "Does not establish complete float placement or clearance conformance."
+          ]
+        },
+        {
+          "assertionId": "float.formatting-context-boundary-isolation",
+          "caseId": "parallel-layout-integration:cross-block-float-exclusion",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float exclusions are shared within the same formatting context and isolated across established formatting-context boundaries; clear controls account for prior occupied bands.",
+          "observed": "Candidate flow-root and overflow boundary assertions passed, along with clear and wrapping controls.",
+          "limitations": [
+            "Overflow behavior is tested only for the fixture cases."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15516,8 +15542,21 @@
     {
       "inventoryId": "canonical-longhand:display",
       "dimension": "interaction-hit-testing",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "anonymous-table-author-dom-and-hit-targets",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Anonymous layout boxes remain internal; author DOM identity and hit-testing targets are preserved across repeated layout and style recalculation.",
+          "observed": "Production QuickJS assertions passed for author-facing rectangles, identity, hit targets, and repeated recalculation without duplicate or lost content.",
+          "limitations": [
+            "Event dispatch coverage is limited to the fixture hit-target assertions."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15525,8 +15564,47 @@
     {
       "inventoryId": "canonical-longhand:display",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "anonymous-table.direct-inflow-image-layout",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Loaded direct table image and text children are preserved in internal anonymous table row/cell layout boxes and retain their intrinsic dimensions and author-visible content.",
+          "observed": "The assertion-enabled paired production-path fixture passed on the combined candidate; all five formerly missing image layout boxes were present at 250×163 CSS px, and image/text content painted after scrolling.",
+          "limitations": [
+            "Covers the focused fixture corpus, not general CSS 2 table conformance.",
+            "Reference resources and fonts are local to the deterministic fixture."
+          ]
+        },
+        {
+          "assertionId": "anonymous-table.float-and-auto-sizing",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
+          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
+          "limitations": [
+            "The fixture does not establish full automatic table layout conformance.",
+            "Some downstream float placement differs from Chromium."
+          ]
+        },
+        {
+          "assertionId": "float.formatting-context-boundary-isolation",
+          "caseId": "parallel-layout-integration:cross-block-float-exclusion",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float exclusions are shared within the same formatting context and isolated across established formatting-context boundaries; clear controls account for prior occupied bands.",
+          "observed": "Candidate flow-root and overflow boundary assertions passed, along with clear and wrapping controls.",
+          "limitations": [
+            "Overflow behavior is tested only for the fixture cases."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16657,8 +16735,47 @@
     {
       "inventoryId": "canonical-longhand:float",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "anonymous-table.float-and-auto-sizing",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
+          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
+          "limitations": [
+            "The fixture does not establish full automatic table layout conformance.",
+            "Some downstream float placement differs from Chromium."
+          ]
+        },
+        {
+          "assertionId": "float.shared-bfc-occupied-bands",
+          "caseId": "parallel-layout-integration:cross-block-float-exclusion",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Consecutive in-flow blocks sharing a block formatting context place floats against existing occupied float bands, preserve clearance, and wrap line regions around active exclusions.",
+          "observed": "Candidate assertion passed: desktop preceding float (263,457.32,180,160), following table (101,577.32,162,164.32); mobile preceding float (181,457.32,180,160), following table (199,617.32,162,164.32). No overlap; text avoidance passed. Chromium geometry was within about 0.02 CSS px on the float positions in this paired corpus.",
+          "limitations": [
+            "Scoped to exercised sibling and formatting-context cases.",
+            "Does not establish complete float placement or clearance conformance."
+          ]
+        },
+        {
+          "assertionId": "float.formatting-context-boundary-isolation",
+          "caseId": "parallel-layout-integration:cross-block-float-exclusion",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Float exclusions are shared within the same formatting context and isolated across established formatting-context boundaries; clear controls account for prior occupied bands.",
+          "observed": "Candidate flow-root and overflow boundary assertions passed, along with clear and wrapping controls.",
+          "limitations": [
+            "Overflow behavior is tested only for the fixture cases."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -33665,8 +33782,22 @@
     {
       "inventoryId": "canonical-longhand:table-layout",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "anonymous-table.float-and-auto-sizing",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
+          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
+          "limitations": [
+            "The fixture does not establish full automatic table layout conformance.",
+            "Some downstream float placement differs from Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38872,8 +39003,35 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "anonymous-table.direct-inflow-image-layout",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Loaded direct table image and text children are preserved in internal anonymous table row/cell layout boxes and retain their intrinsic dimensions and author-visible content.",
+          "observed": "The assertion-enabled paired production-path fixture passed on the combined candidate; all five formerly missing image layout boxes were present at 250×163 CSS px, and image/text content painted after scrolling.",
+          "limitations": [
+            "Covers the focused fixture corpus, not general CSS 2 table conformance.",
+            "Reference resources and fonts are local to the deterministic fixture."
+          ]
+        },
+        {
+          "assertionId": "anonymous-table.float-and-auto-sizing",
+          "caseId": "parallel-layout-integration:anonymous-table-boxes",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Anonymous table contents contribute to intrinsic sizing and produce usable ordinary and floating table geometry with automatic and explicit widths.",
+          "observed": "The candidate assertions passed. Auto float measured 252×209.5 CSS px; explicit float measured 252×191.5 CSS px. Residual placement differences from Chromium remain and are recorded in the integration manifest.",
+          "limitations": [
+            "The fixture does not establish full automatic table layout conformance.",
+            "Some downstream float placement differs from Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
