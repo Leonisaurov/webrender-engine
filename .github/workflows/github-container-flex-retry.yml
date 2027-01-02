@@ -1,0 +1,56 @@
+name: Targeted original CSS flex vertical-writing comparison
+on:
+  push:
+    branches: [qualification/github-container-flex-retry]
+permissions:
+  contents: read
+jobs:
+  matched-original-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - name: Exact original product and comparison
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 96147c81ecc407d27ff199f5c7c0fa69743d478d
+          test "$(git rev-parse HEAD:tests/css-flex-vertical-writing.mjs)" = ec94fe51777479aa0b208e0b77ea280a9c033577
+          test "$(git rev-parse HEAD:tests/cdp.mjs)" = 33d0a3af23942d17f14689b65f14422be14cf630
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/github-container-flex-retry.yml
+          bun install --frozen-lockfile
+          npm run build
+          mkdir -p test-results
+          chromium=""
+          for browser in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+            if [ -x "$browser" ]; then chromium="$browser"; break; fi
+          done
+          test -n "$chromium"
+          "$chromium" --version | tee test-results/chromium-version.log
+          node scripts/serve.mjs --port 3000 --dir dist > test-results/aurora-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            kill -0 "$server"
+            if curl --fail --silent --max-time 1 http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          # The unchanged CDP suite retains its own bounded startup/close logic.
+          BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH="$chromium" timeout 240s node tests/css-flex-vertical-writing.mjs | tee test-results/css-flex-vertical-writing.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-original-flex-vertical-writing-retry
+          path: test-results
+          if-no-files-found: warn
