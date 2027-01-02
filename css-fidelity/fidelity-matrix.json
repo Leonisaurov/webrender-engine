@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "311f142336132e134129cba2f636b2497c8469c0fbe8867b569cfbf7b44d1ca6",
-  "evidenceCaseCount": 61,
-  "assertionCount": 176,
+  "evidenceCaseCount": 62,
+  "assertionCount": 180,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -13393,8 +13393,33 @@
     {
       "inventoryId": "canonical-longhand:column-count",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -13456,8 +13481,36 @@
     {
       "inventoryId": "canonical-longhand:column-count",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -14122,8 +14175,33 @@
     {
       "inventoryId": "canonical-longhand:column-width",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -14185,8 +14263,36 @@
     {
       "inventoryId": "canonical-longhand:column-width",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15852,8 +15958,34 @@
     {
       "inventoryId": "canonical-longhand:flex-basis",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15861,8 +15993,33 @@
     {
       "inventoryId": "canonical-longhand:flex-basis",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15924,8 +16081,36 @@
     {
       "inventoryId": "canonical-longhand:flex-basis",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16005,8 +16190,36 @@
     {
       "inventoryId": "canonical-longhand:flex-direction",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16023,8 +16236,33 @@
     {
       "inventoryId": "canonical-longhand:flex-grow",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16086,8 +16324,36 @@
     {
       "inventoryId": "canonical-longhand:flex-grow",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16104,8 +16370,33 @@
     {
       "inventoryId": "canonical-longhand:flex-shrink",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16167,8 +16458,36 @@
     {
       "inventoryId": "canonical-longhand:flex-shrink",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16248,8 +16567,36 @@
     {
       "inventoryId": "canonical-longhand:flex-wrap",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -27632,8 +27979,34 @@
     {
       "inventoryId": "canonical-longhand:overflow-x",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -27641,8 +28014,33 @@
     {
       "inventoryId": "canonical-longhand:overflow-x",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -27704,8 +28102,36 @@
     {
       "inventoryId": "canonical-longhand:overflow-x",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -27722,8 +28148,33 @@
     {
       "inventoryId": "canonical-longhand:overflow-y",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -27785,8 +28236,36 @@
     {
       "inventoryId": "canonical-longhand:overflow-y",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43638,8 +44117,34 @@
     {
       "inventoryId": "draft-property:column-height",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43647,8 +44152,33 @@
     {
       "inventoryId": "draft-property:column-height",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43656,8 +44186,31 @@
     {
       "inventoryId": "draft-property:column-height",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-SUPPORTS-002",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedExistingValuesAndVariablesAccepted": true,
+            "invalidInputsRejected": true
+          },
+          "observed": {
+            "overflowExtraComponents": false,
+            "flexNegativeAndDuplicateBasis": false,
+            "flexFlowDuplicateOrUnknown": false,
+            "columnsDuplicateCountOrWidth": false,
+            "columnsVar": true,
+            "cssWideKeywords": true
+          },
+          "limitations": [
+            "CSS.supports differences for draft-only column-height/column-wrap are not asserted against Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43747,8 +44300,36 @@
     {
       "inventoryId": "draft-property:column-height",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43756,8 +44337,34 @@
     {
       "inventoryId": "draft-property:column-wrap",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43765,8 +44372,33 @@
     {
       "inventoryId": "draft-property:column-wrap",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43774,8 +44406,31 @@
     {
       "inventoryId": "draft-property:column-wrap",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-SUPPORTS-002",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedExistingValuesAndVariablesAccepted": true,
+            "invalidInputsRejected": true
+          },
+          "observed": {
+            "overflowExtraComponents": false,
+            "flexNegativeAndDuplicateBasis": false,
+            "flexFlowDuplicateOrUnknown": false,
+            "columnsDuplicateCountOrWidth": false,
+            "columnsVar": true,
+            "cssWideKeywords": true
+          },
+          "limitations": [
+            "CSS.supports differences for draft-only column-height/column-wrap are not asserted against Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43865,8 +44520,36 @@
     {
       "inventoryId": "draft-property:column-wrap",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52345,8 +53028,34 @@
     {
       "inventoryId": "shorthand:columns",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52354,8 +53063,33 @@
     {
       "inventoryId": "shorthand:columns",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52363,8 +53097,31 @@
     {
       "inventoryId": "shorthand:columns",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-SUPPORTS-002",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedExistingValuesAndVariablesAccepted": true,
+            "invalidInputsRejected": true
+          },
+          "observed": {
+            "overflowExtraComponents": false,
+            "flexNegativeAndDuplicateBasis": false,
+            "flexFlowDuplicateOrUnknown": false,
+            "columnsDuplicateCountOrWidth": false,
+            "columnsVar": true,
+            "cssWideKeywords": true
+          },
+          "limitations": [
+            "CSS.supports differences for draft-only column-height/column-wrap are not asserted against Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52454,8 +53211,36 @@
     {
       "inventoryId": "shorthand:columns",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52625,8 +53410,34 @@
     {
       "inventoryId": "shorthand:flex",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52634,8 +53445,33 @@
     {
       "inventoryId": "shorthand:flex",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52643,8 +53479,31 @@
     {
       "inventoryId": "shorthand:flex",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-SUPPORTS-002",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedExistingValuesAndVariablesAccepted": true,
+            "invalidInputsRejected": true
+          },
+          "observed": {
+            "overflowExtraComponents": false,
+            "flexNegativeAndDuplicateBasis": false,
+            "flexFlowDuplicateOrUnknown": false,
+            "columnsDuplicateCountOrWidth": false,
+            "columnsVar": true,
+            "cssWideKeywords": true
+          },
+          "limitations": [
+            "CSS.supports differences for draft-only column-height/column-wrap are not asserted against Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52697,8 +53556,36 @@
     {
       "inventoryId": "shorthand:flex",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52706,8 +53593,34 @@
     {
       "inventoryId": "shorthand:flex-flow",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52724,8 +53637,31 @@
     {
       "inventoryId": "shorthand:flex-flow",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-SUPPORTS-002",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedExistingValuesAndVariablesAccepted": true,
+            "invalidInputsRejected": true
+          },
+          "observed": {
+            "overflowExtraComponents": false,
+            "flexNegativeAndDuplicateBasis": false,
+            "flexFlowDuplicateOrUnknown": false,
+            "columnsDuplicateCountOrWidth": false,
+            "columnsVar": true,
+            "cssWideKeywords": true
+          },
+          "limitations": [
+            "CSS.supports differences for draft-only column-height/column-wrap are not asserted against Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -52778,8 +53714,36 @@
     {
       "inventoryId": "shorthand:flex-flow",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55542,8 +56506,34 @@
     {
       "inventoryId": "shorthand:overflow",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55551,8 +56541,33 @@
     {
       "inventoryId": "shorthand:overflow",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55560,8 +56575,31 @@
     {
       "inventoryId": "shorthand:overflow",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-SUPPORTS-002",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedExistingValuesAndVariablesAccepted": true,
+            "invalidInputsRejected": true
+          },
+          "observed": {
+            "overflowExtraComponents": false,
+            "flexNegativeAndDuplicateBasis": false,
+            "flexFlowDuplicateOrUnknown": false,
+            "columnsDuplicateCountOrWidth": false,
+            "columnsVar": true,
+            "cssWideKeywords": true
+          },
+          "limitations": [
+            "CSS.supports differences for draft-only column-height/column-wrap are not asserted against Chromium."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -55614,8 +56652,36 @@
     {
       "inventoryId": "shorthand:overflow",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []

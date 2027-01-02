@@ -8774,6 +8774,193 @@
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
         "font-and-text-consumers": "b1378f200b50b5fa4d122fbf432fb27bc99560e52ab4047aa6c7b72638510c70"
       }
+    },
+    {
+      "caseId": "current:run-53239240938:layout-shorthand-fidelity",
+      "fixture": "tests/css-layout-shorthand-fidelity.mjs",
+      "historical": false,
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "normativeReferences": [
+        "css-overflow-3",
+        "css-flexbox-1",
+        "css-multicol-2",
+        "cssom"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1Q-LAYOUT-SHORTHAND-VALIDATION-001",
+          "inventoryIds": [
+            "shorthand:overflow",
+            "canonical-longhand:overflow-x",
+            "canonical-longhand:overflow-y",
+            "shorthand:flex",
+            "canonical-longhand:flex-grow",
+            "canonical-longhand:flex-shrink",
+            "canonical-longhand:flex-basis",
+            "shorthand:flex-flow",
+            "canonical-longhand:flex-direction",
+            "canonical-longhand:flex-wrap",
+            "shorthand:columns",
+            "canonical-longhand:column-count",
+            "canonical-longhand:column-width",
+            "draft-property:column-height",
+            "draft-property:column-wrap"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "invalidExtraDuplicateConflictingAndNegativeFormsRejectedAtomically": true,
+            "validExistingComponentFormsAccepted": true
+          },
+          "observed": {
+            "pairedDeclarationCases": 30,
+            "invalidCases": [
+              "overflow extra component",
+              "negative flex grow",
+              "duplicate flex basis",
+              "duplicate flex-flow direction",
+              "invalid flex-flow token",
+              "duplicate columns count",
+              "duplicate columns width"
+            ],
+            "preservation": "all seven rejected writes preserved seeded declarations"
+          },
+          "method": "Assertion-enabled fixture exercises Aurora production QuickJS guest and independent Chromium using equivalent CSS declaration inputs.",
+          "limitations": [
+            "Selected existing grammar forms only; no new value grammar or layout algorithm is qualified."
+          ]
+        },
+        {
+          "id": "CSS1Q-LAYOUT-SHORTHAND-SUPPORTS-002",
+          "inventoryIds": [
+            "shorthand:overflow",
+            "shorthand:flex",
+            "shorthand:flex-flow",
+            "shorthand:columns",
+            "draft-property:column-height",
+            "draft-property:column-wrap"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "supportedExistingValuesAndVariablesAccepted": true,
+            "invalidInputsRejected": true
+          },
+          "observed": {
+            "overflowExtraComponents": false,
+            "flexNegativeAndDuplicateBasis": false,
+            "flexFlowDuplicateOrUnknown": false,
+            "columnsDuplicateCountOrWidth": false,
+            "columnsVar": true,
+            "cssWideKeywords": true
+          },
+          "method": "CSS.supports and inline declaration validation execute on Aurora guest and Chromium with the same selected values.",
+          "limitations": [
+            "CSS.supports differences for draft-only column-height/column-wrap are not asserted against Chromium."
+          ]
+        },
+        {
+          "id": "CSS1Q-LAYOUT-SHORTHAND-CASCADE-CSSOM-003",
+          "inventoryIds": [
+            "shorthand:overflow",
+            "shorthand:flex",
+            "shorthand:flex-flow",
+            "shorthand:columns",
+            "canonical-longhand:overflow-x",
+            "canonical-longhand:flex-basis",
+            "draft-property:column-height",
+            "draft-property:column-wrap"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "shorthandLonghandOrderingAndResetObserved": true,
+            "priorityMixedPriorityRemovalAndCssTextRecoveryObserved": true,
+            "stylesheetAndVariableDeclarationsObserved": true,
+            "unrepresentableColumnsShorthandEmpty": true
+          },
+          "observed": {
+            "overflowAfterLonghand": "scroll hidden",
+            "flexAfterLonghand": "2 3 25%",
+            "columnsReset": "column-height:auto; column-wrap:auto",
+            "mixedPriority": "shorthand priority empty when constituent priorities differ",
+            "invalidCssText": "valid prior declarations retained",
+            "removal": "unrelated declarations preserved",
+            "stylesheet": "all four selected shorthands applied"
+          },
+          "method": "Guest-visible getPropertyValue/getPropertyPriority, setProperty, removeProperty, direct accessors, cssText and stylesheet cases are asserted on both engines.",
+          "limitations": [
+            "Only fixture-defined declaration ordering and CSSOM combinations are covered."
+          ]
+        },
+        {
+          "id": "CSS1Q-LAYOUT-SHORTHAND-COMPUTED-004",
+          "inventoryIds": [
+            "shorthand:overflow",
+            "canonical-longhand:overflow-x",
+            "canonical-longhand:overflow-y",
+            "shorthand:flex",
+            "canonical-longhand:flex-grow",
+            "canonical-longhand:flex-shrink",
+            "canonical-longhand:flex-basis",
+            "shorthand:columns",
+            "canonical-longhand:column-width",
+            "canonical-longhand:column-count",
+            "draft-property:column-height",
+            "draft-property:column-wrap"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "overflowVisibleCrossAxisNormalizesToAuto": true,
+            "flexOmittedComponentsUsePinnedDefaults": true,
+            "columnsOmittedHeightAndWrapReset": true,
+            "variableResolvedColumnsReset": true
+          },
+          "observed": {
+            "overflowVisibleAuto": "auto / auto",
+            "flexNumber": "2 1 0px in Aurora; Chromium serializes basis as 0%",
+            "flexTwoNumbers": "2 3 0px in Aurora; Chromium serializes basis as 0%",
+            "flexBasisOnly": "1 1 12px in both",
+            "columnsPair": "24px / 2 / auto / auto",
+            "columnsVar": "32px / 2 / auto / auto"
+          },
+          "method": "Computed longhand values are asserted through Aurora guest and independent Chromium; pinned CSSWG text governs the flex zero-length distinction.",
+          "limitations": [
+            "No flexbox, multicolumn, scrolling, or fragmentation layout algorithms are qualified."
+          ]
+        }
+      ],
+      "fixtureRevision": "9575a95655b5233ced97e833fa20f776a68b912d",
+      "fixtureSha256": "b00bd51e546f883dac8cd3e49ac98fe73ede438a15fcba58733be3ea40059e25",
+      "execution": {
+        "runId": "53239240938",
+        "artifactId": "18441883454",
+        "checkoutSha": "9575a95655b5233ced97e833fa20f776a68b912d",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceFingerprints": {
+        "property-registry": "3bb014caf3fac0f0a14fa7901eec3e3d551dc49090243b23a5fc8883ca351459",
+        "tokenization-parsing-selectors": "4a9929f2008ea195684aff8bc8dfb66a0cc1e5f50a7536b3b1276873b470698c",
+        "value-grammars": "092435d97294c031f9d8cbd4d0c7cb2b745810e0e7101f309f7cd0751fab5491",
+        "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      }
     }
   ]
 }
