@@ -108,6 +108,11 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
 
             String output = load(runtime, benchmarkHtml(js), js);
             String marker = "AURORA_BENCH_JSON=";
+            if (!output.contains(marker)) {
+                String pageErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())", "runtime-benchmark-errors.js", 10_000);
+                throw new AssertionError(language + " guest result missing for pair " + pair
+                        + "; pageErrors=" + pageErrors + "; displayList=" + output);
+            }
             JSONObject guest = extractGuestResult(output, marker, language, pair);
             if (!"ok".equals(guest.getString("result"))) throw new AssertionError(language + " guest results did not verify: " + guest);
             double warmMs = guest.getDouble("sampleMs");
