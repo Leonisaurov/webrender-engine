@@ -1,7 +1,7 @@
 name: Signed SVG arc and hidden input web qualification
 on:
   push:
-    branches: [preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging]
+    branches: [preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative, preview/android-signer-channel-qualification, preview/web-shared-core-parity-staging, 'preview/web-rule-index-current-staging']
 permissions:
   contents: read
 jobs:
