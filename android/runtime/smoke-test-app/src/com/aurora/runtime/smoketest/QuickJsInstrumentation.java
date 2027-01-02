@@ -188,7 +188,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     if(!String.valueOf(error.getMessage()).toLowerCase(java.util.Locale.ROOT).contains("save stack"))throw error;
                     refused++;phase("PAINT_TRANSACTION_EXPECTED_REFUSAL "+i+" "+error.getMessage());
                 }
-                JSONObject value=new JSONObject(runtime.evaluateAwaitingPromise("AuroraAndroid.inspectEvaluate('js',"+JSONObject.quote("document.getElementById('deep').style.display='none'")+")","paint-recover.js",40_000));
+                JSONObject value=new JSONObject(runtime.evaluateAwaitingPromise("AuroraAndroid.inspectEvaluate('js',"+JSONObject.quote("document.getElementById('deep').style.display='none'")+").then(value=>JSON.stringify(value))","paint-recover.js",40_000));
                 if(!value.getBoolean("success"))throw new AssertionError("Recovery mutation unsuccessful");
                 requirePaintBalanced(value.getString("display"));
             }
