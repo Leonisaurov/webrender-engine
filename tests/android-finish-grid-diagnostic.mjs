@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import pw from './cdp.mjs';
 
 const androidPageRuntimeStub = {
   name: 'android-page-runtime-boundary',
@@ -112,7 +113,9 @@ await import(bundleUrl);
 const inspectorApi = globalThis.AuroraAndroid;
 // Responsive ordinary finish-options layout; no external page or service.
 const finishLayout = '<style>html,body{margin:0}#finishes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:200px}label{display:block;height:64px} @media(max-width:190px){#finishes{grid-template-columns:1fr}}</style><div id="finishes"><label id="warm-finish">Warm</label><label id="cool-finish">Cool</label></div>';
-for (const width of [320,180]) {
+const browser=await pw.chromium.launch();
+const failures=[];
+try { for (const width of [320,180]) {
   await inspectorApi.load(finishLayout,width,480,'https://aurora.test/preferences');
   const tree=inspectorApi.inspectTree(),generation=tree.generation;
   const queue=[...tree.nodes], bounds={};
@@ -125,12 +128,12 @@ for (const width of [320,180]) {
   }
   const warm=bounds['<label#warm-finish>'],cool=bounds['<label#cool-finish>'];
   assert.ok(warm&&cool,'Both actual layout boxes exist');
-  if(width===320){
-    assert.deepEqual([warm.x,warm.y,warm.width,warm.height,cool.x,cool.y,cool.width,cool.height],[0,0,96,64,104,0,96,64]);
-  }else{
-    assert.deepEqual([warm.x,warm.y,warm.width,warm.height,cool.x,cool.y,cool.width,cool.height],[0,0,180,64,0,72,180,64]);
-  }
-}
-console.log('Ordinary responsive finish grid geometry: wide 2 columns, narrow 1 column passed');
+  const page=await browser.newPage({viewport:{width,height:480}});
+  await page.goto('data:text/html,'+encodeURIComponent(finishLayout),{waitUntil:'domcontentloaded'});
+  const reference=await page.evaluate(()=>['warm-finish','cool-finish'].flatMap(id=>{const r=document.getElementById(id).getBoundingClientRect();return [r.x,r.y,r.width,r.height]}));
+  const actual=[warm.x,warm.y,warm.width,warm.height,cool.x,cool.y,cool.width,cool.height];
+  console.log('FINISH_GRID_GEOMETRY '+JSON.stringify({width,reference,actual}));
+  if(JSON.stringify(reference)!==JSON.stringify(actual))failures.push({width,reference,actual});
 
-inspectorApi.close();
+} } finally {await browser.close();inspectorApi.close();}
+assert.deepEqual(failures,[],'Responsive ordinary grid must match actual Chromium geometry');
