@@ -23,6 +23,7 @@ try{
    if(scroll!==n*80)throw Error('unexpected reference scroll '+scroll);
    await new Promise(r=>setTimeout(r,80));const file=kind+'-'+n+'-chromium.png';await p.screenshot({path:path.join(out,file)});
    const images={native:load(kind+'-'+n+'-native.png'),chromium:load(file)};
+   let webEvidence=null;
    if(aurora){
     const frame=await aurora.evaluate(({kind,y})=>{
      const e=window.__ENGINE__;
@@ -31,10 +32,20 @@ try{
      const pos=()=>kind==='root'?e.rootScroll.y:e.document.querySelector('.nested')._primaryBox.scroll.y;
      if(y!==pos())e.scrollAt(400,180,0,y-pos());
      const actual=pos();
-     e.paint();
-     return {actual,data:e.canvas.toDataURL().split(',')[1]};
+     const ctx=e.canvas.getContext('2d'), fill=ctx.fillText, calls=[];
+     if(kind==='nested')ctx.fillText=function(text,x,y,...rest){
+      const m=this.getTransform();
+      calls.push({text:String(text),layoutY:y,paintY:m.b*x+m.d*y+m.f});
+      return fill.call(this,text,x,y,...rest);
+     };
+     try{e.paint();}finally{if(kind==='nested')ctx.fillText=fill;}
+     const heading=kind==='nested'?e.document.querySelector('.nested h2')._primaryBox:null;
+     return {actual,data:e.canvas.toDataURL().split(',')[1],calls:kind==='nested'?calls:undefined,
+       heading:heading?{x:heading.x,y:heading.y,width:heading.width,height:heading.height,scrollY:actual,
+       fragments:heading.fragments.map(f=>({text:f.text,x:f.x,y:f.y}))}:undefined};
     },{kind,y:n*80});
     if(frame.actual!==scroll)throw Error('web actual scroll mismatch '+frame.actual+' vs '+scroll);
+    webEvidence={calls:frame.calls,heading:frame.heading};
     const bytes=Buffer.from(frame.data,'base64');
     fs.writeFileSync(path.join(out,kind+'-'+n+'-web.png'),bytes);images.web=PNG.sync.read(bytes);
    }
@@ -47,6 +58,7 @@ try{
     }
    }
 
+   if(kind==='nested'&&webEvidence){row.web.evidence=webEvidence;row.chromium.heading=await p.evaluate(()=>{const r=document.querySelector('.nested h2').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};});}
    if(kind==='root'&&n>0){
     for(const backend of Object.keys(images)){
      let before=0,after=0,diff=0;const img=images[backend],old=prev[backend];
@@ -66,6 +78,6 @@ try{
   }
   await p.close();if(aurora)await aurora.close();
  }
- fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));console.log('SCROLL_PAINT_EDGE',JSON.stringify({root:report.root.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels,nativeOverlap:r.native.overlap,webOverlap:r.web?.overlap,chromiumOverlap:r.chromium.overlap})),nested:report.nested.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels})),failures:report.failures}));
+ fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));console.log('SCROLL_PAINT_EDGE',JSON.stringify({root:report.root.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels,nativeOverlap:r.native.overlap,webOverlap:r.web?.overlap,chromiumOverlap:r.chromium.overlap})),nested:report.nested.map(r=>({scroll:r.scroll,native:r.native.pixels,web:r.web?.pixels,chromium:r.chromium.pixels,webEvidence:r.web?.evidence,chromiumHeading:r.chromium.heading})),failures:report.failures}));
  if(report.failures.length)process.exitCode=1;
 }finally{await browser.close();}

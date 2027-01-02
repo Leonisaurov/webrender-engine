@@ -3450,10 +3450,18 @@ export class PaintEngine {
     // `frag.y` y `box.y` están en coordenadas del documento; la cámara del
     // canvas se desplaza hacia arriba al hacer scroll, así que la coordenada
     // visible es y - scrollY (los fixed permanecen en el viewport).
-    const offsetY = fixed ? 0 : -sy;
+    // The inline-fragment fast path must use the same nested scroll
+    // translation as the enclosing box cull. Otherwise a box can reach
+    // the painter with its background visible while every glyph is skipped.
+    const nestedX = pctx.nestedCullX ?? 0;
+    const nestedY = pctx.nestedCullY ?? 0;
+    const nested = nestedX !== 0 || nestedY !== 0;
+    const canCull = !nested || (!fixed && !pctx.transformedCull);
+    const offsetY = fixed ? 0 : -sy + nestedY;
     const h = box.height || 0;
-    // Un box cuyo rango vertical no toca la ventana no tiene fragmentos visibles
-    const boxVisible = box.y + h + offsetY >= -4 && box.y + offsetY <= vh + 4;
+    // Retain real ancestor clipping when a transformed nested coordinate
+    // space cannot be represented by a simple translation.
+    const boxVisible = !canCull || (box.y + h + offsetY >= -4 && box.y + offsetY <= vh + 4);
     void sx; void vw;
     const overflowPlans = this.textOverflowPlans(box);
     for (const frag of box.fragments) {
