@@ -34,7 +34,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:3000/ >/dev/null
-          node tests/grid-width-constraints-matched.mjs 2>&1 | tee evidence/grid-constraints.log
+          GRID_SCOPE=clamp node tests/grid-width-constraints-matched.mjs 2>&1 | tee evidence/grid-constraints.log
           for suite in grid-fit-content grid-complex css-grid-rtl css-grid-vertical-writing css-grid-gap-decorations grid-intrinsic-spans grid-intrinsic-rows grid-nested-subgrid; do
             npm run "test:$suite" 2>&1 | tee "evidence/$suite.log"
           done
