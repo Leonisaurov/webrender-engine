@@ -15,7 +15,7 @@
 #define WIDTH 96
 #define HEIGHT 64
 #define MAX_FRAMES 48
-#define MAX_INPUT (1024*1024)
+#define LAB_MAX_INPUT (1024*1024)
 #define MAX_AUDIO_TICKS (44100*4+4096)
 #define RGB_BYTES (WIDTH*HEIGHT*4)
 
@@ -68,19 +68,20 @@ static JSValue now_us(JSContext *ctx,JSValueConst this_val,int argc,JSValueConst
     (void)this_val;(void)argc;(void)argv;
     return JS_NewInt64(ctx,g_get_monotonic_time());
 }
-static int interrupted(JSRuntime *rt,void *opaque){
-    (void)rt;Lab *l=opaque;return l->deadline&&g_get_monotonic_time()>l->deadline;
+static int interrupted(JSContext *ctx,void *opaque){
+    (void)ctx;Lab *l=opaque;return l->deadline&&g_get_monotonic_time()>l->deadline;
 }
 static void jsok(Lab *l,JSValue result){
     if(!JS_IsException(result))return;
     JSValue exception=JS_GetException(l->ctx);
     const char *str=JS_ToCString(l->ctx,exception);
     fprintf(stderr,"LAB_FAILURE QuickJS: %s\n",str?str:"unknown");
-    if(str)JS_FreeCString(l->ctx,str);JS_FreeValue(l->ctx,exception);exit(1);
+    if(str)JS_FreeCString(l->ctx,str);
+    JS_FreeValue(l->ctx,exception);exit(1);
 }
 static JsonParser *host_call(Lab *l,const char *name,int argc,JSValue *argv) {
     JSValue g=JS_GetGlobalObject(l->ctx),fn=JS_GetPropertyStr(l->ctx,g,name);
-    l->deadline=g_get_monotonic_time()+1_000_000;
+    l->deadline=g_get_monotonic_time()+1000000;
     JSValue r=JS_Call(l->ctx,fn,JS_UNDEFINED,argc,argv);l->deadline=0;
     jsok(l,r);const char *s=JS_ToCString(l->ctx,r);
     check(s&&strlen(s)<=256*1024,"bounded host reply");
@@ -90,7 +91,7 @@ static JsonParser *host_call(Lab *l,const char *name,int argc,JSValue *argv) {
     check(JSON_NODE_HOLDS_OBJECT(json_parser_get_root(p)),"host reply shape");return p;
 }
 static void open_vm(Lab *l) {
-    size_t sz=0;uint8_t *bundle=authenticated_file("media-bundle.js",MAX_INPUT,AURORA_MEDIA_BUNDLE_SHA,&sz);
+    size_t sz=0;uint8_t *bundle=authenticated_file("media-bundle.js",LAB_MAX_INPUT,AURORA_MEDIA_BUNDLE_SHA,&sz);
     l->rt=JS_NewRuntime();check(l->rt!=NULL,"QuickJS runtime");
     JS_SetMemoryLimit(l->rt,24*1024*1024);JS_SetMaxStackSize(l->rt,512*1024);
     JS_SetInterruptHandler(l->rt,interrupted,l);
@@ -98,7 +99,7 @@ static void open_vm(Lab *l) {
     JSValue g=JS_GetGlobalObject(l->ctx);
     check(JS_SetPropertyStr(l->ctx,g,"__auroraLabMonotonicUs",JS_NewCFunction(l->ctx,now_us,"labNow",0))>=0,"trusted monotonic clock");
     JS_FreeValue(l->ctx,g);
-    l->deadline=g_get_monotonic_time()+1_000_000;
+    l->deadline=g_get_monotonic_time()+1000000;
     JSValue r=JS_Eval(l->ctx,(const char *)bundle,sz,"media-bundle.js",JS_EVAL_TYPE_GLOBAL);
     l->deadline=0;jsok(l,r);JS_FreeValue(l->ctx,r);g_free(bundle);
 }
@@ -189,13 +190,13 @@ static void decode_track(Lab *l,const uint8_t *bytes,size_t size,JsonObject *tra
     av_packet_free(&packet);av_frame_free(&frame);avcodec_free_context(&codec);
 }
 static void prepare(Lab *l) {
-    size_t size=0;uint8_t *bytes=authenticated_file("fixture.mp4",MAX_INPUT,AURORA_MEDIA_FIXTURE_SHA,&size);
+    size_t size=0;uint8_t *bytes=authenticated_file("fixture.mp4",LAB_MAX_INPUT,AURORA_MEDIA_FIXTURE_SHA,&size);
     open_vm(l);
     JSValue a=JS_NewArrayBufferCopy(l->ctx,bytes,size);jsok(l,a);
     JsonParser *p=host_call(l,"__auroraMediaPlan",1,&a);JS_FreeValue(l->ctx,a);
     JsonObject *plan=json_node_get_object(json_parser_get_root(p));
     l->duration_us=json_object_get_int_member(plan,"durationUs");
-    check(l->duration_us>0&&l->duration_us<=4_000_000,"clip duration budget");
+    check(l->duration_us>0&&l->duration_us<=4000000,"clip duration budget");
     JsonArray *tracks=json_object_get_array_member(plan,"tracks");
     check(json_array_get_length(tracks)==2,"two-track plan");
     l->rawv=fopen("decoded.yuv","wb");l->rawa=fopen("decoded.f32","wb");l->rawrgb=fopen("decoded.bgra","wb");l->metadata=fopen("frames.txt","w");
@@ -245,7 +246,7 @@ static gboolean tick(gpointer data){
 }
 static void play(GtkButton *b,gpointer data){(void)b;step(data,"play",0,TRUE);}
 static void pause_lab(GtkButton *b,gpointer data){(void)b;step(data,"pause",0,TRUE);}
-static void seek_lab(GtkButton *b,gpointer data){(void)b;step(data,"seek",1_250_000,TRUE);}
+static void seek_lab(GtkButton *b,gpointer data){(void)b;step(data,"seek",1250000,TRUE);}
 static void close_lab(Lab *l){
     if(l->closed)return;
     l->closed=TRUE;
