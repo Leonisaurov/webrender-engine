@@ -209,7 +209,7 @@ static void dt_network_selected(GtkListBox*list,GtkListBoxRow*row,gpointer opaqu
     GtkWidget*detail=g_object_get_data(G_OBJECT(a->devtools_panel),"network-detail");
     const char*receipt=g_object_get_data(G_OBJECT(row),"receipt");
     if(!detail||!receipt)return;gtk_label_set_text(GTK_LABEL(detail),receipt);
-    if(a->evidence){g_print("DEVTOOLS_NETWORK_SELECTED row=%d\n",gtk_list_box_row_get_index(row));fflush(stdout);}
+    if(a->evidence){g_print("DEVTOOLS_NETWORK_SELECTED row=%d\n",gtk_list_box_row_get_index(row));fflush(stdout);g_timeout_add(140,dt_evidence_layout,app_ref(a));}
 }
 static void dt_network_overview(App*a,const char*text){
     GtkWidget*box=g_object_get_data(G_OBJECT(a->devtools_panel),"network-overview"),*child;

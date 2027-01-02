@@ -247,7 +247,15 @@ try:
     assert Image.open(out/'devtools-edit.png').convert('RGB').getpixel((450,155))==(30,90,150)
     shot(dt,'inline-edit')
     named(dt,'Network');time.sleep(.3);shot(dt,'network-overview');assert re.search(r'^DEVTOOLS_NETWORK_ROWS [2-9]\d*$',read(),re.M)
+    # Network receives native keyboard focus on entry, often already selecting
+    # the first row. Prove two real selection changes rather than requiring a
+    # redundant signal from clicking an already-selected GtkListBoxRow.
+    off=len(read());named(dt,'request-1');wait(r'^DEVTOOLS_NETWORK_SELECTED row=1$',off);time.sleep(.25);shot(dt,'network-stylesheet-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Resource: stylesheet' in details and 'Status: Failed' in details and 'Content type: unavailable' in details,details
     off=len(read());named(dt,'request-0');wait(r'^DEVTOOLS_NETWORK_SELECTED row=0$',off);time.sleep(.25);shot(dt,'network-details')
+    named(dt,'request-detail',off);key('ctrl+a','ctrl+c');time.sleep(.15);details=clipboard()
+    assert 'Method: GET' in details and 'Resource: document' in details and 'Status: 200' in details and 'Content type: text/html' in details and 'Redirected: no' in details and origin not in details,details
     network=copied(dt,'network-text-switch','network-text');assert 'GET  document  200' in network and 'stylesheet' in network and '| text/html | no' in network,network
     assert origin not in network and 'charset=' not in network,network
     shot(dt,'network')
