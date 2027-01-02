@@ -1,10 +1,11 @@
-name: CSS parallel anonymous table layout
+name: CSS parallel float and table layout
 
 on:
   push:
     branches: [consolidation/css-fidelity-parallel-visual]
     paths:
-      - 'src/engine/layout/table.ts'
+      - 'src/engine/layout/**'
+      - 'tests/css-float-bfc-exclusion.mjs'
       - 'tests/css-float-table-intrinsic.mjs'
       - 'tests/wiki-visual-fidelity.mjs'
       - 'css-fidelity/normative-references.json'
@@ -34,7 +35,7 @@ jobs:
           {
             echo "EVENT_SHA=$GITHUB_SHA"
             echo "CHECKED_OUT_SHA=$(git rev-parse HEAD)"
-            echo "STARTING_LAYOUT_CHECKPOINT=5fe9c56faacf1829143a6bed8080080d42fbbd83"
+            echo "STARTING_LAYOUT_CHECKPOINT=7815d0f0f64b0b33909a291f44ba3e7459d5afc1"
             echo "FOUNDATION_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
             echo "RUNNER_IMAGE=ubuntu-24.04"
             echo "NODE_VERSION=$(node --version)"
@@ -56,8 +57,9 @@ jobs:
         run: |
           set -euo pipefail
           baseline="$RUNNER_TEMP/css-parallel-layout-baseline"
-          git worktree add --detach "$baseline" 5fe9c56faacf1829143a6bed8080080d42fbbd83
+          git worktree add --detach "$baseline" 7815d0f0f64b0b33909a291f44ba3e7459d5afc1
           ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          cp tests/css-float-bfc-exclusion.mjs tests/css-float-table-intrinsic.mjs "$baseline/tests/"
           npm --prefix "$baseline" run build > css-fidelity/parallel-layout/baseline-build.log 2>&1
           (cd "$baseline" && node scripts/serve.mjs --port 3001 --dir dist > "$GITHUB_WORKSPACE/css-fidelity/parallel-layout/baseline-server.log" 2>&1) &
           for attempt in $(seq 1 60); do
@@ -65,14 +67,21 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:3001/ >/dev/null
-          echo "BASELINE_RENDERER_SHA=5fe9c56faacf1829143a6bed8080080d42fbbd83" >> css-fidelity/parallel-layout/workflow-identity.txt
+          echo "BASELINE_RENDERER_SHA=7815d0f0f64b0b33909a291f44ba3e7459d5afc1" >> css-fidelity/parallel-layout/workflow-identity.txt
+          BASE_URL=http://127.0.0.1:3001 FLOAT_BFC_OUT=css-fidelity/parallel-layout/baseline-floats node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout/baseline-floats.log 2>&1
+          set +e
+          BASE_URL=http://127.0.0.1:3001 FLOAT_BFC_ASSERT=1 node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout/baseline-float-assertions.log 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -F 'a float in a later sibling avoids the earlier occupied band' css-fidelity/parallel-layout/baseline-float-assertions.log
           BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_OUT=css-fidelity/parallel-layout/baseline-table node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/baseline-table.log 2>&1
           set +e
           BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_ASSERT=1 node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/baseline-assertions.log 2>&1
           result=$?
           set -e
           test "$result" -ne 0
-          grep -F 'must have a production layout box' css-fidelity/parallel-layout/baseline-assertions.log
+          grep -F 'whitespace between ordinary inline children remains a collapsed inter-word space' css-fidelity/parallel-layout/baseline-assertions.log
           WIKI_VISUAL_OUT=css-fidelity/parallel-layout/wiki-before BASE_URL=http://127.0.0.1:3001 node tests/wiki-visual-fidelity.mjs > css-fidelity/parallel-layout/wiki-before.log 2>&1
       - name: Build candidate renderer
         run: npm run build > css-fidelity/parallel-layout/candidate-build.log 2>&1
@@ -94,6 +103,14 @@ jobs:
         run: |
           set -euo pipefail
           node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout/candidate-table.log 2>&1
+      - name: Run assertion-enabled paired float exclusion regression
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          FLOAT_BFC_OUT: css-fidelity/parallel-layout/candidate-floats
+          FLOAT_BFC_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout/candidate-floats.log 2>&1
       - name: Run focused existing controls and full npm suite
         env:
           BASE_URL: http://127.0.0.1:3000
