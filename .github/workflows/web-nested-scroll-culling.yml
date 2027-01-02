@@ -33,7 +33,7 @@ jobs:
           curl -fs http://127.0.0.1:3000/ >/dev/null
           export BASE_URL=http://127.0.0.1:3000
           rc=0
-          if node tests/web-nested-scroll-culling.mjs artifacts/scroll-broad/differential; then echo 'web scroll differential PASS'; else rc=1; fi
+          if timeout --foreground 180s node tests/web-nested-scroll-culling.mjs artifacts/scroll-broad/differential; then echo 'web scroll differential PASS'; else rc=1; fi
           for suite in test test:css-solid-box-pixels test:scroll-behavior test:scroll-snap test:css-scroll-anchoring test:css-overflow-clip-margin test:css-sticky-formatting-containers test:css-3d-transforms; do
             if bun run "$suite" 2>&1 | tee "artifacts/scroll-broad/${suite//:/-}.log"; then
               printf '%s PASS\n' "$suite" | tee -a artifacts/scroll-broad/results.txt
