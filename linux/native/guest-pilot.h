@@ -33,18 +33,17 @@ static gint pilot_serial_counter;
 #define EXTERNAL_POLYGLOT_FIXTURE PILOT_ORIGIN "/aurora-js1d-linux/external.html"
 #define EXTERNAL_JS PILOT_ORIGIN "/aurora-js1d-linux/ext-js.js"
 #define EXTERNAL_LUA PILOT_ORIGIN "/aurora-js1d-linux/ext-lua.lua"
-static gboolean linux_polyglot_requested(const char *url) {
+static gboolean linux_polyglot_url(const char *url) {
 #if defined(AURORA_ENABLE_JS1D_PILOT) && defined(AURORA_ENABLE_LUA_PILOT)
-    return url&&(!strcmp(url,POLYGLOT_FIXTURE)||!strcmp(url,EXTERNAL_POLYGLOT_FIXTURE))&&!g_strcmp0(g_getenv("AURORA_LINUX_JS1D_PILOT"),"1")&&!g_strcmp0(g_getenv("AURORA_LINUX_LUA_PILOT"),"1");
+    return url&&(!strcmp(url,POLYGLOT_FIXTURE)||!strcmp(url,EXTERNAL_POLYGLOT_FIXTURE));
 #else
     (void)url;return FALSE;
 #endif
 }
-static gboolean linux_pilot_requested(const char *url) {
-    if(linux_polyglot_requested(url))return TRUE;
+static gboolean linux_pilot_url(const char *url) {
+    if(linux_polyglot_url(url))return TRUE;
 #ifdef AURORA_ENABLE_JS1D_PILOT
-    const char *flag=g_getenv("AURORA_LINUX_JS1D_PILOT");
-    if(!flag||strcmp(flag,"1")||!url)return FALSE;
+    if(!url)return FALSE;
     const char *fixtures[]={
         PILOT_ORIGIN "/aurora-js1d-linux/first.html",
         PILOT_ORIGIN "/aurora-js1d-linux/other.html",
@@ -57,6 +56,11 @@ static gboolean linux_pilot_requested(const char *url) {
     (void)url;
 #endif
     return FALSE;
+}
+/* Existing automated harnesses must still explicitly select both flags. */
+static gboolean linux_pilot_requested(const char *url) {
+    if(!linux_pilot_url(url)||g_strcmp0(g_getenv("AURORA_LINUX_JS1D_PILOT"),"1"))return FALSE;
+    return !linux_polyglot_url(url)||!g_strcmp0(g_getenv("AURORA_LINUX_LUA_PILOT"),"1");
 }
 static gboolean pilot_cancelled(LinuxGuestPilot*p){
     return !p||!p->enabled||p->closed||p->dispose_requested||
