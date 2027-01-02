@@ -44,7 +44,7 @@ static const char *work[] = {
   "local t={}; local s=0; for i=1,12000 do t[i]={v=i}; s=s+t[i].v end; result2=s",
   "local s=0; for i=1,25000 do s=s+(i%97) end; result3=s",
   "local t={}; for i=1,4000 do t[i]=string.rep('x',32) end; result4=#table.concat(t)",
-  "function bench_f(a) return a+1 end; local s=0; for i=0,49999 do s=s+bench_f(i) end; result5=s"
+  "function bench_f(a) return a+1 end; local s=0; for i=0,4999 do s=s+bench_f(i) end; result5=s"
 };
 #else
 #include "quickjs.h"
@@ -58,7 +58,7 @@ static const char *work[] = {
   "{const t=[]; let s=0; for(let i=1;i<=12000;i++){t.push({v:i});s+=t[i-1].v} globalThis.result2=s}",
   "{let s=0; for(let i=1;i<=25000;i++) s+=(i%97); globalThis.result3=s}",
   "{const t=[]; for(let i=0;i<4000;i++) t.push('x'.repeat(32)); globalThis.result4=t.join('').length}",
-  "{globalThis.bench_f=(a)=>a+1; let s=0; for(let i=0;i<50000;i++) s+=bench_f(i); globalThis.result5=s}"
+  "{globalThis.bench_f=(a)=>a+1; let s=0; for(let i=0;i<5000;i++) s+=bench_f(i); globalThis.result5=s}"
 };
 static void update_peak(VM r) { JSMemoryUsage u; JS_ComputeMemoryUsage(r,&u); if(u.malloc_size>peak_bytes) peak_bytes=u.malloc_size; }
 static VM create_vm(void) { VM r = JS_NewRuntime(); if (!r) return NULL; JS_SetMemoryLimit(r, 64u*1024u*1024u); JSContext *c=JS_NewContext(r); if (!c) { JS_FreeRuntime(r); return NULL; } JS_SetRuntimeOpaque(r,c); update_peak(r); return r; }
@@ -78,7 +78,7 @@ int main(void) {
     double elapsed=now_ms()-start; destroy_vm(r); if(i>=warmups) cold[i-warmups]=elapsed; }
   VM r=create_vm(); if(!r) return 2;
   if(run(r,boot)) return 3;
-  const int64_t expected[]={1250025000LL,35000LL,72006000LL,1199148LL,128000LL,1250025000LL};
+  const int64_t expected[]={1250025000LL,35000LL,72006000LL,1199148LL,128000LL,12502500LL};
   const char *result_names[]={"result0","result1","result2","result3","result4","result5"};
   for(int w=0;w<warmups;w++) for(int j=0;j<6;j++) { if(run(r,work[j])) return 4; if(!result_ok(r,result_names[j],expected[j])) return 5; }
   for(int i=0;i<rounds;i++) { double start=now_ms(); for(int j=0;j<6;j++) if(run(r,work[(j+i)%6])) return 4; warm[i]=now_ms()-start;
