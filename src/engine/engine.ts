@@ -113,11 +113,9 @@ function removeContainerStyleFunctions(source: string): { source: string; found:
   return { source: output, found };
 }
 
-function containerQueryAxes(query: string, style: ComputedStyle): Set<'x' | 'y'> {
+function containerQueryAxes(query: string, vertical: boolean): Set<'x' | 'y'> {
   const axes = new Set<'x' | 'y'>();
-  query = removeContainerStyleFunctions(query).source;
   const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
-  const vertical = verticalWritingMode(style);
   for (const match of query.matchAll(featurePattern)) {
     const feature = match[1].toLowerCase();
     if (feature === 'width' || feature === 'height') axes.add(feature === 'width' ? 'x' : 'y');
@@ -254,11 +252,60 @@ function isContainerNameMatch(rawNames: string, queryName: string | null): boole
   return names.some(name => name === queryName);
 }
 
+type ContainerBooleanSyntax = Array<string | number>;
+// Postfix tokens: leaf string, 0 unknown, 1 not, then 2+2*n for
+// n-child AND and 3+2*n for OR. No runtime result lives in the cache.
+function parseContainerBooleanSyntax(raw: string,
+  output: ContainerBooleanSyntax = []): ContainerBooleanSyntax {
+  const query = raw.trim();
+  if (!query) { output.push(0); return output; }
+  if (/^not\s+/i.test(query)) {
+    parseContainerBooleanSyntax(query.replace(/^not\s+/i, ''), output); output.push(1); return output;
+  }
+  const orParts = splitContainerOperator(query, 'or');
+  if (orParts) {
+    for (const part of orParts) parseContainerBooleanSyntax(part, output);
+    output.push(3 + 2 * orParts.length); return output;
+  }
+  const andParts = splitContainerOperator(query, 'and');
+  if (andParts) {
+    for (const part of andParts) parseContainerBooleanSyntax(part, output);
+    output.push(2 + 2 * andParts.length); return output;
+  }
+  const inner = stripContainerParens(query);
+  if (inner !== null) return parseContainerBooleanSyntax(inner, output);
+  output.push(query); return output;
+}
 function evaluateContainerSizeQuery(
   source: string,
   resolveContainer: (query: string) => Element | null,
   viewport: { width: number; height: number },
+  syntax?: ContainerBooleanSyntax,
 ): boolean {
+  if (syntax) {
+    const stack: Array<boolean | null> = [];
+    // All leaves are still evaluated, in original lexical order. A single
+    // per-call stack replaces recursive closures and per-group result arrays.
+    for (const token of syntax) {
+      if (typeof token === 'string') { stack.push(evaluateContainerLeaf(token, resolveContainer, viewport)); continue; }
+      if (token === 0) { stack.push(null); continue; }
+      if (token === 1) {
+        const i=stack.length-1, value=stack[i];
+        stack[i] = value === null ? null : !value; continue;
+      }
+      const count = Math.floor((token - 2) / 2), from = stack.length - count, or = token % 2 === 1;
+      let unknown = false, decisive = false;
+      for (let i = from; i < stack.length; i++) {
+        const value = stack[i];
+        if (value === null) unknown = true;
+        else if (value === or) decisive = true;
+      }
+      stack.length = from;
+      stack.push(decisive ? or : unknown ? null : !or);
+    }
+    return stack[0] ?? false;
+  }
+  // The old recursive path is retained for nonadmitted keys.
   const evaluate = (raw: string): boolean | null => {
     const query = raw.trim();
     if (!query) return null;
@@ -280,8 +327,14 @@ function evaluateContainerSizeQuery(
     }
     const inner = stripContainerParens(query);
     if (inner !== null) return evaluate(inner);
-
-    const condition = query.trim();
+    return evaluateContainerLeaf(query.trim(), resolveContainer, viewport);
+  };
+  return evaluate(source) ?? false;
+}
+function evaluateContainerLeaf(
+  condition: string, resolveContainer: (query: string) => Element | null,
+  viewport: { width: number; height: number },
+): boolean | null {
     const container = resolveContainer(condition);
     if (!container) return null;
     const style = container._computedStyle as ComputedStyle | undefined;
@@ -317,7 +370,261 @@ function evaluateContainerSizeQuery(
   }
 
   const featureNames = '(width|height|inline-size|block-size)';
-  const chained = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>)\\s*${featureNames}\\s*(<=|<|>=|>)\\s*(.+)$`, 'i'));
+  const chained = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>)\\s*${featureNames}\\s*(<=|<|>=|>)\\s*(.+)// RenderEngine — orquestador: carga documentos, calcula estilos (con pseudo-
+// elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
+// Es la API que consume la interfaz del renderizador (Página A).
+
+import { environmentKey } from './css/environment';
+import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
+import { HTMLParser, serializeNode } from './html/parser';
+import { parseStylesheet, parseMediaCondition, MediaCondition, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
+import { CounterStyleDefinition } from './css/counter-styles';
+import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
+import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
+import { UA_CSS_NORMALIZED } from './css/uasheet';
+import { LayoutEngine, extractContent, formatCounterValue } from './layout/layout';
+import { createFlexLayout } from './layout/flexbox';
+import { createGridLayout } from './layout/grid';
+import { createTableLayout } from './layout/table';
+import { installReplacedLayout } from './layout/replaced';
+import { Box, findBox } from './layout/box';
+import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
+import { PaintEngine } from './paint/painter';
+import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
+import { InputController } from './events/input';
+import { caretUsable, collapsedCaret } from './text/control-caret';
+import { EngineEvent, dispatchEvent } from './events/events';
+import { ResourceLoader } from './resources/resources';
+import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
+import { AnimationEngine } from './animation/animation';
+import { ScriptRuntime } from './js/runtime';
+import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
+import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+
+const MAX_PRELOADED_LUA_MODULES = 64;
+const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+type StylesheetReplacementOptions = {
+  signal?: AbortSignal;
+  loadStylesheetText?: (url: string, context: { signal?: AbortSignal; initiatorUrl?: string }) => Promise<string | null>;
+};
+import { isFocusable } from './events/events';
+import { measureText, TextBackend } from './text/metrics';
+import { SchedulerBackend, webSchedulerBackend, PlatformMicrotaskQueue } from './scheduler';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
+import { MediaController } from './media/controller';
+import type { MediaBackendFactory } from './media/backend';
+
+function cssUrlArgument(value: string): string | null {
+  const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
+}
+
+function splitContainerOperator(source: string, operator: 'and' | 'or'): string[] | null {
+  const parts: string[] = [];
+  let depth = 0, start = 0, quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')') { if (--depth < 0) return null; continue; }
+    if (depth === 0 && source.slice(i, i + operator.length).toLowerCase() === operator &&
+        (i === 0 || /\s/.test(source[i - 1])) &&
+        (i + operator.length === source.length || /\s/.test(source[i + operator.length]))) {
+      parts.push(source.slice(start, i).trim());
+      i += operator.length - 1;
+      start = i + 1;
+    }
+  }
+  if (depth !== 0 || quote) return null;
+  if (start === 0) return null;
+  parts.push(source.slice(start).trim());
+  return parts.every(Boolean) ? parts : null;
+}
+
+function stripContainerParens(source: string): string | null {
+  const s = source.trim();
+  if (s[0] !== '(' || s[s.length - 1] !== ')') return null;
+  let depth = 0, quote = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0 && i !== s.length - 1) return null;
+  }
+  return depth === 0 && !quote ? s.slice(1, -1).trim() : null;
+}
+
+function removeContainerStyleFunctions(source: string): { source: string; found: boolean } {
+  let output = '';
+  let i = 0;
+  let found = false;
+  while (i < source.length) {
+    const match = source.slice(i).match(/^style\s*\(/i);
+    if (!match) { output += source[i++]; continue; }
+    found = true;
+    const open = i + match[0].lastIndexOf('(');
+    let depth = 0;
+    let quote = '';
+    let j = open;
+    for (; j < source.length; j++) {
+      const ch = source[j];
+      if (ch === '\\') { j++; continue; }
+      if (quote) { if (ch === quote) quote = ''; continue; }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0) { j++; break; }
+    }
+    output += ' ';
+    i = j;
+  }
+  return { source: output, found };
+}
+
+function containerQueryAxes(query: string, vertical: boolean): Set<'x' | 'y'> {
+  const axes = new Set<'x' | 'y'>();
+  const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
+  for (const match of query.matchAll(featurePattern)) {
+    const feature = match[1].toLowerCase();
+    if (feature === 'width' || feature === 'height') axes.add(feature === 'width' ? 'x' : 'y');
+    else if (feature === 'inline-size') axes.add(vertical ? 'y' : 'x');
+    else if (feature === 'block-size') axes.add(vertical ? 'x' : 'y');
+    else { axes.add('x'); axes.add('y'); }
+  }
+  return axes;
+}
+
+function supportsContainerAxes(type: string, axes: Set<'x' | 'y'>, style: ComputedStyle): boolean {
+  type = type.toLowerCase();
+  if (type === 'size') return true;
+  const inlineAxis = verticalWritingMode(style) ? 'y' : 'x';
+  return type === 'inline-size' && axes.size === 1 && axes.has(inlineAxis);
+}
+
+function containerFeatureAxis(feature: string, style: ComputedStyle): 'x' | 'y' {
+  const name = feature.toLowerCase();
+  if (name === 'width') return 'x';
+  if (name === 'height') return 'y';
+  const vertical = verticalWritingMode(style);
+  return name === 'inline-size' ? (vertical ? 'y' : 'x') : (vertical ? 'x' : 'y');
+}
+
+type ScrollDirection = 'top' | 'right' | 'bottom' | 'left' | 'none';
+interface ScrollAnchor {
+  path: Box[];
+  offset: number;
+  axis: 'x' | 'y';
+}
+
+function hasScrollStateQuery(query: string): boolean {
+  return /\bscroll-state\s*\(/i.test(query);
+}
+
+function physicalScrollSides(keyword: string, style: ComputedStyle): ScrollDirection[] {
+  const value = keyword.trim().toLowerCase();
+  if (['top', 'right', 'bottom', 'left'].includes(value)) return [value as ScrollDirection];
+  const vertical = verticalWritingMode(style);
+  const rtl = style.get('direction') === 'rtl';
+  const writingMode = style.get('writing-mode').toLowerCase();
+  const blockStart: ScrollDirection = vertical ? (writingMode.includes('-rl') ? 'right' : 'left') : 'top';
+  const blockEnd: ScrollDirection = vertical ? (blockStart === 'right' ? 'left' : 'right') : 'bottom';
+  const inlineStart: ScrollDirection = vertical ? (rtl ? 'bottom' : 'top') : (rtl ? 'right' : 'left');
+  const inlineEnd: ScrollDirection = vertical ? (rtl ? 'top' : 'bottom') : (rtl ? 'left' : 'right');
+  switch (value) {
+    case 'block-start': return [blockStart];
+    case 'block-end': return [blockEnd];
+    case 'inline-start': return [inlineStart];
+    case 'inline-end': return [inlineEnd];
+    case 'block': return [blockStart, blockEnd];
+    case 'inline': return [inlineStart, inlineEnd];
+    case 'x': return ['left', 'right'];
+    case 'y': return ['top', 'bottom'];
+    default: return [];
+  }
+}
+
+function scrollStateMatches(container: Element, descriptor: string, keyword: string): boolean {
+  const box = (container as any)._primaryBox as Box | undefined;
+  const doc = container.ownerDocument;
+  const engine = (doc as any)?._engine;
+  const isRoot = container === doc?.documentElement || container === doc?.body;
+  const scrollX = isRoot ? engine?.rootScroll?.x ?? 0 : box?.scroll?.x ?? (container as any)._scrollX ?? 0;
+  const scrollY = isRoot ? engine?.rootScroll?.y ?? 0 : box?.scroll?.y ?? (container as any)._scrollY ?? 0;
+  const maxX = isRoot
+    ? Math.max(0, (engine?.documentWidth ?? 0) - (engine?.viewport?.width ?? 0))
+    : Math.max(0, (box?.scroll?.contentW ?? box?.contentW ?? 0) - (box?.contentW ?? 0));
+  const maxY = isRoot
+    ? Math.max(0, (engine?.documentHeight ?? 0) - (engine?.viewport?.height ?? 0))
+    : Math.max(0, (box?.scroll?.contentH ?? box?.contentH ?? 0) - (box?.contentH ?? 0));
+  const style = container._computedStyle as ComputedStyle | undefined;
+  if (!style) return false;
+  const value = keyword.trim().toLowerCase();
+
+  if (descriptor === 'scrollable') {
+    const canScrollX = style.get('overflow-x') !== 'clip' && maxX > 1;
+    const canScrollY = style.get('overflow-y') !== 'clip' && maxY > 1;
+    if (value === 'x') return canScrollX;
+    if (value === 'y') return canScrollY;
+    const sides = physicalScrollSides(value, style);
+    return sides.some(side => side === 'top' ? scrollY > 0.5
+      : side === 'bottom' ? scrollY < maxY - 0.5
+        : side === 'left' ? scrollX > 0.5
+          : side === 'right' ? scrollX < maxX - 0.5 : false);
+  }
+
+  if (descriptor === 'scrolled') {
+    const direction: ScrollDirection = isRoot
+      ? (engine?.rootLastScrollDirection ?? 'none')
+      : ((container as any)._lastScrollDirection ?? 'none');
+    if (value === 'none') return direction === 'none';
+    if (value === 'x') return direction === 'left' || direction === 'right';
+    if (value === 'y') return direction === 'top' || direction === 'bottom';
+    return physicalScrollSides(value, style).includes(direction);
+  }
+
+  if (descriptor === 'stuck') {
+    const sticky = box?.sticky;
+    const stuckSides: ScrollDirection[] = [];
+    if (sticky?.top !== undefined && sticky.appliedY > 0.5) stuckSides.push('top');
+    if (sticky?.bottom !== undefined && sticky.appliedY < -0.5) stuckSides.push('bottom');
+    if (sticky?.left !== undefined && sticky.appliedX > 0.5) stuckSides.push('left');
+    if (sticky?.right !== undefined && sticky.appliedX < -0.5) stuckSides.push('right');
+    if (value === 'none') return stuckSides.length === 0;
+    return physicalScrollSides(value, style).some(side => stuckSides.includes(side));
+  }
+
+  if (descriptor === 'snapped') {
+    const snappedAxes: Set<'x' | 'y'> = (container as any)._snappedAxes ?? new Set();
+    if (value === 'none') return snappedAxes.size === 0;
+    if (value === 'x') return snappedAxes.has('x');
+    if (value === 'y') return snappedAxes.has('y');
+    if (value === 'both') return snappedAxes.has('x') && snappedAxes.has('y');
+    if (value === 'block' || value === 'inline') {
+      const sides = physicalScrollSides(value, style);
+      const includesX = sides.some(side => side === 'left' || side === 'right');
+      const includesY = sides.some(side => side === 'top' || side === 'bottom');
+      return includesX && snappedAxes.has('x') || includesY && snappedAxes.has('y');
+    }
+    return false; // No active snap target is marked on this axis.
+  }
+  return false;
+}
+
+function verticalWritingMode(style: ComputedStyle): boolean {
+  return /^(?:vertical|sideways)/i.test(style.get('writing-mode'));
+}
+
+function isContainerNameMatch(rawNames: string, queryName: string | null): boolean {
+  if (queryName === null) return true;
+  const names = rawNames.split(',').map(name => name.trim()).filter(Boolean);
+  return names.some(name => name === queryName);
+}
+
+, 'i'));
   if (chained) {
     const axis = containerFeatureAxis(chained[3], style);
     const actual = axis === 'x' ? width : height;
@@ -326,14 +633,522 @@ function evaluateContainerSizeQuery(
     return left !== null && right !== null && compareContainerDimension(left, chained[2], actual) &&
       compareContainerDimension(actual, chained[4], right);
   }
-  const direct = condition.match(new RegExp(`^${featureNames}\\s*(<=|<|>=|>|=)\\s*(.+)$`, 'i'));
+  const direct = condition.match(new RegExp(`^${featureNames}\\s*(<=|<|>=|>|=)\\s*(.+)// RenderEngine — orquestador: carga documentos, calcula estilos (con pseudo-
+// elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
+// Es la API que consume la interfaz del renderizador (Página A).
+
+import { environmentKey } from './css/environment';
+import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
+import { HTMLParser, serializeNode } from './html/parser';
+import { parseStylesheet, parseMediaCondition, MediaCondition, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
+import { CounterStyleDefinition } from './css/counter-styles';
+import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
+import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
+import { UA_CSS_NORMALIZED } from './css/uasheet';
+import { LayoutEngine, extractContent, formatCounterValue } from './layout/layout';
+import { createFlexLayout } from './layout/flexbox';
+import { createGridLayout } from './layout/grid';
+import { createTableLayout } from './layout/table';
+import { installReplacedLayout } from './layout/replaced';
+import { Box, findBox } from './layout/box';
+import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
+import { PaintEngine } from './paint/painter';
+import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
+import { InputController } from './events/input';
+import { caretUsable, collapsedCaret } from './text/control-caret';
+import { EngineEvent, dispatchEvent } from './events/events';
+import { ResourceLoader } from './resources/resources';
+import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
+import { AnimationEngine } from './animation/animation';
+import { ScriptRuntime } from './js/runtime';
+import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
+import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+
+const MAX_PRELOADED_LUA_MODULES = 64;
+const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+type StylesheetReplacementOptions = {
+  signal?: AbortSignal;
+  loadStylesheetText?: (url: string, context: { signal?: AbortSignal; initiatorUrl?: string }) => Promise<string | null>;
+};
+import { isFocusable } from './events/events';
+import { measureText, TextBackend } from './text/metrics';
+import { SchedulerBackend, webSchedulerBackend, PlatformMicrotaskQueue } from './scheduler';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
+import { MediaController } from './media/controller';
+import type { MediaBackendFactory } from './media/backend';
+
+function cssUrlArgument(value: string): string | null {
+  const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
+}
+
+function splitContainerOperator(source: string, operator: 'and' | 'or'): string[] | null {
+  const parts: string[] = [];
+  let depth = 0, start = 0, quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')') { if (--depth < 0) return null; continue; }
+    if (depth === 0 && source.slice(i, i + operator.length).toLowerCase() === operator &&
+        (i === 0 || /\s/.test(source[i - 1])) &&
+        (i + operator.length === source.length || /\s/.test(source[i + operator.length]))) {
+      parts.push(source.slice(start, i).trim());
+      i += operator.length - 1;
+      start = i + 1;
+    }
+  }
+  if (depth !== 0 || quote) return null;
+  if (start === 0) return null;
+  parts.push(source.slice(start).trim());
+  return parts.every(Boolean) ? parts : null;
+}
+
+function stripContainerParens(source: string): string | null {
+  const s = source.trim();
+  if (s[0] !== '(' || s[s.length - 1] !== ')') return null;
+  let depth = 0, quote = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0 && i !== s.length - 1) return null;
+  }
+  return depth === 0 && !quote ? s.slice(1, -1).trim() : null;
+}
+
+function removeContainerStyleFunctions(source: string): { source: string; found: boolean } {
+  let output = '';
+  let i = 0;
+  let found = false;
+  while (i < source.length) {
+    const match = source.slice(i).match(/^style\s*\(/i);
+    if (!match) { output += source[i++]; continue; }
+    found = true;
+    const open = i + match[0].lastIndexOf('(');
+    let depth = 0;
+    let quote = '';
+    let j = open;
+    for (; j < source.length; j++) {
+      const ch = source[j];
+      if (ch === '\\') { j++; continue; }
+      if (quote) { if (ch === quote) quote = ''; continue; }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0) { j++; break; }
+    }
+    output += ' ';
+    i = j;
+  }
+  return { source: output, found };
+}
+
+function containerQueryAxes(query: string, vertical: boolean): Set<'x' | 'y'> {
+  const axes = new Set<'x' | 'y'>();
+  const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
+  for (const match of query.matchAll(featurePattern)) {
+    const feature = match[1].toLowerCase();
+    if (feature === 'width' || feature === 'height') axes.add(feature === 'width' ? 'x' : 'y');
+    else if (feature === 'inline-size') axes.add(vertical ? 'y' : 'x');
+    else if (feature === 'block-size') axes.add(vertical ? 'x' : 'y');
+    else { axes.add('x'); axes.add('y'); }
+  }
+  return axes;
+}
+
+function supportsContainerAxes(type: string, axes: Set<'x' | 'y'>, style: ComputedStyle): boolean {
+  type = type.toLowerCase();
+  if (type === 'size') return true;
+  const inlineAxis = verticalWritingMode(style) ? 'y' : 'x';
+  return type === 'inline-size' && axes.size === 1 && axes.has(inlineAxis);
+}
+
+function containerFeatureAxis(feature: string, style: ComputedStyle): 'x' | 'y' {
+  const name = feature.toLowerCase();
+  if (name === 'width') return 'x';
+  if (name === 'height') return 'y';
+  const vertical = verticalWritingMode(style);
+  return name === 'inline-size' ? (vertical ? 'y' : 'x') : (vertical ? 'x' : 'y');
+}
+
+type ScrollDirection = 'top' | 'right' | 'bottom' | 'left' | 'none';
+interface ScrollAnchor {
+  path: Box[];
+  offset: number;
+  axis: 'x' | 'y';
+}
+
+function hasScrollStateQuery(query: string): boolean {
+  return /\bscroll-state\s*\(/i.test(query);
+}
+
+function physicalScrollSides(keyword: string, style: ComputedStyle): ScrollDirection[] {
+  const value = keyword.trim().toLowerCase();
+  if (['top', 'right', 'bottom', 'left'].includes(value)) return [value as ScrollDirection];
+  const vertical = verticalWritingMode(style);
+  const rtl = style.get('direction') === 'rtl';
+  const writingMode = style.get('writing-mode').toLowerCase();
+  const blockStart: ScrollDirection = vertical ? (writingMode.includes('-rl') ? 'right' : 'left') : 'top';
+  const blockEnd: ScrollDirection = vertical ? (blockStart === 'right' ? 'left' : 'right') : 'bottom';
+  const inlineStart: ScrollDirection = vertical ? (rtl ? 'bottom' : 'top') : (rtl ? 'right' : 'left');
+  const inlineEnd: ScrollDirection = vertical ? (rtl ? 'top' : 'bottom') : (rtl ? 'left' : 'right');
+  switch (value) {
+    case 'block-start': return [blockStart];
+    case 'block-end': return [blockEnd];
+    case 'inline-start': return [inlineStart];
+    case 'inline-end': return [inlineEnd];
+    case 'block': return [blockStart, blockEnd];
+    case 'inline': return [inlineStart, inlineEnd];
+    case 'x': return ['left', 'right'];
+    case 'y': return ['top', 'bottom'];
+    default: return [];
+  }
+}
+
+function scrollStateMatches(container: Element, descriptor: string, keyword: string): boolean {
+  const box = (container as any)._primaryBox as Box | undefined;
+  const doc = container.ownerDocument;
+  const engine = (doc as any)?._engine;
+  const isRoot = container === doc?.documentElement || container === doc?.body;
+  const scrollX = isRoot ? engine?.rootScroll?.x ?? 0 : box?.scroll?.x ?? (container as any)._scrollX ?? 0;
+  const scrollY = isRoot ? engine?.rootScroll?.y ?? 0 : box?.scroll?.y ?? (container as any)._scrollY ?? 0;
+  const maxX = isRoot
+    ? Math.max(0, (engine?.documentWidth ?? 0) - (engine?.viewport?.width ?? 0))
+    : Math.max(0, (box?.scroll?.contentW ?? box?.contentW ?? 0) - (box?.contentW ?? 0));
+  const maxY = isRoot
+    ? Math.max(0, (engine?.documentHeight ?? 0) - (engine?.viewport?.height ?? 0))
+    : Math.max(0, (box?.scroll?.contentH ?? box?.contentH ?? 0) - (box?.contentH ?? 0));
+  const style = container._computedStyle as ComputedStyle | undefined;
+  if (!style) return false;
+  const value = keyword.trim().toLowerCase();
+
+  if (descriptor === 'scrollable') {
+    const canScrollX = style.get('overflow-x') !== 'clip' && maxX > 1;
+    const canScrollY = style.get('overflow-y') !== 'clip' && maxY > 1;
+    if (value === 'x') return canScrollX;
+    if (value === 'y') return canScrollY;
+    const sides = physicalScrollSides(value, style);
+    return sides.some(side => side === 'top' ? scrollY > 0.5
+      : side === 'bottom' ? scrollY < maxY - 0.5
+        : side === 'left' ? scrollX > 0.5
+          : side === 'right' ? scrollX < maxX - 0.5 : false);
+  }
+
+  if (descriptor === 'scrolled') {
+    const direction: ScrollDirection = isRoot
+      ? (engine?.rootLastScrollDirection ?? 'none')
+      : ((container as any)._lastScrollDirection ?? 'none');
+    if (value === 'none') return direction === 'none';
+    if (value === 'x') return direction === 'left' || direction === 'right';
+    if (value === 'y') return direction === 'top' || direction === 'bottom';
+    return physicalScrollSides(value, style).includes(direction);
+  }
+
+  if (descriptor === 'stuck') {
+    const sticky = box?.sticky;
+    const stuckSides: ScrollDirection[] = [];
+    if (sticky?.top !== undefined && sticky.appliedY > 0.5) stuckSides.push('top');
+    if (sticky?.bottom !== undefined && sticky.appliedY < -0.5) stuckSides.push('bottom');
+    if (sticky?.left !== undefined && sticky.appliedX > 0.5) stuckSides.push('left');
+    if (sticky?.right !== undefined && sticky.appliedX < -0.5) stuckSides.push('right');
+    if (value === 'none') return stuckSides.length === 0;
+    return physicalScrollSides(value, style).some(side => stuckSides.includes(side));
+  }
+
+  if (descriptor === 'snapped') {
+    const snappedAxes: Set<'x' | 'y'> = (container as any)._snappedAxes ?? new Set();
+    if (value === 'none') return snappedAxes.size === 0;
+    if (value === 'x') return snappedAxes.has('x');
+    if (value === 'y') return snappedAxes.has('y');
+    if (value === 'both') return snappedAxes.has('x') && snappedAxes.has('y');
+    if (value === 'block' || value === 'inline') {
+      const sides = physicalScrollSides(value, style);
+      const includesX = sides.some(side => side === 'left' || side === 'right');
+      const includesY = sides.some(side => side === 'top' || side === 'bottom');
+      return includesX && snappedAxes.has('x') || includesY && snappedAxes.has('y');
+    }
+    return false; // No active snap target is marked on this axis.
+  }
+  return false;
+}
+
+function verticalWritingMode(style: ComputedStyle): boolean {
+  return /^(?:vertical|sideways)/i.test(style.get('writing-mode'));
+}
+
+function isContainerNameMatch(rawNames: string, queryName: string | null): boolean {
+  if (queryName === null) return true;
+  const names = rawNames.split(',').map(name => name.trim()).filter(Boolean);
+  return names.some(name => name === queryName);
+}
+
+, 'i'));
   if (direct) {
     const axis = containerFeatureAxis(direct[1], style);
     const actual = axis === 'x' ? width : height;
     const expected = containerLengthPx(direct[3], style, viewport, width, height);
     return expected !== null && compareContainerDimension(actual, direct[2], expected);
   }
-  const reversed = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>|=)\\s*${featureNames}$`, 'i'));
+  const reversed = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>|=)\\s*${featureNames}// RenderEngine — orquestador: carga documentos, calcula estilos (con pseudo-
+// elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
+// Es la API que consume la interfaz del renderizador (Página A).
+
+import { environmentKey } from './css/environment';
+import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
+import { HTMLParser, serializeNode } from './html/parser';
+import { parseStylesheet, parseMediaCondition, MediaCondition, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
+import { CounterStyleDefinition } from './css/counter-styles';
+import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
+import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
+import { UA_CSS_NORMALIZED } from './css/uasheet';
+import { LayoutEngine, extractContent, formatCounterValue } from './layout/layout';
+import { createFlexLayout } from './layout/flexbox';
+import { createGridLayout } from './layout/grid';
+import { createTableLayout } from './layout/table';
+import { installReplacedLayout } from './layout/replaced';
+import { Box, findBox } from './layout/box';
+import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
+import { PaintEngine } from './paint/painter';
+import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
+import { InputController } from './events/input';
+import { caretUsable, collapsedCaret } from './text/control-caret';
+import { EngineEvent, dispatchEvent } from './events/events';
+import { ResourceLoader } from './resources/resources';
+import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
+import { AnimationEngine } from './animation/animation';
+import { ScriptRuntime } from './js/runtime';
+import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
+import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+
+const MAX_PRELOADED_LUA_MODULES = 64;
+const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+type StylesheetReplacementOptions = {
+  signal?: AbortSignal;
+  loadStylesheetText?: (url: string, context: { signal?: AbortSignal; initiatorUrl?: string }) => Promise<string | null>;
+};
+import { isFocusable } from './events/events';
+import { measureText, TextBackend } from './text/metrics';
+import { SchedulerBackend, webSchedulerBackend, PlatformMicrotaskQueue } from './scheduler';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
+import { MediaController } from './media/controller';
+import type { MediaBackendFactory } from './media/backend';
+
+function cssUrlArgument(value: string): string | null {
+  const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : null;
+}
+
+function splitContainerOperator(source: string, operator: 'and' | 'or'): string[] | null {
+  const parts: string[] = [];
+  let depth = 0, start = 0, quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')') { if (--depth < 0) return null; continue; }
+    if (depth === 0 && source.slice(i, i + operator.length).toLowerCase() === operator &&
+        (i === 0 || /\s/.test(source[i - 1])) &&
+        (i + operator.length === source.length || /\s/.test(source[i + operator.length]))) {
+      parts.push(source.slice(start, i).trim());
+      i += operator.length - 1;
+      start = i + 1;
+    }
+  }
+  if (depth !== 0 || quote) return null;
+  if (start === 0) return null;
+  parts.push(source.slice(start).trim());
+  return parts.every(Boolean) ? parts : null;
+}
+
+function stripContainerParens(source: string): string | null {
+  const s = source.trim();
+  if (s[0] !== '(' || s[s.length - 1] !== ')') return null;
+  let depth = 0, quote = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0 && i !== s.length - 1) return null;
+  }
+  return depth === 0 && !quote ? s.slice(1, -1).trim() : null;
+}
+
+function removeContainerStyleFunctions(source: string): { source: string; found: boolean } {
+  let output = '';
+  let i = 0;
+  let found = false;
+  while (i < source.length) {
+    const match = source.slice(i).match(/^style\s*\(/i);
+    if (!match) { output += source[i++]; continue; }
+    found = true;
+    const open = i + match[0].lastIndexOf('(');
+    let depth = 0;
+    let quote = '';
+    let j = open;
+    for (; j < source.length; j++) {
+      const ch = source[j];
+      if (ch === '\\') { j++; continue; }
+      if (quote) { if (ch === quote) quote = ''; continue; }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0) { j++; break; }
+    }
+    output += ' ';
+    i = j;
+  }
+  return { source: output, found };
+}
+
+function containerQueryAxes(query: string, vertical: boolean): Set<'x' | 'y'> {
+  const axes = new Set<'x' | 'y'>();
+  const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
+  for (const match of query.matchAll(featurePattern)) {
+    const feature = match[1].toLowerCase();
+    if (feature === 'width' || feature === 'height') axes.add(feature === 'width' ? 'x' : 'y');
+    else if (feature === 'inline-size') axes.add(vertical ? 'y' : 'x');
+    else if (feature === 'block-size') axes.add(vertical ? 'x' : 'y');
+    else { axes.add('x'); axes.add('y'); }
+  }
+  return axes;
+}
+
+function supportsContainerAxes(type: string, axes: Set<'x' | 'y'>, style: ComputedStyle): boolean {
+  type = type.toLowerCase();
+  if (type === 'size') return true;
+  const inlineAxis = verticalWritingMode(style) ? 'y' : 'x';
+  return type === 'inline-size' && axes.size === 1 && axes.has(inlineAxis);
+}
+
+function containerFeatureAxis(feature: string, style: ComputedStyle): 'x' | 'y' {
+  const name = feature.toLowerCase();
+  if (name === 'width') return 'x';
+  if (name === 'height') return 'y';
+  const vertical = verticalWritingMode(style);
+  return name === 'inline-size' ? (vertical ? 'y' : 'x') : (vertical ? 'x' : 'y');
+}
+
+type ScrollDirection = 'top' | 'right' | 'bottom' | 'left' | 'none';
+interface ScrollAnchor {
+  path: Box[];
+  offset: number;
+  axis: 'x' | 'y';
+}
+
+function hasScrollStateQuery(query: string): boolean {
+  return /\bscroll-state\s*\(/i.test(query);
+}
+
+function physicalScrollSides(keyword: string, style: ComputedStyle): ScrollDirection[] {
+  const value = keyword.trim().toLowerCase();
+  if (['top', 'right', 'bottom', 'left'].includes(value)) return [value as ScrollDirection];
+  const vertical = verticalWritingMode(style);
+  const rtl = style.get('direction') === 'rtl';
+  const writingMode = style.get('writing-mode').toLowerCase();
+  const blockStart: ScrollDirection = vertical ? (writingMode.includes('-rl') ? 'right' : 'left') : 'top';
+  const blockEnd: ScrollDirection = vertical ? (blockStart === 'right' ? 'left' : 'right') : 'bottom';
+  const inlineStart: ScrollDirection = vertical ? (rtl ? 'bottom' : 'top') : (rtl ? 'right' : 'left');
+  const inlineEnd: ScrollDirection = vertical ? (rtl ? 'top' : 'bottom') : (rtl ? 'left' : 'right');
+  switch (value) {
+    case 'block-start': return [blockStart];
+    case 'block-end': return [blockEnd];
+    case 'inline-start': return [inlineStart];
+    case 'inline-end': return [inlineEnd];
+    case 'block': return [blockStart, blockEnd];
+    case 'inline': return [inlineStart, inlineEnd];
+    case 'x': return ['left', 'right'];
+    case 'y': return ['top', 'bottom'];
+    default: return [];
+  }
+}
+
+function scrollStateMatches(container: Element, descriptor: string, keyword: string): boolean {
+  const box = (container as any)._primaryBox as Box | undefined;
+  const doc = container.ownerDocument;
+  const engine = (doc as any)?._engine;
+  const isRoot = container === doc?.documentElement || container === doc?.body;
+  const scrollX = isRoot ? engine?.rootScroll?.x ?? 0 : box?.scroll?.x ?? (container as any)._scrollX ?? 0;
+  const scrollY = isRoot ? engine?.rootScroll?.y ?? 0 : box?.scroll?.y ?? (container as any)._scrollY ?? 0;
+  const maxX = isRoot
+    ? Math.max(0, (engine?.documentWidth ?? 0) - (engine?.viewport?.width ?? 0))
+    : Math.max(0, (box?.scroll?.contentW ?? box?.contentW ?? 0) - (box?.contentW ?? 0));
+  const maxY = isRoot
+    ? Math.max(0, (engine?.documentHeight ?? 0) - (engine?.viewport?.height ?? 0))
+    : Math.max(0, (box?.scroll?.contentH ?? box?.contentH ?? 0) - (box?.contentH ?? 0));
+  const style = container._computedStyle as ComputedStyle | undefined;
+  if (!style) return false;
+  const value = keyword.trim().toLowerCase();
+
+  if (descriptor === 'scrollable') {
+    const canScrollX = style.get('overflow-x') !== 'clip' && maxX > 1;
+    const canScrollY = style.get('overflow-y') !== 'clip' && maxY > 1;
+    if (value === 'x') return canScrollX;
+    if (value === 'y') return canScrollY;
+    const sides = physicalScrollSides(value, style);
+    return sides.some(side => side === 'top' ? scrollY > 0.5
+      : side === 'bottom' ? scrollY < maxY - 0.5
+        : side === 'left' ? scrollX > 0.5
+          : side === 'right' ? scrollX < maxX - 0.5 : false);
+  }
+
+  if (descriptor === 'scrolled') {
+    const direction: ScrollDirection = isRoot
+      ? (engine?.rootLastScrollDirection ?? 'none')
+      : ((container as any)._lastScrollDirection ?? 'none');
+    if (value === 'none') return direction === 'none';
+    if (value === 'x') return direction === 'left' || direction === 'right';
+    if (value === 'y') return direction === 'top' || direction === 'bottom';
+    return physicalScrollSides(value, style).includes(direction);
+  }
+
+  if (descriptor === 'stuck') {
+    const sticky = box?.sticky;
+    const stuckSides: ScrollDirection[] = [];
+    if (sticky?.top !== undefined && sticky.appliedY > 0.5) stuckSides.push('top');
+    if (sticky?.bottom !== undefined && sticky.appliedY < -0.5) stuckSides.push('bottom');
+    if (sticky?.left !== undefined && sticky.appliedX > 0.5) stuckSides.push('left');
+    if (sticky?.right !== undefined && sticky.appliedX < -0.5) stuckSides.push('right');
+    if (value === 'none') return stuckSides.length === 0;
+    return physicalScrollSides(value, style).some(side => stuckSides.includes(side));
+  }
+
+  if (descriptor === 'snapped') {
+    const snappedAxes: Set<'x' | 'y'> = (container as any)._snappedAxes ?? new Set();
+    if (value === 'none') return snappedAxes.size === 0;
+    if (value === 'x') return snappedAxes.has('x');
+    if (value === 'y') return snappedAxes.has('y');
+    if (value === 'both') return snappedAxes.has('x') && snappedAxes.has('y');
+    if (value === 'block' || value === 'inline') {
+      const sides = physicalScrollSides(value, style);
+      const includesX = sides.some(side => side === 'left' || side === 'right');
+      const includesY = sides.some(side => side === 'top' || side === 'bottom');
+      return includesX && snappedAxes.has('x') || includesY && snappedAxes.has('y');
+    }
+    return false; // No active snap target is marked on this axis.
+  }
+  return false;
+}
+
+function verticalWritingMode(style: ComputedStyle): boolean {
+  return /^(?:vertical|sideways)/i.test(style.get('writing-mode'));
+}
+
+function isContainerNameMatch(rawNames: string, queryName: string | null): boolean {
+  if (queryName === null) return true;
+  const names = rawNames.split(',').map(name => name.trim()).filter(Boolean);
+  return names.some(name => name === queryName);
+}
+
+, 'i'));
   if (reversed) {
     const axis = containerFeatureAxis(reversed[3], style);
     const actual = axis === 'x' ? width : height;
@@ -341,8 +1156,6 @@ function evaluateContainerSizeQuery(
     return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
   }
     return false;
-  };
-  return evaluate(source) ?? false;
 }
 
 function containerQueryParts(source: string): string[] {
@@ -580,6 +1393,23 @@ export class RenderEngine {
   partialCanvasPaint = true;
   private pendingTransitionSnapshots: Map<Element, Map<string, string>> | null = null;
   private pendingTransitionSnapshotsComplete = false;
+  private containerSyntaxMemo = new Map<string, {
+    parts?: string[];
+    classification?: { stripped: { source: string; found: boolean }; scroll: boolean };
+    horizontal?: Set<'x' | 'y'>; vertical?: Set<'x' | 'y'>;
+    evaluation?: ContainerBooleanSyntax;
+  }>();
+  /** Admit only bounded immutable query syntax. No style, element, box,
+   * viewport or evaluation result is retained here. */
+  private memoContainerSyntax(query: string) {
+    if (query.length > 1024) return undefined;
+    let cached = this.containerSyntaxMemo.get(query);
+    if (!cached && this.containerSyntaxMemo.size < 256) {
+      cached = {};
+      this.containerSyntaxMemo.set(query, cached);
+    }
+    return cached;
+  }
   private containerQueryRulesCache: StyleRule[] | null = null;
   private containerQuerySheetRefs: StyleSheet[] = [];
   private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
@@ -947,6 +1777,7 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
+    this.containerSyntaxMemo.clear();
     this.documentGeneration++;
     this.luaPilotMicrotasks?.advanceGeneration();
     this.scriptRuntimeInitialization = null;
@@ -2000,6 +2831,37 @@ export class RenderEngine {
     return this.containerQueryRulesCache!;
   }
 
+  private readQueryParts(query: string): string[] {
+    const cached = this.memoContainerSyntax(query);
+    if (cached?.parts) return cached.parts;
+    const parts = containerQueryParts(query);
+    if (cached) cached.parts = parts;
+    return parts;
+  }
+
+  private readQueryClassification(query: string): { stripped: { source: string; found: boolean }; scroll: boolean } {
+    const cached = this.memoContainerSyntax(query);
+    if (cached?.classification) return cached.classification;
+    const classification = { stripped: removeContainerStyleFunctions(query), scroll: hasScrollStateQuery(query) };
+    if (cached) cached.classification = classification;
+    return classification;
+  }
+
+  private readQueryAxes(query: string, stripped: string, vertical: boolean): Set<'x' | 'y'> {
+    const cached = this.memoContainerSyntax(query);
+    const key = vertical ? 'vertical' : 'horizontal';
+    if (cached?.[key]) return cached[key]!;
+    const axes = containerQueryAxes(stripped, vertical);
+    if (cached) cached[key] = axes;
+    return axes;
+  }
+
+  private readQueryEvaluation(query: string): ContainerBooleanSyntax | undefined {
+    const cached = this.memoContainerSyntax(query);
+    if (!cached) return undefined;
+    return cached.evaluation ??= parseContainerBooleanSyntax(query);
+  }
+
   private containerQuerySignature(): string {
     if (!this.document?.documentElement) return '';
     const rules = this.containerQueryRules();
@@ -2011,7 +2873,7 @@ export class RenderEngine {
         return;
       }
       if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) return;
-      for (const part of containerQueryParts(condition.query)) {
+      for (const part of this.readQueryParts(condition.query)) {
         const container = this.findContainerForQuery(condition, target, part);
         if (!container) continue;
         let byContainer = groupedStates.get(condition);
@@ -2058,10 +2920,11 @@ export class RenderEngine {
     if (!condition) return true;
     if (condition.kind === 'and') return condition.of.every(item => this.evaluateContainerCondition(item, target));
     if (this.sizeQueryCannotResolveBeforeLayout(condition, target)) return false;
-    const parts = containerQueryParts(condition.query);
+    const parts = this.readQueryParts(condition.query);
     const cacheContainer = parts.length === 1 ? this.findContainerForQuery(condition, target, parts[0]) : null;
-    const styleQuery = removeContainerStyleFunctions(condition.query).found;
-    const scrollQuery = hasScrollStateQuery(condition.query);
+    const classification = this.readQueryClassification(condition.query);
+    const styleQuery = classification.stripped.found;
+    const scrollQuery = classification.scroll;
     const canCache = !!cacheContainer && !styleQuery && !scrollQuery && parts.length === 1;
     const style = cacheContainer?._computedStyle as ComputedStyle | undefined;
     const box = (cacheContainer as any)?._primaryBox as Box | undefined;
@@ -2075,7 +2938,7 @@ export class RenderEngine {
       return prior.result;
     }
     const result = evaluateContainerSizeQuery(condition.query,
-      query => this.findContainerForQuery(condition, target, query), this.viewport);
+      query => this.findContainerForQuery(condition, target, query), this.viewport, this.readQueryEvaluation(condition.query));
     if (canCache && cacheContainer && style) {
       byContainer.set(cacheContainer, {
         width: box?.contentW ?? 0, height: box?.contentH ?? 0, containerType: style.containerType,
@@ -2090,16 +2953,24 @@ export class RenderEngine {
   private findContainerForQuery(condition: ContainerCondition, target: Element, query?: string): Element | null {
     if (condition.kind !== 'query') return null;
     query ??= condition.query;
-    const hasStyleQuery = removeContainerStyleFunctions(query).found;
-    const hasScrollQuery = hasScrollStateQuery(query);
+    const classification = this.readQueryClassification(query);
+    const stripped = classification.stripped;
+    const hasStyleQuery = stripped.found;
+    const hasScrollQuery = classification.scroll;
     const hasSizeQuery = /\b(?:min-|max-)?(?:width|height|inline-size|block-size|aspect-ratio|orientation)\b/i
-      .test(removeContainerStyleFunctions(query).source);
+      .test(stripped.source);
     if (!hasSizeQuery && !hasStyleQuery && !hasScrollQuery) return null;
+    // Axes depend only on the stripped immutable syntax and the ancestor's
+    // live writing-mode orientation. Do not retain its style or box.
+    let horizontalAxes: Set<'x' | 'y'> | undefined;
+    let verticalAxes: Set<'x' | 'y'> | undefined;
     let ancestor = target.parentElement;
     while (ancestor) {
       const style = ancestor._computedStyle as ComputedStyle | undefined;
       const box = (ancestor as any)._primaryBox as Box | undefined;
-      const axes = style ? containerQueryAxes(query, style) : new Set<'x' | 'y'>();
+      const axes = style ? (verticalWritingMode(style)
+        ? (verticalAxes ??= this.readQueryAxes(query, stripped.source, true))
+        : (horizontalAxes ??= this.readQueryAxes(query, stripped.source, false))) : new Set<'x' | 'y'>();
       if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
           (hasScrollQuery
             ? axes.size === 0 && style.containerType === 'scroll-state'
@@ -3403,6 +4274,7 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.containerSyntaxMemo.clear();
     this.stopCaretBlink();
     this.documentGeneration++;
     this.luaPilotMicrotasks?.dispose();
