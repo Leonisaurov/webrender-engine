@@ -853,9 +853,10 @@ static void shell_address_focus(Shell*s,App*a,gboolean select){
     gtk_revealer_set_transition_duration(GTK_REVEALER(a->bar),180);
     if(s->evidence){int start=0,end=0;gtk_editable_get_selection_bounds(GTK_EDITABLE(a->address),&start,&end);g_print("ADDRESS_FOCUS id=%u accepted=%d selected=%d length=%ld\n",a->tab_id,shell_address_focused(a),ABS(end-start),(long)g_utf8_strlen(gtk_editable_get_text(GTK_EDITABLE(a->address)),-1));fflush(stdout);}
 }
-static gboolean popup_quit_key(GtkEventControllerKey*c,guint val,guint code,GdkModifierType mods,gpointer opaque){
+static gboolean popup_browser_key(GtkEventControllerKey*c,guint val,guint code,GdkModifierType mods,gpointer opaque){
     (void)c;(void)code;Shell*s=opaque;
     if((mods&GDK_CONTROL_MASK)&&(val==GDK_KEY_q||val==GDK_KEY_Q)){gtk_menu_button_popdown(GTK_MENU_BUTTON(s->updater.button));s->closing=TRUE;g_main_loop_quit(s->loop);return TRUE;}
+    if((mods&GDK_CONTROL_MASK)&&(mods&GDK_SHIFT_MASK)&&(val==GDK_KEY_u||val==GDK_KEY_U)){update_start(&s->updater,TRUE);return TRUE;}
     return FALSE;
 }
 static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModifierType mods,gpointer opaque){
@@ -1415,7 +1416,7 @@ int main(int argc,char**argv){
     gtk_window_set_default_size(GTK_WINDOW(s.window),640,400);
     if(s.evidence)g_print("CHROME_DIMENSIONS toolbar=0 footer=0 overlay=1\n");
     GtkEventController*global=gtk_event_controller_key_new();gtk_event_controller_set_propagation_phase(global,GTK_PHASE_CAPTURE);g_signal_connect(global,"key-pressed",G_CALLBACK(global_keys),&s);gtk_widget_add_controller(s.window,global);
-    GtkEventController*popup_quit=gtk_event_controller_key_new();gtk_event_controller_set_propagation_phase(popup_quit,GTK_PHASE_CAPTURE);g_signal_connect(popup_quit,"key-pressed",G_CALLBACK(popup_quit_key),&s);gtk_widget_add_controller(s.updater.popover,popup_quit);
+    GtkEventController*popup_quit=gtk_event_controller_key_new();gtk_event_controller_set_propagation_phase(popup_quit,GTK_PHASE_CAPTURE);g_signal_connect(popup_quit,"key-pressed",G_CALLBACK(popup_browser_key),&s);gtk_widget_add_controller(s.updater.popover,popup_quit);
     g_signal_connect(s.window,"close-request",G_CALLBACK(close_app),&s);g_signal_connect(s.window,"notify::is-active",G_CALLBACK(window_focus_changed),&s);
     gtk_window_present(GTK_WINDOW(s.window));
     guint smoke_id=0,deadline_id=0;if(a->smoke){smoke_id=g_timeout_add(100,smoke_done,a);deadline_id=g_timeout_add_seconds(25,smoke_deadline,a);}
