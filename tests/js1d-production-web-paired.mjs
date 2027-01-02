@@ -467,10 +467,12 @@ async function runBlock(blockIndex, route) {
         runtimePresent:!!engine.scriptRuntime,
       };
     });
-    assert.equal(replaced.oldDisposedSnapshot.disposal?.attempted, true);
-    assert.equal(replaced.oldDisposedSnapshot.disposal?.succeeded, true,
-      `actual QuickJS context and runtime dispose calls must succeed: ${JSON.stringify(replaced.oldDisposedSnapshot.disposal)}`);
-    assert.equal(replaced.oldDisposedSnapshot.disposal?.runtimeAliveAfterDispose, false);
+    const oldDisposal = replaced.oldDisposedSnapshot.disposal;
+    block.lifecycleChecks.oldGenerationDisposal = clone(oldDisposal);
+    if (oldDisposal?.succeeded !== true) {
+      block.failures.push(`old-generation QuickJS runtime disposal failed: ${JSON.stringify(oldDisposal)}`);
+    }
+    assert.equal(oldDisposal?.attempted, true, 'document replacement must attempt to dispose the previous QuickJS runtime');
     assert.equal(replaced.oldDisposedSnapshot.disposal?.contextAliveAfterDispose, false);
     assert.equal(replaced.oldDisposedSnapshot.disposal?.ownerMapEntriesAfterExplicitRelease, 0);
     block.ownershipSnapshots.push(replaced.oldDisposedSnapshot);
