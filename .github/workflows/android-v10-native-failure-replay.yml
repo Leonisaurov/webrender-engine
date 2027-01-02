@@ -1,0 +1,165 @@
+name: Android v10 native failure diagnostic replay
+on:
+  push:
+    branches: [diagnostic/android-v10-native-failure-replay]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [generic, svg-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Aurora
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Verify exact integration checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "2362a7605e88aeafef2280b04dc6f931aa3fc829"
+          git diff --exit-code HEAD^ HEAD -- src android/browser android/engine android/runtime/native android/runtime/src
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+
+      - name: Checkout pinned APKC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          path: apkc-source
+          persist-credentials: false
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up Go for APKC
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: apkc-source/go.sum
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 system-images;android-35;google_apis;x86_64"
+
+      - name: Obtain immutable candidate APK from its exact source workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/paired"; mkdir -p "$dir"
+          api=https://api.github.com/repos/Leonisaurov/webrender-engine/actions
+          for i in $(seq 1 120); do
+            curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "$api/runs/53234980889/artifacts" -o "$dir/artifacts.json"
+            if id=$(python3 -c 'import json,sys; a=next(x for x in json.load(open(sys.argv[1]))["artifacts"] if x["name"]=="aurora-android-apk-candidate" and not x["expired"]);assert a["workflow_run"]["head_sha"]=="2362a7605e88aeafef2280b04dc6f931aa3fc829";print(a["id"])' "$dir/artifacts.json" 2>/dev/null); then break; fi
+            sleep 5
+          done
+          test -n "${id:-}"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" "$api/artifacts/$id/zip" -o "$dir/candidate.zip"
+          python3 - "$dir" "$id" <<'PY'
+          import sys,json,pathlib,hashlib,zipfile
+          d=pathlib.Path(sys.argv[1]); a=next(x for x in json.load(open(d/'artifacts.json'))['artifacts'] if str(x['id'])==sys.argv[2])
+          assert hashlib.sha256((d/'candidate.zip').read_bytes()).hexdigest()==a['digest'].split(':')[1]
+          with zipfile.ZipFile(d/'candidate.zip') as z:
+              n=next(n for n in z.namelist() if n.endswith('aurora-browser-smoke.apk'))
+              (d/'new.apk').write_bytes(z.read(n))
+          print('EXACT_CANDIDATE_ARCHIVE',a['id'],a['digest'])
+          PY
+          echo "8654ab25fae2ea242c42dd40c21fe598aa5e711388df9c69dc17440a06ad6dd4  $dir/new.apk" | sha256sum -c -
+      - name: Compile only instrumentation and preserve both original executable payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/paired"; stage="$RUNNER_TEMP/perf-test"; mkdir -p "$stage"
+          cp -R android/runtime/smoke-test-app/. "$stage/"
+          mkdir -p "$stage/src/com/aurora/runtime"
+          cp android/runtime/src/com/aurora/runtime/NativeQuickJsRuntime.java "$stage/src/com/aurora/runtime/"
+          python3 - "$dir/new.apk" "$stage" <<'PY'
+          import zipfile,sys,pathlib
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for n in ['lib/arm64-v8a/libaurora_qjs_jni.so','lib/x86_64/libaurora_qjs_jni.so','assets/licenses/QUICKJS-NG-MIT.txt','assets/licenses/LUA-LICENSE.txt']:
+                  p=pathlib.Path(sys.argv[2])/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(z.read(n))
+          PY
+          test "$(git -C apkc-source rev-parse HEAD)" = e7bfd01bdd76f829fe6a714dabb0749298efb629
+          go build -C apkc-source -trimpath -buildvcs=true -o "$RUNNER_TEMP/apkc" .
+          key="$RUNNER_TEMP/perf-only.p12"; export PERF_PASSWORD="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$key" -storepass:env PERF_PASSWORD -keypass:env PERF_PASSWORD -alias aurora-ci -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=Aurora Paired CI' >/dev/null
+          ( cd "$stage"; "$RUNNER_TEMP/apkc" build --signer=go --keystore "$key" --storepass "$PERF_PASSWORD" --keyalias aurora-ci )
+          cp "$stage/build/app.apk" "$dir/test.apk"
+          signer="$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner"
+          for kind in new; do
+            "$signer" sign --ks "$key" --ks-pass env:PERF_PASSWORD --key-pass env:PERF_PASSWORD --ks-key-alias aurora-ci --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "$dir/$kind-test.apk" "$dir/$kind.apk"
+            python3 - "$dir/$kind.apk" "$dir/$kind-test.apk" <<'PY'
+          import zipfile,sys,re,hashlib
+          pat=re.compile(r'^META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))$',re.I)
+          def read(p):
+              with zipfile.ZipFile(p) as z:return {i.filename:(i.compress_type,i.file_size,hashlib.sha256(z.read(i)).hexdigest()) for i in z.infolist() if not pat.match(i.filename)}
+          old,new=map(read,sys.argv[1:]);assert old==new;print('EXACT_PAYLOAD',sys.argv[1],len(old))
+          PY
+            "$signer" verify --verbose "$dir/$kind-test.apk"
+          done
+          "$signer" verify --verbose "$dir/test.apk"
+          rm -f "$key";unset PERF_PASSWORD
+          out=android/runtime/build/runtime-smoke; mkdir -p "$out"
+          cp "$dir/new-test.apk" "$out/aurora-browser-smoke.apk"
+          cp "$dir/test.apk" "$out/aurora-runtime-smoke-test.apk"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Exact original payload generic native instrumentation with nested failure trace
+        if: matrix.suite == 'generic'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-generic-diagnostic
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
+      - name: Exact original payload SVG native instrumentation with settled geometry and unaltered probes
+        if: matrix.suite == 'svg-image'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-svg-diagnostic
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh svg-image
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-v10-failure-replay-${{ matrix.suite }}
+          path: android/runtime/build/runtime-smoke/
+          if-no-files-found: warn

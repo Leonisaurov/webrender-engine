@@ -56,6 +56,14 @@ cleanup() {
       else rm -f "$target"; fi
     done
   fi
+  if [[ "$suite" == svg-image ]]; then
+    for state in valid refused; do
+      for stage in initial settled; do
+        target="${artifact_prefix}-probe-$state-$stage.png"
+        timeout 10s adb pull "/data/local/tmp/aurora-svg-probe-$state-$stage.png" "$target" >/dev/null 2>&1 || rm -f "$target"
+      done
+    done
+  fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \

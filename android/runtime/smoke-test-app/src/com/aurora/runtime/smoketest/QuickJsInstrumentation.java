@@ -1613,7 +1613,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
         } catch (Throwable failure) {
             phase("failed: " + failure);
             result.putString("result", "QUICKJS_INSTRUMENTATION_FAILED");
-            result.putString("failure", failure.toString());
+            Log.e("AuroraInstrumentation", "Native test failure including nested cause", failure);
+            result.putString("failure", android.util.Log.getStackTraceString(failure));
             sendStatus(Activity.RESULT_CANCELED, result);
             finish(Activity.RESULT_CANCELED, result);
         }

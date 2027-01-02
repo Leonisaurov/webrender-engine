@@ -1675,8 +1675,25 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private void assertSvgImageProbes(Activity owner,View surface,int[][] probes) throws Exception{
+        String label=probes[0][2]==0xcc2040?"valid":"refused";
+        android.graphics.Bitmap preliminary=getUiAutomation().takeScreenshot();
+        require(preliminary!=null,"Actual initial SVG screenshot");
+        saveSvgProbeScreenshot(preliminary,label+"-initial");
+        preliminary.recycle();
+        final Rect[] previous={null}; final int[] stable={0}; final int[] loc=new int[2];
+        waitForUi("SVG native surface dimensions and keyboard settled",()->{
+            android.view.WindowInsets i=surface.getRootWindowInsets();
+            Rect b=new Rect();setScreenBounds(surface,b);
+            boolean ready=i!=null&&!i.isVisible(android.view.WindowInsets.Type.ime())&&owner.getWindow().getDecorView().hasWindowFocus()&&surface.isShown()&&b.width()>0&&b.height()>0;
+            if(ready&&b.equals(previous[0]))stable[0]++;else stable[0]=0;
+            previous[0]=b;
+            return stable[0]>=3;
+        });
+        SystemClock.sleep(150);
+        onMainBounded(()->surface.getLocationOnScreen(loc));
         android.graphics.Bitmap actual=getUiAutomation().takeScreenshot();require(actual!=null,"Actual native screenshot");
-        final int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+        saveSvgProbeScreenshot(actual,label+"-settled");
+        phase("svg-probe-geometry "+label+" bounds="+previous[0]+" loc="+loc[0]+","+loc[1]+" stable="+stable[0]);
         float density=owner.getResources().getDisplayMetrics().density;
         for(int[] p:probes){
             int x=loc[0]+Math.round(p[0]*density),y=loc[1]+Math.round(p[1]*density);
@@ -1685,6 +1702,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(rgb==p[2],"SVG image probe "+p[0]+","+p[1]+" expected "+Integer.toHexString(p[2])+" got "+Integer.toHexString(rgb));
         }
         actual.recycle();
+    }
+
+    private void saveSvgProbeScreenshot(android.graphics.Bitmap image,String label) throws Exception{
+        java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream();
+        require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,png),"Encode exact SVG screenshot");
+        android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw("dd of=/data/local/tmp/aurora-svg-probe-"+label+".png");
+        try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){out.write(png.toByteArray());}
+        try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){while(in.read()!=-1){}}
     }
 
     private void runHiddenInputSuite(boolean baseline){
