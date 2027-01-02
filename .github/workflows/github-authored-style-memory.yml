@@ -1,7 +1,7 @@
-name: Matched compact boolean syntax memory and time experiment
+name: Matched fixed-volume moderate-heavy compact boolean memory qualification
 on:
   push:
-    branches: [diagnostic/github-container-boolean-compact-pairs]
+    branches: [diagnostic/github-container-boolean-compact-moderate]
 permissions:
   contents: read
 jobs:
@@ -33,6 +33,7 @@ jobs:
           npm run typecheck
           AURORA_LINUX_EMBED_BUNDLE=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
           baseline=747cc6fd5b9843c329b664ca9bba2bfd79c52695
+          if ! git cat-file -e "$baseline^{commit}"; then git fetch --no-tags --depth=1 origin "$baseline"; fi
           oldtree="$RUNNER_TEMP/authored-memory-baseline"
           git worktree add --detach "$oldtree" "$baseline"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
