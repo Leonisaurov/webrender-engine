@@ -34,6 +34,8 @@ const anchor = {
   parentNode: null,
   parentElement: null,
   disabled: false,
+  // Match the real Element.type getter; an anchor defaults to its tag name.
+  get type() { return this.getAttribute('type') ?? (this.tagName === 'input' ? 'text' : this.tagName); },
   hasAttribute(name) { return name === 'href'; },
   getAttribute(name) { return name === 'href' ? '#details' : null; },
   contains(node) { return node === this; },

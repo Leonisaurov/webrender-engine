@@ -1,0 +1,45 @@
+name: Web staged native canvas mock contract
+on:
+  push:
+    branches: [diagnostic/web-stage-canvas-mock-contract]
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Exact targeted input, hidden controls, focus and form gates
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm run typecheck
+          npm run build
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          export BASE_URL=http://127.0.0.1:3000
+          mkdir -p evidence
+          node scripts/serve.mjs --port 3000 --dir dist > evidence/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent "$BASE_URL/" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent "$BASE_URL/" >/dev/null
+          node tests/pages-focus-outline.mjs evidence/focus candidate
+          node tests/pages-hidden-input-ua.mjs 2>&1 | tee evidence/hidden.log
+          npm run test:android-engine-input 2>&1 | tee evidence/engine-input.log
+          npm run test:android-canvas-input 2>&1 | tee evidence/canvas-input.log
+          npm run test:form-submission 2>&1 | tee evidence/forms.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: web-stage-canvas-mock-contract
+          path: evidence/
+          if-no-files-found: warn
