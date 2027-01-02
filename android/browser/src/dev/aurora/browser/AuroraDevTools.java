@@ -175,10 +175,10 @@ final class AuroraDevTools {
         trail.setHorizontalScrollBarEnabled(false);
         trail.setFillViewport(false);
         breadcrumbs=row();trail.addView(breadcrumbs);
-        domToolbar.addView(trail,new LinearLayout.LayoutParams(0,dp(42),1));
+        domToolbar.addView(trail,new LinearLayout.LayoutParams(0,dp(34),1));
         editDom=button("Editar","Edit selected DOM node");
         editDom.setOnClickListener(v->openDomActions());
-        domToolbar.addView(editDom,size(dp(66),dp(42)));
+        domToolbar.addView(editDom,size(dp(66),dp(34)));
         view.addView(domToolbar,size(-1,-2));
         renderBreadcrumbs();
 
@@ -389,7 +389,7 @@ final class AuroraDevTools {
         collapse.setContentDescription(next?"Expand DevTools details":"Collapse DevTools details");
         tabRow.setVisibility(next?View.GONE:View.VISIBLE);
         selectedText.setVisibility(next||tab!=1?View.GONE:View.VISIBLE);
-        domToolbar.setVisibility(next||tab!=0?View.GONE:View.VISIBLE);
+        domToolbar.setVisibility(next||tab!=0||selected==null?View.GONE:View.VISIBLE);
         body.setVisibility(next?View.GONE:View.VISIBLE);
         if(floating&&bubbleFrame!=null)bubbleFrame.updateFloatingPanel(expandedPanel,next);
     }
@@ -421,7 +421,7 @@ final class AuroraDevTools {
         stylesScroll.setVisibility(next==1?View.VISIBLE:View.GONE);
         consolePane.setVisibility(next==2?View.VISIBLE:View.GONE);
         selectedText.setVisibility(compact||next!=1?View.GONE:View.VISIBLE);
-        domToolbar.setVisibility(compact||next!=0?View.GONE:View.VISIBLE);
+        domToolbar.setVisibility(compact||next!=0||selected==null?View.GONE:View.VISIBLE);
         handler.removeCallbacks(pollConsole);
         if (!visible) return;
         if (next==0) { rebuildTree(true); if (!pages.containsKey(ROOT_ID)) enqueueTree(ROOT_ID,0); }
@@ -641,9 +641,17 @@ final class AuroraDevTools {
         appendChildren(rows,ROOT_ID,0);
         treeAdapter.rows=rows; treeAdapter.notifyDataSetChanged();
         if(reveal&&selected!=null&&tab==0) {
-            for(int i=0;i<rows.size();i++)if(rows.get(i).node!=null&&rows.get(i).node.id==selected.id) {
-                final int index=i; treeList.post(()->treeList.setSelection(Math.max(0,index-1))); break;
-            }
+            final long id=selected.id;
+            // Resolve the anchor against the latest paged rows after layout;
+            // anchoring to the previous row left the actual picked element
+            // below the bottom on short docked screens.
+            treeList.post(()->{
+                if(!visible||compact||tab!=0||selected==null||selected.id!=id)return;
+                for(int i=0;i<treeAdapter.rows.size();i++){
+                    Row row=treeAdapter.rows.get(i);
+                    if(row.node!=null&&row.node.id==id){treeList.setSelectionFromTop(i,0);break;}
+                }
+            });
         }
     }
     private final class TreeAdapter extends BaseAdapter {
@@ -704,12 +712,13 @@ final class AuroraDevTools {
     }
     private void renderBreadcrumbs(){
         breadcrumbs.removeAllViews();
+        domToolbar.setVisibility(compact||tab!=0||selected==null?View.GONE:View.VISIBLE);
         if(selection==null||selected==null){TextView empty=text("DOM",13,MUTED);empty.setPadding(dp(8),0,dp(8),0);breadcrumbs.addView(empty);editDom.setEnabled(false);return;}
         JSONArray ancestors=selection.optJSONArray("ancestors");
         if(ancestors!=null)for(int i=0;i<ancestors.length();i++){
             JSONObject obj=ancestors.optJSONObject(i);if(obj==null)continue;
             Node ancestor=new Node(obj);Button b=button(ancestor.tag,"Inspect ancestor "+ancestor.tag);
-            b.setOnClickListener(v->selectNode(ancestor));breadcrumbs.addView(b,size(-2,dp(42)));
+            b.setOnClickListener(v->selectNode(ancestor));breadcrumbs.addView(b,size(-2,dp(34)));
             TextView separator=text("›",13,MUTED);breadcrumbs.addView(separator);
         }
         TextView item=text(selected.tag,13,ACCENT);item.setPadding(dp(8),0,dp(8),0);breadcrumbs.addView(item);

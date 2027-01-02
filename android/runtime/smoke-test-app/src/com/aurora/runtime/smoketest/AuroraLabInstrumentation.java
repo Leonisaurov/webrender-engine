@@ -371,7 +371,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if(!selectedRune)throw pickFailure;
             require(selection.getText().toString().endsWith("Invocar runa</button>"),"Compact text-only button closing markup missing");
             View tree=view(lab,"Element tree",ListView.class);
-            waitForUi("Selected rune row revealed in element tree",() -> tree!=null&&tree.isShown()&&uiTextContains(tree,"summon"));
+            try {waitForUi("Selected rune row revealed in element tree",() -> tree!=null&&tree.isShown()&&uiTextContains(tree,"summon"));}
+            catch(AssertionError error){ contextScreenshot("devtools-rune-tree-failure");throw error; }
+            contextScreenshot("devtools-rune-tree-visible");
             waitForUi("Native inspector highlight box",()->hasInspectorHighlight(surface));
             waitForUi("Native compact heading and mixed closing node rows",
                     ()->nativeTreeHas((ListView)tree,"<h1>Grimorio de runas</h1>")&&nativeTreeHas((ListView)tree,"</main>"));
@@ -2597,7 +2599,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi("Native DevTools panel opened",()->{
             View panel=view(owner,"Aurora native DevTools",View.class);
             View tree=view(owner,"Element tree",ListView.class);
-            return panel!=null&&panel.isShown()&&tree!=null&&uiTextContains(tree,"html");
+            return panel!=null&&panel.isShown()&&tree!=null&&tree.isShown()&&tree.getHeight()>0&&nativeTreeHas(tree,"<html");
         });
         return view(owner,"Aurora native DevTools",View.class);
     }
@@ -2683,7 +2685,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
      * no engine mutation or callback is invoked directly by the test. */
     private android.view.accessibility.AccessibilityNodeInfo strictDomNode(android.view.accessibility.AccessibilityNodeInfo node,String label){
         if(node==null)return null;
-        if(node.isVisibleToUser()&&node.isClickable()&&label.contentEquals(node.getText()==null?"":node.getText()))return node;
+        if(node.isVisibleToUser()&&node.isClickable()&&label.equalsIgnoreCase(node.getText()==null?"":node.getText().toString()))return node;
         for(int i=0;i<node.getChildCount();i++){android.view.accessibility.AccessibilityNodeInfo found=strictDomNode(node.getChild(i),label);if(found!=null)return found;}
         return null;
     }
