@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification, diagnostic/linux-zen-polish, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-shared-core-parity-v18, preview/linux-v19-parity-tree-selection-qualification]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification, preview/linux-v16-selector-qualification, diagnostic/linux-zen-polish, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-shared-core-parity-v18, preview/linux-v19-parity-tree-selection-qualification, preview/linux-v20-runtime-consent-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification'))))) && 'auto' || 'source') }}
+      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || (github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification' || github.ref_name == 'preview/linux-v20-runtime-consent-qualification')))))) && 'auto' || 'source') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,7 +58,7 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
-          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification'))))) && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || (github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification' || github.ref_name == 'preview/linux-v20-runtime-consent-qualification')))))) && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -76,7 +76,7 @@ jobs:
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
       - name: Qualify real native GDK cursor hover states
-        if: (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification'))))
+        if: (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || (github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification' || github.ref_name == 'preview/linux-v20-runtime-consent-qualification')))))
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -108,8 +108,8 @@ jobs:
           out="$PWD/artifacts/aurora-linux"
           old=68520820abfbd13fc087c76e3254273ccc270bd3
           oldcode=15
-          if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then old=421cb988099f9521c30535f30f1a660659ad98b0; oldcode=17; fi
-          if [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then old=4c9284677742576f4e6d2b0cc07397a67e17b52b; oldcode=18; fi
+          if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then old=421cb988099f9521c30535f30f1a660659ad98b0; oldcode=17; fi
+          if { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then old=4c9284677742576f4e6d2b0cc07397a67e17b52b; oldcode=18; fi
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
           oldtree="$RUNNER_TEMP/aurora-previous-source"
           git worktree add --detach "$oldtree" "$old"
@@ -123,8 +123,8 @@ jobs:
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
           direct=--l8-direct-to-l16
-          if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then direct=--l8-direct-to-l18; fi
-          if [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then direct=--l8-direct-to-l19; fi
+          if [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then direct=--l8-direct-to-l18; fi
+          if { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then direct=--l8-direct-to-l19; fi
           old=e2bbc636915ae1607c594157855c43df7b7f3286
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
           oldtree="$RUNNER_TEMP/aurora-l8-direct-source"
@@ -149,7 +149,7 @@ jobs:
           public=28212822a57f4818ba885716159438251758f4e7
           if ! git cat-file -e "$public:public/favicon.svg"; then git fetch --no-tags --depth=1 origin "$public"; fi
           git show "$public:public/favicon.svg" > "$out/expected-web-favicon.svg"
-          if [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then
+          if { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then
             cp "$out/expected-web-favicon.svg" "$out/actual-web-favicon.svg"
           else
             curl --proto '=https' --fail --silent --show-error --max-time 20 'https://leonisaurov.github.io/webrender-engine/index.html' > "$RUNNER_TEMP/aurora-public-index.html"
@@ -255,7 +255,7 @@ jobs:
           GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$address" "$out/wayland-compact" --smoke-chrome | tee "$out/wayland-compact-results.log"
           grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-compact-results.log"
           grep -q 'CHROME_VIEWPORT id=1 size=640x400' "$out/wayland-compact-results.log"
-          if [ "$GITHUB_REF_NAME" = diagnostic/linux-zen-polish ] || [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then
+          if [ "$GITHUB_REF_NAME" = diagnostic/linux-zen-polish ] || [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then
             mkdir -p "$out/wayland-settings"
             GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$address" "$out/wayland-settings" --smoke-settings | tee "$out/wayland-settings-results.log"
             grep -q "GTK_SETTINGS_CAPTURE backend=GdkWaylandDisplay" "$out/wayland-settings-results.log"
@@ -376,7 +376,7 @@ jobs:
           print('GOOGLE_CHARSET_OBSERVATION',json.dumps(report))
           PY
       - name: Qualify native DevTools and failed-page console
-        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification'))))
+        if: github.ref_name == 'preview/linux-v15-devtools-qualification' || (github.ref_name == 'preview/linux-v16-selector-qualification' || (github.ref_name == 'diagnostic/linux-zen-polish' || (github.ref_name == 'preview/linux-v18-index-resize-devtools-qualification' || (github.ref_name == 'diagnostic/linux-shared-core-parity-v18' || (github.ref_name == 'preview/linux-v19-parity-tree-selection-qualification' || github.ref_name == 'preview/linux-v20-runtime-consent-qualification')))))
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -402,7 +402,7 @@ jobs:
           package="$(find "$RUNNER_TEMP/aurora-linux-extracted" -mindepth 1 -maxdepth 1 -type d -print)"
           (cd "$package" && sha256sum -c SHA256SUMS && ./run.sh --version) | tee "$out/packaged-version.log"
           grep -q "source=$GITHUB_SHA$" "$out/packaged-version.log"
-          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v15-devtools-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v16-selector-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ]; then
+          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v15-devtools-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v16-selector-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v18-index-resize-devtools-qualification ] || [ "$GITHUB_REF_NAME" = diagnostic/linux-shared-core-parity-v18 ] || { [ "$GITHUB_REF_NAME" = preview/linux-v19-parity-tree-selection-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v20-runtime-consent-qualification ]; }; then
             python3 -m http.server 8766 --bind 127.0.0.1 --directory linux/native >"$out/packaged-http.log" 2>&1 &
             server=$!; trap 'kill "$server" 2>/dev/null || true' EXIT
             for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8766/fixture.html >/dev/null && break; sleep .1; done

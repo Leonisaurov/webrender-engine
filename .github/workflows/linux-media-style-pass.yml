@@ -1,7 +1,7 @@
 name: Qualify synchronous media evaluation semantics
 on:
   push:
-    branches: [diagnostic/linux-shared-core-parity-v18, preview/linux-v19-parity-tree-selection-qualification]
+    branches: [diagnostic/linux-shared-core-parity-v18, preview/linux-v19-parity-tree-selection-qualification, preview/linux-v20-runtime-consent-qualification]
 permissions:
   contents: read
 jobs:

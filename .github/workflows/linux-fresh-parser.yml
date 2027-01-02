@@ -1,7 +1,7 @@
 name: Qualify fresh full-document parser construction
 on:
   push:
-    branches: [diagnostic/github-fresh-parser-qualified, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-shared-core-parity-v18, preview/linux-v19-parity-tree-selection-qualification]
+    branches: [diagnostic/github-fresh-parser-qualified, preview/linux-v18-index-resize-devtools-qualification, diagnostic/linux-shared-core-parity-v18, preview/linux-v19-parity-tree-selection-qualification, preview/linux-v20-runtime-consent-qualification]
 permissions:
   contents: read
 jobs:

@@ -12,6 +12,7 @@ on:
       - diagnostic/linux-shared-core-parity-v18
       - diagnostic/linux-native-selection-v18
       - preview/linux-v19-parity-tree-selection-qualification
+      - preview/linux-v20-runtime-consent-qualification
   workflow_dispatch:
 
 permissions:

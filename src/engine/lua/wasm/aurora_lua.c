@@ -1,5 +1,9 @@
 /* Aurora adapter for the official Lua 5.4 C VM. */
+#ifdef AURORA_LUA_NATIVE
+#define EMSCRIPTEN_KEEPALIVE
+#else
 #include <emscripten.h>
+#endif
 #include <lua.h>
 #include <lauxlib.h>
 #include <lualib.h>
@@ -18,6 +22,9 @@ typedef struct AuroraLuaSandbox {
   AuroraLuaBudget budget;
   size_t bytes_used;
   size_t bytes_limit;
+#ifdef AURORA_LUA_NATIVE
+  void *native_host;
+#endif
 } AuroraLuaSandbox;
 
 static void *aurora_quota_allocator(void *userdata, void *pointer,
@@ -84,6 +91,21 @@ static void aurora_remove_global(lua_State *L, const char *name) {
   lua_setglobal(L, name);
 }
 
+#ifdef AURORA_LUA_NATIVE
+/* The platform bridge owns the trusted host callback context. Lua never sees it. */
+static int aurora_host_dispatch(intptr_t state, int operation);
+static int aurora_host_index(intptr_t state, int interface_id);
+static int aurora_host_newindex(intptr_t state, int interface_id);
+static void aurora_host_retain_handle(intptr_t state, int handle_id);
+static void aurora_host_release_handle(intptr_t state, int handle_id);
+static void aurora_lua_set_native_host(intptr_t state, void *host) {
+  aurora_sandbox((lua_State *)(uintptr_t)state)->native_host = host;
+}
+static void *aurora_lua_native_host(lua_State *L) {
+  AuroraLuaSandbox *sandbox = aurora_sandbox(L);
+  return sandbox ? sandbox->native_host : NULL;
+}
+#else
 EM_JS(int, aurora_host_dispatch, (int state, int operation), {
   var dispatch = Module['auroraWebDispatch'];
   if (typeof dispatch !== 'function') {
@@ -151,23 +173,25 @@ EM_JS(void, aurora_host_release_handle, (int state, int handle_id), {
   if (typeof release === 'function') release(state, handle_id);
 });
 
+#endif
+
 static int aurora_web_call(lua_State *L) {
   int operation = (int)lua_tointeger(L, lua_upvalueindex(1));
-  int results = aurora_host_dispatch((int)(uintptr_t)L, operation);
+  int results = aurora_host_dispatch((intptr_t)(uintptr_t)L, operation);
   if (results < 0) return lua_error(L);
   return results;
 }
 
 static int aurora_index(lua_State *L) {
   int interface_id = (int)lua_tointeger(L, lua_upvalueindex(1));
-  int results = aurora_host_index((int)(uintptr_t)L, interface_id);
+  int results = aurora_host_index((intptr_t)(uintptr_t)L, interface_id);
   if (results < 0) return lua_error(L);
   return results;
 }
 
 static int aurora_newindex(lua_State *L) {
   int interface_id = (int)lua_tointeger(L, lua_upvalueindex(1));
-  int results = aurora_host_newindex((int)(uintptr_t)L, interface_id);
+  int results = aurora_host_newindex((intptr_t)(uintptr_t)L, interface_id);
   if (results < 0) return lua_error(L);
   return results;
 }
@@ -175,7 +199,7 @@ static int aurora_newindex(lua_State *L) {
 static int aurora_gc(lua_State *L) {
   uint32_t *slot = (uint32_t *)lua_touserdata(L, 1);
   if (slot != NULL) {
-    aurora_host_release_handle((int)(uintptr_t)L, (int)*slot);
+    aurora_host_release_handle((intptr_t)(uintptr_t)L, (int)*slot);
   }
   return 0;
 }
@@ -185,20 +209,7 @@ static int aurora_safe_tostring(lua_State *L) {
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_create(void) {
-  AuroraLuaSandbox *sandbox = (AuroraLuaSandbox *)calloc(1, sizeof(*sandbox));
-  if (sandbox == NULL) return 0;
-  sandbox->bytes_limit = AURORA_MEMORY_LIMIT;
-  sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
-  sandbox->budget.instruction_limit_hit = 0;
-
-  lua_State *L = lua_newstate(aurora_quota_allocator, sandbox);
-  if (L == NULL) {
-    free(sandbox);
-    return 0;
-  }
-  *(AuroraLuaBudget **)lua_getextraspace(L) = &sandbox->budget;
-
+static int aurora_initialize_state(lua_State *L) {
   aurora_open_library(L, LUA_GNAME, luaopen_base);
   aurora_open_library(L, LUA_TABLIBNAME, luaopen_table);
   aurora_open_library(L, LUA_STRLIBNAME, luaopen_string);
@@ -226,10 +237,34 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_create(void) {
 
   lua_sethook(L, aurora_instruction_hook, LUA_MASKCOUNT,
               AURORA_HOOK_GRANULARITY);
-  return (int)(uintptr_t)L;
+  return 0;
 }
 
-EMSCRIPTEN_KEEPALIVE void aurora_lua_close(int state) {
+EMSCRIPTEN_KEEPALIVE intptr_t aurora_lua_create(void) {
+  AuroraLuaSandbox *sandbox = (AuroraLuaSandbox *)calloc(1, sizeof(*sandbox));
+  if (sandbox == NULL) return 0;
+  sandbox->bytes_limit = AURORA_MEMORY_LIMIT;
+  sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
+  sandbox->budget.instruction_limit_hit = 0;
+
+  lua_State *L = lua_newstate(aurora_quota_allocator, sandbox);
+  if (L == NULL) {
+    free(sandbox);
+    return 0;
+  }
+  *(AuroraLuaBudget **)lua_getextraspace(L) = &sandbox->budget;
+
+  /* A failed initialization (including native host OOM) must not panic. */
+  lua_pushcfunction(L, aurora_initialize_state);
+  if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
+    lua_close(L);
+    free(sandbox);
+    return 0;
+  }
+  return (intptr_t)(uintptr_t)L;
+}
+
+EMSCRIPTEN_KEEPALIVE void aurora_lua_close(intptr_t state) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return;
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
@@ -238,7 +273,7 @@ EMSCRIPTEN_KEEPALIVE void aurora_lua_close(int state) {
 }
 
 /* Host-only test hook: Lua pages cannot access this operation or collectgarbage. */
-EMSCRIPTEN_KEEPALIVE int aurora_lua_force_gc(int state) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_force_gc(intptr_t state) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_ERRRUN;
   return lua_gc(L, LUA_GCCOLLECT, 0);
@@ -254,7 +289,7 @@ static int aurora_handle_cache_contains(lua_State *L, uint32_t handle_id) {
 }
 
 /* Host-only test hook: stop after weak-cache clearing, before pending __gc calls. */
-EMSCRIPTEN_KEEPALIVE int aurora_lua_begin_handle_gc_window(int state,
+EMSCRIPTEN_KEEPALIVE int aurora_lua_begin_handle_gc_window(intptr_t state,
                                                             uint32_t handle_id) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL || handle_id == 0 ||
@@ -273,7 +308,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_begin_handle_gc_window(int state,
 }
 
 /* Host-only test hook: finish the paused collection and restore Lua defaults. */
-EMSCRIPTEN_KEEPALIVE int aurora_lua_finish_handle_gc_window(int state) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_finish_handle_gc_window(intptr_t state) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_ERRRUN;
   lua_gc(L, LUA_GCRESTART);
@@ -282,7 +317,27 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_finish_handle_gc_window(int state) {
   return status;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
+/* Capture the Lua call stack while it still exists, before a protected call
+   unwinds it. This is host-only; the guest still has no debug library. */
+static int aurora_traceback_handler(lua_State *L) {
+  AuroraLuaSandbox *sandbox = aurora_sandbox(L);
+  if (lua_type(L, 1) != LUA_TSTRING ||
+      (sandbox != NULL && sandbox->budget.instruction_limit_hit)) return 1;
+  luaL_traceback(L, L, lua_tostring(L, 1), 1);
+  return 1;
+}
+
+static int aurora_pcall_with_traceback(lua_State *L, int nargs, int nresults) {
+  int function_index = lua_gettop(L) - nargs;
+  if (!lua_checkstack(L, 1)) return lua_pcall(L, nargs, nresults, 0);
+  lua_pushcfunction(L, aurora_traceback_handler);
+  lua_insert(L, function_index);
+  int status = lua_pcall(L, nargs, nresults, function_index);
+  lua_remove(L, function_index);
+  return status;
+}
+
+EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(intptr_t state, const char *source,
                                              size_t source_length,
                                              const char *chunk_name) {
   lua_State *L = (lua_State *)(uintptr_t)state;
@@ -292,7 +347,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
   sandbox->budget.instruction_limit_hit = 0;
   lua_settop(L, 0);
   int status = luaL_loadbufferx(L, source, source_length, chunk_name, "t");
-  if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+  if (status == LUA_OK) status = aurora_pcall_with_traceback(L, 0, 0);
   return status;
 }
 
@@ -300,7 +355,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
    not execute code or read from a filesystem; the host must provide an
    explicitly registered source buffer. */
 EMSCRIPTEN_KEEPALIVE int aurora_lua_load_module_source(
-    int state, const char *source, size_t source_length,
+    intptr_t state, const char *source, size_t source_length,
     const char *chunk_name) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL || source == NULL || chunk_name == NULL) return LUA_ERRRUN;
@@ -309,7 +364,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_load_module_source(
 
 /* Return only the nearest non-Aurora Lua chunk name to the active host call.
    The page never receives the debug library or other stack inspection data. */
-EMSCRIPTEN_KEEPALIVE int aurora_lua_push_caller_source(int state) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_push_caller_source(intptr_t state) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return 0;
   lua_Debug frame;
@@ -326,17 +381,17 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_push_caller_source(int state) {
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_pcall(int state, int argument_count,
+EMSCRIPTEN_KEEPALIVE int aurora_lua_pcall(intptr_t state, int argument_count,
                                            int result_count) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_ERRRUN;
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
   sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
   sandbox->budget.instruction_limit_hit = 0;
-  return lua_pcall(L, argument_count, result_count, 0);
+  return aurora_pcall_with_traceback(L, argument_count, result_count);
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_register_interface(int state,
+EMSCRIPTEN_KEEPALIVE int aurora_lua_register_interface(intptr_t state,
                                                        const char *name,
                                                        int interface_id) {
   lua_State *L = (lua_State *)(uintptr_t)state;
@@ -359,7 +414,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_register_interface(int state,
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_push_method(int state, int operation) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_push_method(intptr_t state, int operation) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return 0;
   lua_pushinteger(L, operation);
@@ -367,7 +422,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_push_method(int state, int operation) {
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_register_global(int state,
+EMSCRIPTEN_KEEPALIVE int aurora_lua_register_global(intptr_t state,
                                                     const char *name,
                                                     int operation) {
   lua_State *L = (lua_State *)(uintptr_t)state;
@@ -410,7 +465,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_register_global(int state,
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_register_table_method(int state,
+EMSCRIPTEN_KEEPALIVE int aurora_lua_register_table_method(intptr_t state,
                                                           int table_index,
                                                           const char *name,
                                                           int operation) {
@@ -422,7 +477,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_register_table_method(int state,
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_push_object(int state,
+EMSCRIPTEN_KEEPALIVE int aurora_lua_push_object(intptr_t state,
                                                 uint32_t handle_id,
                                                 const char *interface_name) {
   lua_State *L = (lua_State *)(uintptr_t)state;
@@ -456,20 +511,20 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_push_object(int state,
   return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_reference(int state, int index) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_reference(intptr_t state, int index) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_NOREF;
   lua_pushvalue(L, index);
   return luaL_ref(L, LUA_REGISTRYINDEX);
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_push_reference(int state, int reference) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_push_reference(intptr_t state, int reference) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_TNIL;
   return lua_rawgeti(L, LUA_REGISTRYINDEX, reference);
 }
 
-EMSCRIPTEN_KEEPALIVE void aurora_lua_unref(int state, int reference) {
+EMSCRIPTEN_KEEPALIVE void aurora_lua_unref(intptr_t state, int reference) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L != NULL && reference >= 0) luaL_unref(L, LUA_REGISTRYINDEX, reference);
 }
@@ -482,7 +537,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_instruction_limit(void) {
   return AURORA_INSTRUCTION_LIMIT;
 }
 
-EMSCRIPTEN_KEEPALIVE size_t aurora_lua_memory_remaining(int state) {
+EMSCRIPTEN_KEEPALIVE size_t aurora_lua_memory_remaining(intptr_t state) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return 0;
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
@@ -490,7 +545,13 @@ EMSCRIPTEN_KEEPALIVE size_t aurora_lua_memory_remaining(int state) {
   return sandbox->bytes_limit - sandbox->bytes_used;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_resume(int thread, int from,
+static int aurora_coroutine_traceback(lua_State *L) {
+  lua_State *thread = (lua_State *)lua_touserdata(L, 1);
+  luaL_traceback(L, thread, lua_tostring(thread, -1), 0);
+  return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE int aurora_lua_resume(intptr_t thread, intptr_t from,
                                             int argument_count,
                                             int *result_count) {
   lua_State *L = (lua_State *)(uintptr_t)thread;
@@ -498,17 +559,30 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_resume(int thread, int from,
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
   sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
   sandbox->budget.instruction_limit_hit = 0;
-  return lua_resume(L, (lua_State *)(uintptr_t)from, argument_count,
-                    result_count);
+  lua_State *caller = (lua_State *)(uintptr_t)from;
+  int status = lua_resume(L, caller, argument_count, result_count);
+  if (status == LUA_ERRRUN && !sandbox->budget.instruction_limit_hit &&
+      caller != NULL && caller != L && lua_type(L, -1) == LUA_TSTRING &&
+      lua_checkstack(caller, 2) && lua_checkstack(L, 1)) {
+    int top = lua_gettop(caller);
+    lua_pushcfunction(caller, aurora_coroutine_traceback);
+    lua_pushlightuserdata(caller, L);
+    if (lua_pcall(caller, 1, 1, 0) == LUA_OK) {
+      lua_xmove(caller, L, 1);
+      lua_replace(L, -2);
+    }
+    lua_settop(caller, top);
+  }
+  return status;
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_close_thread(int thread, int from) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_close_thread(intptr_t thread, intptr_t from) {
   lua_State *L = (lua_State *)(uintptr_t)thread;
   if (L == NULL) return LUA_ERRRUN;
   return lua_closethread(L, (lua_State *)(uintptr_t)from);
 }
 
-EMSCRIPTEN_KEEPALIVE int aurora_lua_tostring(int state, int index) {
+EMSCRIPTEN_KEEPALIVE int aurora_lua_tostring(intptr_t state, int index) {
   lua_State *L = (lua_State *)(uintptr_t)state;
   if (L == NULL) return LUA_ERRRUN;
   index = lua_absindex(L, index);
