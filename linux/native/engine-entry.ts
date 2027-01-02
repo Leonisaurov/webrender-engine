@@ -39,6 +39,7 @@ let pendingNativePost: NativeFormPostRequest | null = null;
 let pageTitle = '';
 let pageIconHrefs:string[]=[];
 let pageIconBase:string|null=null;
+let pageScriptDeclarations:Array<{url:string,language:'js'|'lua'}>=[];
 let activeLinuxEngine: RenderEngine|null=null;
 import { LinuxInspector } from './devtools';
 const inspector = new LinuxInspector(() => activeLinuxEngine);
@@ -47,7 +48,7 @@ let pendingCut:{token:string,target:Element,value:string,start:number,end:number
 let cutSequence=0;
 const loadDocument = RenderEngine.prototype.loadDocument;
 RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
-  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;inspector.reset();pageIconHrefs=[];pageIconBase=null;
+  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;inspector.reset();pageIconHrefs=[];pageIconBase=null;pageScriptDeclarations=[];
   this.setMediaFeatures({colorScheme:nativeColorScheme});
   await loadDocument.apply(this, args);
   activeLinuxEngine=this;
@@ -82,9 +83,20 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
       seen.add(href);pageIconHrefs.push(href);
     }
   }
+  // Host-only bounded declaration snapshot used by explicit ordinary local
+  // script consent. No guest export or authority inferred from this list:
+  // the C owner checks exact document hash, origin, resource kind and MIME.
+  for(const script of doc?.getElementsByTagName('script')??[]){
+    if(pageScriptDeclarations.length>=16)break;
+    const src=script.getAttribute('src')?.trim(),type=(script.getAttribute('type')??'').trim().toLowerCase();
+    if(!src||src.length>2048||(!['','text/javascript','application/javascript','text/lua'].includes(type)))continue;
+    const url=this.resources.resolveUrl(src,args[1]??'');
+    if(url&&url.length<=2048)pageScriptDeclarations.push({url,language:type==='text/lua'?'lua':'js'});
+  }
   pageTitle = documentTitle.replace(/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, 160);
 };
 Object.defineProperty(globalThis, '__auroraLinuxPageTitle', {value: () => pageTitle, configurable: true});
+Object.defineProperty(globalThis, '__auroraLinuxDeclaredScripts', {value: () => JSON.stringify(pageScriptDeclarations), configurable: true});
 Object.defineProperty(globalThis, '__auroraLinuxPageIcons', {value: () => JSON.stringify({base:pageIconBase,hrefs:pageIconHrefs}), configurable: true});
 
 Object.defineProperty(globalThis, '__auroraLinuxTakeFormPost', {value: () => {
