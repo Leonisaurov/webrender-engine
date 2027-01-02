@@ -178,6 +178,22 @@ static void context_click(GtkGestureClick*g,int count,double x,double y,gpointer
 static void devtools_open_clicked(GtkButton*b,gpointer opaque){(void)b;Shell*s=opaque;if(s->active)devtools_open(s->active);}
 static const char*dt_string(JsonObject*o,const char*k){JsonNode*n=json_object_get_member(o,k);return n&&JSON_NODE_HOLDS_VALUE(n)&&json_node_get_value_type(n)==G_TYPE_STRING?json_node_get_string(n):"";}
 static guint dt_uint(JsonObject*o,const char*k){double v=num(o,k,0);return v>=0&&v<=G_MAXUINT&&floor(v)==v?(guint)v:0;}
+static gboolean context_evidence(gpointer opaque){
+    App*a=opaque;if(!a->closing&&a->context_menu&&gtk_widget_get_mapped(a->context_menu)&&a->evidence){
+        GdkSurface*surface=gtk_native_get_surface(GTK_NATIVE(a->context_menu));
+        GtkWidget*box=gtk_popover_get_child(GTK_POPOVER(a->context_menu));
+        if(GDK_IS_POPUP(surface)&&box){
+            int sx=gdk_popup_get_position_x(GDK_POPUP(surface)),sy=gdk_popup_get_position_y(GDK_POPUP(surface));
+            double tx=0,ty=0;gtk_native_get_surface_transform(GTK_NATIVE(a->context_menu),&tx,&ty);
+            for(GtkWidget*b=gtk_widget_get_first_child(box);b;b=gtk_widget_get_next_sibling(b)){
+                const char*name=g_object_get_data(G_OBJECT(b),"action");if(!name&&b==a->context_inspect)name="inspect";
+                graphene_rect_t bounds;if(name&&gtk_widget_get_mapped(b)&&gtk_widget_compute_bounds(b,a->context_menu,&bounds)){
+                    g_print("CONTEXT_CONTROL %s %.0f %.0f %.0f %.0f\n",name,sx-tx+bounds.origin.x,sy-ty+bounds.origin.y,bounds.size.width,bounds.size.height);
+                }
+            }fflush(stdout);
+        }
+    }app_unref(a);return G_SOURCE_REMOVE;
+}
 static gboolean context_publish(App*a,Result*r){
     if(!r->devtools||!g_str_has_prefix(r->devtools,"{\"context\":true"))return FALSE;
     if(a->closing||a->shell->active!=a||r->document_id!=a->document_id||r->focus_serial!=a->devtools_serial||!gtk_widget_get_mapped(a->context_menu))return TRUE;
@@ -188,8 +204,8 @@ static gboolean context_publish(App*a,Result*r){
         char*link=*href&&a->committed_url?g_uri_resolve_relative(resolved_base?resolved_base:a->committed_url,href,G_URI_FLAGS_ENCODED,NULL):NULL;
         GUri*u=link?g_uri_parse(link,G_URI_FLAGS_ENCODED,NULL):NULL;const char*scheme=u?g_uri_get_scheme(u):NULL;
         if(!scheme||(!g_str_equal(scheme,"http")&&!g_str_equal(scheme,"https"))||!g_uri_get_host(u)||g_uri_get_userinfo(u)||strlen(link)>4096)g_clear_pointer(&link,g_free);
-        context_build(a,boolean(o,"editable"),boolean(o,"selected"),link);gtk_widget_grab_focus(a->context_inspect);
-        if(a->evidence){g_print("WEB_CONTEXT_READY editable=%d selected=%d link=%d\n",boolean(o,"editable"),boolean(o,"selected"),link!=NULL);fflush(stdout);}
+        context_build(a,boolean(o,"editable"),boolean(o,"selected"),link);gtk_popover_popup(GTK_POPOVER(a->context_menu));gtk_widget_grab_focus(a->context_inspect);
+        if(a->evidence){g_timeout_add(120,context_evidence,app_ref(a));g_print("WEB_CONTEXT_READY editable=%d selected=%d link=%d\n",boolean(o,"editable"),boolean(o,"selected"),link!=NULL);fflush(stdout);}
         if(u)g_uri_unref(u);g_free(link);g_free(resolved_base);
     }g_object_unref(p);return TRUE;
 }

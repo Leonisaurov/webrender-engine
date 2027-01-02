@@ -41,6 +41,10 @@ def rect(name,offset=0):
         time.sleep(.05)
     raise AssertionError('Missing physical control geometry '+name+'\n'+read()[-2000:])
 def named(win,name,offset=0):click(win,*rect(name,offset))
+def menu_click(win,name,offset):
+    m=wait(r'^CONTEXT_CONTROL '+re.escape(name)+r' (-?\d+) (-?\d+) (\d+) (\d+)$',offset)
+    x,y,w,h=map(int,m.groups());assert w>0 and h>0
+    click(win,x+w//2,y+h//2)
 def copied(win,name,textname):
     off=len(read());named(win,name);time.sleep(.25);x,y=rect(textname,off)
     click(win,x,y);key('ctrl+a','ctrl+c');time.sleep(.15);result=clipboard();key('Left');return result
@@ -63,11 +67,11 @@ try:
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
     off=len(read());click(wid,80,215);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
     off=len(read());xd('mousemove','--window',wid,80,215,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=1 link=0$',off);shot('root','context-selected')
-    key('shift+Tab','shift+Tab','shift+Tab','Return');wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^CLIPBOARD action=copy accepted=1 ',off);assert clipboard()=='actual selection'
+    menu_click(wid,'copy',off);wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^CLIPBOARD action=copy accepted=1 ',off);assert clipboard()=='actual selection'
     off=len(read());xd('mousemove','--window',wid,70,275,'click',3);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=1$',off);shot('root','context-link')
-    key('shift+Tab','shift+Tab','Return');wait(r'^WEB_CONTEXT_ACTION link-copy$',off);assert clipboard()==origin+'/second'
+    menu_click(wid,'link-copy',off);wait(r'^WEB_CONTEXT_ACTION link-copy$',off);assert clipboard()==origin+'/second'
     # Physical right click; the context action receives real native focus.
-    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);time.sleep(.2);shot('root','context-menu');key('Return')
+    off=len(read());xd('mousemove','--window',wid,450,155,'click',3);wait(r'^WEB_CONTEXT_MENU tab=1 ',off);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=0$',off);time.sleep(.2);shot('root','context-menu');menu_click(wid,'inspect',off)
     wait(r'^DEVTOOLS_HIGHLIGHT tab=1 bounds=280\.00,120\.00,200\.00,60\.00$',off)
     dt=xd('search','--name','^Aurora DevTools$').splitlines()[-1];xd('windowactivate','--sync',dt);time.sleep(.25);shot(dt,'context-inspected');shot('root','context-page-and-panel')
     styles=copied(dt,'Styles','styles-text')
