@@ -69,32 +69,37 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 result.putString("trial"+trial,summary);
             }
             result.putString("result","AURORA_MULTI_TOUCH_DIAGNOSTIC "+passed+"/5");
-            final String stressUrl="http://127.0.0.1:4174/touch-stress.html";
-            runOnMainSync(()->{address.setText(stressUrl);address.onEditorAction(EditorInfo.IME_ACTION_GO);});
-            assertEquals("Aurora rendered "+stressUrl,waitForStatus(status,"Aurora rendered "+stressUrl,120));
-            if(!waitForSurfaceText(surface,"POINTER_SCRIPT_READY",20)||!waitForSurfaceText(surface,"TOUCH_SCRIPT_READY",20))throw new AssertionError("Single-contact listeners missing");
-            dispatchPointerCaptureSequence(surface);
-            if(!waitForSurfaceText(surface,"AURORA_POINTER_CAPTURE_OK",20)){
-                final String[] state={""};runOnMainSync(()->state[0]=status.getText().toString());
-                throw new AssertionError("Pointer capture regression: status="+state[0]+" viewport="+surface.getWidth()+"x"+surface.getHeight()+" density="+surface.getResources().getDisplayMetrics().density+" "+surfaceTextSummary(surface));
-            }
-            result.putString("capture","AURORA_POINTER_CAPTURE_OK");
-            // A separate document guarantees the burst markers are not left
-            // over from the preceding successful capture gesture.
-            final String freshStressUrl=stressUrl+"?fresh-scroll-burst=1";
-            runOnMainSync(()->{address.setText(freshStressUrl);address.onEditorAction(EditorInfo.IME_ACTION_GO);});
-            assertEquals("Aurora rendered "+freshStressUrl,waitForStatus(status,"Aurora rendered "+freshStressUrl,120));
-            if(!waitForSurfaceText(surface,"POINTER_SCRIPT_READY",20)||!waitForSurfaceText(surface,"TOUCH_SCRIPT_READY",20))throw new AssertionError("Fresh stress listeners missing: "+surfaceTextSummary(surface));
-            long framesBefore=scrollFrameCount(browser);
-            dispatchScrollBurst(surface,400);
-            assertEquals("Aurora page updated from touch input",waitForStatus(status,"Aurora page updated from touch input",120));
-            if(!waitForSurfaceText(surface,"AURORA_POINTER_EVENTS_OK",20)||!waitForSurfaceText(surface,"AURORA_TOUCH_EVENTS_OK",20))throw new AssertionError("Single-contact pointer/touch regression: "+surfaceTextSummary(surface));
-            long frames=scrollFrameCount(browser)-framesBefore;
-            if(frames<1||frames>4)throw new AssertionError("400 moves caused "+frames+" frames (expected 1-4)");
-            int pss=browserProcessPssKb(browserProcessMeminfo());
-            if(pss>96*1024)throw new AssertionError("Touch stress PSS exceeds existing cap: "+pss);
-            result.putString("ordinary","AURORA_SINGLE_TOUCH_REGRESSION_OK frames="+frames+" PSS="+pss);
-            if(passed==5)code=Activity.RESULT_OK;
+            boolean stressOk=false,captureOk=false;
+            try {
+                final String freshStressUrl="http://127.0.0.1:4174/touch-stress.html?fresh-scroll-burst=1";
+                runOnMainSync(()->{address.setText(freshStressUrl);address.onEditorAction(EditorInfo.IME_ACTION_GO);});
+                assertEquals("Aurora rendered "+freshStressUrl,waitForStatus(status,"Aurora rendered "+freshStressUrl,120));
+                if(!waitForSurfaceText(surface,"POINTER_SCRIPT_READY",20)||!waitForSurfaceText(surface,"TOUCH_SCRIPT_READY",20))throw new AssertionError("Fresh stress listeners missing: "+surfaceTextSummary(surface));
+                long framesBefore=scrollFrameCount(browser);
+                dispatchScrollBurst(surface,400);
+                assertEquals("Aurora page updated from touch input",waitForStatus(status,"Aurora page updated from touch input",120));
+                if(!waitForSurfaceText(surface,"AURORA_POINTER_EVENTS_OK",20)||!waitForSurfaceText(surface,"AURORA_TOUCH_EVENTS_OK",20))throw new AssertionError("Single-contact pointer/touch regression: "+surfaceTextSummary(surface));
+                long frames=scrollFrameCount(browser)-framesBefore;
+                if(frames<1||frames>4)throw new AssertionError("400 moves caused "+frames+" frames (expected 1-4)");
+                int pss=browserProcessPssKb(browserProcessMeminfo());
+                if(pss>96*1024)throw new AssertionError("Touch stress PSS exceeds existing cap: "+pss);
+                result.putString("ordinary","AURORA_SINGLE_TOUCH_REGRESSION_OK frames="+frames+" PSS="+pss);stressOk=true;
+            } catch(Throwable error){result.putString("ordinaryFailure",Log.getStackTraceString(error));}
+            // Capture is an independent freshly loaded fixture; its result
+            // cannot mask or reuse the preceding 400-move gesture result.
+            try {
+                final String captureUrl="http://127.0.0.1:4174/touch-stress.html?fresh-capture=1";
+                runOnMainSync(()->{address.setText(captureUrl);address.onEditorAction(EditorInfo.IME_ACTION_GO);});
+                assertEquals("Aurora rendered "+captureUrl,waitForStatus(status,"Aurora rendered "+captureUrl,120));
+                if(!waitForSurfaceText(surface,"POINTER_SCRIPT_READY",20)||!waitForSurfaceText(surface,"TOUCH_SCRIPT_READY",20))throw new AssertionError("Capture listeners missing");
+                dispatchPointerCaptureSequence(surface);
+                if(!waitForSurfaceText(surface,"AURORA_POINTER_CAPTURE_OK",20)){
+                    final String[] state={""};runOnMainSync(()->state[0]=status.getText().toString());
+                    throw new AssertionError("Pointer capture regression: status="+state[0]+" viewport="+surface.getWidth()+"x"+surface.getHeight()+" density="+surface.getResources().getDisplayMetrics().density+" "+surfaceTextSummary(surface));
+                }
+                result.putString("capture","AURORA_POINTER_CAPTURE_OK");captureOk=true;
+            }catch(Throwable error){result.putString("captureFailure",Log.getStackTraceString(error));}
+            if(passed==5&&stressOk&&captureOk)code=Activity.RESULT_OK;
         }catch(Throwable e){result.putString("failure",Log.getStackTraceString(e));}
         if(browser!=null){Activity finalBrowser=browser;runOnMainSync(finalBrowser::finish);}
         finish(code,result);
