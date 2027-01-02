@@ -213,10 +213,227 @@ public final class QuickJsInstrumentation extends Instrumentation {
         }
         if(depth!=0||max>128)throw new AssertionError("Unbalanced native frame depth="+depth+" max="+max);
     }
+    private static String fileApiAggregateFixture(){
+        return "<!doctype html><html><body><p id=reader-result>pending</p><script>"
+                    + "let apiProbeStage='constructors';try{const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
+                    + "apiProbeStage='intersection-observer';let intersectionDone=false,intersectionOk=false,rootIntersectionDone=false,rootIntersectionOk=false,clipIntersectionDone=false,clipIntersectionOk=false,complete=()=>{};const intersectionTarget=document.createElement('div');"
+                    + "intersectionTarget.style.cssText='position:absolute;left:0;top:0;width:10px;height:10px';document.body.appendChild(intersectionTarget);"
+                    + "const intersectionObserver=new IntersectionObserver(entries=>{const entry=entries[0];intersectionDone=true;"
+                    + "intersectionOk=entry instanceof IntersectionObserverEntry&&entry.target===intersectionTarget&&entry.isIntersecting"
+                    + "&&entry.intersectionRatio===1&&entry.boundingClientRect.width===10&&entry.rootBounds.right===innerWidth;intersectionObserver.disconnect();"
+                    + "const intersectionRoot=document.createElement('div'),rootTarget=document.createElement('div');"
+                    + "intersectionRoot.style.cssText='position:absolute;left:20px;top:20px;width:30px;height:30px';rootTarget.style.cssText='width:10px;height:10px';"
+                    + "intersectionRoot.appendChild(rootTarget);document.body.appendChild(intersectionRoot);"
+                    + "const rootObserver=new IntersectionObserver(rootEntries=>{const rootEntry=rootEntries[0];rootIntersectionDone=true;"
+                    + "rootIntersectionOk=rootEntry instanceof IntersectionObserverEntry&&rootEntry.target===rootTarget&&rootEntry.isIntersecting"
+                    + "&&rootEntry.intersectionRatio===1&&rootEntry.rootBounds.right===intersectionRoot.getBoundingClientRect().right;rootObserver.disconnect();complete()},{root:intersectionRoot,threshold:1});"
+                    + "rootObserver.observe(rootTarget);complete()});intersectionObserver.observe(intersectionTarget);"
+                    + "const clipContainer=document.createElement('div'),clipTarget=document.createElement('div');"
+                    + "clipContainer.style.cssText='position:absolute;left:40px;top:40px;width:20px;height:20px;overflow:hidden';"
+                    + "clipTarget.style.cssText='position:absolute;left:15px;top:0;width:10px;height:10px';clipContainer.appendChild(clipTarget);document.body.appendChild(clipContainer);"
+                    + "const clipObserver=new IntersectionObserver(entries=>{const entry=entries[0];clipIntersectionDone=true;"
+                    + "clipIntersectionOk=entry.isIntersecting&&entry.intersectionRatio===0.5&&entry.intersectionRect.width===5;clipObserver.disconnect();complete()},{rootMargin:'50px'});clipObserver.observe(clipTarget);"
+                    + "apiProbeStage='dom-parser';"
+                    + "let domParserOk=false;try{const parsed=new DOMParser().parseFromString('<!doctype html><title>Detached</title><p id=parsed-node>DOMParser</p>','text/html');"
+                    + "domParserOk=parsed instanceof Document&&parsed instanceof HTMLDocument&&parsed.contentType==='text/html'"
+                    + "&&parsed.title==='Detached'&&parsed.getElementById('parsed-node').textContent==='DOMParser'}catch(error){}"
+                    + "apiProbeStage='abort-and-timeout';const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let abortEvents=0,abortTarget=false;"
+                    + "controller.signal.addEventListener('abort',event=>{abortEvents++;abortTarget=event instanceof Event&&event.target===controller.signal});"
+                    + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
+                    + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
+                    + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
+                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false,offscreenBlobDone=false,offscreenBlobOk=false,htmlCanvasBlobDone=false,htmlCanvasBlobOk=false,imageDecodeDone=false,imageDecodeOk=false,imageBitmapBlobDone=false,imageBitmapBlobOk=false,blobImageDone=false,idleDone=false,idleOk=false,offscreen;try{offscreen=new OffscreenCanvas(8,6);const offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const bitmap=offscreen.transferToImageBitmap(),bitmapOk=bitmap instanceof ImageBitmap&&Object.prototype.toString.call(bitmap)==='[object ImageBitmap]'&&bitmap.width===10&&bitmap.height===6;offscreenContext.fillRect(3,3,1,1);const target=document.createElement('canvas'),targetContext=target.getContext('2d');targetContext.drawImage(bitmap,4,5);targetContext.drawImage(offscreen,14,15);bitmap.close();offscreenOk=bitmapOk&&offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext instanceof OffscreenCanvasRenderingContext2D&&Object.prototype.toString.call(offscreenContext)==='[object OffscreenCanvasRenderingContext2D]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone||!offscreenBlobDone||!htmlCanvasBlobDone||!imageDecodeDone||!imageBitmapBlobDone||!blobImageDone||!idleDone||!intersectionDone||!rootIntersectionDone||!clipIntersectionDone)return;"
+                    + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
+                    + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
+                    + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
+                    + "&&combined.aborted&&combined.reason===reason&&combinedEvents===1;"
+                    + "const readerMarker=readOk&&fallbackOk?'AURORA_FILE_READER_OK':'AURORA_FILE_READER_FAIL:read';"
+                    + "const signalMarker=abortOk&&timeoutOk?'AURORA_ABORT_SIGNAL_OK':'AURORA_ABORT_SIGNAL_FAIL';"
+                    + "const queryMarker=queryOk?'AURORA_URLSEARCHPARAMS_OK':'AURORA_URLSEARCHPARAMS_FAIL';"
+                    + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
+                    + "const decoderMarker=decoderOk?'AURORA_TEXT_DECODER_OK':'AURORA_TEXT_DECODER_FAIL';"
+                    + "const idleMarker=idleOk?'AURORA_IDLE_CALLBACK_OK':'AURORA_IDLE_CALLBACK_FAIL';"
+                    + "const beaconMarker=sendBeaconOk?'AURORA_SEND_BEACON_OK':'AURORA_SEND_BEACON_FAIL';"
+                    + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+idleMarker+'|'+beaconMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(intersectionOk&&rootIntersectionOk?'AURORA_INTERSECTION_OBSERVER_OK':'AURORA_INTERSECTION_OBSERVER_FAIL')+'|'+(clipIntersectionOk?'AURORA_INTERSECTION_CLIP_OK':'AURORA_INTERSECTION_CLIP_FAIL')+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(offscreenBlobOk?'AURORA_OFFSCREEN_CANVAS_BLOB_OK':'AURORA_OFFSCREEN_CANVAS_BLOB_FAIL')+'|'+(htmlCanvasBlobOk?'AURORA_HTML_CANVAS_EXPORT_OK':'AURORA_HTML_CANVAS_EXPORT_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk&&imageBitmapBlobOk&&blobImageOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')+'|'+(blobUrlOk?'AURORA_BLOB_URL_OK':'AURORA_BLOB_URL_FAIL')+'|blob-image='+blobImageDiagnostic+'|bitmap-components='+imageBitmapOk+'/'+imageBitmapBlobOk+'/'+blobImageOk};"
+                    + "let imageBitmapOk=false,blobImageOk=false,blobImageDiagnostic='pending',blobUrlOk=false,sendBeaconOk=false;offscreen.convertToBlob().then(async blob=>{try{const signature=[...new Uint8Array(await blob.slice(0,8).arrayBuffer())].join(',');const encoded=await createImageBitmap(blob);offscreenBlobOk=blob instanceof Blob&&blob.type==='image/png'&&blob.size>0&&signature==='137,80,78,71,13,10,26,10'&&encoded.width===10&&encoded.height===6;encoded.close()}catch(error){}offscreenBlobDone=true;complete()},()=>{offscreenBlobDone=true;complete()});const htmlBlobCanvas=document.createElement('canvas');htmlBlobCanvas.width=1;htmlBlobCanvas.height=1;htmlBlobCanvas.getContext('2d').fillRect(0,0,1,1);htmlBlobCanvas.toBlob(blob=>{if(!blob){htmlCanvasBlobDone=true;complete();return}blob.slice(0,8).arrayBuffer().then(buffer=>{try{htmlCanvasBlobOk=blob instanceof Blob&&blob.type==='image/png'&&[...new Uint8Array(buffer)].join(',')==='137,80,78,71,13,10,26,10'&&htmlBlobCanvas.toDataURL('image/jpeg').startsWith('data:image/png;base64,iVBORw0KGgo')}catch(error){}htmlCanvasBlobDone=true;complete()},()=>{htmlCanvasBlobDone=true;complete()})},'image/jpeg');requestIdleCallback(deadline=>{idleDone=true;idleOk=deadline instanceof IdleDeadline&&Object.prototype.toString.call(deadline)==='[object IdleDeadline]'&&!deadline.didTimeout&&deadline.timeRemaining()>=0;complete()});"
+                    + "sendBeaconOk=navigator.sendBeacon('/api','api35-beacon')&&!navigator.sendBeacon('/api','x'.repeat(65537));"
+                    + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
+                    + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
+                    + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
+                    + "reader.addEventListener('load',event=>events.push(reader.result==='Aurora 🚀'&&event.target===reader?'load':'bad-load'));"
+                    + "reader.addEventListener('loadend',event=>{const ok=reader instanceof EventTarget&&reader.readyState===FileReader.DONE"
+                    + "&&reader.error===null&&event instanceof ProgressEvent&&events.join('|')==='start|progress|load';readDone=true;readOk=ok;complete()});"
+                    + "encodedReader.addEventListener('loadend',()=>{decoderDone=true;let invalidLabel=false,replacementLabel=false;try{new TextDecoder('no-such-encoding')}catch(error){invalidLabel=error.name==='RangeError'}"
+                    + "try{new TextDecoder('replacement')}catch(error){replacementLabel=error.name==='RangeError'}"
+                    + "decoderOk=encodedReader.result==='€'&&new TextDecoder('iso-8859-1').encoding==='windows-1252'"
+                    + "&&new TextDecoder('utf-16le').decode(new Uint8Array([65,0]))==='A'&&invalidLabel&&replacementLabel;complete()});"
+                    + "fallbackReader.addEventListener('loadend',()=>{fallbackDone=true;fallbackOk=fallbackReader.result==='€';complete()});"
+                    + "(async()=>{const blobReader=new Blob([new Uint8Array([1,2,3])]).stream().getReader();"
+                    + "const blobChunk=await blobReader.read(),blobEnd=await blobReader.read();blobReader.releaseLock();"
+                    + "const response=new Response(new Uint8Array([65,66])),responseReader=response.body.getReader();"
+                    + "const responseChunk=await responseReader.read(),responseEnd=await responseReader.read();responseReader.releaseLock();"
+                    + "const blobBytes=await new Blob([new Uint8Array([4,5])]).bytes(),bytesResponse=new Response(new Uint8Array([67,68]));"
+                    + "const responseBytes=await bytesResponse.bytes();"
+                    + "const request=new Request('/request-body',{method:'POST',body:'request body'}),requestClone=request.clone();"
+                    + "const requestReader=request.body.getReader(),requestChunk=await requestReader.read(),requestEnd=await requestReader.read();"
+                    + "requestReader.releaseLock();const requestText=await requestClone.text();"
+                    + "const formInput=new FormData();formInput.append('repeat','one');formInput.append('repeat','two');"
+                    + "formInput.append('upload',new File([new Uint8Array([0,255,65])],'pixel.bin',{type:'application/octet-stream'}));"
+                    + "const formRequest=new Request('/form-data',{method:'POST',body:formInput}),parsedRequestForm=await formRequest.formData();"
+                    + "const parsedUpload=parsedRequestForm.get('upload'),parsedUploadBytes=[...new Uint8Array(await parsedUpload.arrayBuffer())].join(',');"
+                    + "const formBoundary='aurora-api35-form',crlf=String.fromCharCode(13,10);"
+                    + "const multipart='--'+formBoundary+crlf+'Content-Disposition: form-data; name=\"field\"'+crlf+crlf+'hello'+crlf+'--'+formBoundary+'--'+crlf;"
+                    + "const formResponse=new Response(multipart,{headers:{'content-type':'multipart/form-data; boundary='+formBoundary}}),parsedResponseForm=await formResponse.formData();"
+                    + "const urlFormResponse=new Response('q=one+two&q=three',{headers:{'content-type':'application/x-www-form-urlencoded'}}),parsedUrlForm=await urlFormResponse.formData();"
+                    + "const teeSource=ReadableStream.from([new Uint8Array([49])]),[teeLeft,teeRight]=teeSource.tee();"
+                    + "const teeLeftReader=teeLeft.getReader(),teeRightReader=teeRight.getReader();"
+                    + "const teeLeftChunk=await teeLeftReader.read(),teeRightChunk=await teeRightReader.read();"
+                    + "const teeLeftEnd=await teeLeftReader.read(),teeRightEnd=await teeRightReader.read();"
+                    + "teeLeftReader.releaseLock();teeRightReader.releaseLock();"
+                    + "const sinkWrites=[],writable=new WritableStream({write(chunk){sinkWrites.push([...chunk].join(','))},close(){sinkWrites.push('close')}}),writer=writable.getWriter();"
+                    + "await writer.write(new Uint8Array([5,6]));await writer.close();const writerClosed=await writer.closed.then(()=>true);writer.releaseLock();"
+                    + "const pipeValues=[],pipeSource=ReadableStream.from([new Uint8Array([7])]),pipeDestination=new WritableStream({write(chunk){pipeValues.push(chunk[0])},close(){pipeValues.push('closed')}});"
+                    + "await pipeSource.pipeTo(pipeDestination);let transformedController;"
+                    + "const transformed=ReadableStream.from([41]).pipeThrough(new TransformStream({transform(value,controller){controller.enqueue(value+1)}})),transformedReader=transformed.getReader();"
+                    + "const transformedValue=await transformedReader.read(),transformedEnd=await transformedReader.read();transformedReader.releaseLock();"
+                    + "const encoderStream=new TextEncoderStream(),encodedStreamChunks=[],encodedStreamDone=encoderStream.readable.pipeTo(new WritableStream({write(chunk){encodedStreamChunks.push([...chunk].join(','))}})),encoderWriter=encoderStream.writable.getWriter();"
+                    + "await encoderWriter.write('A');await encoderWriter.write('😀');await encoderWriter.close();encoderWriter.releaseLock();await encodedStreamDone;"
+                    + "const decoderStream=new TextDecoderStream('utf-8',{fatal:true}),decodedStreamChunks=[],decodedStreamDone=decoderStream.readable.pipeTo(new WritableStream({write(value){decodedStreamChunks.push(value)}})),decoderWriter=decoderStream.writable.getWriter();"
+                    + "await decoderWriter.write(new Uint8Array([240,159]));await decoderWriter.write(new Uint8Array([152,128]));await decoderWriter.close();decoderWriter.releaseLock();await decodedStreamDone;"
+                    + "const textEncodingStreamsOk=encoderStream instanceof TextEncoderStream&&encoderStream.encoding==='utf-8'&&encodedStreamChunks.join('|')==='65|240,159,152,128'"
+                    + "&&decoderStream instanceof TextDecoderStream&&decoderStream.encoding==='utf-8'&&decoderStream.fatal&&decodedStreamChunks.join('|')==='😀';"
+                    + "const objectBlob=new Blob([new Uint8Array([65,0,255])],{type:'application/octet-stream'}),objectUrl=URL.createObjectURL(objectBlob),parsedObjectUrl=new URL(objectUrl);"
+                    + "const objectResponse=await fetch(objectUrl),objectBytes=[...new Uint8Array(await objectResponse.arrayBuffer())].join(','),headResponse=await fetch(objectUrl,{method:'HEAD'});"
+                    + "const objectHeadOk=headResponse.body===null&&headResponse.headers.get('content-length')==='3';URL.revokeObjectURL(objectUrl);"
+                    + "const revokedObjectUrlRejected=await fetch(objectUrl).then(()=>false,error=>error instanceof TypeError);"
+                    + "blobUrlOk=parsedObjectUrl.protocol==='blob:'&&parsedObjectUrl.origin==='null'&&objectResponse.status===200"
+                    + "&&objectResponse.headers.get('content-type')==='application/octet-stream'&&objectBytes==='65,0,255'"
+                    + "&&headResponse.status===200&&objectHeadOk&&revokedObjectUrlRejected;"
+                    + "streamOk=blobChunk.value.join(',')==='1,2,3'&&blobEnd.done&&response.body instanceof ReadableStream"
+                    + "&&responseChunk.value.join(',')==='65,66'&&responseEnd.done&&response.bodyUsed"
+                    + "&&blobBytes.join(',')==='4,5'&&responseBytes.join(',')==='67,68'&&bytesResponse.bodyUsed"
+                    + "&&request.body instanceof ReadableStream&&requestChunk.value.length===12&&requestEnd.done"
+                    + "&&request.bodyUsed&&requestText==='request body'&&requestClone.bodyUsed"
+                    + "&&parsedRequestForm.getAll('repeat').join(',')==='one,two'&&parsedUpload instanceof File"
+                    + "&&parsedUpload.name==='pixel.bin'&&parsedUpload.type==='application/octet-stream'&&parsedUploadBytes==='0,255,65'"
+                    + "&&formRequest.bodyUsed&&parsedResponseForm.get('field')==='hello'&&formResponse.bodyUsed"
+                    + "&&parsedUrlForm.getAll('q').join(',')==='one two,three'&&urlFormResponse.bodyUsed"
+                    + "&&teeLeftChunk.value.join(',')==='49'&&teeRightChunk.value.join(',')==='49'"
+                    + "&&teeLeftEnd.done&&teeRightEnd.done&&!teeSource.locked"
+                    + "&&sinkWrites.join('|')==='5,6|close'&&writerClosed&&!writable.locked"
+                    + "&&pipeValues.join('|')==='7|closed'&&!pipeSource.locked&&!pipeDestination.locked"
+                    + "&&transformedValue.value===42&&transformedEnd.done&&textEncodingStreamsOk;streamDone=true;complete()})()"
+                    + ".catch(()=>{streamDone=true;streamOk=false;complete()});"
+                    + "const decodedImage=new Image();decodedImage.src='/pixel.png';decodedImage.decode().then(()=>{imageDecodeDone=true;imageDecodeOk=decodedImage instanceof HTMLImageElement&&decodedImage.complete&&decodedImage.naturalWidth>0&&decodedImage.naturalHeight>0;complete()},()=>{imageDecodeDone=true;complete()});"
+                    + "decodedImage.decode().then(()=>createImageBitmap(decodedImage)).then(imageBitmap=>{const bitmapCanvas=document.createElement('canvas');bitmapCanvas.getContext('2d').drawImage(imageBitmap,0,0);imageBitmapOk=imageBitmap instanceof ImageBitmap&&Object.prototype.toString.call(imageBitmap)==='[object ImageBitmap]'&&imageBitmap.width===decodedImage.naturalWidth&&imageBitmap.height===decodedImage.naturalHeight;imageBitmap.close();complete()},()=>{imageBitmapOk=false;complete()});"
+                    + "fetch('/pixel.png').then(response=>response.blob()).then(blob=>createImageBitmap(blob)).then(bitmap=>{const bitmapCanvas=document.createElement('canvas');bitmapCanvas.getContext('2d').drawImage(bitmap,0,0);imageBitmapBlobOk=bitmap instanceof ImageBitmap&&bitmap.width>0&&bitmap.height>0;bitmap.close();imageBitmapBlobDone=true;complete()},()=>{imageBitmapBlobDone=true;complete()});"
+                    + "fetch('/pixel.png').then(response=>response.blob()).then(async blob=>{const imageUrl=URL.createObjectURL(blob),image=new Image();const propertyImageOk=await new Promise(resolve=>{image.onload=()=>{let ok=false;try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(image,0,0);ok=image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0&&image.currentSrc===imageUrl;blobImageDiagnostic='property:'+image.complete+':'+image.naturalWidth+'x'+image.naturalHeight+':'+(image.currentSrc===imageUrl?'src-ok':'src-mismatch')}catch(error){blobImageDiagnostic='property:'+error.name}URL.revokeObjectURL(imageUrl);resolve(ok)};image.onerror=()=>{blobImageDiagnostic='property:load-error';URL.revokeObjectURL(imageUrl);resolve(false)};image.src=imageUrl});const markupUrl=URL.createObjectURL(blob),container=document.createElement('div');container.innerHTML='<img src=\"'+markupUrl+'\">';const markupImage=container.querySelector('img');const markupImageOk=await new Promise(resolve=>{markupImage.onload=()=>{let ok=false;try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(markupImage,0,0);ok=markupImage.complete&&markupImage.naturalWidth>0&&markupImage.currentSrc===markupUrl;blobImageDiagnostic+='|markup:'+markupImage.complete+':'+markupImage.naturalWidth+'x'+markupImage.naturalHeight+':'+(markupImage.currentSrc===markupUrl?'src-ok':'src-mismatch')}catch(error){blobImageDiagnostic+='|markup:'+error.name}URL.revokeObjectURL(markupUrl);resolve(ok)};markupImage.onerror=()=>{blobImageDiagnostic+='|markup:load-error';URL.revokeObjectURL(markupUrl);resolve(false)}});blobImageOk=propertyImageOk&&markupImageOk}).then(()=>{blobImageDone=true;complete()},()=>{blobImageDone=true;blobImageDiagnostic+='|probe-error';blobImageOk=false;complete()});"
+                    + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
+                    + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
+                    + "reader.readAsText(file);"
+                    + "}catch(error){console.error('AURORA_FILE_PROBE_EXCEPTION stage='+apiProbeStage+' name='+(error&&error.name||'Error')+' message='+String(error&&error.message||''))}</script></body></html>";
+    }
+
+    // Same core FileReader UTF-8, event sequence and encoding/fallback semantics
+    // as the owned large aggregate, without unrelated DOM/canvas/image work.
+    private static String fileReaderSmallFixture(){
+        return "<!doctype html><body><p id=out>SMALL_PENDING</p><script>"
+            + "const a=new FileReader(),b=new FileReader(),c=new FileReader(),events=[];let aa=false,bb=false,cc=false,ended=0;"
+            + "function complete(){if(++ended===3)document.getElementById('out').textContent=aa&&bb&&cc?'AURORA_SMALL_FILE_READER_OK':'AURORA_SMALL_FILE_READER_FAIL'};"
+            + "a.addEventListener('loadstart',e=>events.push(e instanceof ProgressEvent&&e.target===a&&a.readyState===FileReader.LOADING?'start':'bad'));"
+            + "a.addEventListener('progress',e=>events.push(e.loaded===11&&e.total===11?'progress':'bad'));"
+            + "a.addEventListener('load',e=>events.push(a.result==='Aurora 🚀'&&e.target===a?'load':'bad'));"
+            + "a.addEventListener('loadend',e=>{aa=a instanceof EventTarget&&a.readyState===FileReader.DONE&&a.error===null&&e instanceof ProgressEvent&&events.join('|')==='start|progress|load';complete()});"
+            + "b.addEventListener('loadend',()=>{bb=b.result==='€'&&new TextDecoder('iso-8859-1').encoding==='windows-1252';complete()});"
+            + "c.addEventListener('loadend',()=>{cc=c.result==='€';complete()});"
+            + "b.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');c.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');a.readAsText(new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'}));"
+            + "</script></body>";
+    }
+    private static final String[] BUDGET_AGGREGATE_MARKERS={
+        "AURORA_FILE_READER_OK","AURORA_TEXT_DECODER_OK","AURORA_ABORT_SIGNAL_OK","AURORA_URLSEARCHPARAMS_OK",
+        "AURORA_DOM_PARSER_OK","AURORA_READABLE_STREAM_OK","AURORA_OFFSCREEN_CANVAS_OK","AURORA_OFFSCREEN_CANVAS_BLOB_OK",
+        "AURORA_HTML_CANVAS_EXPORT_OK","AURORA_IMAGE_DECODE_OK","AURORA_IMAGE_BITMAP_OK","AURORA_INTERSECTION_OBSERVER_OK",
+        "AURORA_INTERSECTION_CLIP_OK","AURORA_BLOB_URL_OK","AURORA_IDLE_CALLBACK_OK","AURORA_SEND_BEACON_OK"
+    };
+    private JSONObject measureFileApiPage(NativeQuickJsRuntime runtime,ConcurrentMap<Integer,Boolean> frames,
+          ConcurrentMap<Integer,ScheduledTimer> timers,String kind,int iteration,String html,String marker,String[] required)throws Exception{
+        long start=SystemClock.elapsedRealtimeNanos();
+        String initial=runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(html)+",320,600,'http://127.0.0.1:4174/"+kind+".html')","file-api-"+kind+".js",20_000);
+        long loaded=SystemClock.elapsedRealtimeNanos();
+        String initialErrors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","file-api-errors-initial.js",2_000);
+        String diag=runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())","file-api-diagnostic.js",2_000);
+        int pendingTimers=timers.size(),pendingFrames=frames.size();
+        boolean completed=driveScheduledCallbacksUntilText(runtime,frames,timers,marker,initial);
+        long ended=SystemClock.elapsedRealtimeNanos();
+        String output=lastScheduledPageText;
+        String errors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","file-api-errors-final.js",2_000);
+        JSONArray missing=new JSONArray();for(String expected:required)if(!output.contains(expected))missing.put(expected);
+        JSONObject row=new JSONObject().put("kind",kind).put("iteration",iteration).put("loadMs",(loaded-start)/1e6)
+            .put("pumpMs",(ended-loaded)/1e6).put("initialTimers",pendingTimers).put("initialFrames",pendingFrames)
+            .put("remainingTimers",timers.size()).put("remainingFrames",frames.size()).put("diagnostics",new JSONObject(diag))
+            .put("initialErrors",new JSONArray(initialErrors)).put("finalErrors",new JSONArray(errors))
+            .put("completed",completed).put("missing",missing).put("output",output.substring(0,Math.min(output.length(),1800)));
+        phase("FILE_API_BUDGET_ROW "+row.toString());return row;
+    }
+    private void runFileApiBudgetSuite(){
+        Bundle result=new Bundle();int outcome=Activity.RESULT_CANCELED;
+        NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
+        ConcurrentMap<Integer,Boolean> frames=new ConcurrentSkipListMap<>();
+        ConcurrentMap<Integer,ScheduledTimer> timers=new ConcurrentSkipListMap<>();
+        JSONArray rows=new JSONArray();
+        try(NativeQuickJsRuntime runtime=new NativeQuickJsRuntime()){
+            runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler(){
+                public void requestFrame(int id){frames.put(id,Boolean.FALSE);}
+                public void cancelFrame(int id){frames.remove(id);}
+                public void scheduleTimer(int id,long delay,boolean repeat){timers.put(id,new ScheduledTimer(delay,repeat));}
+                public void cancelTimer(int id){timers.remove(id);}
+            });
+            runtime.evaluate(readAsset(getTargetContext(),"aurora-engine.js"),"engine-file-api-budget.js",20_000);
+            int smallPass=0,aggregatePass=0;
+            for(int i=0;i<3;i++){
+                JSONObject small=measureFileApiPage(runtime,frames,timers,"small-file-reader",i,fileReaderSmallFixture(),"AURORA_SMALL_FILE_READER_OK",new String[]{"AURORA_SMALL_FILE_READER_OK"});
+                rows.put(small);if(small.getBoolean("completed")&&small.getJSONArray("missing").length()==0)smallPass++;
+                JSONObject aggregate=measureFileApiPage(runtime,frames,timers,"file-reader",i,fileApiAggregateFixture(),"AURORA_IMAGE_BITMAP_OK",BUDGET_AGGREGATE_MARKERS);
+                rows.put(aggregate);if(aggregate.getBoolean("completed")&&aggregate.getJSONArray("missing").length()==0)aggregatePass++;
+            }
+            result.putString("fileApiMeasurements",rows.toString());result.putString("fileApiSummary","small="+smallPass+"/3 aggregate="+aggregatePass+"/3 guestCapMs="+NativeQuickJsRuntime.DEFAULT_GUEST_TIME_BUDGET_MS);
+            String interruptHtml="<!doctype html><style>body{margin:0}button{position:absolute;left:8px;top:8px;width:100px;height:35px}</style><body><button id=b>owned</button><p id=o>INTERRUPT_PENDING</p><script>"
+                +"document.getElementById('b').addEventListener('click',()=>document.getElementById('o').textContent='STALE_LISTENER_RAN');"
+                +"setTimeout(()=>document.getElementById('o').textContent='STALE_TIMER_RAN',1);requestAnimationFrame(()=>document.getElementById('o').textContent='STALE_FRAME_RAN');while(true){}</script></body>";
+            String interrupted=runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(interruptHtml)+",320,600,'http://127.0.0.1:4174/owned-budget-interrupt.html')","owned-budget-interrupt.js",20_000);
+            String initialErrors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","owned-interrupt-errors.js",2_000);
+            if(!initialErrors.contains("Android guest script exceeded its execution budget"))throw new AssertionError("Owned guest cap not observed: "+initialErrors);
+            int timerCount=timers.size(),frameCount=frames.size();
+            Integer timerId=timers.keySet().stream().findFirst().orElse(null);
+            Integer frameId=frames.keySet().stream().findFirst().orElse(null);
+            String timerOutput="",frameOutput="";
+            if(timerId!=null){timers.remove(timerId);timerOutput=runtime.evaluate("AuroraAndroid.runScheduledTimer("+timerId+")","owned-stale-timer.js",2_000);}
+            if(frameId!=null){frames.remove(frameId);frameOutput=runtime.evaluate("AuroraAndroid.runScheduledFrame("+frameId+","+System.currentTimeMillis()+")","owned-stale-frame.js",2_000);}
+            String tap=runtime.evaluate("AuroraAndroid.tapAt(40,25)","owned-stale-listener.js",2_000);
+            String staleErrors=runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())","owned-post-interrupt-errors.js",2_000);
+            JSONObject lifecycle=new JSONObject().put("beforeTimers",timerCount).put("beforeFrames",frameCount)
+                 .put("initialErrors",new JSONArray(initialErrors)).put("afterErrors",new JSONArray(staleErrors))
+                 .put("timerText",timerOutput.isEmpty()?"":displayListText(timerOutput)).put("frameText",frameOutput.isEmpty()?"":displayListText(frameOutput)).put("tapOutput",tap.substring(0,Math.min(tap.length(),500)));
+            if(interrupted.contains("STALE_TIMER_RAN")||interrupted.contains("STALE_FRAME_RAN")||interrupted.contains("STALE_LISTENER_RAN")||
+               tap.contains("STALE_TIMER_RAN")||tap.contains("STALE_FRAME_RAN")||tap.contains("STALE_LISTENER_RAN")||timerOutput.contains("STALE_TIMER_RAN")||frameOutput.contains("STALE_FRAME_RAN"))throw new AssertionError("Stale guest mutation leaked");
+            JSONObject recovery=measureFileApiPage(runtime,frames,timers,"small-file-reader-recovery",3,fileReaderSmallFixture(),"AURORA_SMALL_FILE_READER_OK",new String[]{"AURORA_SMALL_FILE_READER_OK"});
+            lifecycle.put("recovery",recovery);
+            runtime.evaluate("AuroraAndroid.close()","owned-budget-close.js",2_000);
+            lifecycle.put("closedTimers",timers.size()).put("closedFrames",frames.size());
+            result.putString("fileApiLifecycle",lifecycle.toString());
+            if(smallPass!=3||recovery.getJSONArray("missing").length()!=0||!recovery.getBoolean("completed")||!timers.isEmpty()||!frames.isEmpty())throw new AssertionError("Small FileReader or later navigation/close failed");
+            result.putString("result","AURORA_FILE_API_BUDGET_DIAGNOSTIC_COMPLETE small="+smallPass+"/3 aggregate="+aggregatePass+"/3; no aggregate qualification claim");
+            outcome=Activity.RESULT_OK;
+        }catch(Throwable error){result.putString("failure",Log.getStackTraceString(error));result.putString("fileApiMeasurements",rows.toString());}
+        finish(outcome,result);
+    }
+    private boolean fileApiBudgetSuite;
     private boolean paintTransactionSuite;
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        fileApiBudgetSuite=arguments!=null&&"file-api-budget".equals(arguments.getString("suite"));
         paintTransactionSuite=arguments!=null&&"paint-transaction".equals(arguments.getString("suite"));
         navigationHintSuite=arguments!=null&&"navigation-hint".equals(arguments.getString("suite"));
         phase("create");
@@ -226,6 +443,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onStart() {
         super.onStart();
+        if(fileApiBudgetSuite){runFileApiBudgetSuite();return;}
         if(paintTransactionSuite){runPaintTransactionSuite();return;}
         if(navigationHintSuite){runNavigationHintRuntime();return;}
         phase("start");
@@ -598,125 +816,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("local-storage-complete");
 
             phase("file-reader-start");
-            String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
-                    + "let apiProbeStage='constructors';try{const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
-                    + "apiProbeStage='intersection-observer';let intersectionDone=false,intersectionOk=false,rootIntersectionDone=false,rootIntersectionOk=false,clipIntersectionDone=false,clipIntersectionOk=false,complete=()=>{};const intersectionTarget=document.createElement('div');"
-                    + "intersectionTarget.style.cssText='position:absolute;left:0;top:0;width:10px;height:10px';document.body.appendChild(intersectionTarget);"
-                    + "const intersectionObserver=new IntersectionObserver(entries=>{const entry=entries[0];intersectionDone=true;"
-                    + "intersectionOk=entry instanceof IntersectionObserverEntry&&entry.target===intersectionTarget&&entry.isIntersecting"
-                    + "&&entry.intersectionRatio===1&&entry.boundingClientRect.width===10&&entry.rootBounds.right===innerWidth;intersectionObserver.disconnect();"
-                    + "const intersectionRoot=document.createElement('div'),rootTarget=document.createElement('div');"
-                    + "intersectionRoot.style.cssText='position:absolute;left:20px;top:20px;width:30px;height:30px';rootTarget.style.cssText='width:10px;height:10px';"
-                    + "intersectionRoot.appendChild(rootTarget);document.body.appendChild(intersectionRoot);"
-                    + "const rootObserver=new IntersectionObserver(rootEntries=>{const rootEntry=rootEntries[0];rootIntersectionDone=true;"
-                    + "rootIntersectionOk=rootEntry instanceof IntersectionObserverEntry&&rootEntry.target===rootTarget&&rootEntry.isIntersecting"
-                    + "&&rootEntry.intersectionRatio===1&&rootEntry.rootBounds.right===intersectionRoot.getBoundingClientRect().right;rootObserver.disconnect();complete()},{root:intersectionRoot,threshold:1});"
-                    + "rootObserver.observe(rootTarget);complete()});intersectionObserver.observe(intersectionTarget);"
-                    + "const clipContainer=document.createElement('div'),clipTarget=document.createElement('div');"
-                    + "clipContainer.style.cssText='position:absolute;left:40px;top:40px;width:20px;height:20px;overflow:hidden';"
-                    + "clipTarget.style.cssText='position:absolute;left:15px;top:0;width:10px;height:10px';clipContainer.appendChild(clipTarget);document.body.appendChild(clipContainer);"
-                    + "const clipObserver=new IntersectionObserver(entries=>{const entry=entries[0];clipIntersectionDone=true;"
-                    + "clipIntersectionOk=entry.isIntersecting&&entry.intersectionRatio===0.5&&entry.intersectionRect.width===5;clipObserver.disconnect();complete()},{rootMargin:'50px'});clipObserver.observe(clipTarget);"
-                    + "apiProbeStage='dom-parser';"
-                    + "let domParserOk=false;try{const parsed=new DOMParser().parseFromString('<!doctype html><title>Detached</title><p id=parsed-node>DOMParser</p>','text/html');"
-                    + "domParserOk=parsed instanceof Document&&parsed instanceof HTMLDocument&&parsed.contentType==='text/html'"
-                    + "&&parsed.title==='Detached'&&parsed.getElementById('parsed-node').textContent==='DOMParser'}catch(error){}"
-                    + "apiProbeStage='abort-and-timeout';const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let abortEvents=0,abortTarget=false;"
-                    + "controller.signal.addEventListener('abort',event=>{abortEvents++;abortTarget=event instanceof Event&&event.target===controller.signal});"
-                    + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
-                    + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
-                    + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
-                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false,offscreenOk=false,offscreenBlobDone=false,offscreenBlobOk=false,htmlCanvasBlobDone=false,htmlCanvasBlobOk=false,imageDecodeDone=false,imageDecodeOk=false,imageBitmapBlobDone=false,imageBitmapBlobOk=false,blobImageDone=false,idleDone=false,idleOk=false,offscreen;try{offscreen=new OffscreenCanvas(8,6);const offscreenContext=offscreen.getContext('2d');offscreenContext.fillRect(0,0,8,6);offscreen.width=10;offscreenContext.fillRect(1,1,2,2);const bitmap=offscreen.transferToImageBitmap(),bitmapOk=bitmap instanceof ImageBitmap&&Object.prototype.toString.call(bitmap)==='[object ImageBitmap]'&&bitmap.width===10&&bitmap.height===6;offscreenContext.fillRect(3,3,1,1);const target=document.createElement('canvas'),targetContext=target.getContext('2d');targetContext.drawImage(bitmap,4,5);targetContext.drawImage(offscreen,14,15);bitmap.close();offscreenOk=bitmapOk&&offscreen instanceof OffscreenCanvas&&Object.prototype.toString.call(offscreen)==='[object OffscreenCanvas]'&&offscreenContext instanceof OffscreenCanvasRenderingContext2D&&Object.prototype.toString.call(offscreenContext)==='[object OffscreenCanvasRenderingContext2D]'&&offscreenContext.canvas===offscreen&&offscreen.width===10&&offscreen.height===6&&offscreen.getContext('webgl')===null}catch(error){}complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone||!offscreenBlobDone||!htmlCanvasBlobDone||!imageDecodeDone||!imageBitmapBlobDone||!blobImageDone||!idleDone||!intersectionDone||!rootIntersectionDone||!clipIntersectionDone)return;"
-                    + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
-                    + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
-                    + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
-                    + "&&combined.aborted&&combined.reason===reason&&combinedEvents===1;"
-                    + "const readerMarker=readOk&&fallbackOk?'AURORA_FILE_READER_OK':'AURORA_FILE_READER_FAIL:read';"
-                    + "const signalMarker=abortOk&&timeoutOk?'AURORA_ABORT_SIGNAL_OK':'AURORA_ABORT_SIGNAL_FAIL';"
-                    + "const queryMarker=queryOk?'AURORA_URLSEARCHPARAMS_OK':'AURORA_URLSEARCHPARAMS_FAIL';"
-                    + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
-                    + "const decoderMarker=decoderOk?'AURORA_TEXT_DECODER_OK':'AURORA_TEXT_DECODER_FAIL';"
-                    + "const idleMarker=idleOk?'AURORA_IDLE_CALLBACK_OK':'AURORA_IDLE_CALLBACK_FAIL';"
-                    + "const beaconMarker=sendBeaconOk?'AURORA_SEND_BEACON_OK':'AURORA_SEND_BEACON_FAIL';"
-                    + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+idleMarker+'|'+beaconMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(intersectionOk&&rootIntersectionOk?'AURORA_INTERSECTION_OBSERVER_OK':'AURORA_INTERSECTION_OBSERVER_FAIL')+'|'+(clipIntersectionOk?'AURORA_INTERSECTION_CLIP_OK':'AURORA_INTERSECTION_CLIP_FAIL')+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(offscreenBlobOk?'AURORA_OFFSCREEN_CANVAS_BLOB_OK':'AURORA_OFFSCREEN_CANVAS_BLOB_FAIL')+'|'+(htmlCanvasBlobOk?'AURORA_HTML_CANVAS_EXPORT_OK':'AURORA_HTML_CANVAS_EXPORT_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk&&imageBitmapBlobOk&&blobImageOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')+'|'+(blobUrlOk?'AURORA_BLOB_URL_OK':'AURORA_BLOB_URL_FAIL')+'|blob-image='+blobImageDiagnostic+'|bitmap-components='+imageBitmapOk+'/'+imageBitmapBlobOk+'/'+blobImageOk};"
-                    + "let imageBitmapOk=false,blobImageOk=false,blobImageDiagnostic='pending',blobUrlOk=false,sendBeaconOk=false;offscreen.convertToBlob().then(async blob=>{try{const signature=[...new Uint8Array(await blob.slice(0,8).arrayBuffer())].join(',');const encoded=await createImageBitmap(blob);offscreenBlobOk=blob instanceof Blob&&blob.type==='image/png'&&blob.size>0&&signature==='137,80,78,71,13,10,26,10'&&encoded.width===10&&encoded.height===6;encoded.close()}catch(error){}offscreenBlobDone=true;complete()},()=>{offscreenBlobDone=true;complete()});const htmlBlobCanvas=document.createElement('canvas');htmlBlobCanvas.width=1;htmlBlobCanvas.height=1;htmlBlobCanvas.getContext('2d').fillRect(0,0,1,1);htmlBlobCanvas.toBlob(blob=>{if(!blob){htmlCanvasBlobDone=true;complete();return}blob.slice(0,8).arrayBuffer().then(buffer=>{try{htmlCanvasBlobOk=blob instanceof Blob&&blob.type==='image/png'&&[...new Uint8Array(buffer)].join(',')==='137,80,78,71,13,10,26,10'&&htmlBlobCanvas.toDataURL('image/jpeg').startsWith('data:image/png;base64,iVBORw0KGgo')}catch(error){}htmlCanvasBlobDone=true;complete()},()=>{htmlCanvasBlobDone=true;complete()})},'image/jpeg');requestIdleCallback(deadline=>{idleDone=true;idleOk=deadline instanceof IdleDeadline&&Object.prototype.toString.call(deadline)==='[object IdleDeadline]'&&!deadline.didTimeout&&deadline.timeRemaining()>=0;complete()});"
-                    + "sendBeaconOk=navigator.sendBeacon('/api','api35-beacon')&&!navigator.sendBeacon('/api','x'.repeat(65537));"
-                    + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
-                    + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
-                    + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
-                    + "reader.addEventListener('load',event=>events.push(reader.result==='Aurora 🚀'&&event.target===reader?'load':'bad-load'));"
-                    + "reader.addEventListener('loadend',event=>{const ok=reader instanceof EventTarget&&reader.readyState===FileReader.DONE"
-                    + "&&reader.error===null&&event instanceof ProgressEvent&&events.join('|')==='start|progress|load';readDone=true;readOk=ok;complete()});"
-                    + "encodedReader.addEventListener('loadend',()=>{decoderDone=true;let invalidLabel=false,replacementLabel=false;try{new TextDecoder('no-such-encoding')}catch(error){invalidLabel=error.name==='RangeError'}"
-                    + "try{new TextDecoder('replacement')}catch(error){replacementLabel=error.name==='RangeError'}"
-                    + "decoderOk=encodedReader.result==='€'&&new TextDecoder('iso-8859-1').encoding==='windows-1252'"
-                    + "&&new TextDecoder('utf-16le').decode(new Uint8Array([65,0]))==='A'&&invalidLabel&&replacementLabel;complete()});"
-                    + "fallbackReader.addEventListener('loadend',()=>{fallbackDone=true;fallbackOk=fallbackReader.result==='€';complete()});"
-                    + "(async()=>{const blobReader=new Blob([new Uint8Array([1,2,3])]).stream().getReader();"
-                    + "const blobChunk=await blobReader.read(),blobEnd=await blobReader.read();blobReader.releaseLock();"
-                    + "const response=new Response(new Uint8Array([65,66])),responseReader=response.body.getReader();"
-                    + "const responseChunk=await responseReader.read(),responseEnd=await responseReader.read();responseReader.releaseLock();"
-                    + "const blobBytes=await new Blob([new Uint8Array([4,5])]).bytes(),bytesResponse=new Response(new Uint8Array([67,68]));"
-                    + "const responseBytes=await bytesResponse.bytes();"
-                    + "const request=new Request('/request-body',{method:'POST',body:'request body'}),requestClone=request.clone();"
-                    + "const requestReader=request.body.getReader(),requestChunk=await requestReader.read(),requestEnd=await requestReader.read();"
-                    + "requestReader.releaseLock();const requestText=await requestClone.text();"
-                    + "const formInput=new FormData();formInput.append('repeat','one');formInput.append('repeat','two');"
-                    + "formInput.append('upload',new File([new Uint8Array([0,255,65])],'pixel.bin',{type:'application/octet-stream'}));"
-                    + "const formRequest=new Request('/form-data',{method:'POST',body:formInput}),parsedRequestForm=await formRequest.formData();"
-                    + "const parsedUpload=parsedRequestForm.get('upload'),parsedUploadBytes=[...new Uint8Array(await parsedUpload.arrayBuffer())].join(',');"
-                    + "const formBoundary='aurora-api35-form',crlf=String.fromCharCode(13,10);"
-                    + "const multipart='--'+formBoundary+crlf+'Content-Disposition: form-data; name=\"field\"'+crlf+crlf+'hello'+crlf+'--'+formBoundary+'--'+crlf;"
-                    + "const formResponse=new Response(multipart,{headers:{'content-type':'multipart/form-data; boundary='+formBoundary}}),parsedResponseForm=await formResponse.formData();"
-                    + "const urlFormResponse=new Response('q=one+two&q=three',{headers:{'content-type':'application/x-www-form-urlencoded'}}),parsedUrlForm=await urlFormResponse.formData();"
-                    + "const teeSource=ReadableStream.from([new Uint8Array([49])]),[teeLeft,teeRight]=teeSource.tee();"
-                    + "const teeLeftReader=teeLeft.getReader(),teeRightReader=teeRight.getReader();"
-                    + "const teeLeftChunk=await teeLeftReader.read(),teeRightChunk=await teeRightReader.read();"
-                    + "const teeLeftEnd=await teeLeftReader.read(),teeRightEnd=await teeRightReader.read();"
-                    + "teeLeftReader.releaseLock();teeRightReader.releaseLock();"
-                    + "const sinkWrites=[],writable=new WritableStream({write(chunk){sinkWrites.push([...chunk].join(','))},close(){sinkWrites.push('close')}}),writer=writable.getWriter();"
-                    + "await writer.write(new Uint8Array([5,6]));await writer.close();const writerClosed=await writer.closed.then(()=>true);writer.releaseLock();"
-                    + "const pipeValues=[],pipeSource=ReadableStream.from([new Uint8Array([7])]),pipeDestination=new WritableStream({write(chunk){pipeValues.push(chunk[0])},close(){pipeValues.push('closed')}});"
-                    + "await pipeSource.pipeTo(pipeDestination);let transformedController;"
-                    + "const transformed=ReadableStream.from([41]).pipeThrough(new TransformStream({transform(value,controller){controller.enqueue(value+1)}})),transformedReader=transformed.getReader();"
-                    + "const transformedValue=await transformedReader.read(),transformedEnd=await transformedReader.read();transformedReader.releaseLock();"
-                    + "const encoderStream=new TextEncoderStream(),encodedStreamChunks=[],encodedStreamDone=encoderStream.readable.pipeTo(new WritableStream({write(chunk){encodedStreamChunks.push([...chunk].join(','))}})),encoderWriter=encoderStream.writable.getWriter();"
-                    + "await encoderWriter.write('A');await encoderWriter.write('😀');await encoderWriter.close();encoderWriter.releaseLock();await encodedStreamDone;"
-                    + "const decoderStream=new TextDecoderStream('utf-8',{fatal:true}),decodedStreamChunks=[],decodedStreamDone=decoderStream.readable.pipeTo(new WritableStream({write(value){decodedStreamChunks.push(value)}})),decoderWriter=decoderStream.writable.getWriter();"
-                    + "await decoderWriter.write(new Uint8Array([240,159]));await decoderWriter.write(new Uint8Array([152,128]));await decoderWriter.close();decoderWriter.releaseLock();await decodedStreamDone;"
-                    + "const textEncodingStreamsOk=encoderStream instanceof TextEncoderStream&&encoderStream.encoding==='utf-8'&&encodedStreamChunks.join('|')==='65|240,159,152,128'"
-                    + "&&decoderStream instanceof TextDecoderStream&&decoderStream.encoding==='utf-8'&&decoderStream.fatal&&decodedStreamChunks.join('|')==='😀';"
-                    + "const objectBlob=new Blob([new Uint8Array([65,0,255])],{type:'application/octet-stream'}),objectUrl=URL.createObjectURL(objectBlob),parsedObjectUrl=new URL(objectUrl);"
-                    + "const objectResponse=await fetch(objectUrl),objectBytes=[...new Uint8Array(await objectResponse.arrayBuffer())].join(','),headResponse=await fetch(objectUrl,{method:'HEAD'});"
-                    + "const objectHeadOk=headResponse.body===null&&headResponse.headers.get('content-length')==='3';URL.revokeObjectURL(objectUrl);"
-                    + "const revokedObjectUrlRejected=await fetch(objectUrl).then(()=>false,error=>error instanceof TypeError);"
-                    + "blobUrlOk=parsedObjectUrl.protocol==='blob:'&&parsedObjectUrl.origin==='null'&&objectResponse.status===200"
-                    + "&&objectResponse.headers.get('content-type')==='application/octet-stream'&&objectBytes==='65,0,255'"
-                    + "&&headResponse.status===200&&objectHeadOk&&revokedObjectUrlRejected;"
-                    + "streamOk=blobChunk.value.join(',')==='1,2,3'&&blobEnd.done&&response.body instanceof ReadableStream"
-                    + "&&responseChunk.value.join(',')==='65,66'&&responseEnd.done&&response.bodyUsed"
-                    + "&&blobBytes.join(',')==='4,5'&&responseBytes.join(',')==='67,68'&&bytesResponse.bodyUsed"
-                    + "&&request.body instanceof ReadableStream&&requestChunk.value.length===12&&requestEnd.done"
-                    + "&&request.bodyUsed&&requestText==='request body'&&requestClone.bodyUsed"
-                    + "&&parsedRequestForm.getAll('repeat').join(',')==='one,two'&&parsedUpload instanceof File"
-                    + "&&parsedUpload.name==='pixel.bin'&&parsedUpload.type==='application/octet-stream'&&parsedUploadBytes==='0,255,65'"
-                    + "&&formRequest.bodyUsed&&parsedResponseForm.get('field')==='hello'&&formResponse.bodyUsed"
-                    + "&&parsedUrlForm.getAll('q').join(',')==='one two,three'&&urlFormResponse.bodyUsed"
-                    + "&&teeLeftChunk.value.join(',')==='49'&&teeRightChunk.value.join(',')==='49'"
-                    + "&&teeLeftEnd.done&&teeRightEnd.done&&!teeSource.locked"
-                    + "&&sinkWrites.join('|')==='5,6|close'&&writerClosed&&!writable.locked"
-                    + "&&pipeValues.join('|')==='7|closed'&&!pipeSource.locked&&!pipeDestination.locked"
-                    + "&&transformedValue.value===42&&transformedEnd.done&&textEncodingStreamsOk;streamDone=true;complete()})()"
-                    + ".catch(()=>{streamDone=true;streamOk=false;complete()});"
-                    + "const decodedImage=new Image();decodedImage.src='/pixel.png';decodedImage.decode().then(()=>{imageDecodeDone=true;imageDecodeOk=decodedImage instanceof HTMLImageElement&&decodedImage.complete&&decodedImage.naturalWidth>0&&decodedImage.naturalHeight>0;complete()},()=>{imageDecodeDone=true;complete()});"
-                    + "decodedImage.decode().then(()=>createImageBitmap(decodedImage)).then(imageBitmap=>{const bitmapCanvas=document.createElement('canvas');bitmapCanvas.getContext('2d').drawImage(imageBitmap,0,0);imageBitmapOk=imageBitmap instanceof ImageBitmap&&Object.prototype.toString.call(imageBitmap)==='[object ImageBitmap]'&&imageBitmap.width===decodedImage.naturalWidth&&imageBitmap.height===decodedImage.naturalHeight;imageBitmap.close();complete()},()=>{imageBitmapOk=false;complete()});"
-                    + "fetch('/pixel.png').then(response=>response.blob()).then(blob=>createImageBitmap(blob)).then(bitmap=>{const bitmapCanvas=document.createElement('canvas');bitmapCanvas.getContext('2d').drawImage(bitmap,0,0);imageBitmapBlobOk=bitmap instanceof ImageBitmap&&bitmap.width>0&&bitmap.height>0;bitmap.close();imageBitmapBlobDone=true;complete()},()=>{imageBitmapBlobDone=true;complete()});"
-                    + "fetch('/pixel.png').then(response=>response.blob()).then(async blob=>{const imageUrl=URL.createObjectURL(blob),image=new Image();const propertyImageOk=await new Promise(resolve=>{image.onload=()=>{let ok=false;try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(image,0,0);ok=image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0&&image.currentSrc===imageUrl;blobImageDiagnostic='property:'+image.complete+':'+image.naturalWidth+'x'+image.naturalHeight+':'+(image.currentSrc===imageUrl?'src-ok':'src-mismatch')}catch(error){blobImageDiagnostic='property:'+error.name}URL.revokeObjectURL(imageUrl);resolve(ok)};image.onerror=()=>{blobImageDiagnostic='property:load-error';URL.revokeObjectURL(imageUrl);resolve(false)};image.src=imageUrl});const markupUrl=URL.createObjectURL(blob),container=document.createElement('div');container.innerHTML='<img src=\"'+markupUrl+'\">';const markupImage=container.querySelector('img');const markupImageOk=await new Promise(resolve=>{markupImage.onload=()=>{let ok=false;try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(markupImage,0,0);ok=markupImage.complete&&markupImage.naturalWidth>0&&markupImage.currentSrc===markupUrl;blobImageDiagnostic+='|markup:'+markupImage.complete+':'+markupImage.naturalWidth+'x'+markupImage.naturalHeight+':'+(markupImage.currentSrc===markupUrl?'src-ok':'src-mismatch')}catch(error){blobImageDiagnostic+='|markup:'+error.name}URL.revokeObjectURL(markupUrl);resolve(ok)};markupImage.onerror=()=>{blobImageDiagnostic+='|markup:load-error';URL.revokeObjectURL(markupUrl);resolve(false)}});blobImageOk=propertyImageOk&&markupImageOk}).then(()=>{blobImageDone=true;complete()},()=>{blobImageDone=true;blobImageDiagnostic+='|probe-error';blobImageOk=false;complete()});"
-                    + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
-                    + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
-                    + "reader.readAsText(file);"
-                    + "}catch(error){console.error('AURORA_FILE_PROBE_EXCEPTION stage='+apiProbeStage+' name='+(error&&error.name||'Error')+' message='+String(error&&error.message||''))}</script></body></html>";
+            String fileReaderHtml = fileApiAggregateFixture();
             String fileReaderInitialPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
                             + ",320,600,'http://127.0.0.1:4174/file-reader.html')",
                     "load-file-reader-fixture.js", 20_000);
