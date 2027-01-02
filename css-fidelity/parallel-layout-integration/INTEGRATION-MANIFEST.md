@@ -174,7 +174,7 @@ Current derived evidence after this increment: 538 inventory records (376 proper
 | `40272751`, `c07b8871` | `.github/workflows/css-parallel-layout-integration.yml` | Staging-only qualification and failure diagnostics; do not transfer as canonical workflow wiring. |
 | `86e52ca8`, final evidence commit | `css-fidelity/*` | Reconcile additive references, current scoped evidence, and regenerated fingerprints/matrix with canonical CSS-1 evidence; preserve the frozen counts. |
 
-The correction changes `layout.ts` only. At the latest canonical CSS checkpoint checked for this increment, `ecfc1964513314c699ff47d47b57963b129d188b`, the file remained byte-identical to the pinned canonical baseline. There is no current production-file overlap; shared CSS inventory/evidence files remain an additive reconciliation point.
+The correction changes `layout.ts` only. At final recheck, canonical CSS HEAD `96882e6a8cd866fee065a1dba662d5d64fc6f76b` remained a descendant of the pinned baseline, and both `src/engine/layout/layout.ts` and `table.ts` remained byte-identical to that baseline. There is no current production-file overlap; shared CSS inventory/evidence files remain an additive reconciliation point.
 
 #### Full canonical CSS qualification and completion
 
