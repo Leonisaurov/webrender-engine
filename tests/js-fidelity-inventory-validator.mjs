@@ -97,9 +97,9 @@ test('web census preserves repeated member names under distinct owners', async (
   const add = manifest.webMemberRegistrations.filter(item => item.member === 'addEventListener');
   assert.ok(add.some(item => item.apiInterface === 'EventTarget'));
   assert.ok(add.length >= 1);
-  assert.equal(manifest.webCallbackRoutes.length, 77);
+  assert.equal(manifest.webCallbackRoutes.length, 79);
   assert.equal(manifest.reconciliation.webCallbackTerminalConsumersResolved, 7);
-  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersUnresolved, 70);
+  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersUnresolved, 72);
   assert.equal(manifest.webCallbackRoutes.find(item => item.callbackName === '__auroraReportQueueMicrotaskError').consumerContract.consumer, 'ScriptRuntime.onError');
   assert.equal(manifest.webGuestOperationContracts.find(item => item.id === 'global.queueMicrotask').terminalConsumer.symbol, 'executePendingJobs');
   for (const id of ['global.setTimeout','global.clearTimeout','global.setInterval','global.clearInterval','global.requestAnimationFrame','global.cancelAnimationFrame']) {
