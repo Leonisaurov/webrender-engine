@@ -75,7 +75,7 @@ function measureLayoutShorthands(selected) {
     result[id] = { property, value, supports, before, after, removed, afterRemove };
     element.remove();
   }
-  if (selected.includes('__cascade')) {
+  if (selected.some(id => id.startsWith('__cascade-'))) {
     const make = cssText => {
       const element = document.createElement('div');
       element.style.cssText = cssText;
@@ -83,7 +83,7 @@ function measureLayoutShorthands(selected) {
       return element;
     };
     const orders = {};
-    for (const [id, property, first, second] of [
+    if (selected.includes('__cascade-order')) for (const [id, property, first, second] of [
       ['overflowLonghandAfter', 'overflow', 'overflow:hidden', 'overflow-x:scroll'],
       ['overflowShorthandAfter', 'overflow', 'overflow-x:scroll', 'overflow:hidden'],
       ['flexLonghandAfter', 'flex', 'flex:2 3 10px', 'flex-basis:25%'],
@@ -95,6 +95,7 @@ function measureLayoutShorthands(selected) {
       orders[id] = snapshot(element, groups[property === 'overflow' ? 'overflow' : property === 'flex' ? 'flex' : 'columns'], property);
       element.remove();
     }
+    if (selected.includes('__cascade-cssom')) {
     const important = make('flex:1 2 30px!important;flex:3 4 40px');
     orders.flexPriority = snapshot(important, groups.flex, 'flex');
     important.remove();
@@ -117,9 +118,8 @@ function measureLayoutShorthands(selected) {
       flex: snapshot(cssTextRecovery, groups.flex, 'flex'),
     };
     cssTextRecovery.remove();
-    const stylesheetElement = document.querySelector('.layout-shorthand-sheet');
-    orders.stylesheet = Object.fromEntries(['overflow', 'flex', 'flex-flow', 'columns'].map(property =>
-      [property, snapshot(stylesheetElement, groups[property], property)]));
+    }
+    if (selected.includes('__cascade-wide-vars')) {
     const wideKeywords = {};
     for (const [property, keyword] of [['overflow', 'initial'], ['flex', 'unset'],
       ['flex-flow', 'initial'], ['columns', 'initial']]) {
@@ -140,6 +140,12 @@ function measureLayoutShorthands(selected) {
     }
     orders.wideKeywords = wideKeywords;
     orders.invalidVariables = invalidVariables;
+    }
+    if (selected.includes('__cascade-stylesheet')) {
+      const stylesheetElement = document.querySelector('.layout-shorthand-sheet');
+      orders.stylesheet = Object.fromEntries(['overflow', 'flex', 'flex-flow', 'columns'].map(property =>
+        [property, snapshot(stylesheetElement, groups[property], property)]));
+    }
     result.__cascade = orders;
   }
   return { cases, result };
@@ -154,7 +160,8 @@ const ids = Object.keys({
   flexFlowVar: 1, columnsPair: 1, columnsCountOnly: 1, columnsWidthOnly: 1, columnsAuto: 1,
   columnsDuplicateCount: 1, columnsDuplicateWidth: 1, columnsVar: 1,
 });
-const groups = [...Array.from({ length: Math.ceil(ids.length / 4) }, (_, index) => ids.slice(index * 4, index * 4 + 4)), ['__cascade']];
+const groups = [...Array.from({ length: Math.ceil(ids.length / 4) }, (_, index) => ids.slice(index * 4, index * 4 + 4)),
+  ['__cascade-order'], ['__cascade-cssom'], ['__cascade-wide-vars'], ['__cascade-stylesheet']];
 const measureSource = measureLayoutShorthands.toString();
 
 try {
@@ -184,6 +191,7 @@ try {
       if (part.__guestError) throw new Error(`Aurora guest failed for ${group.join(',')}: ${part.__guestError}`);
       Object.assign(merged.cases, part.cases);
       Object.assign(merged.result, part.result);
+      if (part.result.__cascade) merged.result.__cascade = { ...merged.result.__cascade, ...part.result.__cascade };
     }
     return merged;
   }, { groups, measureSource });
@@ -203,6 +211,7 @@ try {
       const part = (0, eval)(`(${measureSource})(${JSON.stringify(group)})`);
       Object.assign(merged.cases, part.cases);
       Object.assign(merged.result, part.result);
+      if (part.result.__cascade) merged.result.__cascade = { ...merged.result.__cascade, ...part.result.__cascade };
     }
     return merged;
   }, { groups, measureSource });
