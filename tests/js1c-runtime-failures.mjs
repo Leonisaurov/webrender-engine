@@ -83,6 +83,26 @@ try {
     };
     const hostSchedulerEmpty = failed.scheduler.timers.size === 0 && failed.scheduler.intervals.size === 0;
 
+    const disposalControl = async (name, scripts) => {
+      const control = await makeEngine();
+      const controlRuntime = await control.engine.ensureScriptRuntime();
+      const controlErrors = [];
+      controlRuntime.onError = (error, source) => controlErrors.push({ message: String(error?.message ?? error), source });
+      for (const [index, script] of scripts.entries()) controlRuntime.evalScript(script, `js1c-disposal-${name}-${index}.js`);
+      control.engine.destroy();
+      return {
+        name,
+        disposal: controlRuntime.qualificationDisposal ?? null,
+        runtimeAlive: controlRuntime.vm?.alive ?? null,
+        contextAlive: controlRuntime.ctx?.alive ?? null,
+        errors: controlErrors.map(({ message, source }) => ({ message, source })),
+      };
+    };
+    const stackOnlyDisposal = await disposalControl('stack-only', ['function f(){return f()} f()']);
+    const heapOnlyDisposal = await disposalControl('heap-only', ['new ArrayBuffer(536870912)']);
+    const stackRecoveryDisposal = await disposalControl('stack-recovery', ['function f(){return f()} f()', '42']);
+    const heapRecoveryDisposal = await disposalControl('heap-recovery', ['new ArrayBuffer(536870912)', '42']);
+
     const peer = await makeEngine();
     const peerRuntime = await peer.engine.ensureScriptRuntime();
     const independentGuest = peerRuntime.evalScript('19 + 23') === 42;
@@ -107,6 +127,7 @@ try {
         afterStack, heapResult, heapErrorReported: !!heapDiagnostic, heapSource: heapDiagnostic?.source ?? null,
         afterHeap, attributedException: attributedException?.message ?? null, attributedSource: attributedException?.source ?? null,
         liveBeforeDestroy, failedRuntimeDisposed, failedRuntimeDisposal, hostSchedulerEmpty, independentGuest, languageScopeObservation,
+        disposalControls: [stackOnlyDisposal, heapOnlyDisposal, stackRecoveryDisposal, heapRecoveryDisposal],
       },
       disposal: { disposalFailureReported, disposalStateCleared },
     };
