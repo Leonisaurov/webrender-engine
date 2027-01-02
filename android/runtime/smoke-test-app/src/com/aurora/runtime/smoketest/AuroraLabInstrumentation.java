@@ -1483,7 +1483,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             expectFinishPixel(surface,109,34,0xff1a995a,"implicit image label selected");
             checkDarkAppearance(owner,null,"finish-options-selected");
             if(scrollRequired){
-                require(!Float.isFinite(renderedTextLocation(surface,"Save finishes")[0]),"Submit starts below the viewport");
+                require(!Float.isFinite(renderedTextLocation(surface,"Save")[0]),"Submit starts below the viewport");
                 Object loader=reflectedField(reflectedField(owner,"activeTab"),"pageLoader");
                 Class<?> listenerClass=Class.forName("dev.aurora.browser.AuroraNativePageLoader$RootScrollListener",false,owner.getClassLoader());
                 java.util.concurrent.atomic.AtomicReference<String> scrollState=new java.util.concurrent.atomic.AtomicReference<>("");
@@ -1498,14 +1498,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 setListener.setAccessible(true);setListener.invoke(loader,proxy);
                 waitForUi("Initial root scroll observation",()->!scrollState.get().isEmpty());
                 phase("finish-scroll-observe:before:"+scrollState.get()+":viewport="+surface.getWidth()+"x"+surface.getHeight());
-                for(int k=0;k<4&&!Float.isFinite(renderedTextLocation(surface,"Save finishes")[0]);k++){
+                for(int k=0;k<4&&!Float.isFinite(renderedTextLocation(surface,"Save")[0]);k++){
                     swipeViewport(surface,.55f,.78f,.22f);
                     SystemClock.sleep(700);
                     phase("finish-scroll-observe:after-"+k+":"+scrollState.get()+":frames="+reflectedField(loader,"scrollFrameCount")+":text="+surfaceText(surface));
                 }
+                require(!scrollState.get().startsWith("y=0.0,"),"Actual scroll position changed through physical gesture");
                 setListener.invoke(loader,new Object[]{null});
             }
-            tapRenderedText(surface,"Save finishes");
+            tapRenderedText(surface,"Save");
             waitForSurface(surface,"Both finishes saved",15);
             require(fixture.count("/finish-result?finish=warm&finish=cool")==1,"Only successful selected controls serialized");
             phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
