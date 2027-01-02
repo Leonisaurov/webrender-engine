@@ -27,6 +27,9 @@ origin=f'http://127.0.0.1:{server.server_port}';log=out/'browser.log'
 env=dict(os.environ,XDG_DATA_HOME=str(out/'data'),XDG_CONFIG_HOME=str(out/'config'))
 wm=subprocess.Popen(['openbox','--sm-disable'],stdout=(out/'window-manager.log').open('w'),stderr=subprocess.STDOUT,env=env)
 time.sleep(.5)
+composited=os.getenv('AURORA_ZEN_COMPOSITOR')=='1';comp=None
+if composited:
+    comp=subprocess.Popen(['xcompmgr','-n'],stdout=(out/'compositor.log').open('w'),stderr=subprocess.STDOUT,env=env);time.sleep(.6);assert comp.poll() is None,'light X11 compositor failed'
 proc=subprocess.Popen([str(binary),str(bundle),origin+'/alpha',str(out),'--no-update-check'],stdout=log.open('w'),stderr=subprocess.STDOUT,env=env)
 def read():return log.read_text(errors='replace')
 def wait(pattern,offset=0,timeout=12):
@@ -96,6 +99,14 @@ try:
     off=len(read());xd('mousemove','--window',wid,320,1);m=wait(r'^CHROME_UPDATE_BUTTON (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
     m=wait(r'^TAB_SIDE_BOUNDS right (\d+) (\d+) (\d+) (\d+)$',off);time.sleep(.2);subprocess.run(['import','-window','root',str(out/'zen-appearance-settings.png')],check=True,timeout=10)
     bounds=list(map(int,wait(r'^SETTINGS_POPUP_BOUNDS (-?\d+) (-?\d+) (\d+) (\d+) viewport=(\d+)x(\d+)$',off).groups()));px,py,pw,ph,vw,vh=bounds;assert px>=-2 and py>=-2 and px+pw<=vw+2 and py+ph<=vh+2,bounds
+    # GDK reports whether alpha can be composited correctly; inspect actual
+    # X11 root pixels at the popup corner rather than inventing an image.
+    mode='rounded' if composited else 'opaque-square';wait(r'^SETTINGS_COMPOSITION mode='+mode+r' composited='+('1' if composited else '0')+' rgba=[01]$',off)
+    geo=subprocess.check_output(['xwininfo','-id',wid],text=True)
+    wx=int(re.search(r'Absolute upper-left X:\s*(-?\d+)',geo)[1]);wy=int(re.search(r'Absolute upper-left Y:\s*(-?\d+)',geo)[1])
+    rootshot=Image.open(out/'zen-appearance-settings.png').convert('RGB');corner=rootshot.getpixel((wx+px+pw-1,wy+py+ph-1))
+    if composited:assert max(abs(a-b) for a,b in zip(corner,(80,91,37)))<=12,('rounded corner must reveal real underlying page',corner,bounds)
+    else:assert any(max(abs(a-b) for a,b in zip(corner,palette))<=14 for palette in [(23,35,55),(64,83,107)]),('opaque corner must be chrome, not black',corner,bounds)
     x,y,w,h=map(int,m.groups());off=len(read());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^TAB_SIDEBAR side=right$',off)
     assert (out/'config/aurora-linux/sidebar-position').read_text()=='right'
     off=len(read());key('Escape');wait(r'^CHROME_REVEALED 0$',off);time.sleep(.3);shot('vertical-tabs-right')
@@ -122,12 +133,16 @@ try:
     bounds=list(map(int,wait(r'^SETTINGS_POPUP_BOUNDS (-?\d+) (-?\d+) (\d+) (\d+) viewport=(\d+)x(\d+)$',off).groups()));px,py,pw,ph,vw,vh=bounds;assert px>=-2 and py>=-2 and px+pw<=vw+2 and py+ph<=vh+2,bounds
     subprocess.run(['import','-window','root',str(out/'zen-small-settings.png')],check=True,timeout=10)
     m=wait(r'^SETTINGS_CLOSE_BOUNDS (\d+) (\d+) (\d+) (\d+)$',off);x,y,w,h=map(int,m.groups());xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1);wait(r'^SETTINGS_POPOVER_CLOSED$',off)
-    report={'compactSettingsBounds':bounds,'physicalSettingsClose':True,'physicalNewTab':True,'settingsSidebarPersisted':True,'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
+    report={'actualCompositor':composited,'settingsCorner':corner,'settingsCornerMode':mode,'compactSettingsBounds':bounds,'physicalSettingsClose':True,'physicalNewTab':True,'settingsSidebarPersisted':True,'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'normalFullClientViewport':True,'normalAndFullscreenOverlayNoResize':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
     (out/'tabs-results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_TABS_IMMERSIVE_PASS',json.dumps(report),flush=True)
 finally:
     if proc.poll() is None:proc.terminate()
     try:proc.wait(timeout=5)
     except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    if comp is not None:
+        comp.terminate()
+        try:comp.wait(timeout=3)
+        except subprocess.TimeoutExpired:comp.kill();comp.wait()
     wm.terminate()
     try:wm.wait(timeout=3)
     except subprocess.TimeoutExpired:wm.kill();wm.wait()

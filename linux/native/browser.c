@@ -951,6 +951,8 @@ static void style_chrome(void){
       "#aurora-sidebar .aurora-tab.selected { background:#254b45; color:#e2fff1; border-color:#497f71; }"
       "#aurora-sidebar .tab-favicon { color:#7ee5c5; background:#1b3542; border-radius:6px; font-size:12px; }"
       "popover#aurora-settings-popover > contents { background: transparent; border:0; padding:0; box-shadow:none; }"
+      "popover#aurora-settings-popover.opaque-corners, popover#aurora-settings-popover.opaque-corners > contents { background:#172337; border-radius:0; box-shadow:none; }"
+      "#aurora-settings.opaque-corners { border-radius:0; }"
       "#aurora-settings { background:#172337; color:#e4edf9; padding:8px; border:1px solid #40536b; border-radius:12px; }"
       "#aurora-settings .title-3 { font-size:16px; font-weight:600; }"
       "#aurora-settings button { min-height:24px; padding:3px 8px; border-radius:7px; }"

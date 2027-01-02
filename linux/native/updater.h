@@ -249,7 +249,14 @@ static void update_render(LinuxUpdater*u){
 /* GTK constrains native popups to the screen, not the browser window.
  * Keep the panel aligned inside the browser when practical and scroll the
  * content for smaller client surfaces rather than requesting a tall popup. */
+static void update_composition_style(LinuxUpdater*u){
+    GdkDisplay*d=gtk_widget_get_display(u->button);gboolean composited=d&&gdk_display_is_composited(d),rgba=d&&gdk_display_is_rgba(d),rounded=composited&&rgba;
+    if(rounded){gtk_widget_remove_css_class(u->popover,"opaque-corners");gtk_widget_remove_css_class(u->outer,"opaque-corners");}
+    else{gtk_widget_add_css_class(u->popover,"opaque-corners");gtk_widget_add_css_class(u->outer,"opaque-corners");}
+    if(u->evidence){g_print("SETTINGS_COMPOSITION mode=%s composited=%d rgba=%d\n",rounded?"rounded":"opaque-square",composited,rgba);fflush(stdout);}
+}
 static void update_fit_popup(LinuxUpdater*u){
+    update_composition_style(u);
     GtkRoot*root=gtk_widget_get_root(u->button);if(!GTK_IS_WIDGET(root))return;
     GtkWidget*window=GTK_WIDGET(root);graphene_rect_t anchor;
     if(!gtk_widget_compute_bounds(u->button,window,&anchor))return;
@@ -446,7 +453,7 @@ static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gbool
     u->desktop=g_new0(DesktopIntegration,1);desktop_init(u->desktop,u->button,u->desktop_button,u->root,u->bundle,u->evidence);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(u->appearance_tab),TRUE);gtk_stack_set_visible_child_name(GTK_STACK(u->settings_stack),"appearance");
     g_signal_connect(u->appearance_tab,"toggled",G_CALLBACK(settings_tab_changed),u);g_signal_connect(u->updates_tab,"toggled",G_CALLBACK(settings_tab_changed),u);
-    update_render(u);
+    update_composition_style(u);update_render(u);
     if(automatic)u->auto_source=g_timeout_add(350,update_auto,u);
 }
 static void update_shutdown(LinuxUpdater*u){
