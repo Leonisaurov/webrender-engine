@@ -2,6 +2,13 @@ package dev.aurora.browser;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -65,6 +72,11 @@ public final class ComparisonActivity extends Activity {
     };
     private ComparisonStage stage;
     private SeekBar divider;
+    private Button differenceButton;
+    private ImageView differenceImage;
+    private Bitmap differenceBitmap;
+    private long differenceEpoch;
+    private boolean differencePending;
     private final Button[] modeButtons = new Button[4];
     private TextView modeNote;
     private int mode = ComparisonStage.AURORA;
@@ -96,6 +108,7 @@ public final class ComparisonActivity extends Activity {
         Button tools = button("DevTools", "Open Aurora DevTools");
         tools.setOnClickListener(v -> {
             if (devTools == null) return;
+            clearDifference();
             if (mode == ComparisonStage.REFERENCE) setMode(ComparisonStage.AURORA);
             devTools.toggle();
         });
@@ -147,6 +160,13 @@ public final class ComparisonActivity extends Activity {
             modeButtons[i] = b;
             modes.addView(b, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
+        differenceButton = button("Diferencias", "Capture comparison pixel differences");
+        differenceButton.setTextSize(12);
+        differenceButton.setOnClickListener(v -> {
+            if (differenceImage.isShown()) clearDifference();
+            else captureDifference();
+        });
+        modes.addView(differenceButton, new LinearLayout.LayoutParams(0, dp(48), 1));
         root.addView(modes, size(-1, -2));
         modeNote = new TextView(this);
         modeNote.setContentDescription("Comparison mode information");
@@ -194,7 +214,14 @@ public final class ComparisonActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override public void onStopTrackingTouch(SeekBar seekBar) {}
         });
-        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout stageContainer=new FrameLayout(this);
+        stageContainer.addView(stage,new FrameLayout.LayoutParams(-1,-1));
+        differenceImage=new ImageView(this);
+        differenceImage.setBackgroundColor(Color.WHITE);differenceImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        differenceImage.setContentDescription("Actual red white pixel difference");
+        differenceImage.setClickable(true);differenceImage.setVisibility(View.GONE);
+        stageContainer.addView(differenceImage,new FrameLayout.LayoutParams(-1,-1));
+        root.addView(stageContainer, new LinearLayout.LayoutParams(-1, 0, 1));
         devTools = new AuroraDevTools(this, preview.view, preview.getLoader());
         devTools.attachBubble(viewportFrame);
         root.addView(devTools.view,new LinearLayout.LayoutParams(-1,0,0.9f));
@@ -241,7 +268,9 @@ public final class ComparisonActivity extends Activity {
     private void setMode(int next) {
         if (next < ComparisonStage.AURORA || next > ComparisonStage.WIPE) next = ComparisonStage.AURORA;
         if (next == ComparisonStage.REFERENCE && devTools != null) devTools.hide();
+        clearDifference();
         mode = next;
+        differenceButton.setVisibility(next == ComparisonStage.SIDE ? View.VISIBLE : View.GONE);
         referenceReflowing=true;
         stage.setMode(next);
         divider.setVisibility(next == ComparisonStage.WIPE ? View.VISIBLE : View.GONE);
@@ -265,6 +294,96 @@ public final class ComparisonActivity extends Activity {
         updateScrollLink();
         updateModeNote();
         scheduleReferenceAlignment();
+    }
+
+    private void clearDifference() {
+        differenceEpoch++;
+        if(differenceImage!=null) {
+            differenceImage.setVisibility(View.GONE);
+            differenceImage.setImageDrawable(null);
+        }
+        if(differenceBitmap!=null){differenceBitmap.recycle();differenceBitmap=null;}
+        if(differenceButton!=null){differenceButton.setText("Diferencias");differenceButton.setEnabled(!differencePending);}
+        if(modeNote!=null)updateModeNote();
+    }
+    private void differenceUnavailable(String message) { modeNote.setText("Diferencias: "+message); }
+    private boolean canCaptureDifference() {
+        if(closed||!activityResumed||mode!=ComparisonStage.SIDE||!referenceReady||referenceReflowing||
+                reference==null||lastRootScroll==null||latestRequested>latestApplied||
+                devTools.isVisible()||viewportFrame.isBubbleEnabled()||
+                !auroraStatus.getText().toString().contains("Listo"))return false;
+        double scale=reference.cssScale(),density=getResources().getDisplayMetrics().density;
+        return Math.abs(lastRootScroll.x-reference.getScrollX()/scale)<2&&
+                Math.abs(lastRootScroll.y-reference.getScrollY()/scale)<2&&Math.abs(scale-density)<0.05;
+    }
+    private static Rect windowRect(View view) {
+        int[] where=new int[2];view.getLocationInWindow(where);
+        return new Rect(where[0],where[1],where[0]+view.getWidth(),where[1]+view.getHeight());
+    }
+    private void captureDifference() {
+        if(differencePending)return;
+        if(android.os.Build.VERSION.SDK_INT<26){differenceUnavailable("requiere Android 8 o superior.");return;}
+        if(!FIXTURE_URL.equals(loadedUrl)&&!catalogNotices.containsKey(loadedUrl)){
+            differenceUnavailable("solo ejemplo local y páginas del catálogo; no capturamos sitios externos.");return;
+        }
+        if(!canCaptureDifference()){
+            differenceUnavailable("espera ambas vistas alineadas y oculta DevTools y su burbuja.");return;
+        }
+        final Rect area=windowRect(stage), ar=windowRect(preview.view), rr=windowRect(reference);
+        final int width=ar.width(),height=ar.height();
+        if(width<=0||height<=0||width!=rr.width()||height!=rr.height()||
+                !area.contains(ar)||!area.contains(rr)||(long)area.width()*area.height()>4_000_000L){
+            differenceUnavailable("los viewports deben ser iguales y estar dentro del límite de captura.");return;
+        }
+        final LinkedWebView web=reference;
+        final AuroraNativePageLoader.RootScrollPosition position=lastRootScroll;
+        final long epoch=++differenceEpoch;
+        final Bitmap atlas;
+        try{atlas=Bitmap.createBitmap(area.width(),area.height(),Bitmap.Config.ARGB_8888);}
+        catch(IllegalArgumentException|OutOfMemoryError error){differenceUnavailable("no hay memoria para la captura.");return;}
+        differencePending=true;differenceButton.setEnabled(false);
+        final Handler main=new Handler(Looper.getMainLooper());
+        try {
+            PixelCopy.request(getWindow(),area,atlas,status->{
+                if(status!=PixelCopy.SUCCESS||epoch!=differenceEpoch||!canCaptureDifference()||
+                        reference!=web||!position.same(lastRootScroll)||!ar.equals(windowRect(preview.view))||!rr.equals(windowRect(web))){
+                    atlas.recycle();differencePending=false;differenceButton.setEnabled(true);
+                    if(epoch==differenceEpoch)differenceUnavailable("captura no disponible o las vistas cambiaron; vuelve a intentarlo.");return;
+                }
+                new Thread(()->{
+                    Bitmap result=null;long count=0;
+                    try{
+                        result=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+                        int[] a=new int[width],b=new int[width],diff=new int[width];
+                        for(int y=0;y<height;y++){
+                            atlas.getPixels(a,0,width,ar.left-area.left,ar.top-area.top+y,width,1);
+                            atlas.getPixels(b,0,width,rr.left-area.left,rr.top-area.top+y,width,1);
+                            for(int i=0;i<width;i++){
+                                boolean different=(a[i]&0xffffff)!=(b[i]&0xffffff);
+                                diff[i]=different?Color.RED:Color.WHITE;if(different)count++;
+                            }
+                            result.setPixels(diff,0,width,0,y,width,1);
+                        }
+                    }catch(IllegalArgumentException|OutOfMemoryError error){
+                        if(result!=null)result.recycle();result=null;
+                    }finally{atlas.recycle();}
+                    final Bitmap image=result;final long changed=count;
+                    main.post(()->{
+                        differencePending=false;differenceButton.setEnabled(true);
+                        if(image==null){if(epoch==differenceEpoch)differenceUnavailable("no se pudo calcular.");return;}
+                        if(epoch!=differenceEpoch||!canCaptureDifference()||reference!=web||
+                                !position.same(lastRootScroll)||!ar.equals(windowRect(preview.view))||!rr.equals(windowRect(web))){
+                            image.recycle();if(epoch==differenceEpoch)differenceUnavailable("las vistas cambiaron; vuelve a intentarlo.");return;
+                        }
+                        differenceBitmap=image;differenceImage.setImageBitmap(image);differenceImage.setVisibility(View.VISIBLE);
+                        differenceButton.setText("Volver");
+                        modeNote.setText(changed+"/"+((long)width*height)+" píxeles RGB distintos · una captura del mismo viewport; rojo = distinto, blanco = igual.");
+                    });
+                },"AuroraPixelDifference").start();
+            },main);
+        }catch(IllegalArgumentException error){
+            atlas.recycle();differencePending=false;differenceButton.setEnabled(true);differenceUnavailable("captura no disponible.");
+        }
     }
 
     private void updateModeNote() {
@@ -476,6 +595,7 @@ public final class ComparisonActivity extends Activity {
         loadAddress(Uri.parse(candidate).normalizeScheme().toString());
     }
     private void loadFixture() {
+        clearDifference();
         loadedUrl = FIXTURE_URL;
         resetScrollForNavigation();
         address.setText("");
@@ -485,6 +605,7 @@ public final class ComparisonActivity extends Activity {
         updateModeNote();
     }
     private void loadAddress(String url) {
+        clearDifference();
         loadedUrl = url;
         resetScrollForNavigation();
         address.setText(url);
@@ -514,6 +635,7 @@ public final class ComparisonActivity extends Activity {
         updateScrollLink();
     }
     @Override protected void onPause() {
+        clearDifference();
         activityResumed=false;updateScrollLink();
         if (viewportFrame != null) viewportFrame.dismissBubbleMenu();
         if (devTools != null) devTools.setHostActive(false);

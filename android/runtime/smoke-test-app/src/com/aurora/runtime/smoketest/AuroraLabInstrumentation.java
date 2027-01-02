@@ -361,7 +361,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("comparison-opened");
             Spinner comparisonExamples = view(comparison, "Comparison examples", Spinner.class);
             require(comparisonExamples != null, "Comparison catalog missing");
-            for(String expected : new String[]{"Búsqueda HTML", "CSS · Laboratorio", "HLS adaptativo", "DASH adaptativo", "WebGPU"}) {
+            for(String expected : new String[]{"Búsqueda HTML", "CSS · Laboratorio", "HLS adaptativo", "DASH adaptativo", "WebGPU", "Wikipedia"}) {
                 boolean found=false; for(int i=0;i<comparisonExamples.getCount();i++) if(comparisonExamples.getItemAtPosition(i).toString().startsWith(expected)) found=true;
                 require(found,"Missing comparison catalog entry "+expected);
             }
@@ -410,6 +410,32 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             swipeViewport(canvas,0.5f,0.78f,0.25f);
             waitLinkedScrollAligned(comparisonActivity,canvas,web,sideBefore,"side");
             phase("comparison-side-scroll-sync-ok");
+            Button capture=view(comparison,"Capture comparison pixel differences",Button.class);
+            require(capture!=null&&capture.isShown(),"Native comparison difference action unavailable");
+            final Button bubbleInSide=view(comparison,"Floating Aurora DevTools",Button.class);
+            final boolean wasBubbleVisible=bubbleInSide!=null&&bubbleInSide.isShown();
+            if(wasBubbleVisible)toggleBubbleMenu(comparison,"Ocultar burbuja DevTools","BubbleDiffBefore");
+            waitLinkedScrollReady(comparisonActivity,canvas,web,"difference");
+            tapView(capture);
+            final android.widget.ImageView diffView=view(comparison,"Actual red white pixel difference",android.widget.ImageView.class);
+            waitForUi("Actual viewport capture available",()->diffView!=null&&diffView.isShown()&&diffView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+            onMainBounded(()->{
+                android.graphics.Bitmap map=((android.graphics.drawable.BitmapDrawable)diffView.getDrawable()).getBitmap();
+                require(map!=null&&map.getWidth()>0&&map.getHeight()>0,"Native rectangle difference dimensions");
+                int red=0,white=0;
+                for(int y=0;y<map.getHeight();y++)for(int xx=0;xx<map.getWidth();xx++){
+                    int pixel=map.getPixel(xx,y);
+                    if(pixel==android.graphics.Color.RED)red++;else if(pixel==android.graphics.Color.WHITE)white++;
+                    else throw new AssertionError("Non red/white difference pixel "+pixel);
+                }
+                require(red>0&&white>0&&red+white==map.getWidth()*map.getHeight(),"Actual reference and engine pixels must produce both exact mask values");
+                phase("comparison-pixel-difference: red="+red+" white="+white);
+            });
+            tapView(capture);
+            waitForUi("Return to side views",()->!diffView.isShown());
+            if(wasBubbleVisible)toggleBubbleMenu(comparison,"Mostrar burbuja DevTools","BubbleDiffAfter");
+            result.putString("comparisonDiff","AURORA_ANDROID_ACTUAL_PIXEL_DIFF_OK equal native/WebView viewports at linked middle scroll");
+
 
             tapView(view(comparison, "Comparison mode Slider", Button.class));
             SeekBar split = view(comparison, "Separación Aurora y referencia", SeekBar.class);
