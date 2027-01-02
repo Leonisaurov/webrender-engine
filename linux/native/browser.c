@@ -1128,7 +1128,7 @@ static void shell_new_tab(Shell*s,const char*initial){
     GtkEventController*focus=gtk_event_controller_focus_new();g_signal_connect(focus,"enter",G_CALLBACK(page_focus_enter),a);g_signal_connect(focus,"leave",G_CALLBACK(page_focus_leave),a);gtk_widget_add_controller(a->area,focus);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a->area),draw_browser,a,NULL);g_signal_connect(a->area,"resize",G_CALLBACK(resize),a);
     GtkGesture*gesture=gtk_gesture_click_new();g_signal_connect(gesture,"released",G_CALLBACK(click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(gesture));
-    a->context_menu=gtk_popover_new();gtk_widget_set_parent(a->context_menu,a->area);context_build(a,FALSE,FALSE,NULL);
+    a->context_menu=gtk_popover_new();gtk_widget_set_parent(a->context_menu,a->area);context_build(a,FALSE,NULL,NULL);
     GtkGesture*right=gtk_gesture_click_new();gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(right),3);g_signal_connect(right,"released",G_CALLBACK(context_click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(right));
     GtkEventController*m=gtk_event_controller_motion_new();g_signal_connect(m,"motion",G_CALLBACK(motion),a);g_signal_connect(m,"enter",G_CALLBACK(motion),a);g_signal_connect(m,"leave",G_CALLBACK(cursor_leave),a);gtk_widget_add_controller(a->area,m);
     GtkEventController*scroll_event=gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES|GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);g_signal_connect(scroll_event,"scroll",G_CALLBACK(scroll),a);gtk_widget_add_controller(a->area,scroll_event);
