@@ -1,0 +1,94 @@
+name: Ordinary form shared parity
+on:
+  push:
+    branches: [diagnostic/linux-ordinary-form-parity]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: npm run typecheck && npm run build
+      - name: Ordinary form shared behavior and policy regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          node scripts/serve.mjs --port 3000 --dir dist > evidence/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          npm run test:form-submission 2>&1 | tee evidence/form.log
+          npm run test:interactions 2>&1 | tee evidence/interactions.log
+          npm run test:features 2>&1 | tee evidence/features.log
+          npm run test:network-backend 2>&1 | tee evidence/network.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ordinary-form-shared-web
+          path: evidence/
+          if-no-files-found: warn
+
+  linux-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      AURORA_NATIVE_BUNDLE_MODE: auto
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool weston openssl imagemagick desktop-file-utils gtk-update-icon-cache x11-utils librsvg2-bin xclip openbox
+          bun install --frozen-lockfile
+          npm run typecheck
+          AURORA_LINUX_EMBED_BUNDLE=1 AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          artifacts/aurora-linux/aurora-browser --version | tee artifacts/aurora-linux/browser-version.txt
+          grep -q "source=$GITHUB_SHA$" artifacts/aurora-linux/browser-version.txt
+      - name: Actual X11 native ordinary form and transport
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-transport.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/transport" | tee "$out/transport-results.log"
+          grep -q NATIVE_ORDINARY_FORM_OWNERSHIP_OK "$out/transport-results.log"
+          test -s "$out/transport/transport-results.json"
+      - name: Actual X11 focused selection, clipboard and reload
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-keyboard.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/keyboard-tests" | tee "$out/keyboard-results.log"
+          test -s "$out/keyboard-tests/keyboard-results.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ordinary-form-linux-native
+          path: |
+            artifacts/aurora-linux/transport/
+            artifacts/aurora-linux/keyboard-tests/
+            artifacts/aurora-linux/*results.log
+            artifacts/aurora-linux/browser-version.txt
+          if-no-files-found: warn

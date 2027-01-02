@@ -56,6 +56,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes('#a[data-label="café"]{position:absolute;left:8px;top:8px;width:32px;height:32px;background:#2de0b4}'.encode('cp1252'),'text/css; charset=iso-8859-1')
         if path=='/enc/internal.css':
             return self.send_bytes('@charset "windows-1252";#b[data-label="€"]{position:absolute;left:48px;top:8px;width:32px;height:32px;background:#522ae8}'.encode('cp1252'),'text/css')
+        if path=='/forms/ordinary':
+            body='<form id="first" action="/ordinary-wrong"><input type="hidden" name="source" value="first"><input id="matte" type="radio" name="finish" value="matte" style="position:absolute;left:15px;top:20px"><label for="matte" style="position:absolute;left:45px;top:20px;width:90px;height:30px">Matte</label><input form="second" type="radio" name="finish" value="gloss" checked style="position:absolute;opacity:0;left:15px;top:60px"><button form="missing" style="top:80px">Orphan</button><button form="second" type="reset" style="top:130px">Restore</button><button form="second" type="SUBMIT" name="operation" value="apply" style="top:180px"><span>Apply</span></button></form><form id="second" action="/ordinary-receipt" method="post"><input type="hidden" name="source" value="desk"><input disabled name="excluded" value="disabled" style="display:none"><input type="checkbox" name="extra" value="yes" style="display:none"></form><input form="second" type="text" name="note" value="original" style="top:240px">'
+            return self.send_bytes(doc('Ordinary order',body).encode())
+        if path=='/forms/ordinary-single':return self.send_bytes(doc('Ordinary note','<form action="/ordinary-single-result" method="post"><input type="text" name="note"></form>').encode())
+        if path=='/forms/ordinary-disabled':return self.send_bytes(doc('Ordinary disabled default','<form action="/ordinary-disabled-result" method="post"><input type="text" name="note"><button type="submit" disabled style="top:80px">Disabled</button><button type="submit" style="top:130px">Later</button></form>').encode())
         if path=='/forms/post':return self.send_bytes(form('/post/result').encode())
         if path=='/forms/r303':return self.send_bytes(form('/post/r303').encode())
         if path=='/forms/r302':return self.send_bytes(form('/post/r302').encode())
@@ -76,6 +81,9 @@ class Handler(BaseHTTPRequestHandler):
         record={'path':self.path,'body':raw.decode('ascii'),'fields':parse_qs(raw.decode('ascii'),keep_blank_values=True),
                 'mime':self.headers.get('Content-Type'),'origin':self.headers.get('Origin'),'cookie':self.headers.get('Cookie'),'authorization':self.headers.get('Authorization')}
         with lock:posts.append(record)
+        if self.path=='/ordinary-receipt':return self.send_bytes(doc('Order saved','<h1>Order saved</h1>').encode())
+        if self.path=='/ordinary-single-result':return self.send_bytes(doc('Note saved','<h1>Note saved</h1>').encode())
+        if self.path=='/ordinary-disabled-result':return self.send_bytes(doc('Manual order saved','<h1>Manual order saved</h1>').encode())
         if self.path=='/post/result':return self.send_bytes(result().encode())
         if self.path=='/post/next':return self.send_bytes(doc('Second POST result','<h1>Next page</h1>').encode())
         if self.path=='/post/r303':return self.redirect(303,'/post/get-result')
@@ -185,6 +193,28 @@ try:
     wait(lambda:len(posts)==post_count+1,'slow POST admitted');xd('key','Escape')
     wait(lambda:'STOP_REQUESTED' in logs() and 'STALE_RESULT_DISCARDED' in logs(),'POST cancellation')
     time.sleep(.2);assert len(posts)==post_count+1 and not frame('key','/post/slow',before)
+    visit('/forms/ordinary');post_count=len(posts);wrong_count=gets.count('/ordinary-wrong')
+    click(x+60,y+100);time.sleep(.35)
+    assert len(posts)==post_count and gets.count('/ordinary-wrong')==wrong_count,'Disassociated submitter navigated ancestor'
+    click(x+60,y+255);xd('key','ctrl+a');xd('type','edited')
+    wait(lambda:next((f for f in reversed(frames()) if f[1]=='text' and json.loads(f[11]).get('value')=='edited'),None),'actual external note edit')
+    click(x+60,y+150);click(x+60,y+255)
+    wait(lambda:next((f for f in reversed(frames()) if f[1]=='tap' and f[2]==base+'/forms/ordinary' and json.loads(f[11]).get('value')=='original'),None),'external reset button')
+    click(x+65,y+30);before=count();click(x+65,y+200)
+    wait(lambda:frame('tap','/ordinary-receipt',before),'actual external owner POST')
+    assert len(posts)==post_count+1
+    assert_post(posts[-1],'/ordinary-receipt',{'finish':['gloss'],'operation':['apply'],'source':['desk'],'note':['original']})
+    assert posts[-1]['body']=='finish=gloss&operation=apply&source=desk&note=original'
+    visit('/forms/ordinary-single');click(x+60,y+35);xd('type','A note')
+    wait(lambda:next((f for f in reversed(frames()) if f[1]=='text' and json.loads(f[11]).get('value')=='A note'),None),'ordinary note edit')
+    before=count();xd('key','Return');wait(lambda:frame('key','/ordinary-single-result',before),'implicit single-input POST')
+    assert_post(posts[-1],'/ordinary-single-result',{'note':['A note']})
+    visit('/forms/ordinary-disabled');click(x+60,y+35);xd('type','Manual')
+    wait(lambda:next((f for f in reversed(frames()) if f[1]=='text' and json.loads(f[11]).get('value')=='Manual'),None),'manual entry')
+    post_count=len(posts);xd('key','Return');time.sleep(.35);assert len(posts)==post_count,'disabled default unexpectedly submitted'
+    before=count();click(x+60,y+150);wait(lambda:frame('tap','/ordinary-disabled-result',before),'manual enabled button POST')
+    assert_post(posts[-1],'/ordinary-disabled-result',{'note':['Manual']})
+    print('NATIVE_ORDINARY_FORM_OWNERSHIP_OK actual disassociation, external reset, separate radio form owner, single-field Enter, disabled default, manual click',flush=True)
     assert '"scriptEvaluations":0' in logs() and '"moduleEvaluations":0' in logs()
     (out/'transport-results.json').write_text(json.dumps({'postRequests':posts,'getPaths':gets,'getOrigins':get_origins,'crossOriginRequests':cross_hits,'source':'deterministic loopback native UI'},indent=2)+'\n')
     print('NATIVE_POST_ENTRIES_ENTER_CLICK_NEXT_REDIRECTS_HISTORY_CANCEL_NO_RESUBMISSION_OK',flush=True)
