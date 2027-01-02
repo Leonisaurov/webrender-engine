@@ -278,38 +278,3 @@ finally:
     wm.terminate()
     try:wm.wait(timeout=5)
     except subprocess.TimeoutExpired:wm.kill();wm.wait()
-,offset)
-        assert int(oom[5])<=16*1024*1024
-        fatal=regex(log,r'^JS1D_LINUX_EVAL id='+str(limitId)+r' kind=inline elapsed_us=(\d+) jobs=(\d+) pending=(\d+) result=fatal used=(\d+) allocated=(\d+)$',offset)
-        assert int(fatal[1])<700000 and int(fatal[5])<=16*1024*1024
-        regex(log,r'^JS1D_LINUX_DESTROY id='+str(limitId)+r' ',offset)
-        report['checks']['memoryCeilingAndDeadlineTeardown']=True
-        # Module refusal must not execute the module; following classic script
-        # is an independent positive control on the same fixture.
-        offset=len(log.read_text());nav(prefix+'rejected-module.html')
-        pixels(1,good=['ready'],bad=['module'],url=prefix+'rejected-module.html',action='navigate',offset=offset)
-        regex(log,r'^JS1D_LINUX_SCRIPT_COUNTS enabled=1 native_classic=1 module_refusals=1 ',offset)
-        report['checks']['moduleRefusedClassicPositive']=True
-        key('ctrl+Tab');regex(log,r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+prefix+'other.html'))
-        key('ctrl+w');regex(log,r'^TAB_ACTIVATED id=1 count=1 url='+re.escape(origin+prefix+'rejected-module.html'))
-        key('ctrl+q');assert proc.wait(timeout=10)==0
-        actual=log.read_text(errors='replace');created=re.findall(r'^JS1D_LINUX_CREATE id=(\d+)',actual,re.M);destroyed=re.findall(r'^JS1D_LINUX_DESTROY id=(\d+)',actual,re.M)
-        released=re.findall(r'^JS1D_LINUX_OWNER_RELEASE id=(\d+)',actual,re.M)
-        assert len(set(created))==len(created) and sorted(created)==sorted(destroyed)==sorted(released),(created,destroyed,released)
-        report['checks']['allNativeGuestRuntimesDestroyedAndOwnerArraysReleased']=True
-        report['measurements']['runtimeEvaluations']=[{'id':int(m[1]),'kind':m[2],'elapsedUs':int(m[3]),'jobs':int(m[4]),'pendingJobs':int(m[5]),'result':m[6],'usedBytes':int(m[7]),'allocatedBytes':int(m[8])} for m in re.finditer(r'^JS1D_LINUX_EVAL id=(\d+) kind=(\S+) elapsed_us=(\d+) jobs=(\d+) pending=(\d+) result=(\S+) used=(\d+) allocated=(\d+)$',actual,re.M)]
-        report['measurements']['runtimeTotals']=[{'id':int(m[1]),'evaluations':int(m[2]),'rpcCalls':int(m[3]),'requestBytes':int(m[4]),'responseBytes':int(m[5]),'totalEvalUs':int(m[6])} for m in re.finditer(r'^JS1D_LINUX_DESTROY id=(\d+) evals=(\d+) rpc=(\d+) request_bytes=(\d+) response_bytes=(\d+) eval_us=(\d+)$',actual,re.M)]
-        report['measurements']['postDestructionGuestOwnership']={'status':'unavailable','reason':'QuickJS runtime/context destroyed; owner arrays released'}
-        report['measurements']['compiledNativeQuickJS']='6ec23107805f2bec02cd06d70eceee037c6095b9'
-        report['measurements']['wasmBytesHistorical']='105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232'
-        report['measurements']['performanceComparison']='No counterbalanced native/wasm or legacy/shared pair in this focused Linux pilot'
-    assert all(path in pages for path in requests),requests
-    report['checks']['noHiddenResourceOrExternalRequests']=True
-    (out/'report.json').write_text(json.dumps(report,indent=2))
-    print('PASS Linux JS-1D pilot '+json.dumps(report['checks'],sort_keys=True),flush=True)
-finally:
-    if proc is not None:stop(proc)
-    server.shutdown();server.server_close()
-    wm.terminate()
-    try:wm.wait(timeout=5)
-    except subprocess.TimeoutExpired:wm.kill();wm.wait()
