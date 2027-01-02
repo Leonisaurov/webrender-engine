@@ -74,13 +74,27 @@ void media_host_destroy(MediaHost **owner){
     MediaHost *host=*owner;*owner=NULL;host_dispose(host);g_free(host);
 }
 
-MediaHost *media_owner_open(gboolean audio_only){
+static MediaHost *media_owner_alloc(gboolean audio_only){
     check(g_strcmp0(g_getenv("AURORA_LINUX_MEDIA_LAB"),"1")==0,"explicit local media lab disabled");
     MediaHost *host=g_new0(MediaHost,1);
     Lab *l=&host->lab;l->index=-1;l->drawn=-1;l->test_audio=TRUE;l->audio_only=audio_only;
     l->pcm_window=g_malloc0((size_t)MAX_AUDIO_TICKS*sizeof(float));
-    prepare(l);open_test_audio(l);step(l,"snapshot",0,TRUE);
+    return host;
+}
+static MediaHost *media_owner_finish(MediaHost *host){Lab*l=&host->lab;
+    open_test_audio(l);step(l,"snapshot",0,TRUE);
     puts("MEDIA_DOM_NATIVE_OWNER_OPEN");fflush(stdout);return host;
+}
+MediaHost *media_owner_open(gboolean audio_only){
+    MediaHost*host=media_owner_alloc(audio_only);prepare(&host->lab);return media_owner_finish(host);
+}
+MediaHost *media_owner_open_bytes(gboolean audio_only,const uint8_t *bytes,size_t size){
+    if(!bytes||!size||size>LAB_MAX_INPUT)return NULL;
+    char*sha=g_compute_checksum_for_data(G_CHECKSUM_SHA256,bytes,size);
+    gboolean authenticated=sha&&!strcmp(sha,AURORA_MEDIA_FIXTURE_SHA);
+    if(!authenticated){g_free(sha);return NULL;}
+    printf("MEDIA_HTTP_AUTHENTICATED bytes=%zu sha256=%s\n",size,sha);fflush(stdout);g_free(sha);
+    MediaHost*host=media_owner_alloc(audio_only);prepare_bytes(&host->lab,bytes,size);return media_owner_finish(host);
 }
 char *media_owner_command(MediaHost *host,const char *action,int64_t target){
     if(!host||host->disposed)return NULL;

@@ -267,8 +267,7 @@ static void decode_track(Lab *l,const uint8_t *bytes,size_t size,JsonObject *tra
     if(sws)sws_freeContext(sws);
     av_packet_free(&packet);av_frame_free(&frame);avcodec_free_context(&codec);
 }
-static void prepare(Lab *l) {
-    size_t size=0;uint8_t *bytes=authenticated_file("fixture.mp4",LAB_MAX_INPUT,AURORA_MEDIA_FIXTURE_SHA,&size);
+static void prepare_bytes(Lab *l,const uint8_t *bytes,size_t size) {
     open_vm(l);
     JSValue a=JS_NewArrayBufferCopy(l->ctx,bytes,size);jsok(l,a);
     JsonParser *p=host_call(l,"__auroraMediaPlan",1,&a);JS_FreeValue(l->ctx,a);
@@ -282,9 +281,13 @@ static void prepare(Lab *l) {
     for(guint i=0;i<json_array_get_length(tracks);i++)decode_track(l,bytes,size,json_array_get_object_element(tracks,i));
     check((l->audio_only?l->count==0:l->count>0)&&l->decoded_audio_ticks>0&&l->retained<=MAX_FRAMES*RGB_BYTES,"decoded window");
     check(fclose(l->rawv)==0&&fclose(l->rawa)==0&&fclose(l->rawrgb)==0&&fclose(l->metadata)==0,"close evidence");
-    g_object_unref(p);g_free(bytes);
+    g_object_unref(p);
     printf("DECODED video_frames=%d pcm_ticks=%"PRId64" retained_rgb_bytes=%zu duration_us=%"PRId64" encoded_bytes=%zu\n",
         l->count,l->decoded_audio_ticks,l->retained,l->duration_us,size);fflush(stdout);
+}
+static void prepare(Lab *l){
+    size_t size=0;uint8_t *bytes=authenticated_file("fixture.mp4",LAB_MAX_INPUT,AURORA_MEDIA_FIXTURE_SHA,&size);
+    prepare_bytes(l,bytes,size);g_free(bytes);
 }
 static void step(Lab *l,const char *action,int64_t target,gboolean force){
 #ifdef AURORA_MEDIA_TEST_AUDIO

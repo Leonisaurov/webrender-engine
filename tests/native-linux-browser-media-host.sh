@@ -76,3 +76,37 @@ grep -F 'Explicit authenticated local media fixture required' default-denied.txt
 if AURORA_LINUX_MEDIA_LAB=1 ./aurora-browser-media-test ../aurora-engine.js https://example.invalid --media-audio-fixture > remote-denied.txt 2>&1; then exit 1; fi
 grep -F 'Explicit authenticated local media fixture required' remote-denied.txt
 AURORA_MEDIA_AUDIO_ONLY=1 AURORA_MEDIA_GAIN_TEST=1 timeout --foreground 60s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-html-video.py"
+
+# Bounded actual HTTP transport: browser process cannot read the source clip
+# from its working directory. The existing native transport follows one fixed
+# same-origin redirect, then the decoder admits only the authenticated bytes.
+cd "$out"
+mkdir -p http-server html-http
+cp fixture.mp4 http-server/
+echo success >http-server/mode
+python3 "$root/tests/linux-media-http-fixture.py" "$out/http-server" >http-server/server.log 2>&1 &
+server_pid=$!
+trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+for i in $(seq 1 100); do grep -q SERVER_READY http-server/server.log && break; sleep .05; done
+grep -q SERVER_READY http-server/server.log
+cp media-bundle.js ref.yuv ref.f32 html-http/
+cd html-http
+test ! -e fixture.mp4
+if env -u AURORA_LINUX_MEDIA_LAB ../aurora-browser-media-test ../aurora-engine.js --media-http-fixture > default-denied.txt 2>&1; then exit 1; fi
+grep -F 'Explicit authenticated local media fixture required' default-denied.txt
+AURORA_MEDIA_HTTP_TEST=1 AURORA_MEDIA_GAIN_TEST=1 timeout --foreground 60s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/native-linux-html-video.py"
+for mode in corrupt cross; do
+    echo "$mode" > "$out/http-server/mode"
+    mkdir "$mode";cp media-bundle.js "$mode/"
+    (cd "$mode" && timeout --foreground 30s xvfb-run -a -s '-screen 0 1024x768x24' python3 "$root/tests/linux-media-http-negative.py")
+done
+python3 - "$out/http-server/server.log" <<'PY'
+from pathlib import Path
+import sys,re
+s=Path(sys.argv[1]).read_text()
+assert re.findall(r"REQUEST mode=(\w+) path=(\S+) range=(\S+)",s)==[
+ ("success","/fixture.mp4","none"),("success","/finite-fragmented.mp4","none"),
+ ("corrupt","/fixture.mp4","none"),("corrupt","/finite-fragmented.mp4","none"),
+ ("cross","/fixture.mp4","none")],s
+print(s)
+PY

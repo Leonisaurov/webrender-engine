@@ -114,3 +114,15 @@ sample bounds are tested as for video, including mute, half gain, paused
 full gain, seek, EOS, replay, DOM events and tab teardown. The test additionally
 requires empty decoded video buffers and real GTK controls matching native
 Cairo output. No general media source or hardware audio support is claimed.
+
+## Bounded HTTP transfer milestone
+
+Explicit `--media-http-fixture` uses a built-in local-origin HTML document and
+one fixed loopback media URL. The existing Linux native bounded, cancellable
+HTTP transport performs a same-origin GET and redirect, then the existing
+finite fixture decoder accepts only compiled SHA-256 bytes. The source clip
+is absent from the browser working directory. Tampered bytes and cross-origin
+redirects are refused before opening codec/device ownership. This is a finite
+whole-file transfer, not incremental streaming or Range support. The existing
+portable incremental player currently depends on WebCodecs/AudioContext, so
+native replacement adapters are not qualified by this gate.

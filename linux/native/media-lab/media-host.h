@@ -10,6 +10,7 @@ void media_host_destroy(MediaHost **host);
 
 /* Worker-owned finite media instance, no GTK widget. For actual MediaBackend. */
 MediaHost *media_owner_open(gboolean audio_only);
+MediaHost *media_owner_open_bytes(gboolean audio_only,const uint8_t *bytes,size_t size);
 char *media_owner_command(MediaHost *host,const char *action,int64_t target);
 cairo_surface_t *media_owner_frame(MediaHost *host);
 gboolean media_owner_playing(MediaHost *host);

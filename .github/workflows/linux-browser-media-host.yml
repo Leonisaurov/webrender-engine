@@ -1,7 +1,7 @@
-name: Actual Linux browser HTML audio-only controls
+name: Actual Linux browser bounded HTTP media
 on:
   push:
-    branches: [diagnostic/linux-browser-html-audio]
+    branches: [diagnostic/linux-browser-media-http]
   workflow_dispatch:
 permissions:
   contents: read
@@ -80,3 +80,10 @@ jobs:
             artifacts/linux-browser-media-host/html-audio/*.png
             artifacts/linux-browser-media-host/html-audio/*.f32
             artifacts/linux-browser-media-host/html-audio/*.mp4
+
+            artifacts/linux-browser-media-host/html-http/*.json
+            artifacts/linux-browser-media-host/html-http/*.log
+            artifacts/linux-browser-media-host/html-http/*.png
+            artifacts/linux-browser-media-host/html-http/*.f32
+            artifacts/linux-browser-media-host/html-http/*/*.log
+            artifacts/linux-browser-media-host/http-server/*.log

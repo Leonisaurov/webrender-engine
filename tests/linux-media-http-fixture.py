@@ -1,0 +1,22 @@
+"""Fixed loopback fixture server only; authored file read from CI directory."""
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
+import sys,time
+root=Path(sys.argv[1]); payload=(root/"fixture.mp4").read_bytes()
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        mode=(root/"mode").read_text().strip()
+        print(f"REQUEST mode={mode} path={self.path} range={self.headers.get('Range','none')}",flush=True)
+        if self.path=="/fixture.mp4":
+            self.send_response(302)
+            self.send_header("Location","http://127.0.0.1:4188/foreign.mp4" if mode=="cross" else "/finite-fragmented.mp4")
+            self.end_headers();return
+        if self.path!="/finite-fragmented.mp4":
+            self.send_error(404);return
+        body=payload+(b"x" if mode=="corrupt" else b"")
+        self.send_response(200);self.send_header("Content-Type","video/mp4");self.send_header("Content-Length",str(len(body)));self.end_headers()
+        try:self.wfile.write(body)
+        except BrokenPipeError:pass
+        print(f"BODY mode={mode} bytes={len(body)}",flush=True)
+server=ThreadingHTTPServer(("127.0.0.1",4187),Handler)
+print("SERVER_READY",flush=True);server.serve_forever()

@@ -4,6 +4,8 @@ import type { MediaBackend, MediaBackendFactory, MediaPlayback, MediaFrame } fro
 type NativeHost = (op:string, argument?:number|string)=>string;
 type Snapshot = {state:'paused'|'playing'|'ended',positionUs:number,durationUs:number,index:number};
 const URL_FIXTURE='https://aurora-media.invalid/fixture.mp4';
+const HTTP_FIXTURE='http://127.0.0.1:4187/fixture.mp4';
+const HTTP_DOCUMENT='http://127.0.0.1:4187/fixture.html';
 const IMAGE_ID='aurora-native-media-fixture';
 class FixtureBackend implements MediaBackend {
   private snap:Snapshot|null=null;
@@ -58,7 +60,7 @@ class FixtureBackend implements MediaBackend {
   }
   sync(){if(this.snap?.state==='playing')this.apply('snapshot')}
   async load(url:string,signal:AbortSignal){
-    if(this.dead||signal.aborted||url!==URL_FIXTURE)throw new Error('Native fixture source refused');
+    if(this.dead||signal.aborted||(url!==URL_FIXTURE&&url!==HTTP_FIXTURE))throw new Error('Native fixture source refused');
     if(!this.snap){this.emit('loadstart');this.snap=JSON.parse(this.native('load',url));this.media.src=url;
       if(this.volumePpm!==1000000)this.apply('volume',this.volumePpm);
       if(this.mutedState)this.apply('muted',1);
@@ -96,14 +98,17 @@ export function installFixtureHostPrimitives(){
   if(typeof host.DOMException!=='function')host.DOMException=class extends Error {constructor(message:string,name='Error'){super(message);this.name=name;}};
   if(typeof host.location==='undefined')host.location=Object.freeze({href:'https://aurora-media.invalid/fixture.html',origin:'https://aurora-media.invalid',protocol:'https:'});
   if(typeof host.URL!=='function')host.URL=class {
-    readonly origin='https://aurora-media.invalid';
-    readonly protocol='https:';readonly hostname='aurora-media.invalid';readonly host='aurora-media.invalid';readonly port='';
+    readonly origin:string;readonly protocol:string;readonly hostname:string;readonly host:string;readonly port:string;
     readonly href:string;readonly pathname:string;readonly search='';readonly hash='';readonly username='';readonly password='';
     constructor(raw:string,base?:string){
       const url=String(raw),baseText=base===undefined?'':String(base);
       if(url==='fixture.mp4'&&baseText==='https://aurora-media.invalid/fixture.html')this.href=URL_FIXTURE;
-      else if(url==='https://aurora-media.invalid/fixture.html'||url===URL_FIXTURE)this.href=url;
+      else if(url==='fixture.mp4'&&baseText===HTTP_DOCUMENT)this.href=HTTP_FIXTURE;
+      else if(url==='https://aurora-media.invalid/fixture.html'||url===URL_FIXTURE||url===HTTP_DOCUMENT||url===HTTP_FIXTURE)this.href=url;
       else throw new TypeError('Only authenticated native fixture URLs are admitted');
+      const http=this.href===HTTP_DOCUMENT||this.href===HTTP_FIXTURE;
+      this.origin=http?'http://127.0.0.1:4187':'https://aurora-media.invalid';this.protocol=http?'http:':'https:';
+      this.hostname=http?'127.0.0.1':'aurora-media.invalid';this.port=http?'4187':'';this.host=http?'127.0.0.1:4187':this.hostname;
       this.pathname=this.href.slice(this.origin.length);
     }
     toString(){return this.href;}
