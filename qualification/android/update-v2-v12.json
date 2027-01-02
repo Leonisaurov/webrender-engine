@@ -1,0 +1,10 @@
+{
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 12,
+  "versionName": "0.1.11",
+  "size": 4827388,
+  "sha256": "10b3a57a7557227c08c22d1b15416b6f9c8c6277c36e4c8fbf4d5d659ebccc17",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-12.apk"
+}

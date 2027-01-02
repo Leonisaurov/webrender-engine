@@ -1,0 +1,63 @@
+{
+  "sourceSha": "80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9",
+  "sourceTree": "c27b249767c13e869f20b6b765b8d026bdc04aee",
+  "rawApkSize": 4825819,
+  "rawApkSha256": "ab39741e8c3878fb9bb6ba6401281041be0ef5f9e5d53aa4224345b0d665f808",
+  "rawSigner": "b85d0a20e5023f2a4c3c230bcc024c65879159944bcdab029392568269c5ba1b",
+  "signedApkSize": 4827388,
+  "signedApkSha256": "10b3a57a7557227c08c22d1b15416b6f9c8c6277c36e4c8fbf4d5d659ebccc17",
+  "signedSigner": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "qualificationRuns": [
+    {
+      "id": 53262618701,
+      "head": "8e65fe41787f9dd36df481c7e2d03814ad4047d9"
+    },
+    {
+      "id": 53262618729,
+      "head": "8e65fe41787f9dd36df481c7e2d03814ad4047d9"
+    }
+  ],
+  "groups": [
+    {
+      "kind": "candidate",
+      "run": 53268109626,
+      "job": 164962154346,
+      "head": "80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9",
+      "conclusion": "failure",
+      "artifact": 18453988537,
+      "size": 12896280,
+      "sha": "0310b1c2ab14647d10a6eb31507729abc24247649965205515d7f7d384fe8da9"
+    },
+    {
+      "kind": "previousCumulative",
+      "run": 53266167397,
+      "job": 164956033348,
+      "head": "c99f9b74699500256385116eaa5bc0c82c572b85",
+      "conclusion": "success",
+      "artifact": 18453920885,
+      "size": 13262924,
+      "sha": "d2605606d289f06b03433892e4bed731416ad3efce7bace1c65ec20202d38e21"
+    },
+    {
+      "kind": "pointer",
+      "run": 53269808294,
+      "job": 164967531713,
+      "head": "422ff7e3bbd3a10ea359cb27a08e14a35a2d6069",
+      "conclusion": "failure",
+      "artifact": 18453748212,
+      "size": 9356809,
+      "sha": "71b971c6da2a4cedddab7f53664653632181bb9ca8defd411cc75e2b0edb24b9"
+    },
+    {
+      "kind": "context",
+      "run": 53270296075,
+      "job": 164969112769,
+      "head": "fd2bee258d1641ada64567f97915d16d06c3e163",
+      "conclusion": "success",
+      "artifact": 18455066431,
+      "size": 9031533,
+      "sha": "a0b7dc747891ecc00a80c4899634944886830c60419113e427743308d71052bd"
+    }
+  ],
+  "knownLimitation": "General Android guest FILE_READER/API aggregate can exceed existing execution budget; no limit changed, no aggregate success claimed."
+}

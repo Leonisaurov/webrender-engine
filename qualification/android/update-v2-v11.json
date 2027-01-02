@@ -1,0 +1,10 @@
+{
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 11,
+  "versionName": "0.1.10",
+  "size": 4815100,
+  "sha256": "86c5ee3a59d665488c9d557f6f2f44e2ee24912e4ba679e09d9978ad1bc1c661",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-11.apk"
+}
