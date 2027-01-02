@@ -198,6 +198,44 @@ static void page_free(Page*p){
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeValue(h->ctx,p->host_action);JS_FreeContext(h->ctx);}
     if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
 }
+/* Diagnostic renderer-only memory probe. This entry is installed only for
+ * authored loopback tests; normal production and guest code cannot call it.
+ * Sampling in both modes keeps instrumentation cost matched. The candidate
+ * uses the existing Android 60% threshold, not a larger memory/deadline cap. */
+static const char* style_memory_mode(void){
+    const char*mode=g_getenv("AURORA_STYLE_MEMORY_MODE");
+    return mode&&(!strcmp(mode,"sample")||!strcmp(mode,"collect"))?mode:NULL;
+}
+static JSValue style_memory_observation(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
+    (void)self;Host*h=JS_GetContextOpaque(c);const char*mode=style_memory_mode();
+    if(!mode||!h||h->ctx!=c||h->rt!=JS_GetRuntime(c)||argc!=2)return JS_UNDEFINED;
+    const char*phase=JS_ToCString(c,argv[0]);const char*stats=JS_ToCString(c,argv[1]);
+    const char*allowed[]={"before-parse","after-parse","after-sheets","before-style","style-batch","after-style","after-layout","after-paint"};
+    gboolean valid=FALSE;
+    for(gsize i=0;phase&&i<G_N_ELEMENTS(allowed);i++)if(!strcmp(phase,allowed[i])){valid=TRUE;break;}
+    if(!stats||strlen(stats)>1024||strspn(stats,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_{}[],:\"- .")!=strlen(stats))valid=FALSE;
+    if(valid){
+        JSMemoryUsage before,after;JS_ComputeMemoryUsage(h->rt,&before);after=before;
+        gboolean collected=FALSE;gint64 started=g_get_monotonic_time();
+        if(!strcmp(mode,"collect")&&before.malloc_limit>0){
+            size_t threshold=((size_t)before.malloc_limit*3)/5;
+            if((size_t)before.malloc_size>=threshold){JS_RunGC(h->rt);collected=TRUE;}
+            JS_SetGCThreshold(h->rt,threshold);
+            if(collected)JS_ComputeMemoryUsage(h->rt,&after);
+        }
+        g_print("STYLE_MEMORY phase=%s mode=%s malloc=%"G_GINT64_FORMAT" used=%"G_GINT64_FORMAT" limit=%"G_GINT64_FORMAT" objects=%"G_GINT64_FORMAT" props=%"G_GINT64_FORMAT" shapes=%"G_GINT64_FORMAT" strings=%"G_GINT64_FORMAT" collected=%d after_malloc=%"G_GINT64_FORMAT" after_used=%"G_GINT64_FORMAT" gc_us=%"G_GINT64_FORMAT" remaining_us=%"G_GINT64_FORMAT" stats=%s\n",
+            phase,mode,(gint64)before.malloc_size,(gint64)before.memory_used_size,(gint64)before.malloc_limit,(gint64)before.obj_count,(gint64)before.prop_count,(gint64)before.shape_count,(gint64)before.str_count,collected,(gint64)after.malloc_size,(gint64)after.memory_used_size,g_get_monotonic_time()-started,h->deadline-g_get_monotonic_time(),stats);
+        fflush(stdout);
+    }
+    if(phase)JS_FreeCString(c,phase);if(stats)JS_FreeCString(c,stats);
+    return JS_UNDEFINED;
+}
+static void style_memory_terminal(Host*h,gboolean success){
+    const char*mode=style_memory_mode();if(!mode)return;
+    JSMemoryUsage before,after;JS_ComputeMemoryUsage(h->rt,&before);JS_RunGC(h->rt);JS_ComputeMemoryUsage(h->rt,&after);
+    g_print("STYLE_MEMORY_TERMINAL result=%s mode=%s malloc=%"G_GINT64_FORMAT" used=%"G_GINT64_FORMAT" after_malloc=%"G_GINT64_FORMAT" after_used=%"G_GINT64_FORMAT" limit=%"G_GINT64_FORMAT" remaining_us=%"G_GINT64_FORMAT"\n",
+        success?"success":"failure",mode,(gint64)before.malloc_size,(gint64)before.memory_used_size,(gint64)after.malloc_size,(gint64)after.memory_used_size,(gint64)before.malloc_limit,h->deadline-g_get_monotonic_time());fflush(stdout);
+}
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display,const char**stage){
     char*html=NULL;*stage="Network document request";gsize html_len=0;
     Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->svg_decoder=JS_UNDEFINED;p->host_action=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));p->frames=g_array_new(FALSE,FALSE,sizeof(int32_t));
@@ -221,6 +259,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
       {"__auroraNativeResourceRequest",request,3},{"__auroraNativeResourceStart",start_request,4},{"__auroraNativeResourcePoll",completed_request,1},{"__auroraNativeResourceCancel",cancel_request,1},
       {"__auroraNativeRequestFrame",request_frame,1},{"__auroraNativeCancelFrame",cancel_frame,1},{"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
     for(gsize i=0;i<G_N_ELEMENTS(funcs);i++)JS_SetPropertyStr(c,global,funcs[i].name,JS_NewCFunction(c,funcs[i].func,funcs[i].name,funcs[i].count));
+    if(a->evidence&&style_memory_mode())JS_SetPropertyStr(c,global,"__auroraNativeStyleMemoryObservation",JS_NewCFunction(c,style_memory_observation,"__auroraNativeStyleMemoryObservation",2));
     *stage="Trusted engine bundle evaluation";gint64 bundle_start=g_get_monotonic_time();
     const char *bundle_mode="source";size_t embedded_size=0;
 #ifdef AURORA_EMBEDDED_BUNDLE
@@ -254,7 +293,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     *stage="Engine color scheme";char*scheme=linux_action(p,"color-scheme",p->color_dark?"dark":"light",error);
     if(!scheme||strcmp(scheme,"{\"ok\":true,\"paint\":false}")){g_free(scheme);if(!*error)*error=g_strdup("Native color-scheme initialization failed");net_free(r);goto fail;}g_free(scheme);
     JSValue args[]={JS_NewStringLen(c,html,html_len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
-    *stage="Engine document layout and paint";net_free(r);g_clear_pointer(&html,g_free);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v))goto fail;
+    *stage="Engine document layout and paint";net_free(r);g_clear_pointer(&html,g_free);JSValue v=await_value(p,invoke(p,"load",4,args),error);style_memory_terminal(h,!JS_IsException(v));if(JS_IsException(v))goto fail;
     *stage="Display list generation";*display=js_string(c,v);JS_FreeValue(c,v);if(!*display){*error=g_strdup("Invalid display list");goto fail;}
     JSValue d=invoke(p,"getModuleDiagnostics",0,NULL);
     JSValue e=JS_GetPropertyStr(c,d,"scriptEvaluations"),m=JS_GetPropertyStr(c,d,"moduleEvaluations");int32_t ev=-1,me=-1;JS_ToInt32(c,&ev,e);JS_ToInt32(c,&me,m);JS_FreeValue(c,e);JS_FreeValue(c,m);JS_FreeValue(c,d);
