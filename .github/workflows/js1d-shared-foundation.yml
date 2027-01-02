@@ -12,6 +12,7 @@ on:
       - 'experiments/js1d/**'
       - 'tests/js1d-dom-token-list.mjs'
       - 'tests/js1d-production-web.mjs'
+      - 'tests/js1d-production-web-paired.mjs'
       - 'tests/js1d-benchmark-validator.mjs'
       - 'scripts/validate-js1d-benchmark.mjs'
       - 'tests/js-fidelity-inventory-validator.mjs'
@@ -30,6 +31,7 @@ on:
       - 'experiments/js1d/**'
       - 'tests/js1d-dom-token-list.mjs'
       - 'tests/js1d-production-web.mjs'
+      - 'tests/js1d-production-web-paired.mjs'
       - 'tests/js1d-benchmark-validator.mjs'
       - 'scripts/validate-js1d-benchmark.mjs'
       - 'tests/js-fidelity-inventory-validator.mjs'
@@ -68,32 +70,33 @@ jobs:
       - run: npm run test:js1d-benchmark-validator
       - run: npm run test:js1d-android-paired-collector
       - run: npm run test:android-guest-runtime
-      - name: Build and measure the qualified legacy WASM baseline
+      - name: Build the same-source legacy WASM route
         run: |
-          git fetch origin 9170dbec0534d3f5959b0bdd0a02389f045c8935
-          git worktree add --detach "$RUNNER_TEMP/js1d-baseline" 9170dbec0534d3f5959b0bdd0a02389f045c8935
-          cd "$RUNNER_TEMP/js1d-baseline"
-          bun install --frozen-lockfile
-          npm run build
-          baseline_wasm_sha=$(sha256sum dist/engine-wasm/quickjs.wasm | cut -d' ' -f1)
-          node scripts/serve.mjs --port 3001 --dir dist > "$RUNNER_TEMP/js1d-baseline-server.log" 2>&1 &
+          mkdir -p "$RUNNER_TEMP/js1d-legacy" artifacts/js-fidelity/js1d
+          AURORA_JS1D_QUALIFICATION_BUILD=1 AURORA_JS1D_QUALIFICATION_ROUTE=legacy npm run build
+          legacy_wasm_sha=$(sha256sum dist/engine-wasm/quickjs.wasm | cut -d' ' -f1)
+          test "$legacy_wasm_sha" = "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+          legacy_bundle_sha=$(sha256sum dist/assets/app.js | cut -d' ' -f1)
+          cp -a dist/. "$RUNNER_TEMP/js1d-legacy/"
+          printf '%s\n' "$legacy_wasm_sha" > "$RUNNER_TEMP/js1d-wasm-sha"
+          printf '%s\n' "$legacy_bundle_sha" > "$RUNNER_TEMP/js1d-legacy-bundle-sha"
+      - name: Build the same-source shared WASM route
+        run: |
+          AURORA_JS1D_QUALIFICATION_BUILD=1 AURORA_JS1D_QUALIFICATION_ROUTE=shared npm run build
+          shared_wasm_sha=$(sha256sum dist/engine-wasm/quickjs.wasm | cut -d' ' -f1)
+          test "$shared_wasm_sha" = "$(cat "$RUNNER_TEMP/js1d-wasm-sha")"
+          shared_bundle_sha=$(sha256sum dist/assets/app.js | cut -d' ' -f1)
+          node scripts/serve.mjs --port 3001 --dir "$RUNNER_TEMP/js1d-legacy" > "$RUNNER_TEMP/js1d-legacy-server.log" 2>&1 &
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/js1d-shared-server.log" 2>&1 &
           for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
-          cd "$GITHUB_WORKSPACE"
-          mkdir -p artifacts/js-fidelity/js1d
-          BASE_URL=http://127.0.0.1:3001 JS1D_SOURCE_SHA=9170dbec0534d3f5959b0bdd0a02389f045c8935 JS1D_WASM_SHA256="$baseline_wasm_sha" \
-            JS1D_SKIP_INTERACTION=1 JS1D_SKIP_SHARED_ASSERTIONS=1 \
-            JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-baseline.json CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" \
-            node tests/js1d-production-web.mjs
-      - run: npm run build
-      - name: Measure the shared WASM candidate
-        run: |
-          candidate_wasm_sha=$(sha256sum dist/engine-wasm/quickjs.wasm | cut -d' ' -f1)
-          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/js1d-candidate-server.log" 2>&1 &
           for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
-          JS1D_SOURCE_SHA="$GITHUB_SHA" JS1D_WASM_SHA256="$candidate_wasm_sha" \
-            JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-candidate.json CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" \
-            node tests/js1d-production-web.mjs
-          node --input-type=module -e 'import{readFileSync,writeFileSync}from"node:fs";const baseline=JSON.parse(readFileSync("artifacts/js-fidelity/js1d/web-baseline.json")),candidate=JSON.parse(readFileSync("artifacts/js-fidelity/js1d/web-candidate.json"));const ratio=(a,b)=>b/a-1;const report={schemaVersion:1,baselineSha:baseline.sourceSha,candidateSha:candidate.sourceSha,chromium:"Chrome for Testing 158.0.8127.88 revision 1727472",workload:"80 DOMTokenList toggle + getBoundingClientRect operations per batch",baseline:{p50Ms:baseline.p50Ms,p95Ms:baseline.p95Ms,raw:baseline.samples,wasmSha256:baseline.wasmSha256},candidate:{p50Ms:candidate.p50Ms,p95Ms:candidate.p95Ms,raw:candidate.samples,wasmSha256:candidate.wasmSha256},delta:{p50:ratio(baseline.p50Ms,candidate.p50Ms),p95:ratio(baseline.p95Ms,candidate.p95Ms)},pairedOnSameRunner:true};writeFileSync("artifacts/js-fidelity/js1d/web-paired-benchmark.json",JSON.stringify(report,null,2)+"\n")'
+          JS1D_SOURCE_SHA="$GITHUB_SHA" JS1D_WASM_SHA256="$shared_wasm_sha" \
+            JS1D_LEGACY_APP_BUNDLE_SHA256="$(cat "$RUNNER_TEMP/js1d-legacy-bundle-sha")" JS1D_SHARED_APP_BUNDLE_SHA256="$shared_bundle_sha" \
+            JS1D_LEGACY_BASE_URL=http://127.0.0.1:3001 JS1D_SHARED_BASE_URL=http://127.0.0.1:3000 \
+            JS1D_CHROMIUM_IDENTITY="Chrome for Testing 158.0.8127.88 revision 1727472" \
+            JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-paired-resource-benchmark.json \
+            CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" node tests/js1d-production-web-paired.mjs
+          node scripts/validate-js1d-benchmark.mjs artifacts/js-fidelity/js1d/web-paired-resource-benchmark.json
       - run: npm run test:features
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
@@ -103,7 +106,7 @@ jobs:
       - name: Record candidate and artifact identities
         run: |
           mkdir -p artifacts/js-fidelity/js1d
-          node --input-type=module -e 'import{createHash}from"node:crypto";import{readFileSync,writeFileSync}from"node:fs";const p="dist/engine-wasm/quickjs.wasm",b=readFileSync(p);writeFileSync("artifacts/js-fidelity/js1d/web-artifact-identity.json",JSON.stringify({schemaVersion:1,checkedOutSha:process.env.GITHUB_SHA,wasmPath:p,wasmBytes:b.length,wasmSha256:createHash("sha256").update(b).digest("hex"),node:process.version,platform:process.platform,arch:process.arch},null,2)+"\n")'
+          node --input-type=module -e 'import{createHash}from"node:crypto";import{readFileSync,writeFileSync}from"node:fs";const p="dist/engine-wasm/quickjs.wasm",b=readFileSync(p);writeFileSync("artifacts/js-fidelity/js1d/web-artifact-identity.json",JSON.stringify({schemaVersion:1,checkedOutSha:process.env.GITHUB_SHA,wasmPath:p,wasmBytes:b.length,wasmSha256:createHash("sha256").update(b).digest("hex"),node:process.version,platform:process.platform,arch:process.arch,qualificationRoutes:{legacyAppBundleSha256:readFileSync(process.env.RUNNER_TEMP+"/js1d-legacy-bundle-sha","utf8").trim(),sharedAppBundleSha256:createHash("sha256").update(readFileSync("dist/assets/app.js")).digest("hex")}},null,2)+"\n")'
       - if: always()
         uses: actions/upload-artifact@v4
         with:

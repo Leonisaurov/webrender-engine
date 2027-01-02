@@ -1,9 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-const ownershipStages = ['before-document', 'initialized', 'after-uninstrumented-workload', 'after-workload',
-  'after-cancel-disconnect', 'stale-callback-armed', 'after-replacement', 'after-disposal'];
-const requiredCounters = ['guestExecutionNs', 'hostWallNs', 'cpuNs', 'guestHostCrossings', 'jniCrossings', 'requestBytes', 'responseBytes', 'bridgeCopyOperations', 'bridgeCopiedBytes', 'guestMemoryBytes', 'engineMemoryBytes', 'processMemoryBytes', 'ownedReferences', 'schedulerRegistrations'];
+const ownershipStages = {
+  'android-native': ['before-document', 'initialized', 'after-uninstrumented-workload', 'after-workload',
+    'after-cancel-disconnect', 'stale-callback-armed', 'after-replacement', 'after-disposal'],
+  'web-wasm': ['before-document', 'after-document-created', 'initialized', 'after-callbacks-before-disconnect',
+    'after-cancel-disconnect', 'after-workload', 'stale-callback-armed', 'before-replacement',
+    'after-replacement', 'replacement-positive-control', 'after-disposal'],
+};
+const requiredCounters = {
+  'android-native': ['guestExecutionNs', 'hostWallNs', 'cpuNs', 'guestHostCrossings', 'jniCrossings', 'requestBytes', 'responseBytes', 'bridgeCopyOperations', 'bridgeCopiedBytes', 'guestMemoryBytes', 'engineMemoryBytes', 'processMemoryBytes', 'ownedReferences', 'schedulerRegistrations'],
+  'web-wasm': ['guestExecutionNs', 'pendingJobExecutionNs', 'hostWallNs', 'rendererCpuNs', 'rendererTaskDurationNs', 'rendererScriptDurationNs',
+    'hostToGuestEvaluations', 'hostToGuestFunctionInvocations', 'guestToHostBindingCallbacks', 'wasmFfiOperations',
+    'hostToGuestStringConversions', 'hostToGuestUtf8Bytes', 'guestToHostStringConversions', 'guestToHostUtf8Bytes',
+    'quickJsRuntimeMemoryUsedBytes', 'wasmLinearMemoryCapacityBytes', 'browserJsHeapUsedBytes', 'browserJsHeapTotalBytes',
+    'rendererProcessMemoryBytes', 'ownedQuickJsHandles', 'schedulerRegistrations', 'engineGuestRafRegistrations',
+    'engineRenderLoopFrameRegistrations', 'jniCrossings', 'androidGuestHostJsonRpc'],
+};
 
 export function validateBenchmark(record) {
   const errors = [];
@@ -43,8 +56,18 @@ export function validateBenchmark(record) {
         continue;
       }
       const stages = new Set(route.ownershipSnapshots.map(snapshot => snapshot.stage));
-      for (const stage of ownershipStages) if (!stages.has(stage)) fail(`${routeName} ownership snapshot missing ${stage}`);
+      for (const stage of ownershipStages[record.platform] ?? []) if (!stages.has(stage)) fail(`${routeName} ownership snapshot missing ${stage}`);
       for (const snapshot of route.ownershipSnapshots) {
+        if (record.platform === 'web-wasm') {
+          if (!snapshot.guestOwnership || !['measured', 'unavailable'].includes(snapshot.guestOwnership.status)) {
+            fail(`${routeName} ${snapshot.stage} WASM guest ownership status is missing`);
+          }
+          if (snapshot.guestOwnership?.status === 'unavailable'
+              && (Object.hasOwn(snapshot.guestOwnership, 'persistentOwnedHandles') || !snapshot.guestOwnership.reason)) {
+            fail(`${routeName} ${snapshot.stage} unavailable WASM guest ownership must have a reason and no fabricated count`);
+          }
+          continue;
+        }
         const owned = snapshot.ownedGuestReferenceCount;
         if (!owned || !['measured', 'unavailable', 'not-applicable'].includes(owned.status)) {
           fail(`${routeName} ${snapshot.stage} guest-reference measurement status is missing`);
@@ -56,24 +79,26 @@ export function validateBenchmark(record) {
           fail(`${routeName} ${snapshot.stage} unavailable guest-reference count needs a reason and no value`);
         }
       }
-      for (const snapshot of route.ownershipSnapshots) {
-        const owned = snapshot.ownedGuestReferenceCount;
-        if (!owned || !['measured', 'unavailable', 'not-applicable'].includes(owned.status)) {
-          fail(`${routeName} ${snapshot.stage} guest-reference measurement status is missing`);
-        } else if (owned.status === 'measured'
-            && (!Number.isInteger(owned.value) || owned.value < 0 || typeof owned.scope !== 'string')) {
-          fail(`${routeName} ${snapshot.stage} measured guest-reference count is invalid`);
-        } else if ((owned.status === 'unavailable' || owned.status === 'not-applicable')
-            && (Object.hasOwn(owned, 'value') || typeof owned.reason !== 'string' || !owned.reason)) {
-          fail(`${routeName} ${snapshot.stage} unavailable guest-reference count needs a reason and no value`);
-        }
-      }
-      for (const key of requiredCounters) {
+      for (const key of requiredCounters[record.platform] ?? []) {
         const counter = route.resources?.[key];
-        if (!counter || counter.status !== 'measured' || !Number.isFinite(counter.value) || counter.value < 0) {
-          fail(`${routeName} resource ${key} is unavailable or invalid`);
+        if (!counter || !['measured', 'unavailable', 'not-applicable'].includes(counter.status)) {
+          fail(`${routeName} resource ${key} status is missing or invalid`);
+        } else if (counter.status === 'measured'
+            && (!Number.isFinite(counter.value) || counter.value < 0 || typeof counter.scope !== 'string' || !counter.scope)) {
+          fail(`${routeName} measured resource ${key} is invalid`);
+        } else if ((counter.status === 'unavailable' || counter.status === 'not-applicable')
+            && (Object.hasOwn(counter, 'value') || typeof counter.reason !== 'string' || !counter.reason)) {
+          fail(`${routeName} ${counter.status} resource ${key} must have a reason and no value`);
         }
-        if (counter?.status === 'unavailable' && Object.hasOwn(counter, 'value')) fail(`${routeName} unavailable ${key} must not carry a fabricated value`);
+        if (counter?.status === 'not-applicable') {
+          const allowed = record.platform === 'web-wasm'
+            ? new Set(['jniCrossings', 'androidGuestHostJsonRpc'])
+            : new Set();
+          if (!allowed.has(key)) fail(`${routeName} resource ${key} cannot be not-applicable on ${record.platform}`);
+        }
+        if (record?.qualification?.complete === true && counter?.status === 'unavailable') {
+          fail(`complete qualification cannot contain unavailable resource ${routeName}.${key}`);
+        }
       }
     }
     if (record.platform === 'android-native') {
@@ -142,9 +167,79 @@ export function validateBenchmark(record) {
         fail('resource qualification cannot be complete while post-disposal ownership is unavailable');
       }
     }
+    if (record.platform === 'web-wasm') validateWebWasm(record, routes, fail);
   }
   if (record?.qualification?.verified === true && errors.length) fail('qualification cannot be verified with incomplete evidence');
   return errors;
+}
+
+function validateWebWasm(record, routes, fail) {
+  const stateHash = typeof record.workload?.observedFinalState === 'string'
+    ? createHash('sha256').update(record.workload.observedFinalState, 'utf8').digest('hex') : null;
+  if (!stateHash || record.workload.finalStateSha256 !== stateHash) fail('WASM final-state hash does not match the observed DOM state');
+  if (!/^[0-9a-f]{64}$/.test(record.workload?.fixtureSha256 ?? '')) fail('WASM fixture hash is invalid');
+  if (record.measurement?.sampleCount !== 168 || (record.measurement?.rawSamples ?? []).length !== 168) fail('WASM paired sample count must equal 168 raw warm samples');
+  for (const routeName of ['legacy', 'shared']) {
+    const route = routes?.[routeName];
+    if (!route) continue;
+    if (!/^[0-9a-f]{64}$/.test(route.artifactHashes?.wasmSha256 ?? '')) fail(`${routeName} WASM hash is missing or invalid`);
+    if (!/^[0-9a-f]{64}$/.test(route.artifactHashes?.appBundleSha256 ?? '')) fail(`${routeName} app bundle hash is missing or invalid`);
+    if (route.artifactHashes?.wasmSha256 !== routes?.legacy?.artifactHashes?.wasmSha256) fail('legacy/shared WASM runtime identities differ');
+    if (route.workload?.observedFinalState !== record.workload?.observedFinalState
+        || route.workload?.finalStateSha256 !== record.workload?.finalStateSha256
+        || route.workload?.operations !== record.workload?.operations
+        || route.workload?.fixtureSha256 !== record.workload?.fixtureSha256) {
+      fail(`${routeName} WASM route did not report the same observed state and workload`);
+    }
+    if (!Array.isArray(route.ownershipSnapshots)) continue;
+    const snapshots = new Map(route.ownershipSnapshots.map(snapshot => [snapshot.stage, snapshot]));
+    const stale = snapshots.get('stale-callback-armed');
+    const replacement = snapshots.get('after-replacement');
+    const disposed = snapshots.get('after-disposal');
+    const blocks = record.blocks ?? [];
+    const routeBlock = blocks.find(block => block.route === routeName);
+    if (stale?.guestOwnership?.guestTimerRegistrations < 1 || !Number.isInteger(routeBlock?.staleTimerId)) {
+      fail(`${routeName} WASM lifecycle did not prove the stale timer was armed before replacement`);
+    }
+    if (replacement?.disposal?.attempted !== true || replacement?.disposal?.succeeded !== true
+        || replacement?.disposal?.runtimeAliveAfterDispose !== false || replacement?.disposal?.contextAliveAfterDispose !== false) {
+      fail(`${routeName} WASM old-generation runtime disposal did not report successful QuickJS destruction`);
+    }
+    if (disposed?.disposal?.attempted !== true || disposed?.disposal?.succeeded !== true
+        || disposed?.disposal?.runtimeAliveAfterDispose !== false || disposed?.disposal?.contextAliveAfterDispose !== false) {
+      fail(`${routeName} WASM final runtime disposal did not report successful QuickJS destruction`);
+    }
+    if (route.ownershipQualification?.afterDisposalGuestHeap?.status !== 'unavailable'
+        || typeof route.ownershipQualification?.afterDisposalGuestHeap?.reason !== 'string') {
+      fail(`${routeName} WASM after-disposal guest state must be explicitly unavailable with its reason`);
+    }
+  }
+  const raw = record.measurement?.rawSamples ?? [];
+  const expectedOrder = ['shared', 'legacy', 'legacy', 'shared'];
+  const blocks = record.blocks ?? [];
+  if (blocks.length !== 4 || blocks.some((block, index) => block.route !== expectedOrder[index] || block.status !== 'completed')) {
+    fail('WASM benchmark must complete four counterbalanced route blocks');
+  }
+  for (const routeName of ['legacy', 'shared']) {
+    for (const mode of ['instrumented', 'uninstrumented']) {
+      const samples = raw.filter(sample => sample.route === routeName && sample.mode === mode);
+      if (samples.length !== 42) fail(`${routeName} WASM denominator must be 42 ${mode} warm samples`);
+      if (samples.some(sample => !Number.isFinite(sample.hostWallNs) || sample.hostWallNs <= 0)) fail(`${routeName} WASM ${mode} raw host sample is invalid`);
+      if (mode === 'instrumented' && samples.some(sample => !Number.isFinite(sample.guestExecutionNs) || sample.guestExecutionNs < 0)) {
+        fail(`${routeName} WASM instrumented guest execution sample is missing`);
+      }
+    }
+  }
+  for (const block of blocks) {
+    if (!Array.isArray(block.modeRecords) || block.modeRecords.length !== 2
+        || block.modeRecords.some(mode => mode.sampleCount !== 21)) fail(`${block.blockId ?? 'WASM block'} lacks the 21 sample instrumented/uninstrumented mode controls`);
+    if (block.lifecycleChecks?.observerDelivery !== true || block.lifecycleChecks?.cancellationSuppressedAfterDue !== true
+        || block.lifecycleChecks?.documentReplacement?.staleTimerArmed !== true
+        || block.lifecycleChecks?.documentReplacement?.staleCallbackSuppressedBeyondDue !== true
+        || block.lifecycleChecks?.documentReplacement?.replacementCallbackRan !== true) {
+      fail(`${block.blockId ?? 'WASM block'} lacks observer, cancellation, stale-callback, or replacement positive controls`);
+    }
+  }
 }
 
 if (process.argv[1]?.endsWith('validate-js1d-benchmark.mjs')) {

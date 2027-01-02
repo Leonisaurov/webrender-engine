@@ -20,11 +20,12 @@ import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Translation, pa
 import { applyTextTransform, fontMetrics } from '../text/metrics';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
-  observeMutations, MutationRecordSnapshot, takeMutationRecords,
+  observeMutations, mutationObserverOwnership, MutationRecordSnapshot, takeMutationRecords,
 } from '../dom/mutation';
 import { SELECTION_API_SOURCE } from './selection';
 import { dispatchDomTokenList, DOM_TOKEN_LIST_GUEST_FACADE_SOURCE } from './shared/dom-token-list';
 declare const __AURORA_JS1D_QUALIFICATION_ROUTE__: 'legacy' | 'shared';
+declare const __AURORA_JS1D_QUALIFICATION_BUILD__: boolean;
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
@@ -74,6 +75,48 @@ const gapStyleProperties = new Set([
 
 let modulePromise: Promise<any> | null = null;
 let dialogModalSequence = 0;
+const JS1D_QUALIFICATION_BUILD = typeof __AURORA_JS1D_QUALIFICATION_BUILD__ !== 'undefined'
+  && __AURORA_JS1D_QUALIFICATION_BUILD__ === true;
+let qualificationTextEncoder: TextEncoder | null = null;
+
+function qualificationUtf8Length(value: string): number {
+  qualificationTextEncoder ??= new TextEncoder();
+  return qualificationTextEncoder.encode(value).byteLength;
+}
+
+type QualificationCounters = {
+  ffiOperations: number;
+  hostToGuestEvaluations: number;
+  hostToGuestFunctionInvocations: number;
+  guestToHostBindingCallbacks: number;
+  guestExecutionNs: number;
+  pendingJobCalls: number;
+  pendingJobsExecuted: number;
+  pendingJobExecutionNs: number;
+  hostToGuestStringConversions: number;
+  hostToGuestStringBytes: number;
+  guestToHostStringConversions: number;
+  guestToHostStringBytes: number;
+};
+
+type QualificationDisposal = {
+  attempted: boolean;
+  succeeded: boolean;
+  runtimeAliveAfterDispose: boolean | null;
+  contextAliveAfterDispose: boolean | null;
+  ownerMapEntriesAfterExplicitRelease?: number;
+  ownerMapScope?: string;
+  failure?: string;
+};
+
+function emptyQualificationCounters(): QualificationCounters {
+  return {
+    ffiOperations: 0, hostToGuestEvaluations: 0, hostToGuestFunctionInvocations: 0,
+    guestToHostBindingCallbacks: 0, guestExecutionNs: 0, pendingJobCalls: 0,
+    pendingJobsExecuted: 0, pendingJobExecutionNs: 0, hostToGuestStringConversions: 0,
+    hostToGuestStringBytes: 0, guestToHostStringConversions: 0, guestToHostStringBytes: 0,
+  };
+}
 
 /** Inicializa el módulo WASM de QuickJS (una vez por app). */
 export function getQuickJSModule(): Promise<any> {
@@ -126,6 +169,12 @@ export class ScriptRuntime {
   private disposed = false;
   private disposePending = false;
   private disposeFinalized = false;
+  private qualificationCounters = emptyQualificationCounters();
+  private qualificationCountersEnabled = false;
+  private qualificationMeasurementStartedAt = 0;
+  private qualificationWasmMemory: WebAssembly.Memory | null = null;
+  private qualificationWasmMemoryUnavailableReason: string | null = null;
+  private qualificationDisposal: QualificationDisposal | null = null;
   consoleSink: (level: string, args: any[]) => void = () => {};
   onError: (err: any, source: string) => void = () => {};
   hostFns: Map<string, any> = new Map();
@@ -140,8 +189,17 @@ export class ScriptRuntime {
     try {
       const Module = await getQuickJSModule();
       console.log('[aurora-js] runtime creado');
+      if (rt.isQualificationBuild()) {
+        if (typeof Module.getWasmMemory === 'function') {
+          try { rt.qualificationWasmMemory = Module.getWasmMemory(); }
+          catch (error) { rt.qualificationWasmMemoryUnavailableReason = String((error as any)?.message ?? error); }
+        } else {
+          rt.qualificationWasmMemoryUnavailableReason = 'QuickJS module does not expose getWasmMemory()';
+        }
+      }
       const vm = Module.newRuntime();
       rt.vm = vm;
+      if (rt.isQualificationBuild()) rt.instrumentFfiBoundary(vm);
       // límites de recursos
       vm.setMemoryLimit?.(256 * 1024 * 1024);
       vm.setMaxStackSize?.(1024 * 1024);
@@ -149,6 +207,7 @@ export class ScriptRuntime {
         return performance.now() - rt.taskStartTime > rt.taskBudgetMs;
       });
       rt.ctx = vm.newContext();
+      if (rt.isQualificationBuild()) rt.instrumentContextBoundaries(rt.ctx!);
       console.log('[aurora-js] contexto creado');
       // El runtime puede empezar después de cargar CSS, fuentes e imágenes. Si
       // el reloj sigue en cero, una página lenta interrumpe el primer eval.
@@ -168,6 +227,146 @@ export class ScriptRuntime {
     const diagnostic = new Error(`QuickJS cleanup failed in ${owner}: ${String((error as any)?.message ?? error)}`);
     try { this.onError(diagnostic, 'runtime-dispose'); }
     catch (reportError) { console.error('[aurora-js] runtime disposal diagnostic failed:', reportError, diagnostic); }
+  }
+
+  private isQualificationBuild(): boolean {
+    return JS1D_QUALIFICATION_BUILD;
+  }
+
+  private instrumentFfiBoundary(vm: QJSRuntime): void {
+    const runtime = vm as unknown as { ffi: Record<PropertyKey, unknown> };
+    const ffi = runtime.ffi;
+    const wrapped = new WeakMap<Function, Function>();
+    runtime.ffi = new Proxy(ffi, {
+      get: (target, property) => {
+        const original = Reflect.get(target, property, target);
+        if (typeof original !== 'function') return original;
+        let instrumented = wrapped.get(original);
+        if (!instrumented) {
+          instrumented = (...args: unknown[]) => {
+            if (this.qualificationCountersEnabled) this.qualificationCounters.ffiOperations++;
+            return Reflect.apply(original, target, args);
+          };
+          wrapped.set(original, instrumented);
+        }
+        return instrumented;
+      },
+    });
+  }
+
+  private instrumentContextBoundaries(ctx: QuickJSContext): void {
+    const raw = ctx as unknown as Record<string, any>;
+    const originalNewFunction = ctx.newFunction.bind(ctx);
+    const originalGetString = ctx.getString.bind(ctx);
+    const originalNewString = ctx.newString.bind(ctx);
+    raw.newFunction = (name: string, callback: (...args: QuickJSHandle[]) => QuickJSHandle) =>
+      originalNewFunction(name, (...args: QuickJSHandle[]) => {
+        if (this.qualificationCountersEnabled) this.qualificationCounters.guestToHostBindingCallbacks++;
+        return callback(...args);
+      });
+    raw.getString = (handle: QuickJSHandle) => {
+      const value = originalGetString(handle);
+      if (this.qualificationCountersEnabled) {
+        this.qualificationCounters.guestToHostStringConversions++;
+        this.qualificationCounters.guestToHostStringBytes += qualificationUtf8Length(value);
+      }
+      return value;
+    };
+    raw.newString = (value: string) => {
+      const handle = originalNewString(value);
+      if (this.qualificationCountersEnabled) {
+        this.qualificationCounters.hostToGuestStringConversions++;
+        this.qualificationCounters.hostToGuestStringBytes += qualificationUtf8Length(value);
+      }
+      return handle;
+    };
+  }
+
+  /** Host-only diagnostics; qualification builds are selected by the trusted build script. */
+  beginJs1dQualificationMeasurement(): boolean {
+    if (!this.isQualificationBuild() || this.disposed || !this.vm || !this.ctx) return false;
+    this.qualificationCounters = emptyQualificationCounters();
+    this.qualificationMeasurementStartedAt = performance.now();
+    this.qualificationCountersEnabled = true;
+    return true;
+  }
+
+  endJs1dQualificationMeasurement(): Record<string, unknown> | null {
+    if (!this.isQualificationBuild() || !this.qualificationCountersEnabled) return null;
+    const hostElapsedNs = Math.round((performance.now() - this.qualificationMeasurementStartedAt) * 1_000_000);
+    this.qualificationCountersEnabled = false;
+    return { ...this.qualificationCounters, hostElapsedNs };
+  }
+
+  js1dQualificationSnapshot(stage: string): Record<string, unknown> | null {
+    if (!this.isQualificationBuild()) return null;
+    const engine = this.engine as any;
+    const observerOwnership = [...this.mutationObserverHandles.keys()].map(id => mutationObserverOwnership(id));
+    const persistentOwnedHandles = this.nodeWrappers.size + this.timerHandles.size
+      + this.listenerHandles.size + this.mutationObserverHandles.size
+      + [...this.windowListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0)
+      + [...this.mediaQueryLists].reduce((sum, list) => sum + list.listeners.length + 1 + (list.onchange ? 1 : 0), 0);
+    const disposalComplete = this.disposeFinalized;
+    let quickJsRuntimeMemoryUsedBytes: number | null = null;
+    let quickJsRuntimeMemoryAvailableReason: string | null = null;
+    if (!disposalComplete && this.vm && this.ctx) {
+      try {
+        const memoryHandle = this.vm.computeMemoryUsage();
+        try {
+          const memory = this.ctx.dump(memoryHandle) as Record<string, unknown>;
+          const value = memory?.memory_used_size;
+          if (typeof value === 'number' && Number.isFinite(value)) quickJsRuntimeMemoryUsedBytes = value;
+          else quickJsRuntimeMemoryAvailableReason = 'QuickJS memory snapshot omitted memory_used_size';
+        } finally { memoryHandle.dispose(); }
+      } catch (error) {
+        quickJsRuntimeMemoryAvailableReason = String((error as any)?.message ?? error);
+      }
+    } else {
+      quickJsRuntimeMemoryAvailableReason = 'QuickJS runtime has already been disposed';
+    }
+    const engineTimers = engine?.timers instanceof Map ? engine.timers.size : null;
+    const engineRafs = engine?.rafCallbacks instanceof Map ? engine.rafCallbacks.size : null;
+    const guestTimerKinds = { timeout: 0, interval: 0, raf: 0 };
+    for (const record of this.timerHandles.values()) guestTimerKinds[record.kind]++;
+    return {
+      stage,
+      route: typeof __AURORA_JS1D_QUALIFICATION_ROUTE__ === 'undefined' ? 'shared' : __AURORA_JS1D_QUALIFICATION_ROUTE__,
+      qualificationBuild: true,
+      documentGeneration: typeof engine?.documentGeneration === 'number' ? engine.documentGeneration : null,
+      runtimeDisposed: this.disposed,
+      runtimeFinalized: this.disposeFinalized,
+      quickJsRuntimeMemoryUsedBytes: quickJsRuntimeMemoryUsedBytes === null
+        ? { status: 'unavailable', reason: quickJsRuntimeMemoryAvailableReason }
+        : { status: 'measured', value: quickJsRuntimeMemoryUsedBytes, scope: 'QuickJS computeMemoryUsage.memory_used_size' },
+      wasmLinearMemoryCapacityBytes: this.qualificationWasmMemory
+        ? { status: 'measured', value: this.qualificationWasmMemory.buffer.byteLength, scope: 'shared production QuickJS WASM WebAssembly.Memory capacity' }
+        : { status: 'unavailable', reason: this.qualificationWasmMemoryUnavailableReason ?? 'QuickJS WASM memory handle unavailable' },
+      guestOwnership: disposalComplete
+        ? { status: 'unavailable', reason: 'QuickJS context/runtime are destroyed; host ownership maps are cleared after finalization and cannot be inspected as guest state' }
+        : {
+          status: 'measured', persistentOwnedHandles,
+          nodeWrapperReferences: this.nodeWrappers.size,
+          guestTimerRegistrations: this.timerHandles.size,
+          guestTimerKinds,
+          eventListenerReferences: this.listenerHandles.size,
+          windowListenerReferences: [...this.windowListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0),
+          mutationObserverHandles: this.mutationObserverHandles.size,
+          mutationObserverActiveRegistrations: observerOwnership.reduce((sum, item) => sum + item.activeRegistrations, 0),
+          mutationObserverQueuedRecords: observerOwnership.reduce((sum, item) => sum + item.queuedRecords, 0),
+          mutationObserverDeliveryQueued: observerOwnership.some(item => item.deliveryQueued),
+          mediaQueryListHandles: this.mediaQueryLists.size,
+          fetchAbortControllers: this.fetchAbortControllers.size,
+        },
+      schedulerOwnership: disposalComplete
+        ? { status: 'unavailable', reason: 'Disposed guest-generation scheduler maps are no longer observable; use the retained pre-disposal snapshot and disposal result' }
+        : {
+          status: 'measured', guestTimers: this.timerHandles.size,
+          engineTimers, engineGuestRafs: engineRafs,
+          engineRenderLoopRunning: engine?.running === true,
+          engineRenderLoopFramePresent: engine?.frameHandle !== null && engine?.frameHandle !== undefined,
+        },
+      disposal: this.qualificationDisposal,
+    };
   }
 
   dispose() {
@@ -229,9 +428,13 @@ export class ScriptRuntime {
     this.mutationRecordFactory = null;
     this.domProxyFactories?.dispose();
     this.domProxyFactories = null;
+    const runtimeBeforeDispose = this.vm;
+    const contextBeforeDispose = this.ctx;
+    let disposalFailure: string | undefined;
     try {
-      this.vm?.dispose();
+      runtimeBeforeDispose?.dispose();
     } catch (error) {
+      disposalFailure = String((error as any)?.message ?? error);
       this.reportCleanupFailure('QuickJSRuntime.dispose', error);
     }
     this.vm = null;
@@ -240,6 +443,18 @@ export class ScriptRuntime {
     this.nodeByUid.clear();
     this.timerHandles.clear();
     this.disposePending = false;
+    this.qualificationDisposal = {
+      attempted: runtimeBeforeDispose !== null,
+      succeeded: !!runtimeBeforeDispose && runtimeBeforeDispose.alive === false
+        && (!contextBeforeDispose || contextBeforeDispose.alive === false) && !disposalFailure,
+      runtimeAliveAfterDispose: runtimeBeforeDispose ? runtimeBeforeDispose.alive : null,
+      contextAliveAfterDispose: contextBeforeDispose ? contextBeforeDispose.alive : null,
+      ownerMapEntriesAfterExplicitRelease: this.nodeWrappers.size + this.nodeByUid.size + this.timerHandles.size
+        + this.listenerHandles.size + this.mutationObserverHandles.size + this.mediaQueryLists.size
+        + [...this.windowListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0),
+      ownerMapScope: 'host ownership registries after explicit release paths; not a post-destruction QuickJS heap measurement',
+      ...(disposalFailure ? { failure: disposalFailure.slice(0, 300) } : {}),
+    };
   }
 
   // -----------------------------------------------------------------------
@@ -248,6 +463,7 @@ export class ScriptRuntime {
   evalScript(code: string, filename = 'script.js'): any {
     if (!this.ctx || this.disposed) return undefined;
     return this.withGuestExecution(() => {
+      const startedAt = this.qualificationCountersEnabled ? performance.now() : 0;
       try {
         const result = this.ctx!.evalCode(code, filename);
         const unwrapped = this.ctx!.unwrapResult(result);
@@ -257,6 +473,11 @@ export class ScriptRuntime {
       } catch (err: any) {
         this.onError(err, filename);
         return undefined;
+      } finally {
+        if (this.qualificationCountersEnabled) {
+          this.qualificationCounters.hostToGuestEvaluations++;
+          this.qualificationCounters.guestExecutionNs += Math.round((performance.now() - startedAt) * 1_000_000);
+        }
       }
     });
   }
@@ -281,7 +502,12 @@ export class ScriptRuntime {
     let batches = 0;
     try {
       while (batches++ < 10000 && this.vm === vm && this.ctx === ctx) {
+        const startedAt = this.qualificationCountersEnabled ? performance.now() : 0;
         const result = vm.executePendingJobs(1000);
+        if (this.qualificationCountersEnabled) {
+          this.qualificationCounters.pendingJobCalls++;
+          this.qualificationCounters.pendingJobExecutionNs += Math.round((performance.now() - startedAt) * 1_000_000);
+        }
         if (result.error) {
           const diagnostic = result.error.context.dump(result.error);
           result.dispose();
@@ -289,6 +515,7 @@ export class ScriptRuntime {
           break;
         }
         const executed = result.value;
+        if (this.qualificationCountersEnabled) this.qualificationCounters.pendingJobsExecuted += executed;
         result.dispose();
         if (executed <= 0) break;
         if (performance.now() - this.taskStartTime > this.taskBudgetMs) {
@@ -310,6 +537,7 @@ export class ScriptRuntime {
   callFunction(fnHandle: QuickJSHandle, thisHandle: QuickJSHandle | null, args: QuickJSHandle[]): any {
     if (!this.ctx || this.disposed) return undefined;
     return this.withGuestExecution(() => {
+      const startedAt = this.qualificationCountersEnabled ? performance.now() : 0;
       try {
         const result = this.ctx!.callFunction(fnHandle, thisHandle ?? this.ctx!.undefined, args);
         const unwrapped = this.ctx!.unwrapResult(result);
@@ -319,6 +547,11 @@ export class ScriptRuntime {
       } catch (err: any) {
         this.onError(err, 'callback');
         return undefined;
+      } finally {
+        if (this.qualificationCountersEnabled) {
+          this.qualificationCounters.hostToGuestFunctionInvocations++;
+          this.qualificationCounters.guestExecutionNs += Math.round((performance.now() - startedAt) * 1_000_000);
+        }
       }
     });
   }

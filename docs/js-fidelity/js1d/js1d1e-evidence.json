@@ -5,9 +5,9 @@
   "repository": "Leonisaurov/webrender-engine",
   "branch": "consolidation/js-fidelity",
   "starting": {
-    "remoteHead": "e4d04c842acfad9e47821edd58ccbabf457d4bf3",
-    "localHead": "e4d04c842acfad9e47821edd58ccbabf457d4bf3",
-    "previousExecutableCandidate": "eb6be7e6514ee61b053595b3e02de617cec94d05",
+    "remoteHead": "5d8ba87fc5f78ee33c159bee4995c990e3ab4c50",
+    "localHead": "5d8ba87fc5f78ee33c159bee4995c990e3ab4c50",
+    "previousExecutableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
     "commonFoundation": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
     "pr": 9,
     "prState": "open-draft"
@@ -578,5 +578,108 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "Native paired Android resource qualification is complete for all 168 warm samples and has a retained artifact. The enclosing latest Android aggregate run failed on AURORA_MULTI_TOUCH_PENDING; a same-job retry (53208780053 / 164778140872) is in progress. Production WASM resource instrumentation and paired execution remain outstanding. Post-disposal guest ownership is unavailable after context destruction and needs coordinator disposition."
+  "smallestRemainingBlocker": "The same-source WASM collector and production instrumentation are implemented but not yet built or run in GitHub Actions. The paired browser artifact and resource completeness verdict are pending; JS-1D.1e remains incomplete.",
+  "acceptedNativeOwnershipDisposition": {
+    "status": "accepted-bounded-pilot-scope",
+    "postDestructionGuestMap": "unavailable; native QuickJS context/runtime have been destroyed; raw unavailable status retained with no fabricated zero",
+    "supportingEvidence": [
+      "source-verified cleanup and native destruction paths",
+      "generation isolation",
+      "armed stale-callback negative control",
+      "replacement-document positive callback",
+      "owner-thread termination",
+      "final host closure and zero pending scheduler registrations"
+    ],
+    "limitation": "does not establish universal memory-leak freedom"
+  },
+  "wasmQualificationImplementation": {
+    "status": "implemented-locally-awaiting-github-actions-execution",
+    "sameSourceRoutes": {
+      "control": "AURORA_JS1D_QUALIFICATION_BUILD=1 and trusted route legacy|shared",
+      "productionDefault": "shared",
+      "guestVisible": false,
+      "expectedRuntimeSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+      "order": [
+        "shared",
+        "legacy",
+        "legacy",
+        "shared"
+      ]
+    },
+    "workload": {
+      "operationsPerBatch": 81,
+      "domTokenListToggles": 80,
+      "geometryReads": 1,
+      "warmupsPerMode": 3,
+      "measuredPerModePerBlock": 21,
+      "expectedRawWarmSamples": 168,
+      "modes": [
+        "instrumented",
+        "uninstrumented"
+      ]
+    },
+    "instrumentationBoundaries": [
+      "ScriptRuntime evalScript/callFunction guest execution time",
+      "executePendingJobs duration and count",
+      "host monotonic per-batch wall time",
+      "CDP renderer TaskDuration and ScriptDuration",
+      "Chromium renderer process CPU and memory when exposed",
+      "QuickJS runtime computeMemoryUsage",
+      "QuickJS WASM linear memory capacity",
+      "QuickJS FFI export calls",
+      "logical host-to-guest eval/function calls",
+      "guest-to-host ctx.newFunction callbacks",
+      "observable ctx.newString/getString UTF-8 conversions and bytes",
+      "live QuickJS wrapper/handle ownership",
+      "guest timer/rAF and MutationObserver registrations",
+      "RenderEngine guest rAF map and engine loop frame"
+    ],
+    "platformCounters": {
+      "jniCrossings": "not-applicable with reason; no Java/native boundary in WebAssembly",
+      "androidGuestHostJsonRpc": "not-applicable with reason; production WASM uses QuickJS FFI and typed bindings"
+    },
+    "ownership": {
+      "postDisposalGuestHeap": "unavailable by destruction; explicit runtime/context alive flags and host release registries captured separately",
+      "lifecycleStages": [
+        "before-document",
+        "after-document-created",
+        "initialized",
+        "after-callbacks-before-disconnect",
+        "after-cancel-disconnect",
+        "after-workload",
+        "stale-callback-armed",
+        "before-replacement",
+        "after-replacement",
+        "replacement-positive-control",
+        "after-disposal"
+      ]
+    },
+    "validatorRegressions": [
+      "wrong route label",
+      "mismatched route workload/final state",
+      "incomplete 168-sample denominator",
+      "missing required resource counter",
+      "incorrect not-applicable counter",
+      "unavailable counter with fabricated value",
+      "missing ownership stage",
+      "missing stale-callback and replacement positive controls"
+    ],
+    "localChecks": [
+      "npm run typecheck passed",
+      "npm run test:js1d-benchmark-validator passed",
+      "node --check tests/js1d-production-web-paired.mjs passed",
+      "benchmark schema JSON parse passed",
+      "git diff --check passed"
+    ],
+    "execution": [
+      "workflow run pending",
+      "job pending",
+      "artifact pending"
+    ],
+    "remaining": [
+      "real browser execution and artifact inspection",
+      "exact-candidate applicable cumulative gates",
+      "WASM resource availability disposition if any required boundary is inaccessible"
+    ]
+  }
 }
