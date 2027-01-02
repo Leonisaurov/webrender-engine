@@ -26,7 +26,7 @@ const cases = {
     unsetColor: { css: '#target{color:unset}', html: '<div style="color:rgb(12,34,56)"><span id="target"></span></div>', read: ['color'] },
     unsetMargin: { css: '#target{margin-top:unset}', html: '<div id="target" style="margin-top:17px"></div>', read: ['margin-top'] },
     revertToUa: { css: '#target{color:red;color:revert}', html: '<div id="target"></div>', read: ['color'] },
-    revertToHint: { css: '#target{fill:blue;fill:revert}', html: '<svg><rect id="target" fill="red" width="10" height="10"></rect></svg>', read: ['fill'] },
+    revertToHint: { css: '#target{fill:blue;fill:revert;stroke:blue;stroke:revert-layer}', html: '<svg><rect id="target" fill="red" stroke="green" width="10" height="10"></rect></svg>', read: ['fill','stroke'] },
     inlineRevert: { css: '#target{color:red}', html: '<div id="target" style="color:green;color:revert"></div>', read: ['color'] },
     normalRevertLayer: { css: '@layer base,top;@layer base{#target{color:red}}@layer top{#target{color:blue;color:revert-layer}}', html: '<div id="target"></div>', read: ['color'] },
     importantRevertLayer: { css: '@layer base,top;@layer base{#target{color:red!important;color:revert-layer!important}}@layer top{#target{color:blue!important}}', html: '<div id="target"></div>', read: ['color'] },
