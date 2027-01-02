@@ -146,7 +146,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
           if(clip!=null&&clip.getItemCount()>0)value[0]=String.valueOf(clip.getItemAt(0).getText());
         });return value[0];
     }
-    private void runContextMenuSuite(){
+    private void runContextMenuSuite(boolean domOnly){
         Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
         java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
         try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
@@ -165,6 +165,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 navigateNative(owner,root+"/page","Context fixture");
                 Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
                 onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+                if(domOnly){
+                    float[] plain=contextPoint(activity,surface,55,244);
+                    longPressContext(plain[0],plain[1]);contextRow("Inspeccionar elemento");
+                    waitElementTree(activity);
+                    waitForUi("Actual selected DOM fixture paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
+                    verifyNativeDomEdit(activity,surface,root+"/page");
+                    phase("AURORA_ANDROID_NATIVE_DOM_EDIT_OK");
+                    result.putString("result","AURORA_ANDROID_NATIVE_DOM_EDIT_OK");code=Activity.RESULT_OK;
+                } else {
                 float[] link=contextPoint(activity,surface,55,64);
                 longPressContext(link[0],link[1]);awaitDialogNode(getUiAutomation(),"Copiar enlace",true);
                 require(contextHas("Abrir enlace en nueva pestaña"),"Real link actions");contextScreenshot("context-link");
@@ -218,10 +227,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 contextRow("Inspeccionar elemento");
                 waitDevTools(activity);waitForUi("Actual selected element",()->{
                     org.json.JSONObject node=selectedStyle(activity);return node!=null&&"p".equals(node.optJSONObject("selected").optString("tag"));});
-                verifyNativeDomEdit(activity,surface,root+"/page");
-                phase("AURORA_ANDROID_NATIVE_DOM_EDIT_OK");
+                waitElementTree(activity);
                 phase("AURORA_NATIVE_CONTEXT_MENU_OK link copy/open, dismiss, focused select/copy, explicit search row, inspect");
                 result.putString("result","AURORA_NATIVE_CONTEXT_MENU_OK");code=Activity.RESULT_OK;
+                }
             }finally{stopped.set(true);server.close();host.join(1000);}
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
@@ -264,7 +273,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
-        if("context-menu".equals(suite)){runContextMenuSuite();return;}
+        if("context-menu".equals(suite)||"dom-inspector".equals(suite)){runContextMenuSuite("dom-inspector".equals(suite));return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
         if("focused-search".equals(suite)||"focused-search-baseline".equals(suite)){runFocusedSearchSuite("focused-search-baseline".equals(suite));return;}
@@ -2598,10 +2607,23 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private View waitDevTools(Activity owner) {
         waitForUi("Native DevTools panel opened",()->{
             View panel=view(owner,"Aurora native DevTools",View.class);
-            ListView tree=view(owner,"Element tree",ListView.class);
-            return panel!=null&&panel.isShown()&&tree!=null&&tree.isShown()&&tree.getHeight()>0&&nativeTreeHas(tree,"<html");
+            if(panel==null||!panel.isShown()||panel.getHeight()<=0)return false;
+            View tree=view(owner,"Element tree",ListView.class);
+            View styles=view(owner,"Element styles",View.class);
+            View editor=view(owner,"Console command",EditText.class);
+            return tree!=null&&tree.isShown()&&tree.getHeight()>0
+                ||styles!=null&&styles.isShown()&&styles.getHeight()>0
+                ||editor!=null&&editor.isShown()&&editor.getHeight()>0;
         });
         return view(owner,"Aurora native DevTools",View.class);
+    }
+    private View waitElementTree(Activity owner) {
+        View panel=waitDevTools(owner);
+        waitForUi("Native Elements tree ready",()->{
+            ListView tree=view(owner,"Element tree",ListView.class);
+            return tree!=null&&tree.isShown()&&tree.getHeight()>0&&nativeTreeHas(tree,"<html");
+        });
+        return panel;
     }
 
     private void checkDarkAppearance(Activity owner,View panel,String name) {
@@ -2704,7 +2726,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,input),"DOM field input failed");field.recycle();
     }
     private void contextDomPixelAndReselect(Activity activity,View surface,int expected,String screenshot)throws Exception{
-        View panel=waitDevTools(activity);
+        View panel=waitElementTree(activity);
         tapView(view(activity,"Close Aurora DevTools",Button.class));
         waitForUi("DOM pixel probe with inspector closed",()->!panel.isShown());
         float[] point=contextPoint(activity,surface,180,244);
@@ -2717,7 +2739,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(rgb==expected,"Actual native DOM pixel expected "+Integer.toHexString(expected)+" received "+Integer.toHexString(rgb));
         phase("DOM_NATIVE_PIXEL "+screenshot+"="+Integer.toHexString(rgb));contextScreenshot(screenshot);
         float[] p=contextPoint(activity,surface,55,244);
-        longPressContext(p[0],p[1]);contextRow("Inspeccionar elemento");waitDevTools(activity);
+        longPressContext(p[0],p[1]);contextRow("Inspeccionar elemento");waitElementTree(activity);
         waitForUi("Reselected actual paragraph",()->selectedStyle(activity)!=null&&"p".equals(selectedStyle(activity).optJSONObject("selected").optString("tag")));
     }
     private void verifyNativeDomEdit(Activity activity,View surface,String page)throws Exception{
@@ -2758,7 +2780,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(activity,"Close Aurora DevTools",Button.class));
         navigateNative(activity,page,"Context fixture");
         float[] point=contextPoint(activity,surface,55,244);longPressContext(point[0],point[1]);contextRow("Inspeccionar elemento");
-        waitDevTools(activity);waitForUi("New document paragraph selected",()->selectedStyle(activity)!=null&&selectedStyle(activity).optLong("generation")!=staleGeneration);
+        waitElementTree(activity);waitForUi("New document paragraph selected",()->selectedStyle(activity)!=null&&selectedStyle(activity).optLong("generation")!=staleGeneration);
         final Object[] loader={null};onMainBounded(()->loader[0]=reflectedField(reflectedField(activity,"activeTab"),"pageLoader"));
         java.util.concurrent.Executor thread=(java.util.concurrent.Executor)reflectedField(loader[0],"runtimeThread");
         java.util.concurrent.FutureTask<String> stale=new java.util.concurrent.FutureTask<>(()->{

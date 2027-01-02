@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  context-menu|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  context-menu|dom-inspector|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -54,6 +54,13 @@ cleanup() {
       if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then
         python3 scripts/verify-android-theme-png.py "$target" || rm -f "$target"
       else rm -f "$target"; fi
+    done
+  fi
+  if [[ "$suite" == dom-inspector ]]; then
+    for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused; do
+      target="${artifact_prefix}-${name}.png"
+      [[ -s "$target" ]] && continue
+      timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1 || rm -f "$target"
     done
   fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
@@ -168,6 +175,11 @@ if [[ "$suite" == context-menu ]]; then
     target="${artifact_prefix}-${name}.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == dom-inspector ]]; then
+  grep -Fq AURORA_ANDROID_NATIVE_DOM_EDIT_OK "${artifact_prefix}-instrumentation.log"
+  for name in devtools-dom-before devtools-dom-edited devtools-dom-pixel-edited devtools-dom-pixel-restored devtools-dom-stale-refused; do
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "${artifact_prefix}-${name}.png"
   done
 elif [[ "$suite" == focused-search-live ]]; then
   grep -Fq AURORA_FOCUSED_SEARCH_LIVE_OK "${artifact_prefix}-instrumentation.log"
