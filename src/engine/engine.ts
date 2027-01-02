@@ -1996,7 +1996,11 @@ export class RenderEngine {
       }
       for (const child of el.children) walk(child);
     };
-    walk(this.document.documentElement);
+    // The signature walk is synchronous and read-only with respect to CSSOM.
+    // Reuse the same trusted index snapshot as a style pass; otherwise each
+    // element re-fingerprints every stylesheet before reading candidates.
+    const root = this.document.documentElement;
+    this.styleEngine.withRuleIndexPass(() => walk(root));
     const states: string[] = [];
     for (const [condition, containers] of groupedStates) {
       let id = this.containerConditionIds.get(condition);
