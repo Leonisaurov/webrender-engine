@@ -33,7 +33,8 @@ export function createSelectorMatchBudget(maxWork: number, parent?: SelectorMatc
 
 export function chargeSelectorMatchBudget(budget?: SelectorMatchBudget, work = 1): void {
   if (!budget) return;
-  const cost = Math.max(0, Math.ceil(work));
+  // The common unit charge is already normalized. Preserve all other costs.
+  const cost = work === 1 ? 1 : Math.max(0, Math.ceil(work));
   if (budget.parent) chargeSelectorMatchBudget(budget.parent, cost);
   if (budget.exceeded) throw new SelectorMatchBudgetExceededError(budget.maxWork);
   if (budget.remaining < cost) {
@@ -612,18 +613,30 @@ export function matchForStyle(
   const last = complex.compounds[complex.compounds.length - 1];
   let peSimple: Extract<SimpleSelector, { kind: 'pseudoElement' }> | undefined;
   let nonPseudoCount = 0;
-  for (const simple of last.simples) {
-    chargeSelectorMatchBudget(matchBudget);
-    if (simple.kind === 'pseudoElement') peSimple = simple;
-    else nonPseudoCount++;
+  // Each pre-scan entry still costs one work unit. The local, sufficient
+  // budget needs neither parent recursion nor normalization for these charges.
+  // With any parent, prior exhaustion or insufficient work, run the original
+  // incremental path to preserve exact failure/accounting boundaries.
+  if (!matchBudget.parent && !matchBudget.exceeded && matchBudget.remaining >= last.simples.length) {
+    for (const simple of last.simples) {
+      matchBudget.remaining -= 1;
+      if (simple.kind === 'pseudoElement') peSimple = simple;
+      else nonPseudoCount++;
+    }
+  } else {
+    for (const simple of last.simples) {
+      chargeSelectorMatchBudget(matchBudget);
+      if (simple.kind === 'pseudoElement') peSimple = simple;
+      else nonPseudoCount++;
+    }
   }
-  const compoundWithoutPe = nonPseudoCount === last.simples.length
-    ? last : { simples: last.simples.filter(simple => simple.kind !== 'pseudoElement') };
-  if (compoundWithoutPe.simples.length === 0 && complex.compounds.length === 1) {
+  if (nonPseudoCount === 0 && complex.compounds.length === 1) {
     // Solo pseudoelemento, p.ej. ::before
     return peSimple?.name ?? null;
   }
-  if (!matchesCompound(el, compoundWithoutPe, scopeRoot, namespaces, matchBudget)) return false;
+  // matchesCompound already skips pseudo-elements without charging them;
+  // filtering the same compound again is redundant.
+  if (!matchesCompound(el, last, scopeRoot, namespaces, matchBudget)) return false;
   if (!matchRest(el, complex.compounds, complex.combinators,
     complex.compounds.length - 2, scopeRoot, enforceScopeBoundary, namespaces, matchBudget)) {
     return false;
