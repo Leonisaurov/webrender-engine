@@ -261,6 +261,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("ordinary-form-ownership".equals(suite)){runOrdinaryFormOwnershipSuite();return;}
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
@@ -1515,6 +1516,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
                 }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
                 else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
+                else if("/ordinary-order".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338;font:16px sans-serif}h1{font:16px sans-serif;margin:0;height:28px}button{position:absolute;left:8px;width:145px;height:34px;display:block;font:16px sans-serif}#orphan{top:70px}#restore{top:110px}#apply{top:150px}#note{position:absolute;top:200px;left:8px;width:180px;height:34px}#matte{position:absolute;left:8px;top:35px}label{position:absolute;left:30px;top:35px;width:90px;height:30px}#gloss{position:absolute;left:8px;top:58px;opacity:0;width:1px;height:1px}#apply img{width:16px;height:16px}</style></head><body><h1>Desk order</h1><form id='first' action='/ordinary-wrong'><input type='hidden' name='source' value='first'><input id='matte' type='radio' name='material' value='matte'><label for='matte'>Matte</label><input id='gloss' form='second' type='radio' name='material' value='gloss' checked><button id='orphan' form='missing'>Orphan</button><button id='restore' form='second' type='reset'>Restore</button><button id='apply' form='second' type='SUBMIT' name='operation' value='apply'><img src='/html/green.png' alt=''><span>Apply</span></button></form><form id='second' action='/ordinary-receipt' method='post'><input type='hidden' name='source' value='desk'><input disabled name='excluded' value='disabled'><input type='checkbox' name='extra' value='yes' style='display:none'></form><input id='note' form='second' name='note' value='original'></body></html>";
+                }else if("/ordinary-receipt".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Order saved</h1>";}
+                else if("/ordinary-single".equals(path)){html="<!doctype html><html><head><style>body{margin:8px}input{display:block;width:180px;height:38px;font:16px sans-serif}</style></head><body><h1>Single note</h1><form method='post' action='/ordinary-single-result'><input name='note' value='seed' type='text'></form></body></html>";}
+                else if("/ordinary-single-result".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Single note saved</h1>";}
                 else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit' "+("/finish-options?scroll=1".equals(path)?"":"style='position:absolute;left:0;top:110px;width:140px;height:38px;display:block;border:0;padding:0;background:#492e8f;color:white;font:16px sans-serif'")+">Save finishes</button></form></body></html>";
                 }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
@@ -1718,6 +1724,54 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
             resultCode=Activity.RESULT_OK;
         }catch(Throwable error){phase("finish-choice-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
+    }
+    private void runOrdinaryFormOwnershipSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/ordinary-order"),"Desk order");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapRenderedText(surface,"Orphan");
+            SystemClock.sleep(600);
+            require(fixture.paths.keySet().stream().noneMatch(path->path.startsWith("/ordinary-wrong")),"Disassociated control cannot submit ancestor form");
+            waitForSurface(surface,"Desk order",4);
+            tapRenderedText(surface,"original");
+            waitForUi("External note focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+            onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null&&input.setSelection(0,8)&&input.commitText("edited",1),"Native external note edit");
+            });
+            waitForSurface(surface,"edited",8);
+            tapRenderedText(surface,"Restore");
+            waitForSurface(surface,"original",8);
+            tapRenderedText(surface,"Matte");
+            tapRenderedText(surface,"Apply");
+            waitForSurface(surface,"Order saved",15);
+            require("POST application/x-www-form-urlencoded material=gloss&operation=apply&source=desk&note=original".equals(fixture.posts.get("/ordinary-receipt")),"Exact owner POST excludes other-form, disabled and unchecked fields: "+fixture.posts);
+            require(fixture.count("/ordinary-receipt")==1,"Exactly one intended order request");
+            navigateNative(owner,fixture.url("/ordinary-single"),"Single note");
+            close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            tapRenderedText(surface,"seed");
+            waitForUi("Single note focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+            onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null&&input.setSelection(0,4)&&input.commitText("A note",1),"Native single note edit");
+            });
+            waitForSurface(surface,"A note",8);
+            String enterPath=tapNativeImeDone()?"physical-ime-key":"native-editor-action";
+            if("native-editor-action".equals(enterPath))onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null&&input.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE),"Actual native editor action");
+            });
+            waitForSurface(surface,"Single note saved",15);
+            require("POST application/x-www-form-urlencoded note=A+note".equals(fixture.posts.get("/ordinary-single-result"))&&fixture.count("/ordinary-single-result")==1,"Exact implicit POST");
+            phase("NATIVE_ORDINARY_FORM_OWNERSHIP_OK disassociated control, external reset, separate radio owner, intended POST, single-input implicit POST "+enterPath);
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("ordinary-form-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
         finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void runSvgImageSuite(boolean baseline){
