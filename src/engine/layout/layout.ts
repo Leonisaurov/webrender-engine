@@ -2478,7 +2478,7 @@ export class LayoutEngine {
     return (lineYOffset: number) => {
       const absY = y + lineYOffset;
       const active = floats.filter(f => f.shapeBoundsAtY || absY >= f.y - 0.01 && absY < f.y + f.height - 0.01);
-      let leftUsed = 0, rightUsed = 0;
+      const bands: Array<{ left: number; right: number }> = [];
       for (const f of active) {
         if (f.shapeBoundsAtY) {
           const band = Math.max(0, lineHeight);
@@ -2495,19 +2495,36 @@ export class LayoutEngine {
             right: Math.min(f.x + f.width, Math.max(...slices.map(slice => slice.right))),
           };
           if (shape.left >= shape.right) continue;
-          const overlapLeft = Math.max(0, Math.min(x + width, shape.right) - x);
-          const overlapRight = Math.max(0, x + width - Math.max(x, shape.left));
-          if (f.side === 'left' && f.x <= x + 0.5) leftUsed += overlapLeft;
-          if (f.side === 'right' && f.x + f.width >= x + width - 0.5) rightUsed += overlapRight;
+          bands.push(shape);
           continue;
         }
-        const fRight = f.x + f.width;
-        const overlapLeft = Math.max(0, Math.min(x + width, fRight) - x);
-        const overlapRight = Math.max(0, x + width - Math.max(x, f.x));
-        if (f.side === 'left' && f.x <= x + 0.5) leftUsed += overlapLeft;
-        if (f.side === 'right' && fRight >= x + width - 0.5) rightUsed += overlapRight;
+        bands.push({ left: f.x, right: f.x + f.width });
       }
-      return { offsetX: leftUsed, maxWidth: Math.max(0, width - leftUsed - rightUsed) };
+      const containerRight = x + width;
+      const merged = bands
+        .map(band => ({ left: Math.max(x, band.left), right: Math.min(containerRight, band.right) }))
+        .filter(band => band.right > band.left + 0.01)
+        .sort((a, b) => a.left - b.left || a.right - b.right)
+        .reduce<Array<{ left: number; right: number }>>((result, band) => {
+          const previous = result[result.length - 1];
+          if (previous && band.left <= previous.right + 0.5) previous.right = Math.max(previous.right, band.right);
+          else result.push({ ...band });
+          return result;
+        }, []);
+      const gaps: Array<{ left: number; right: number }> = [];
+      let cursor = x;
+      for (const band of merged) {
+        if (band.left > cursor + 0.01) gaps.push({ left: cursor, right: band.left });
+        cursor = Math.max(cursor, band.right);
+      }
+      if (cursor < containerRight - 0.01) gaps.push({ left: cursor, right: containerRight });
+      if (gaps.length === 0) return { offsetX: 0, maxWidth: 0 };
+      // A line box must occupy one contiguous segment. Choosing the widest
+      // available gap handles a right float relocated left by an earlier
+      // occupied band, whose remaining text space can sit on either side.
+      const gap = gaps.reduce((best, candidate) => candidate.right - candidate.left > best.right - best.left
+        ? candidate : best);
+      return { offsetX: gap.left - x, maxWidth: gap.right - gap.left };
     };
   }
 
