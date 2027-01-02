@@ -1,0 +1,51 @@
+name: Web nested scroll culling differential and broad qualification
+on:
+  push:
+    branches: [qualification/web-nested-scroll-culling]
+permissions:
+  contents: read
+jobs:
+  broad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Check exact isolated Web product donor; test harness changes only.
+          git diff --exit-code 456617cfa2a0d0f364cb6e42bad5aa1adc92e53d HEAD -- src linux android
+          git rev-parse HEAD:src/engine/paint/painter.ts
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build
+          mkdir -p artifacts/scroll-broad
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/scroll-broad/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for attempt in $(seq 1 50); do if curl -fs http://127.0.0.1:3000/ >/dev/null; then break; fi; sleep 1; done
+          curl -fs http://127.0.0.1:3000/ >/dev/null
+          export BASE_URL=http://127.0.0.1:3000
+          rc=0
+          if node tests/web-nested-scroll-culling.mjs artifacts/scroll-broad/differential; then echo 'web scroll differential PASS'; else rc=1; fi
+          for suite in test test:css-solid-box-pixels test:scroll-behavior test:scroll-snap test:css-scroll-anchoring test:css-overflow-clip-margin test:css-sticky-formatting-containers test:css-3d-transforms; do
+            if bun run "$suite" 2>&1 | tee "artifacts/scroll-broad/${suite//:/-}.log"; then
+              printf '%s PASS\n' "$suite" | tee -a artifacts/scroll-broad/results.txt
+            else
+              printf '%s FAIL\n' "$suite" | tee -a artifacts/scroll-broad/results.txt
+              rc=1
+            fi
+          done
+          cat artifacts/scroll-broad/results.txt
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: web-nested-scroll-culling
+          path: artifacts/scroll-broad
