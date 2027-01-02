@@ -59,7 +59,7 @@ function measureLayoutShorthands(selected) {
   };
   const result = {};
   for (const id of selected) {
-    if (id === '__cascade') continue;
+    if (id.startsWith('__cascade-')) continue;
     const [property, value] = cases[id];
     const constituents = property === 'overflow-x' || property === 'overflow-y'
       ? [property] : groups[property];
