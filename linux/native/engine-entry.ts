@@ -103,6 +103,16 @@ const hostAction=(action:string,payload=''):string=>{
     return JSON.stringify({ok:true,paint:!!engine&&changed});
   }
   if(action==='devtools') {
+    if(payload.startsWith('{')&&payload.length<=8192){
+      if(!engine)return 'null';
+      try{
+        const q=JSON.parse(payload);
+        if(q.op==='at')return JSON.stringify(inspector.at(q.x,q.y));
+        if(q.op==='highlight')return JSON.stringify(inspector.highlight(q.generation,q.id));
+        if(q.op==='edit')return JSON.stringify(inspector.edit(q.generation,q.id,q.name,q.value,q.important));
+      }catch{return JSON.stringify({editError:'Inspector operation rejected'});}
+      return 'null';
+    }
     const request = /^(\d+),(\d+),(\d+),([01])$/.exec(payload);
     if (!request || !engine) return 'null';
     const generation = Number(request[1]);

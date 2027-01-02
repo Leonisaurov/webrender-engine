@@ -11,7 +11,7 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height,color_dark; } Page;
+typedef struct { Host host; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; GString*network_log; gint64 last_frame_ms; int width,height,color_dark; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
@@ -25,7 +25,7 @@ typedef struct Shell Shell;
 typedef struct {char*title,*url;} LocalSuggestion;
 static void local_suggestion_free(gpointer opaque){LocalSuggestion*s=opaque;g_free(s->title);g_free(s->url);g_free(s);}
 typedef struct {
-    App*app; gint epoch; guint64 document_id; gboolean navigated,noop,loading; Kind action; cairo_surface_t *surface; char *url,*title,*error,*input,*display,*diagnostics; const char *error_stage; int history_index,history_count,w,h; unsigned commands,requests,images; gint64 elapsed_ms; gboolean clipboard_reply,clipboard_allowed; char *clipboard,*clipboard_token; guint64 focus_serial; gboolean holds_app,icon_reply,history_private; cairo_surface_t*icon_surface; char*devtools; char*cursor;
+    App*app; gint epoch; guint64 document_id; gboolean navigated,noop,loading; Kind action; cairo_surface_t *surface; char *url,*title,*error,*input,*display,*diagnostics; const char *error_stage; int history_index,history_count,w,h; unsigned commands,requests,images; gint64 elapsed_ms; gboolean clipboard_reply,clipboard_allowed; char *clipboard,*clipboard_token; guint64 focus_serial; gboolean holds_app,icon_reply,history_private; cairo_surface_t*icon_surface; char*devtools; char*cursor; char*dt_network,*dt_performance;
 } Result;
 struct App {
     GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
@@ -34,6 +34,7 @@ struct App {
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     Shell*shell; GtkWidget*root,*bar,*bar_box,*footer,*toast,*toast_button,*error_popover,*error_detail,*tab_row,*tab_label,*tab_open,*tab_icon,*suggestion_popup,*suggestion_list,*suggestion_scroll; GPtrArray*suggestion_urls; guint suggestion_source,suggestion_probe_source,suggestion_probe_attempts; gboolean blank,suppress_suggestions; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
     GtkWidget *devtools_window,*devtools_list,*devtools_selected,*devtools_styles,*devtools_console,*devtools_up,*devtools_prev,*devtools_next; guint devtools_generation,devtools_target,devtools_parent,devtools_offset; guint64 devtools_serial; char*devtools_error;
+    GtkWidget *devtools_panel,*context_menu,*context_inspect,*dt_book,*dt_dock,*dt_close,*dt_property,*dt_value,*dt_important,*dt_apply,*dt_status,*dt_network,*dt_performance; gboolean dt_highlight,dt_rebuilding; double dt_x,dt_y,dt_w,dt_h,context_x,context_y;
     guint64 cursor_serial,cursor_inflight; gboolean cursor_inside; char cursor_name[32];
     gint epoch,color_dark,scheme_queued; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
 };
@@ -118,6 +119,11 @@ static char* svg_descriptor(Page*p,NetResponse*r,gboolean*terminal,Host*h){
     }
     g_object_unref(parser);g_free(raw);g_free(id);return descriptor;
 }
+/* A bounded per-document resource receipt, never raw URLs, cookies or bodies. */
+static void dt_network_receipt(Page*p,const char*kind,const char*method,NetResponse*r,gint64 started){
+    if(!p->network_log||p->network_log->len>=24576)return;
+    g_string_append_printf(p->network_log,"%s  %s  %ld  %u B  %lld ms\n",method,kind,r?r->status:0L,r?r->body->len:0u,(long long)((g_get_monotonic_time()-started)/1000));
+}
 static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
     if(argc<3)return JS_ThrowTypeError(c,"Resource arguments");
@@ -128,7 +134,7 @@ static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv)
     /* Only terminal decode/admission failures are memoized for this Page;
      * transient network responses and browser CORS fallback remain intact. */
     if(image&&g_hash_table_contains(p->terminal_images,url)){err=g_strdup("Image previously rejected in this document");goto done;}
-    r=fetch_url(&p->host,url,FALSE,p->url,NULL,&err);if(!r)goto done;
+    gint64 net_start=g_get_monotonic_time();r=fetch_url(&p->host,url,FALSE,p->url,NULL,&err);dt_network_receipt(p,dest,"GET",r,net_start);if(!r)goto done;
     if(r->body->len>NET_LIMIT_PAGE-p->total_bytes){err=g_strdup("Page byte budget exceeded");goto done;}p->total_bytes+=r->body->len;
     if(image){descriptor=mime_type_is(r->mime,"image/svg+xml")?svg_descriptor(p,r,&terminal,&p->host):raster_descriptor(&p->host,r,&terminal);if(!descriptor){if(terminal&&g_hash_table_size(p->terminal_images)<NET_MAX_REQUESTS)g_hash_table_add(p->terminal_images,g_strdup(url));err=g_strdup("Unsupported or oversized image");goto done;}}
     else if(!strcmp(dest,"stylesheet")){decoded=decode_text(r->body->data,r->body->len,r->mime,FALSE,&decoded_len,&err);if(!decoded)goto done;}
@@ -196,7 +202,7 @@ static JSValue await_value(Page*p,JSValue v,char**error){
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeValue(h->ctx,p->host_action);JS_FreeContext(h->ctx);}
-    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
+    if(p->last_surface)cairo_surface_destroy(p->last_surface);if(h->rt){JS_FreeRuntime(h->rt);g_print("BUNDLE_PAGE_CONTEXT destroy=fresh\n");}if(h->images)g_hash_table_unref(h->images);if(p->terminal_images)g_hash_table_unref(p->terminal_images);if(p->icon_urls)g_ptr_array_unref(p->icon_urls);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);if(p->network_log)g_string_free(p->network_log,TRUE);g_free(p);
 }
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display,const char**stage){
     char*html=NULL;*stage="Network document request";gsize html_len=0;
@@ -204,8 +210,8 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     h->browser=p;h->hard_refresh=cmd->type==HARD_RELOAD;h->cancel_epoch=&a->epoch;h->epoch=cmd->epoch;h->deadline=g_get_monotonic_time()+18000000;
     h->images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)cairo_surface_destroy);
     p->terminal_images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);p->icon_urls=g_ptr_array_new_with_free_func(g_free);
-    p->width=cmd->w;p->height=cmd->h;
-    NetResponse*r=fetch_url(h,url,TRUE,origin,post_body,error);if(!r)goto fail;
+    p->width=cmd->w;p->height=cmd->h;p->network_log=g_string_new("Method  Resource kind  Status  Bytes  Wall time\nStatus 0 means request failed; URLs/headers intentionally omitted.\n\n");
+    gint64 net_start=g_get_monotonic_time();NetResponse*r=fetch_url(h,url,TRUE,origin,post_body,error);dt_network_receipt(p,"document",post_body?"POST":"GET",r,net_start);if(!r)goto fail;
     if(a->evidence){char*mime=g_strescape(r->mime,NULL);g_print("DOCUMENT_RESPONSE status=%ld mime=%.200s bytes=%u\n",r->status,mime,r->body->len);g_free(mime);fflush(stdout);}
     *stage="Document decoding";html=decode_text(r->body->data,r->body->len,r->mime,TRUE,&html_len,error);
     if(!html){net_free(r);goto fail;}
@@ -295,7 +301,7 @@ static cairo_surface_t *raster(Page*p,const char*display,unsigned*commands){
 done:g_object_unref(parser);return image;
 }
 static void free_command(Command*c){if(!c)return;net_free(c->icon_response);g_free(c->text);g_free(c);}
-static void free_result(Result*r){if(r->surface)cairo_surface_destroy(r->surface);if(r->icon_surface)cairo_surface_destroy(r->icon_surface);g_free(r->url);g_free(r->title);g_free(r->error);g_free(r->input);g_free(r->display);g_free(r->diagnostics);g_free(r->clipboard);g_free(r->clipboard_token);g_free(r->devtools);g_free(r->cursor);if(r->holds_app)app_unref(r->app);g_free(r);}
+static void free_result(Result*r){if(r->surface)cairo_surface_destroy(r->surface);if(r->icon_surface)cairo_surface_destroy(r->icon_surface);g_free(r->url);g_free(r->title);g_free(r->error);g_free(r->input);g_free(r->display);g_free(r->diagnostics);g_free(r->clipboard);g_free(r->clipboard_token);g_free(r->devtools);g_free(r->dt_network);g_free(r->dt_performance);g_free(r->cursor);if(r->holds_app)app_unref(r->app);g_free(r);}
 
 /* Favicon network I/O is never performed on the page's engine owner. The
  * job holds an independent queue reference and App epoch lifetime; only the
@@ -468,7 +474,13 @@ static gboolean publish_main(gpointer opaque){
     Result*r=opaque;App*a=r->app;
     if(r->action==CURSOR_QUERY){cursor_publish(a,r);free_result(r);return G_SOURCE_REMOVE;}
     if(a->closing||r->epoch!=g_atomic_int_get(&a->epoch)){if(a->evidence&&!a->closing){g_print("STALE_RESULT_DISCARDED action=%s\n",kind_name(r->action));fflush(stdout);}free_result(r);return G_SOURCE_REMOVE;}
-    if(r->action==DEVTOOLS){devtools_publish(a,r);free_result(r);return G_SOURCE_REMOVE;}
+    if(r->action==DEVTOOLS){
+        if(r->surface&&r->document_id==a->document_id&&r->focus_serial==a->devtools_serial&&devtools_opened(a)){
+            if(a->surface)cairo_surface_destroy(a->surface);a->surface=cairo_surface_reference(r->surface);gtk_widget_queue_draw(a->area);
+            if(a->evidence){g_print("DEVTOOLS_EDIT_FRAME\n");char*path=g_strdup_printf("%s/devtools-edit.png",a->evidence);cairo_surface_write_to_png(r->surface,path);g_free(path);fflush(stdout);}
+        }
+        devtools_publish(a,r);free_result(r);return G_SOURCE_REMOVE;
+    }
     if(r->icon_reply){tab_icon_publish(a,r);free_result(r);return G_SOURCE_REMOVE;}
     if(r->clipboard_reply){
         gboolean valid=r->clipboard_allowed&&r->clipboard&&r->document_id==a->document_id&&r->focus_serial==a->focus_serial&&gtk_widget_has_focus(a->area);
@@ -491,6 +503,7 @@ static gboolean publish_main(gpointer opaque){
         if(a->evidence){g_print("ADDRESS %s\n",gtk_editable_get_text(GTK_EDITABLE(a->address)));g_print("PAGE_TITLE %s\n",gtk_label_get_text(GTK_LABEL(a->page_title)));}
     }
     char*status=g_strdup_printf("Ready · %ux%u · %lld ms",(unsigned)r->w,(unsigned)r->h,(long long)r->elapsed_ms);char*detail=g_strdup_printf("%s | %u commands | %u requests",status,r->commands,r->requests);chrome_status(a,"ready",status,detail);g_free(status);g_free(detail);
+    if(r->surface&&devtools_opened(a)&&(r->action==SCROLL||r->action==RESIZE||r->action==SETTLE))devtools_highlight_node(a,a->devtools_target);
     if(r->surface&&(r->navigated||r->action==SCROLL||r->action==RESIZE||r->action==SETTLE||r->action==COLOR_SCHEME))cursor_refresh(a);
     if(a->evidence&&r->surface){
         g_print("TAB_FRAME id=%u frame=%u action=%s url=%s history=%d/%d input=%s\n",a->tab_id,a->frames,kind_name(r->action),r->url?r->url:"",r->history_index+1,r->history_count,r->input?r->input:"{}");
@@ -621,7 +634,22 @@ static gpointer worker(gpointer data){
             }
             free_command(c);continue;
         }
-        if(c->type==DEVTOOLS){Result*r=g_new0(Result,1);r->app=a;r->epoch=c->epoch;r->document_id=document_id;r->action=DEVTOOLS;r->focus_serial=c->focus_serial;if(p&&c->document_id==document_id)r->devtools=linux_action(p,"devtools",c->text,NULL);send_result(r);free_command(c);continue;}
+        if(c->type==DEVTOOLS){Result*r=g_new0(Result,1);r->app=a;r->epoch=c->epoch;r->document_id=document_id;r->action=DEVTOOLS;r->focus_serial=c->focus_serial;
+            if(p&&c->document_id==document_id){
+                p->host.deadline=g_get_monotonic_time()+2000000;p->host.epoch=c->epoch;p->host.calls=0;
+                r->devtools=linux_action(p,"devtools",c->text,NULL);
+                if(r->devtools&&strstr(r->devtools,"\"edited\":true")){
+                    char*display=native_frame(p,&r->error);if(display){r->surface=raster(p,display,&r->commands);g_free(display);}
+                    if(!r->surface){g_free(r->devtools);r->devtools=g_strdup("{\"editError\":\"CSS applied, but repaint unavailable\"}");}
+                }
+                if(!r->devtools||!strstr(r->devtools,"\"highlightOnly\":true")){
+                    JSMemoryUsage mem;JS_ComputeMemoryUsage(p->host.rt,&mem);
+                    r->dt_network=g_strdup_printf("Native HTTP attempts: %u (including redirects)\nAdmitted body bytes: %u\n\n%s",p->host.requested,p->total_bytes,p->network_log?p->network_log->str:"");
+                    r->dt_performance=g_strdup_printf("Last native action to raster result: %lld ms\nViewport: %d × %d CSS px\nQuickJS runtime used memory: %lld bytes\nQuickJS allocations: %lld bytes\nDecoded image cache entries: %u\n\nNo sampling profiler or guest debugger is enabled.",(long long)p->last_frame_ms,p->width,p->height,(long long)mem.memory_used_size,(long long)mem.malloc_size,g_hash_table_size(p->host.images));
+                }
+            }
+            send_result(r);free_command(c);continue;
+        }
         gboolean page_input=c->type==TAP||c->type==SCROLL||c->type==KEY||c->type==TEXT||c->type==TIMER||c->type==FOCUS||c->type==BLUR||c->type==SELECT_ALL||c->type==COPY_SELECTION||c->type==CUT_QUERY||c->type==CUT_COMMIT||c->type==PASTE_TEXT;
         if(c->type==SETTLE&&(!p||c->document_id!=document_id)){free_command(c);continue;}
         if(p&&c->type!=SETTLE)p->settle_rounds=0;
@@ -682,7 +710,7 @@ static gpointer worker(gpointer data){
                 for(gsize i=0;i<G_N_ELEMENTS(names);i++){JSValue v=invoke(p,names[i],0,NULL);if(JS_IsException(v)){JSValue e=JS_GetException(ctx);JS_FreeValue(ctx,e);}else JS_SetPropertyStr(ctx,diag,names[i],v);}
                 JSValue v=JS_JSONStringify(ctx,diag,JS_UNDEFINED,JS_UNDEFINED);if(!JS_IsException(v))r->diagnostics=js_string(ctx,v);JS_FreeValue(ctx,v);JS_FreeValue(ctx,diag);
             }}
-        r->document_id=document_id;r->history_index=at;r->history_count=(int)history->len;r->elapsed_ms=(g_get_monotonic_time()-start)/1000;
+        r->document_id=document_id;r->history_index=at;r->history_count=(int)history->len;r->elapsed_ms=(g_get_monotonic_time()-start)/1000;if(p&&r->surface)p->last_frame_ms=r->elapsed_ms;
         gboolean queue_icon=p&&r->navigated&&p->icon_urls->len>0;gboolean may_settle=p&&!r->error&&c->epoch==g_atomic_int_get(&a->epoch)&&JS_IsJobPending(p->host.rt);
         if(r->surface||r->error||r->noop||r->clipboard_reply)send_result(r);else free_result(r);
         if(may_settle&&!p->settle_queued&&p->settle_rounds<4){
@@ -840,7 +868,7 @@ static gboolean global_keys(GtkEventControllerKey*c,guint val,guint code,GdkModi
 }
 static void resize(GtkDrawingArea*area,int w,int h,gpointer opaque){(void)area;App*a=opaque;if(w<100||h<100||w>2048||h>2048||(w==a->w&&h==a->h))return;a->w=w;a->h=h;enqueue(a,RESIZE,NULL,0,0,0,0);}
 static void draw_browser(GtkDrawingArea*area,cairo_t*cr,int w,int h,gpointer opaque){App*a=opaque;
-    if(a->surface){cairo_set_source_surface(cr,a->surface,0,0);cairo_paint(cr);if(!a->drawn){a->drawn=TRUE;graphene_rect_t bounds;
+    if(a->surface){cairo_set_source_surface(cr,a->surface,0,0);cairo_paint(cr);if(a->dt_highlight){cairo_save(cr);cairo_rectangle(cr,0,0,w,h);cairo_clip(cr);cairo_set_source_rgba(cr,0.30,0.65,1.0,.24);cairo_rectangle(cr,a->dt_x,a->dt_y,a->dt_w,a->dt_h);cairo_fill_preserve(cr);cairo_set_source_rgba(cr,.3,.7,1,1);cairo_set_line_width(cr,1.5);cairo_stroke(cr);cairo_restore(cr);}if(!a->drawn){a->drawn=TRUE;graphene_rect_t bounds;
     if(gtk_widget_compute_bounds(GTK_WIDGET(area),a->window,&bounds))g_print("AREA %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,w,h);
     g_print("GTK_NATIVE_DRAW backend=%s\n",G_OBJECT_TYPE_NAME(gdk_display_get_default()));
     if(a->evidence)g_print("STARTUP_FIRST_DRAW_MS %lld\n",(long long)((g_get_monotonic_time()-a->started_us)/1000));fflush(stdout);}}
@@ -922,6 +950,7 @@ static void style_chrome(void){
       "#aurora-updates.update-available button { background: #255e50; color: #e2fff1; border-color: #66c7a7; }"
       "#aurora-sidebar { background: #101c2b; color:#dce7f6; padding: 10px 9px; border: 1px solid #40536b; border-radius: 14px; box-shadow:0 4px 14px rgba(0,0,0,0.36); }"
       "#aurora-sidebar button { background: transparent; color:#dce7f6; border: 0; border-radius: 8px; box-shadow: none; padding: 5px 7px; }"
+      "#aurora-devtools { background: #172337; border:1px solid #40536b; border-radius:10px; padding:6px; color:#e4edf9; }"
       "#aurora-sidebar button:hover, #aurora-sidebar .aurora-tab:hover { background: #283a52; }"
       "#aurora-sidebar button:focus-visible { outline:2px solid #7ee5c5; outline-offset:-2px; }"
       "#aurora-sidebar .aurora-tab { padding: 2px; border-radius: 8px; }"
@@ -1045,7 +1074,7 @@ static void shell_tab_clicked(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;
 static void shell_tab_closed(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;shell_close_tab(a->shell,a);}
 static void shell_add_clicked(GtkButton*b,gpointer opaque){(void)b;shell_new_tab(opaque,NULL);}
 static void app_stop(App*a){
-    if(a->closing)return;devtools_close(a);a->closing=TRUE;if(a->error_popover){gtk_widget_unparent(a->error_popover);a->error_popover=NULL;}suggestions_hide(a);if(a->suggestion_popup){gtk_widget_unparent(a->suggestion_popup);a->suggestion_popup=NULL;a->suggestion_list=NULL;}
+    if(a->closing)return;devtools_close(a);a->closing=TRUE;if(a->context_menu){gtk_widget_unparent(a->context_menu);a->context_menu=NULL;}if(a->error_popover){gtk_widget_unparent(a->error_popover);a->error_popover=NULL;}suggestions_hide(a);if(a->suggestion_popup){gtk_widget_unparent(a->suggestion_popup);a->suggestion_popup=NULL;a->suggestion_list=NULL;}
     if(a->clipboard_cancel){g_cancellable_cancel(a->clipboard_cancel);g_clear_object(&a->clipboard_cancel);}
     g_atomic_int_inc(&a->epoch);Command*quit=g_new0(Command,1);quit->type=QUIT;g_async_queue_push_front(a->queue,quit);
     g_thread_join(a->worker);a->worker=NULL;
@@ -1098,6 +1127,8 @@ static void shell_new_tab(Shell*s,const char*initial){
     GtkEventController*focus=gtk_event_controller_focus_new();g_signal_connect(focus,"enter",G_CALLBACK(page_focus_enter),a);g_signal_connect(focus,"leave",G_CALLBACK(page_focus_leave),a);gtk_widget_add_controller(a->area,focus);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a->area),draw_browser,a,NULL);g_signal_connect(a->area,"resize",G_CALLBACK(resize),a);
     GtkGesture*gesture=gtk_gesture_click_new();g_signal_connect(gesture,"released",G_CALLBACK(click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(gesture));
+    a->context_menu=gtk_popover_new();gtk_widget_set_parent(a->context_menu,a->area);GtkWidget*inspect=a->context_inspect=gtk_button_new_with_label("Inspect Element");gtk_popover_set_child(GTK_POPOVER(a->context_menu),inspect);g_signal_connect(inspect,"clicked",G_CALLBACK(context_inspect),a);
+    GtkGesture*right=gtk_gesture_click_new();gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(right),3);g_signal_connect(right,"released",G_CALLBACK(context_click),a);gtk_widget_add_controller(a->area,GTK_EVENT_CONTROLLER(right));
     GtkEventController*m=gtk_event_controller_motion_new();g_signal_connect(m,"motion",G_CALLBACK(motion),a);g_signal_connect(m,"enter",G_CALLBACK(motion),a);g_signal_connect(m,"leave",G_CALLBACK(cursor_leave),a);gtk_widget_add_controller(a->area,m);
     GtkEventController*scroll_event=gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES|GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);g_signal_connect(scroll_event,"scroll",G_CALLBACK(scroll),a);gtk_widget_add_controller(a->area,scroll_event);
     GtkEventController*k=gtk_event_controller_key_new();g_signal_connect(k,"key-pressed",G_CALLBACK(key),a);gtk_widget_add_controller(a->area,k);
