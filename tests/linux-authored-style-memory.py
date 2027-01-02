@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Original text-free local pages; compare matched native heap sample vs GC trial."""
+import hashlib,http.server,json,os,pathlib,re,subprocess,sys,tempfile,threading
+from PIL import Image,ImageChops
+binary,bundle,out=map(pathlib.Path,sys.argv[1:4])
+binary=binary.resolve();bundle=bundle.resolve();out=out.resolve();out.mkdir(parents=True,exist_ok=True)
+def fixture(name,nodes,rules,kind):
+    html=['<!doctype html><title>Authored memory control</title><style>html,body{margin:0}main{width:640px;display:block}.group{container-type:inline-size;width:600px}.cell{display:block;width:90px;height:10px;background:#8899aa;margin:1px}</style><link rel="stylesheet" href="/'+name+'.css"><main>']
+    for group in range((nodes+11)//12):
+        html.append('<section class="group" data-group="'+str(group)+'">')
+        for index in range(group*12,min(nodes,(group+1)*12)):
+            html.append('<div class="cell u'+str(index%max(1,rules))+'" data-kind="k'+str(index%17)+'" data-index="'+str(index%53)+'"></div>')
+        html.append('</section>')
+    html.append('</main>')
+    doc=''.join(html).encode()
+    # Size padding is inert authored content, not a copy of any web page.
+    if name!='small':doc+=b'<!--'+b'a'*max(0,530000-len(doc)-7)+b'-->'
+    css=[]
+    for i in range(rules):
+        if kind=='index':
+            selector=f'.u{i},.u{i}-unused[data-kind="k{i%17}"]'
+        elif kind=='maps':
+            selector=f'.cell[data-kind="k{i%17}"],.cell[data-index="{i%53}"]'
+        else:
+            selector=f'.group > [data-index="{i%53}"][data-kind="k{i%17}"], :where(main) [data-kind="k{i%17}"]:not([data-impossible]), .group > [data-index="{(i+1)%53}"]'
+        decl=f'background-color:rgb({i%255},{(i*7)%255},{(i*3)%255});padding-left:{i%3}px;border-left:{i%2}px solid #345;outline-color:#abc;letter-spacing:{i%4}px;--local{i%23}:{i%7}px;color:#345'
+        if kind=='maps':decl+=f';margin-left:{i%5}px;max-width:{100+i%5}px;min-height:2px;box-shadow:none;opacity:1;transform:none'
+        text=selector+'{'+decl+'}'
+        if kind=='container' and i%3!=0:text=f'@container (min-width:{320+i%17}px) and (max-width:{900+i%19}px){{'+text+'}'
+        css.append(text)
+    return doc,''.join(css).encode()
+fixtures={
+ 'small':fixture('small',48,70,'index'),
+ 'index-heavy':fixture('index-heavy',240,1600,'index'),
+ 'map-heavy':fixture('map-heavy',180,420,'maps'),
+ 'container-heavy':fixture('container-heavy',240,1100,'container'),
+ 'container-limit':fixture('container-limit',360,2100,'container'),
+}
+for doc,css in fixtures.values():assert len(doc)<2*1024*1024 and len(css)<2*1024*1024
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        key=self.path.lstrip('/')
+        if key.endswith('.css'):
+            item=fixtures.get(key[:-4]); mime='text/css';body=item[1] if item else None
+        else:
+            item=fixtures.get(key);mime='text/html';body=item[0] if item else None
+        if body is None:self.send_error(404);return
+        self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+    def log_message(self,*args):pass
+server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+origin=f'http://127.0.0.1:{server.server_port}'
+pattern=re.compile(r'^STYLE_MEMORY phase=([a-z-]+) mode=(sample|collect) malloc=(\d+) used=(\d+) limit=(\d+) objects=(\d+) props=(\d+) shapes=(\d+) strings=(\d+) collected=(\d+) after_malloc=(\d+) after_used=(\d+) gc_us=(\d+) remaining_us=(-?\d+) stats=(\{.*\})$',re.M)
+terminal=re.compile(r'^STYLE_MEMORY_TERMINAL result=(success|failure) mode=(sample|collect) malloc=(\d+) used=(\d+) after_malloc=(\d+) after_used=(\d+) limit=(\d+) remaining_us=(-?\d+)$',re.M)
+fields=['malloc','used','limit','objects','props','shapes','strings','collected','afterMalloc','afterUsed','gcUs','remainingUs']
+report={}
+try:
+    for key,(doc,css) in fixtures.items():
+        row={'htmlBytes':len(doc),'cssBytes':len(css)}
+        for mode in ('sample','collect'):
+            target=out/key/mode;target.mkdir(parents=True,exist_ok=True)
+            env=dict(os.environ,AURORA_NATIVE_BUNDLE_MODE='auto',AURORA_STYLE_MEMORY_MODE=mode)
+            proc=subprocess.run([str(binary),str(bundle),origin+'/'+key,'--no-update-check','--smoke','--evidence-dir',str(target)],capture_output=True,text=True,timeout=35,env=env)
+            log=proc.stdout+proc.stderr
+            (target/'run.log').write_text(log)
+            samples=[dict(phase=m[1],mode=m[2],**dict(zip(fields,map(int,m.groups()[2:14]))),stats=json.loads(m[15])) for m in pattern.finditer(log)]
+            assert samples and all(s['limit']==201326592 for s in samples),(key,mode,log[-3000:])
+            assert 'BUNDLE_EVAL mode=trusted-bytecode' in log
+            terminal_match=terminal.search(log);assert terminal_match,(key,mode,log[-3000:])
+            result=dict(zip(['malloc','used','afterMalloc','afterUsed','limit','remainingUs'],map(int,terminal_match.groups()[2:])))
+            result.update(result=terminal_match[1],returncode=proc.returncode,peakMalloc=max(s['malloc'] for s in samples),peakUsed=max(s['used'] for s in samples),collections=sum(s['collected'] for s in samples),reclaimedDuring=sum(max(0,s['malloc']-s['afterMalloc']) for s in samples if s['collected']),gcUs=sum(s['gcUs'] for s in samples if s['collected']),samples=len(samples),last=samples[-1])
+            frame=re.search(r'FRAME \d+ action=navigate .*?commands=(\d+).*? ms=(\d+)',log)
+            if frame:
+                assert proc.returncode==0 and result['result']=='success'
+                image=target/'frame-001.png';assert image.is_file()
+                result.update(frame=True,commands=int(frame[1]),ms=int(frame[2]),pngHash=hashlib.sha256(image.read_bytes()).hexdigest())
+            else:
+                assert proc.returncode!=0
+                result.update(frame=False,stage=(re.search(r'^ERROR_STAGE (.+)$',log,re.M) or [None,'unknown'])[1])
+            (target/'samples.json').write_text(json.dumps(samples,indent=2))
+            row[mode]=result
+            print('AUTHORED_STYLE_MEMORY',key,mode,json.dumps(result,sort_keys=True),flush=True)
+        if row['sample']['frame'] and row['collect']['frame']:
+            a=Image.open(out/key/'sample/frame-001.png').convert('RGBA');b=Image.open(out/key/'collect/frame-001.png').convert('RGBA')
+            assert a.size==b.size
+            differences=sum(p!=q for p,q in zip(a.getdata(),b.getdata()))
+            row['differingPixels']=differences;assert differences==0,(key,differences)
+        assert row['sample']['collections']==0
+        report[key]=row
+        (out/'report.json').write_text(json.dumps(report,indent=2))
+    assert report['small']['sample']['frame'] and report['small']['collect']['frame'] and report['small']['differingPixels']==0
+    print('PASS controlled authored memory instrumentation (no performance conclusion implied)',flush=True)
+finally:
+    server.shutdown();server.server_close()
