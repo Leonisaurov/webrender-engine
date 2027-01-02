@@ -27,7 +27,6 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
     private final List<Double> jsWarm = new ArrayList<>(), luaWarm = new ArrayList<>();
     private final List<Long> jsPssKb = new ArrayList<>(), luaPssKb = new ArrayList<>();
     private final List<String> quickJsMemory = new ArrayList<>();
-    private final List<Double> luaHeapKiB = new ArrayList<>();
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -52,7 +51,7 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
                     if (language.startsWith("QuickJS")) {
                         jsCold.add(sample.coldMs); jsWarm.add(sample.warmMs); quickJsMemory.add(sample.nativeMemory); jsPssKb.add(sample.pssKb);
                     } else {
-                        luaCold.add(sample.coldMs); luaWarm.add(sample.warmMs); luaHeapKiB.add(sample.luaHeapKiB); luaPssKb.add(sample.pssKb);
+                        luaCold.add(sample.coldMs); luaWarm.add(sample.warmMs); luaPssKb.add(sample.pssKb);
                     }
                 }
                 Log.i(TAG, "PAIR=" + pair + " ORDER=" + first + "," + second);
@@ -75,8 +74,8 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
                     .put("memory", new JSONObject().put("pssKbAfterEachLanguageRun", new JSONObject()
                                     .put("QuickJS-NG", jsonArray(jsPssKb)).put("Lua-5.4.9", jsonArray(luaPssKb)))
                             .put("quickjsNativeAllocatorRaw", jsonArray(quickJsMemory))
-                            .put("luaGuestHeapKiBFromCollectgarbageCount", jsonArray(luaHeapKiB))
-                            .put("caveat", "PSS is whole-process and allocator APIs differ; do not treat allocator values as equivalent."));
+                            .put("luaGuestAllocator", "unavailable: collectgarbage is not exposed to page Lua")
+                            .put("caveat", "PSS is whole-process; native allocator values are not comparable and page Lua collectgarbage is unavailable."));
             String encoded = raw.toString();
             result.putString("benchmark", encoded);
             Log.i(TAG, "AURORA_ANDROID_RUNTIME_BENCHMARK_JSON=" + encoded);
@@ -159,12 +158,12 @@ public final class RuntimeBenchmarkInstrumentation extends Instrumentation {
 
     private String[] luaSources() {
         return new String[]{
-          "local function run() local n=0;for i=1,50000 do n=n+i end;assert(n==1250025000,'numeric') end;local t=window.performance:now();run();document:getElementById('out0').textContent='AURORA_BENCH_JSON={\"workload\":0,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
-          "local function run() local s={};for i=1,5000 do s[i]='aurora/' end;assert(#table.concat(s)==35000,'strings') end;local t=window.performance:now();run();document:getElementById('out1').textContent='AURORA_BENCH_JSON={\"workload\":1,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
-          "local function run() local o={};local t=0;for i=1,12000 do o[i]={v=i};t=t+o[i].v end;assert(t==72006000,'objects') end;local t=window.performance:now();run();document:getElementById('out2').textContent='AURORA_BENCH_JSON={\"workload\":2,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
-          "local function run() local m=0;for i=1,25000 do m=m+(i%97) end;assert(m==1199148,'modulo') end;local t=window.performance:now();run();document:getElementById('out3').textContent='AURORA_BENCH_JSON={\"workload\":3,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
-          "local function run() local a={};for i=1,4000 do a[i]=string.rep('x',32) end;assert(#table.concat(a)==128000,'allocations') end;local t=window.performance:now();run();document:getElementById('out4').textContent='AURORA_BENCH_JSON={\"workload\":4,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'",
-          "local function run() function bench_f(x)return x+1 end;local f=0;for i=0,4999 do f=f+bench_f(i) end;assert(f==12502500,'calls') end;local t=window.performance:now();run();document:getElementById('out5').textContent='AURORA_BENCH_JSON={\"workload\":5,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..',\"luaHeapKiB\":'..tostring(collectgarbage('count'))..'}'"
+          "local function run() local n=0;for i=1,50000 do n=n+i end;assert(n==1250025000,'numeric') end;local t=window.performance:now();run();document:getElementById('out0').textContent='AURORA_BENCH_JSON={\"workload\":0,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..'}'",
+          "local function run() local s={};for i=1,5000 do s[i]='aurora/' end;assert(#table.concat(s)==35000,'strings') end;local t=window.performance:now();run();document:getElementById('out1').textContent='AURORA_BENCH_JSON={\"workload\":1,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..'}'",
+          "local function run() local o={};local t=0;for i=1,12000 do o[i]={v=i};t=t+o[i].v end;assert(t==72006000,'objects') end;local t=window.performance:now();run();document:getElementById('out2').textContent='AURORA_BENCH_JSON={\"workload\":2,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..'}'",
+          "local function run() local m=0;for i=1,25000 do m=m+(i%97) end;assert(m==1199148,'modulo') end;local t=window.performance:now();run();document:getElementById('out3').textContent='AURORA_BENCH_JSON={\"workload\":3,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..'}'",
+          "local function run() local a={};for i=1,4000 do a[i]=string.rep('x',32) end;assert(#table.concat(a)==128000,'allocations') end;local t=window.performance:now();run();document:getElementById('out4').textContent='AURORA_BENCH_JSON={\"workload\":4,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..'}'",
+          "local function run() function bench_f(x)return x+1 end;local f=0;for i=0,4999 do f=f+bench_f(i) end;assert(f==12502500,'calls') end;local t=window.performance:now();run();document:getElementById('out5').textContent='AURORA_BENCH_JSON={\"workload\":5,\"result\":\"ok\",\"sampleMs\":'..tostring(window.performance:now()-t)..'}'"
         };
     }
 
