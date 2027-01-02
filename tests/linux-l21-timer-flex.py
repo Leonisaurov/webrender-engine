@@ -27,7 +27,7 @@ def page(name):
         '.leaf{height:3px;width:20px;background:#667788;min-height:auto}'
         '#scene.changed .leaf{height:5px;width:24px}'
         '</style></head><body><div id="trigger">Run timer</div><div id="marker"></div><div id="scene">'+content+'</div>'
-        '<script>document.getElementById("trigger").addEventListener("click",()=>{setTimeout(()=>{document.getElementById("scene").classList.add("changed");document.getElementById("marker").classList.add("done");},600)});</script></body></html>').encode()
+        '<script>setTimeout(()=>{document.getElementById("scene").classList.add("changed");document.getElementById("marker").classList.add("done");},8000);</script></body></html>').encode()
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_GET(self):
@@ -104,7 +104,7 @@ try:
           off=choose(1,0,'consent-control')
           await_pixel(url,'reload',(170,34,34),off)
           wait(r'^ORDINARY_SCRIPT_ADMISSION granted=1 document_match=1 origin_bound=1$',off)
-          off=len(read());physical(65,30)
+          off=len(read())
           wait(r'^TIMER_STAGE stage=timer-begin ',off,timeout=15)
           end=time.monotonic()+12;result=None
           while time.monotonic()<end:
