@@ -1,0 +1,159 @@
+name: CSS parallel layout integration qualification
+
+on:
+  push:
+    branches: [consolidation/css-fidelity-parallel-layout-integration]
+    paths:
+      - 'src/engine/layout/**'
+      - 'tests/css-float-bfc-exclusion.mjs'
+      - 'tests/css-float-table-intrinsic.mjs'
+      - 'tests/wiki-visual-fidelity.mjs'
+      - 'css-fidelity/normative-references.json'
+      - '.github/workflows/css-parallel-layout-integration.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  layout-qualification:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record workflow identity
+        run: |
+          set -euo pipefail
+          mkdir -p css-fidelity/parallel-layout-integration
+          {
+            echo "EVENT_SHA=$GITHUB_SHA"
+            echo "CHECKED_OUT_SHA=$(git rev-parse HEAD)"
+            echo "CANONICAL_STARTING_CHECKPOINT=a3f59611e0d62d4d26c481dd7d4ab3c251eccce0"
+            echo "FOUNDATION_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "RUNNER_IMAGE=ubuntu-24.04"
+            echo "NODE_VERSION=$(node --version)"
+            echo "BUN_VERSION=$(bun --version)"
+          } > css-fidelity/parallel-layout-integration/workflow-identity.txt
+      - run: bun install --frozen-lockfile
+      - name: Record Chromium version
+        run: |
+          set -euo pipefail
+          chrome="${CHROMIUM_PATH:-}"
+          if [ -z "$chrome" ]; then
+            for candidate in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+              if [ -x "$candidate" ]; then chrome="$candidate"; break; fi
+            done
+          fi
+          test -n "$chrome"
+          "$chrome" --version > css-fidelity/parallel-layout-integration/chromium-version.txt
+      - name: Build pinned canonical baseline renderer
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/css-parallel-layout-baseline"
+          git worktree add --detach "$baseline" a3f59611e0d62d4d26c481dd7d4ab3c251eccce0
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          cp tests/css-float-bfc-exclusion.mjs tests/css-float-table-intrinsic.mjs "$baseline/tests/"
+          npm --prefix "$baseline" run build > css-fidelity/parallel-layout-integration/baseline-build.log 2>&1
+          (cd "$baseline" && node scripts/serve.mjs --port 3001 --dir dist > "$GITHUB_WORKSPACE/css-fidelity/parallel-layout-integration/baseline-server.log" 2>&1) &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3001/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3001/ >/dev/null
+          echo "BASELINE_RENDERER_SHA=a3f59611e0d62d4d26c481dd7d4ab3c251eccce0" >> css-fidelity/parallel-layout-integration/workflow-identity.txt
+          BASE_URL=http://127.0.0.1:3001 FLOAT_BFC_OUT=css-fidelity/parallel-layout-integration/baseline-floats node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout-integration/baseline-floats.log 2>&1
+          set +e
+          BASE_URL=http://127.0.0.1:3001 FLOAT_BFC_ASSERT=1 node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout-integration/baseline-float-assertions.log 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -F 'a float in a later sibling avoids the earlier occupied band' css-fidelity/parallel-layout-integration/baseline-float-assertions.log
+          BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_OUT=css-fidelity/parallel-layout-integration/baseline-table node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout-integration/baseline-table.log 2>&1
+          set +e
+          BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_ASSERT=1 node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout-integration/baseline-assertions.log 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -E 'must have a production layout box|whitespace between ordinary inline children remains a collapsed inter-word space' css-fidelity/parallel-layout-integration/baseline-assertions.log
+          WIKI_VISUAL_OUT=css-fidelity/parallel-layout-integration/wiki-before BASE_URL=http://127.0.0.1:3001 node tests/wiki-visual-fidelity.mjs > css-fidelity/parallel-layout-integration/wiki-before.log 2>&1
+      - name: Build candidate renderer
+        run: npm run build > css-fidelity/parallel-layout-integration/candidate-build.log 2>&1
+      - name: Start candidate renderer
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > css-fidelity/parallel-layout-integration/candidate-server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat css-fidelity/parallel-layout-integration/candidate-server.log
+          exit 1
+      - name: Run assertion-enabled paired table regression
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          FLOAT_TABLE_OUT: css-fidelity/parallel-layout-integration/candidate-table
+          FLOAT_TABLE_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          if ! node tests/css-float-table-intrinsic.mjs > css-fidelity/parallel-layout-integration/candidate-table.log 2>&1; then
+            cat css-fidelity/parallel-layout-integration/candidate-table.log
+            exit 1
+          fi
+      - name: Run assertion-enabled paired float exclusion regression
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          FLOAT_BFC_OUT: css-fidelity/parallel-layout-integration/candidate-floats
+          FLOAT_BFC_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          if ! node tests/css-float-bfc-exclusion.mjs > css-fidelity/parallel-layout-integration/candidate-floats.log 2>&1; then
+            cat css-fidelity/parallel-layout-integration/candidate-floats.log
+            exit 1
+          fi
+      - name: Run canonical CSS and layout controls
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          CSS_DECORATION_ASSERT: '1'
+          CSS_LAYOUT_SHORTHAND_ASSERT: '1'
+        run: |
+          set -euo pipefail
+          npm run check:css-inventory > css-fidelity/parallel-layout-integration/inventory-check.log 2>&1
+          npm run test:css-evidence > css-fidelity/parallel-layout-integration/evidence-schema.log 2>&1
+          npm run test:css-differential-schema > css-fidelity/parallel-layout-integration/differential-schema.log 2>&1
+          npm run check:css-evidence > css-fidelity/parallel-layout-integration/evidence-check.log 2>&1
+          node tests/css-text-decoration-fidelity.mjs > css-fidelity/parallel-layout-integration/text-decoration.log 2>&1
+          node tests/css-layout-shorthand-fidelity.mjs > css-fidelity/parallel-layout-integration/layout-shorthands.log 2>&1
+          node tests/css-selector-specificity.mjs > css-fidelity/parallel-layout-integration/selector-specificity.log 2>&1
+          node tests/css-float-layout.mjs > css-fidelity/parallel-layout-integration/float-layout.log 2>&1
+          node tests/table-layout-fixed.mjs > css-fidelity/parallel-layout-integration/fixed-table.log 2>&1
+          node tests/intrinsic-inline-size.mjs > css-fidelity/parallel-layout-integration/intrinsic-inline-size.log 2>&1
+          node tests/css-image-color.mjs > css-fidelity/parallel-layout-integration/image-layout.log 2>&1
+          node tests/css-writing-mode-blocks.mjs > css-fidelity/parallel-layout-integration/writing-mode.log 2>&1
+          node tests/css-overflow-clip-margin.mjs > css-fidelity/parallel-layout-integration/overflow.log 2>&1
+          node tests/css-font-shorthand.mjs > css-fidelity/parallel-layout-integration/font-shorthand.log 2>&1
+          node tests/css-registered-custom-properties.mjs --assert > css-fidelity/parallel-layout-integration/custom-properties.log 2>&1
+          npm run css:differential > css-fidelity/parallel-layout-integration/differential-lab.log 2>&1
+          npm run test:android-guest-runtime > css-fidelity/parallel-layout-integration/android-guest-adapter.log 2>&1
+          npm run typecheck > css-fidelity/parallel-layout-integration/typecheck.log 2>&1
+          npm test > css-fidelity/parallel-layout-integration/npm-test.log 2>&1
+      - name: Measure simplified Wikipedia candidate
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          WIKI_VISUAL_OUT: css-fidelity/parallel-layout-integration/wiki-after
+        run: |
+          set -euo pipefail
+          node tests/wiki-visual-fidelity.mjs > css-fidelity/parallel-layout-integration/wiki-after.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-parallel-layout-integration-${{ github.sha }}
+          path: css-fidelity/parallel-layout-integration/
+          if-no-files-found: error
+          retention-days: 30
