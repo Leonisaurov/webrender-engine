@@ -1464,6 +1464,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             View surface=view(owner,"Native Android Canvas surface",View.class);
             waitForSurface(surface,"Local HTML fixture",20);
             navigateNative(owner,fixture.url("/finish-options"),"Choose finishes");
+            require(fixture.count("/finish-options")==1,"Exact ordinary local fixture route HTTP 200");
             Button close=view(owner,"Close browser controls",Button.class);
             if(close!=null&&close.isShown())tapView(close);
             expectFinishPixel(surface,5,34,0xff6f2a41,"first tile");
@@ -1480,8 +1481,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapFinishPoint(surface,124,50);
             expectFinishPixel(surface,109,34,0xff1a995a,"implicit image label selected");
             checkDarkAppearance(owner,null,"finish-options-selected");
-            Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
-            dragScreen(bounds.centerX(),bounds.bottom-30,bounds.centerX(),bounds.top+60);
+            require(!Float.isFinite(renderedTextLocation(surface,"Save finishes")[0]),"Submit starts below the viewport");
+            revealRenderedText(surface,"Save finishes");
             tapRenderedText(surface,"Save finishes");
             waitForSurface(surface,"Both finishes saved",15);
             require(fixture.count("/finish-result?finish=warm&finish=cool")==1,"Only successful selected controls serialized");
