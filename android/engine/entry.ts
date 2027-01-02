@@ -42,6 +42,8 @@ const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
 const nativeStyleGcBoundary = host.__auroraNativeStyleGcBoundary;
 if (typeof nativeStyleGcBoundary === 'function') delete host.__auroraNativeStyleGcBoundary;
+const nativeStyleMemoryObservation = host.__auroraNativeStyleMemoryObservation;
+if (typeof nativeStyleMemoryObservation === 'function') delete host.__auroraNativeStyleMemoryObservation;
 const nativeCanvasRead = host.__auroraNativeCanvasRead;
 if (typeof nativeCanvasRead === 'function') delete host.__auroraNativeCanvasRead;
 const nativeCryptoRandom = host.__auroraNativeCryptoRandom;
@@ -916,7 +918,8 @@ host.AuroraAndroid = Object.freeze({
     try {
       loadPhase = 'document request and parse';
       if (html === null) await engine.loadUrl(url);
-      else await engine.loadDocument(html, url);
+      else await engine.loadDocument(html, url, { memoryObservation: typeof nativeStyleMemoryObservation === 'function'
+        ? (phase, stats) => nativeStyleMemoryObservation(phase, stats) : undefined });
       engine.document?.addEventListener('mousedown', (event: any) => {
         const target = event?.target;
         lastNativeTapTarget = {
