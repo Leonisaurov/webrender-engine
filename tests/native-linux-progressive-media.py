@@ -49,9 +49,12 @@ with log.open("w") as output:
             wait(r"^CLOSED cancelled=0 timer=0 retained=0 runtime_freed=1$",start)
             assert "MEDIA_FEED_FINAL" not in lines() and "MEDIA_FEED_RECEIPT fragment=1" not in lines()
             assert "MEDIA_CLOCK_RESUME" not in lines(), "Cancellation/corruption is not playback resumption"
+            quiesced=lines().index("MEDIA_CANCEL_QUIESCED")
+            assert "AUDIO_WRITE " not in lines()[quiesced:],"Cancellation emitted PCM after clock quiescence"
             if mode!="corrupt":
                 assert elapsed<2.5,elapsed
                 assert re.search(r"^MEDIA_PART_JOIN cancelled=1 response=0 live_jobs=0$",lines(),re.M)
+                assert quiesced<lines().index("MEDIA_PART_JOIN"),"Clock must pause before network join"
             quiet=len(lines());time.sleep(.25);assert "AUDIO_WRITE " not in lines()[quiet:]
             xdo("key","ctrl+q");assert p.wait(timeout=6)==0
             print("PROGRESSIVE_CANCEL_OK",mode,elapsed)

@@ -241,6 +241,9 @@ static void media_job_free(MediaPartJob*j,gboolean cancel){
     net_free(j->response);g_free(j->url);g_free(j);
 }
 static void media_dom_close(Page*p){
+    /* Stop the page-owned clock and PCM before waiting for the network
+     * worker. No catch-up audio may be emitted during a cancellation join. */
+    if(p->media_progressive&&p->media_owner){media_host_pause(p->media_owner);g_print("MEDIA_CANCEL_QUIESCED\n");fflush(stdout);}
     if(p->media_job){media_job_free(p->media_job,TRUE);p->media_job=NULL;}
     g_clear_object(&p->media_manifest);
     if(p->media_owner){g_hash_table_remove(p->host.images,MEDIA_IMAGE_ID);media_host_destroy(&p->media_owner);p->media_closed=TRUE;}
