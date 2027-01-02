@@ -30,9 +30,12 @@ static gint pilot_serial_counter;
 /* Mixed-language fixture has one admission contract: both build/runtime
  * gates are mandatory, rather than allowing a partial language grant. */
 #define POLYGLOT_FIXTURE PILOT_ORIGIN "/aurora-js1d-linux/polyglot.html"
+#define EXTERNAL_POLYGLOT_FIXTURE PILOT_ORIGIN "/aurora-js1d-linux/external.html"
+#define EXTERNAL_JS PILOT_ORIGIN "/aurora-js1d-linux/ext-js.js"
+#define EXTERNAL_LUA PILOT_ORIGIN "/aurora-js1d-linux/ext-lua.lua"
 static gboolean linux_polyglot_requested(const char *url) {
 #if defined(AURORA_ENABLE_JS1D_PILOT) && defined(AURORA_ENABLE_LUA_PILOT)
-    return url&&!strcmp(url,POLYGLOT_FIXTURE)&&!g_strcmp0(g_getenv("AURORA_LINUX_JS1D_PILOT"),"1")&&!g_strcmp0(g_getenv("AURORA_LINUX_LUA_PILOT"),"1");
+    return url&&(!strcmp(url,POLYGLOT_FIXTURE)||!strcmp(url,EXTERNAL_POLYGLOT_FIXTURE))&&!g_strcmp0(g_getenv("AURORA_LINUX_JS1D_PILOT"),"1")&&!g_strcmp0(g_getenv("AURORA_LINUX_LUA_PILOT"),"1");
 #else
     (void)url;return FALSE;
 #endif
@@ -150,7 +153,8 @@ static JSValue pilot_eval(LinuxGuestPilot*p,JSContext*c,int argc,JSValueConst*ar
     }
     gboolean bootstrap=!strcmp(filename,"<aurora-android-bootstrap>");
     gboolean callback=!strcmp(filename,"<aurora-event>")||!strcmp(filename,"<timer>");
-    if((!p->bootstrap_done&&!bootstrap)||(p->bootstrap_done&&bootstrap)||(!bootstrap&&!callback&&strcmp(filename,p->document_url))){
+    if((!p->bootstrap_done&&!bootstrap)||(p->bootstrap_done&&bootstrap)||(!bootstrap&&!callback&&strcmp(filename,p->document_url)&&
+        (strcmp(p->document_url,EXTERNAL_POLYGLOT_FIXTURE)||strcmp(filename,EXTERNAL_JS)))){
         error="Linux pilot accepts only its trusted bootstrap, inline fixture and bounded callbacks";goto cleanup;
     }
     if(n>(bootstrap?PILOT_BOOT_LIMIT:PILOT_SRC_LIMIT)){
