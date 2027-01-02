@@ -88,6 +88,8 @@ function stripContainerParens(source: string): string | null {
 }
 
 function removeContainerStyleFunctions(source: string): { source: string; found: boolean } {
+  // The anchored scan below cannot match if the unanchored pattern is absent.
+  if (!/style\s*\(/i.test(source)) return { source, found: false };
   let output = '';
   let i = 0;
   let found = false;
@@ -113,11 +115,9 @@ function removeContainerStyleFunctions(source: string): { source: string; found:
   return { source: output, found };
 }
 
-function containerQueryAxes(query: string, style: ComputedStyle): Set<'x' | 'y'> {
+function containerQueryAxes(query: string, vertical: boolean): Set<'x' | 'y'> {
   const axes = new Set<'x' | 'y'>();
-  query = removeContainerStyleFunctions(query).source;
   const featurePattern = /\b(?:min-|max-)?(width|height|inline-size|block-size|aspect-ratio|orientation)\b/gi;
-  const vertical = verticalWritingMode(style);
   for (const match of query.matchAll(featurePattern)) {
     const feature = match[1].toLowerCase();
     if (feature === 'width' || feature === 'height') axes.add(feature === 'width' ? 'x' : 'y');
@@ -2036,16 +2036,22 @@ export class RenderEngine {
   private findContainerForQuery(condition: ContainerCondition, target: Element, query?: string): Element | null {
     if (condition.kind !== 'query') return null;
     query ??= condition.query;
-    const hasStyleQuery = removeContainerStyleFunctions(query).found;
+    const stripped = removeContainerStyleFunctions(query);
+    const hasStyleQuery = stripped.found;
     const hasScrollQuery = hasScrollStateQuery(query);
     const hasSizeQuery = /\b(?:min-|max-)?(?:width|height|inline-size|block-size|aspect-ratio|orientation)\b/i
-      .test(removeContainerStyleFunctions(query).source);
+      .test(stripped.source);
     if (!hasSizeQuery && !hasStyleQuery && !hasScrollQuery) return null;
+    // Query text is immutable within this lookup, while each ancestor's style and box stay live.
+    let horizontalAxes: Set<'x' | 'y'> | undefined;
+    let verticalAxes: Set<'x' | 'y'> | undefined;
     let ancestor = target.parentElement;
     while (ancestor) {
       const style = ancestor._computedStyle as ComputedStyle | undefined;
       const box = (ancestor as any)._primaryBox as Box | undefined;
-      const axes = style ? containerQueryAxes(query, style) : new Set<'x' | 'y'>();
+      const axes = style ? (verticalWritingMode(style)
+        ? (verticalAxes ??= containerQueryAxes(stripped.source, true))
+        : (horizontalAxes ??= containerQueryAxes(stripped.source, false))) : new Set<'x' | 'y'>();
       if (style && isContainerNameMatch(style.get('container-name'), condition.name) &&
           (hasScrollQuery
             ? axes.size === 0 && style.containerType === 'scroll-state'
