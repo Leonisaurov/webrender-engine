@@ -190,8 +190,9 @@ try {
       const part = JSON.parse(encoded);
       if (part.__guestError) throw new Error(`Aurora guest failed for ${group.join(',')}: ${part.__guestError}`);
       Object.assign(merged.cases, part.cases);
+      const cascade = part.result.__cascade ? { ...merged.result.__cascade, ...part.result.__cascade } : merged.result.__cascade;
       Object.assign(merged.result, part.result);
-      if (part.result.__cascade) merged.result.__cascade = { ...merged.result.__cascade, ...part.result.__cascade };
+      if (cascade) merged.result.__cascade = cascade;
     }
     return merged;
   }, { groups, measureSource });
@@ -210,8 +211,9 @@ try {
     for (const group of groups) {
       const part = (0, eval)(`(${measureSource})(${JSON.stringify(group)})`);
       Object.assign(merged.cases, part.cases);
+      const cascade = part.result.__cascade ? { ...merged.result.__cascade, ...part.result.__cascade } : merged.result.__cascade;
       Object.assign(merged.result, part.result);
-      if (part.result.__cascade) merged.result.__cascade = { ...merged.result.__cascade, ...part.result.__cascade };
+      if (cascade) merged.result.__cascade = cascade;
     }
     return merged;
   }, { groups, measureSource });
