@@ -254,13 +254,30 @@ function isContainerNameMatch(rawNames: string, queryName: string | null): boole
   return names.some(name => name === queryName);
 }
 
+type ContainerEvalProfile = {
+  nodes: number; leaves: number; resolved: number; colon: number; lengths: number;
+  unique: number; overflow: number; lengthSamples: number; sampledLengthMs: number; keys: Set<string>;
+};
+function newContainerEvalProfile(): ContainerEvalProfile {
+  return { nodes: 0, leaves: 0, resolved: 0, colon: 0, lengths: 0,
+    unique: 0, overflow: 0, lengthSamples: 0, sampledLengthMs: 0, keys: new Set() };
+}
+function recordContainerEval(profile: ContainerEvalProfile | undefined, kind: 'nodes' | 'leaves' | 'resolved' | 'colon' | 'lengths', source: string) {
+  if (!profile) return;
+  profile[kind]++;
+  if (source.length > 1024 || profile.keys.size >= 2048) { profile.overflow++; return; }
+  const key = kind + ':' + source;
+  if (!profile.keys.has(key)) { profile.keys.add(key); profile.unique++; }
+}
 function evaluateContainerSizeQuery(
   source: string,
   resolveContainer: (query: string) => Element | null,
   viewport: { width: number; height: number },
+  profile?: ContainerEvalProfile,
 ): boolean {
   const evaluate = (raw: string): boolean | null => {
     const query = raw.trim();
+    recordContainerEval(profile, 'nodes', query);
     if (!query) return null;
     if (/^not\s+/i.test(query)) {
       const nested = evaluate(query.replace(/^not\s+/i, ''));
@@ -282,11 +299,13 @@ function evaluateContainerSizeQuery(
     if (inner !== null) return evaluate(inner);
 
     const condition = query.trim();
+    recordContainerEval(profile, 'leaves', condition);
     const container = resolveContainer(condition);
     if (!container) return null;
     const style = container._computedStyle as ComputedStyle | undefined;
     const box = (container as any)._primaryBox as Box | undefined;
     if (!style) return null;
+    recordContainerEval(profile, 'resolved', condition);
     const width = box?.contentW ?? 0;
     const height = box?.contentH ?? 0;
     const scrollState = condition.match(/^scroll-state\s*\(\s*(scrollable|scrolled|snapped|stuck)\s*:\s*([\w-]+)\s*\)$/i);
@@ -307,9 +326,10 @@ function evaluateContainerSizeQuery(
 
   const colon = condition.match(/^(min-|max-)?(width|height|inline-size|block-size)\s*:\s*(.+)$/i);
   if (colon) {
+    recordContainerEval(profile, 'colon', condition);
     const axis = containerFeatureAxis(colon[2], style);
     const actual = axis === 'x' ? width : height;
-    const expected = containerLengthPx(colon[3], style, viewport, width, height);
+    const expected = containerLengthPx(colon[3], style, viewport, width, height, profile);
     if (expected === null) return false;
     return colon[1]?.toLowerCase() === 'min-' ? actual >= expected
       : colon[1]?.toLowerCase() === 'max-' ? actual <= expected
@@ -321,8 +341,8 @@ function evaluateContainerSizeQuery(
   if (chained) {
     const axis = containerFeatureAxis(chained[3], style);
     const actual = axis === 'x' ? width : height;
-    const left = containerLengthPx(chained[1], style, viewport, width, height);
-    const right = containerLengthPx(chained[5], style, viewport, width, height);
+    const left = containerLengthPx(chained[1], style, viewport, width, height, profile);
+    const right = containerLengthPx(chained[5], style, viewport, width, height, profile);
     return left !== null && right !== null && compareContainerDimension(left, chained[2], actual) &&
       compareContainerDimension(actual, chained[4], right);
   }
@@ -330,14 +350,14 @@ function evaluateContainerSizeQuery(
   if (direct) {
     const axis = containerFeatureAxis(direct[1], style);
     const actual = axis === 'x' ? width : height;
-    const expected = containerLengthPx(direct[3], style, viewport, width, height);
+    const expected = containerLengthPx(direct[3], style, viewport, width, height, profile);
     return expected !== null && compareContainerDimension(actual, direct[2], expected);
   }
   const reversed = condition.match(new RegExp(`^(.+?)\\s*(<=|<|>=|>|=)\\s*${featureNames}$`, 'i'));
   if (reversed) {
     const axis = containerFeatureAxis(reversed[3], style);
     const actual = axis === 'x' ? width : height;
-    const expected = containerLengthPx(reversed[1], style, viewport, width, height);
+    const expected = containerLengthPx(reversed[1], style, viewport, width, height, profile);
     return expected !== null && compareContainerDimension(expected, reverseContainerOperator(reversed[2]), actual);
   }
     return false;
@@ -368,9 +388,13 @@ function evaluateContainerStyleQuery(source: string, style: ComputedStyle): bool
 
 function containerLengthPx(
   raw: string, style: ComputedStyle, viewport: { width: number; height: number },
-  width: number, height: number,
+  width: number, height: number, profile?: ContainerEvalProfile,
 ): number | null {
+  recordContainerEval(profile, 'lengths', raw.trim());
+  const sampled = !!profile && profile.lengths % 128 === 0;
+  const before = sampled ? performance.now() : 0;
   const node = parseLengthValue(raw.trim());
+  if (sampled && profile) { profile.lengthSamples++; profile.sampledLengthMs += performance.now() - before; }
   if (!node || node.type === 'percent' || node.type === 'keyword') return null;
   const hasPercent = (value: any): boolean => value.t === 'pct' ||
     (value.t === 'bin' && (hasPercent(value.l) || hasPercent(value.r))) ||
@@ -553,6 +577,7 @@ export class RenderEngine {
   private memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
   private memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0, partsCalls: 0, partsBuilds: 0, classifyCalls: 0, classifyBuilds: 0, axesCalls: 0, axesBuilds: 0, uniqueSyntax: 0, overflowSyntax: 0 };
   private memorySyntaxKeys = new Set<string>();
+  private memoryEvaluation = newContainerEvalProfile();
   private containerSyntaxMemo = new Map<string, {
     parts?: string[];
     classification?: { stripped: { source: string; found: boolean }; scroll: boolean };
@@ -571,7 +596,8 @@ export class RenderEngine {
   }
   private observeStyleMemory(phase: string) {
     if (!this.memoryObservation) return;
-    this.memoryObservation(phase, JSON.stringify({ version: this.styleVersion, visited: this.styleElementsVisited, computed: this.styleElementsComputed,
+    const { keys: _keys, ...evaluation } = this.memoryEvaluation;
+    this.memoryObservation(phase, JSON.stringify({ evaluation, version: this.styleVersion, visited: this.styleElementsVisited, computed: this.styleElementsComputed,
       maps: this.memoryMaps, candidates: this.styleEngine.memoryProfile, index: this.styleEngine.memoryProfileIndex(), containers: this.memoryContainers, sheets: this.styleSheets.length }));
   }
   private observeComputedStyleMemory(style: ComputedStyle) {
@@ -956,6 +982,7 @@ export class RenderEngine {
     this.memoryObservation = options.memoryObservation ?? null;
     this.styleEngine.memoryProfile = this.memoryObservation ? { candidateArrays: 0, candidateEntries: 0, indexBuilds: 0, fingerprintCalls: 0, fingerprintChars: 0 } : null;
     this.memorySyntaxKeys.clear();
+    this.memoryEvaluation = newContainerEvalProfile();
     this.containerSyntaxMemo.clear();
     this.memoryContainers = { queries: 0, cacheHits: 0, cacheWrites: 0, lookups: 0, prelayoutSkipped: 0, prelayoutSignatureSkipped: 0, partsCalls: 0, partsBuilds: 0, classifyCalls: 0, classifyBuilds: 0, axesCalls: 0, axesBuilds: 0, uniqueSyntax: 0, overflowSyntax: 0 };
     this.memoryMaps = { explicit: 0, custom: 0, winners: 0, declared: 0 };
@@ -2136,7 +2163,7 @@ export class RenderEngine {
       return prior.result;
     }
     const result = evaluateContainerSizeQuery(condition.query,
-      query => this.findContainerForQuery(condition, target, query), this.viewport);
+      query => this.findContainerForQuery(condition, target, query), this.viewport, this.memoryObservation ? this.memoryEvaluation : undefined);
     if (canCache && cacheContainer && style) {
       if (this.memoryObservation) this.memoryContainers.cacheWrites++;
       byContainer.set(cacheContainer, {
