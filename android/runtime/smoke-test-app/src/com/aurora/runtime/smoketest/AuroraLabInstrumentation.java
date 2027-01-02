@@ -74,7 +74,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
-        if("finish-choice".equals(suite)){runFinishChoiceSuite();return;}
+        if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
         if("focused-search".equals(suite)||"focused-search-baseline".equals(suite)){runFocusedSearchSuite("focused-search-baseline".equals(suite));return;}
@@ -1314,8 +1314,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
                 }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
                 else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
-                else if("/finish-options".equals(path)){
-                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:560px'>Order details</div><button type='submit'>Save finishes</button></form></body></html>";
+                else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit'>Save finishes</button></form></body></html>";
                 }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
                 else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
                 else if("/clip-boundary".equals(path)){
@@ -1457,14 +1457,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForUi(label,()->finishPixel(surface,x,y)==expected);
         phase("finish-pixel:"+label+":"+Integer.toHexString(finishPixel(surface,x,y)));
     }
-    private void runFinishChoiceSuite() {
+    private void runFinishChoiceSuite(boolean scrollRequired) {
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
             owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             View surface=view(owner,"Native Android Canvas surface",View.class);
             waitForSurface(surface,"Local HTML fixture",20);
-            navigateNative(owner,fixture.url("/finish-options"),"Choose finishes");
-            require(fixture.count("/finish-options")==1,"Exact ordinary local fixture route HTTP 200");
+            String route="/finish-options"+(scrollRequired?"?scroll=1":"");
+            navigateNative(owner,fixture.url(route),"Choose finishes");
+            require(fixture.count(route)==1,"Exact ordinary local fixture route HTTP 200");
             Button close=view(owner,"Close browser controls",Button.class);
             if(close!=null&&close.isShown())tapView(close);
             expectFinishPixel(surface,5,34,0xff6f2a41,"first tile");
@@ -1481,12 +1482,33 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapFinishPoint(surface,124,50);
             expectFinishPixel(surface,109,34,0xff1a995a,"implicit image label selected");
             checkDarkAppearance(owner,null,"finish-options-selected");
-            require(!Float.isFinite(renderedTextLocation(surface,"Save finishes")[0]),"Submit starts below the viewport");
-            revealRenderedText(surface,"Save finishes");
+            if(scrollRequired){
+                require(!Float.isFinite(renderedTextLocation(surface,"Save finishes")[0]),"Submit starts below the viewport");
+                Object loader=reflectedField(reflectedField(owner,"activeTab"),"pageLoader");
+                Class<?> listenerClass=Class.forName("dev.aurora.browser.AuroraNativePageLoader$RootScrollListener",false,owner.getClassLoader());
+                java.util.concurrent.atomic.AtomicReference<String> scrollState=new java.util.concurrent.atomic.AtomicReference<>("");
+                Object proxy=java.lang.reflect.Proxy.newProxyInstance(owner.getClassLoader(),new Class<?>[]{listenerClass},(object,method,args)->{
+                    if("onRootScroll".equals(method.getName())){
+                        Object position=args[0];
+                        scrollState.set("y="+reflectedField(position,"y")+",maxY="+reflectedField(position,"maxY"));
+                    }
+                    return null;
+                });
+                java.lang.reflect.Method setListener=loader.getClass().getDeclaredMethod("setRootScrollListener",listenerClass);
+                setListener.setAccessible(true);setListener.invoke(loader,proxy);
+                waitForUi("Initial root scroll observation",()->!scrollState.get().isEmpty());
+                phase("finish-scroll-observe:before:"+scrollState.get()+":viewport="+surface.getWidth()+"x"+surface.getHeight());
+                for(int k=0;k<4&&!Float.isFinite(renderedTextLocation(surface,"Save finishes")[0]);k++){
+                    swipeViewport(surface,.55f,.78f,.22f);
+                    SystemClock.sleep(700);
+                    phase("finish-scroll-observe:after-"+k+":"+scrollState.get()+":frames="+reflectedField(loader,"scrollFrameCount")+":text="+surfaceText(surface));
+                }
+                setListener.invoke(loader,new Object[]{null});
+            }
             tapRenderedText(surface,"Save finishes");
             waitForSurface(surface,"Both finishes saved",15);
             require(fixture.count("/finish-result?finish=warm&finish=cool")==1,"Only successful selected controls serialized");
-            phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, scroll, GET serialization");
+            phase("NATIVE_FINISH_CHOICE_OK two columns, actual images, label activation, Space, "+(scrollRequired?"scroll, ":"")+"GET serialization");
             resultCode=Activity.RESULT_OK;
         }catch(Throwable error){phase("finish-choice-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
         finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}

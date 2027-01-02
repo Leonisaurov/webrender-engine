@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  finish-choice|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -200,7 +200,7 @@ elif [[ "$suite" == clip-boundary || "$suite" == clip-boundary-baseline ]]; then
   target="${artifact_prefix}-native.png"
   timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
   python3 scripts/verify-android-theme-png.py "$target"
-elif [[ "$suite" == finish-choice ]]; then
+elif [[ "$suite" == finish-choice || "$suite" == finish-choice-scroll ]]; then
   grep -Fq NATIVE_FINISH_CHOICE_OK "${artifact_prefix}-instrumentation.log"
   target="${artifact_prefix}-selected.png"
   timeout 15s adb pull "/data/local/tmp/aurora-dark-finish-options-selected.png" "$target"
