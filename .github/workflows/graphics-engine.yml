@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, preview/android-v5-cumulative-qualification, preview/android-v6-cumulative-qualification, preview/android-v7-cumulative-qualification, preview/android-v8-search-qualification, preview/android-v9-shared-parity]
+    branches: [main, preview/android-v5-cumulative-qualification, preview/android-v6-cumulative-qualification, preview/android-v7-cumulative-qualification, preview/android-v8-search-qualification, preview/android-v9-shared-parity, preview/android-v10-index-parser-parity]
   workflow_dispatch:
 permissions:
   contents: read

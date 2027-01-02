@@ -181,6 +181,6 @@ assert_absent candidate-disabled-other-tab
 cold_restart
 assert_absent candidate-disabled-cold-launch
 pref_disabled candidate-disabled-persisted
-adb shell dumpsys package "$pkg" | grep -E "versionCode=9([[:space:]]|$)" >/dev/null
+adb shell dumpsys package "$pkg" | grep -E "versionCode=10([[:space:]]|$)" >/dev/null
 echo "FIXED_BUBBLE_DISABLE_PERSISTENCE_OK"
 adb uninstall "$pkg"

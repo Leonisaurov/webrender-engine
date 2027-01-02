@@ -1234,14 +1234,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
             Button load = findView(browserActivity.getWindow().getDecorView(),
                     "Load the HTTP or HTTPS address with Aurora", Button.class);
             TextView status = findView(browserActivity.getWindow().getDecorView(), "Aurora status", TextView.class);
-            if (address == null || load == null || status == null) {
-                throw new AssertionError("Aurora address field, Load button, or status view is missing");
+            if (address == null || load != null || status == null) {
+                throw new AssertionError("Aurora address/status missing or redundant Load button still present");
             }
             final String activityUrl = "http://127.0.0.1:4174/network.html";
             phase("activity-navigation-start");
             runOnMainSync(() -> {
                 address.setText(activityUrl);
-                load.performClick();
+                address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
             });
             phase("activity-navigation-clicked");
             String activityStatus = "";
@@ -1290,7 +1290,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("script-navigation-start");
             runOnMainSync(() -> {
                 address.setText("http://127.0.0.1:4174/script-navigation.html");
-                load.performClick();
+                address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + scriptedTarget, 120);
             if (!activityStatus.equals("Aurora rendered " + scriptedTarget)) {
@@ -1308,7 +1308,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String animationUrl = "http://127.0.0.1:4174/animation.html";
             runOnMainSync(() -> {
                 address.setText(animationUrl);
-                load.performClick();
+                address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + animationUrl, 120);
             assertEquals("Aurora rendered " + animationUrl, activityStatus);
@@ -1346,7 +1346,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String multiTouchUrl = "http://127.0.0.1:4174/multi-touch.html";
             runOnMainSync(() -> {
                 address.setText(multiTouchUrl);
-                load.performClick();
+                address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + multiTouchUrl, 120);
             assertEquals("Aurora rendered " + multiTouchUrl, activityStatus);
@@ -1370,7 +1370,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String stressUrl = "http://127.0.0.1:4174/touch-stress.html";
             runOnMainSync(() -> {
                 address.setText(stressUrl);
-                load.performClick();
+                address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
             assertEquals("Aurora rendered " + stressUrl, activityStatus);
@@ -1484,7 +1484,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String inputUrl = "http://127.0.0.1:4174/input.html";
             runOnMainSync(() -> {
                 address.setText(inputUrl);
-                load.performClick();
+                address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + inputUrl, 120);
             boolean inputPageLoaded = ("Aurora rendered " + inputUrl).equals(activityStatus);
@@ -1573,7 +1573,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String imageUrl = "http://127.0.0.1:4174/image.html";
             runOnMainSync(() -> {
                 address.setText(imageUrl);
-                load.performClick();
+                address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + imageUrl, 120);
             String imageResult;
