@@ -9,7 +9,7 @@
         {
           "path": "src/engine/js/runtime.ts",
           "startLine": 2025,
-          "endLine": 3424,
+          "endLine": 3427,
           "owner": "ScriptRuntime.installGlobals"
         },
         {
@@ -51,25 +51,25 @@
         {
           "path": "src/engine/js/runtime.ts",
           "startLine": 2025,
-          "endLine": 3424,
+          "endLine": 3427,
           "owner": "ScriptRuntime.installGlobals"
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "startLine": 3496,
-          "endLine": 3556,
+          "startLine": 3499,
+          "endLine": 3559,
           "owner": "ScriptRuntime.fireMediaQueryChanges"
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "startLine": 3589,
-          "endLine": 3623,
+          "startLine": 3592,
+          "endLine": 3626,
           "owner": "ScriptRuntime.dispatchWindowEvent"
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "startLine": 3816,
-          "endLine": 3857,
+          "startLine": 3819,
+          "endLine": 3860,
           "owner": "ScriptRuntime.wrapComputedStyle"
         },
         {
@@ -177,7 +177,7 @@
         {
           "path": "src/engine/js/runtime.ts",
           "startLine": 2025,
-          "endLine": 3424,
+          "endLine": 3427,
           "owner": "ScriptRuntime.installGlobals"
         },
         {
@@ -219,25 +219,25 @@
         {
           "path": "src/engine/js/runtime.ts",
           "startLine": 2025,
-          "endLine": 3424,
+          "endLine": 3427,
           "owner": "ScriptRuntime.installGlobals"
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "startLine": 3496,
-          "endLine": 3556,
+          "startLine": 3499,
+          "endLine": 3559,
           "owner": "ScriptRuntime.fireMediaQueryChanges"
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "startLine": 3589,
-          "endLine": 3623,
+          "startLine": 3592,
+          "endLine": 3626,
           "owner": "ScriptRuntime.dispatchWindowEvent"
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "startLine": 3816,
-          "endLine": 3857,
+          "startLine": 3819,
+          "endLine": 3860,
           "owner": "ScriptRuntime.wrapComputedStyle"
         }
       ],
@@ -5874,21 +5874,21 @@
       "name": "__hostFormDataEntries",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2805,
+      "line": 2808,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "name": "addEventListener",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 3366,
+      "line": 3369,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "name": "alert",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2989,
+      "line": 2992,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
@@ -5916,7 +5916,7 @@
       "name": "confirm",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2993,
+      "line": 2996,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
@@ -5937,14 +5937,14 @@
       "name": "CustomEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "dispatchEvent",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 3407,
+      "line": 3410,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
@@ -5986,28 +5986,28 @@
       "name": "Event",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "fetch",
       "mechanism": "globalThis-assignment",
       "path": "src/engine/js/runtime.ts",
-      "line": 3179,
+      "line": 3182,
       "owner": "globalThis"
     },
     {
       "name": "FocusEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "FormData",
       "mechanism": "globalThis-assignment",
       "path": "src/engine/js/runtime.ts",
-      "line": 2969,
+      "line": 2972,
       "owner": "globalThis"
     },
     {
@@ -6042,35 +6042,35 @@
       "name": "Headers",
       "mechanism": "defineProperty",
       "path": "src/engine/js/runtime.ts",
-      "line": 3176,
+      "line": 3179,
       "owner": "globalThis"
     },
     {
       "name": "history",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2995,
+      "line": 2998,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "name": "InputEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "KeyboardEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "localStorage",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2671,
+      "line": 2674,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
@@ -6091,14 +6091,14 @@
       "name": "MediaQueryListEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "MouseEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
@@ -6147,21 +6147,21 @@
       "name": "performance",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2633,
+      "line": 2636,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "name": "PointerEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "prompt",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2994,
+      "line": 2997,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
@@ -6182,14 +6182,14 @@
       "name": "removeEventListener",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 3385,
+      "line": 3388,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "name": "Request",
       "mechanism": "defineProperty",
       "path": "src/engine/js/runtime.ts",
-      "line": 3177,
+      "line": 3180,
       "owner": "globalThis"
     },
     {
@@ -6203,35 +6203,35 @@
       "name": "ResizeEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "Response",
       "mechanism": "defineProperty",
       "path": "src/engine/js/runtime.ts",
-      "line": 3178,
+      "line": 3181,
       "owner": "globalThis"
     },
     {
       "name": "scroll",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2620,
+      "line": 2623,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "name": "scrollBy",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2622,
+      "line": 2625,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "name": "scrollTo",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2614,
+      "line": 2617,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
@@ -6252,7 +6252,7 @@
       "name": "sessionStorage",
       "mechanism": "QuickJS-global-property",
       "path": "src/engine/js/runtime.ts",
-      "line": 2672,
+      "line": 2675,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
@@ -6273,7 +6273,7 @@
       "name": "SubmitEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
@@ -6294,21 +6294,21 @@
       "name": "UIEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
       "name": "URL",
       "mechanism": "globalThis-assignment",
       "path": "src/engine/js/runtime.ts",
-      "line": 2971,
+      "line": 2974,
       "owner": "globalThis"
     },
     {
       "name": "URLSearchParams",
       "mechanism": "globalThis-assignment",
       "path": "src/engine/js/runtime.ts",
-      "line": 2970,
+      "line": 2973,
       "owner": "globalThis"
     },
     {
@@ -6322,7 +6322,7 @@
       "name": "WheelEvent",
       "mechanism": "Object.assign",
       "path": "src/engine/js/runtime.ts",
-      "line": 2743,
+      "line": 2746,
       "owner": "globalThis"
     },
     {
@@ -6336,7 +6336,7 @@
       "name": "XMLHttpRequest",
       "mechanism": "globalThis-assignment",
       "path": "src/engine/js/runtime.ts",
-      "line": 3361,
+      "line": 3364,
       "owner": "globalThis"
     }
   ],
@@ -6519,196 +6519,196 @@
     {
       "name": "addEventListener",
       "path": "src/engine/js/runtime.ts",
-      "line": 2546,
+      "line": 2549,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "removeEventListener",
       "path": "src/engine/js/runtime.ts",
-      "line": 2550,
+      "line": 2553,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "addListener",
       "path": "src/engine/js/runtime.ts",
-      "line": 2554,
+      "line": 2557,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "removeListener",
       "path": "src/engine/js/runtime.ts",
-      "line": 2558,
+      "line": 2561,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "scrollTo",
       "path": "src/engine/js/runtime.ts",
-      "line": 2614,
+      "line": 2617,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "scrollBy",
       "path": "src/engine/js/runtime.ts",
-      "line": 2622,
+      "line": 2625,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "now",
       "path": "src/engine/js/runtime.ts",
-      "line": 2632,
+      "line": 2635,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "getItem",
       "path": "src/engine/js/runtime.ts",
-      "line": 2647,
+      "line": 2650,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "setItem",
       "path": "src/engine/js/runtime.ts",
-      "line": 2651,
+      "line": 2654,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "removeItem",
       "path": "src/engine/js/runtime.ts",
-      "line": 2655,
+      "line": 2658,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "clear",
       "path": "src/engine/js/runtime.ts",
-      "line": 2659,
+      "line": 2662,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "key",
       "path": "src/engine/js/runtime.ts",
-      "line": 2663,
+      "line": 2666,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "createEvent",
       "path": "src/engine/js/runtime.ts",
-      "line": 2766,
+      "line": 2769,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "__hostFormDataEntries",
       "path": "src/engine/js/runtime.ts",
-      "line": 2783,
+      "line": 2786,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "internal-helper"
     },
     {
       "name": "__auroraURLData",
       "path": "src/engine/js/runtime.ts",
-      "line": 2806,
+      "line": 2809,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "internal-helper"
     },
     {
       "name": "alert",
       "path": "src/engine/js/runtime.ts",
-      "line": 2989,
+      "line": 2992,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "confirm",
       "path": "src/engine/js/runtime.ts",
-      "line": 2993,
+      "line": 2996,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "prompt",
       "path": "src/engine/js/runtime.ts",
-      "line": 2994,
+      "line": 2997,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "pushState",
       "path": "src/engine/js/runtime.ts",
-      "line": 2997,
+      "line": 3000,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "replaceState",
       "path": "src/engine/js/runtime.ts",
-      "line": 2998,
+      "line": 3001,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "back",
       "path": "src/engine/js/runtime.ts",
-      "line": 2999,
+      "line": 3002,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "forward",
       "path": "src/engine/js/runtime.ts",
-      "line": 3000,
+      "line": 3003,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "__auroraFetchRaw",
       "path": "src/engine/js/runtime.ts",
-      "line": 3009,
+      "line": 3012,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "internal-helper"
     },
     {
       "name": "__auroraDecodeBody",
       "path": "src/engine/js/runtime.ts",
-      "line": 3105,
+      "line": 3108,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "internal-helper"
     },
     {
       "name": "__auroraEncodeBody",
       "path": "src/engine/js/runtime.ts",
-      "line": 3111,
+      "line": 3114,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "internal-helper"
     },
     {
       "name": "addEventListener",
       "path": "src/engine/js/runtime.ts",
-      "line": 3366,
+      "line": 3369,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "removeEventListener",
       "path": "src/engine/js/runtime.ts",
-      "line": 3385,
+      "line": 3388,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     },
     {
       "name": "dispatchEvent",
       "path": "src/engine/js/runtime.ts",
-      "line": 3407,
+      "line": 3410,
       "owner": "ScriptRuntime.installGlobals",
       "classification": "host-callback"
     }
@@ -8424,14 +8424,14 @@
         "hostConsumers": [
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3451,
-            "endLine": 3484,
+            "startLine": 3454,
+            "endLine": 3487,
             "owner": "ScriptRuntime.deliverGuestTimer"
           },
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3426,
-            "endLine": 3437,
+            "startLine": 3429,
+            "endLine": 3440,
             "owner": "ScriptRuntime.releaseTimerRecord"
           },
           {
@@ -8543,14 +8543,14 @@
         "hostConsumers": [
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3451,
-            "endLine": 3484,
+            "startLine": 3454,
+            "endLine": 3487,
             "owner": "ScriptRuntime.deliverGuestTimer"
           },
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3426,
-            "endLine": 3437,
+            "startLine": 3429,
+            "endLine": 3440,
             "owner": "ScriptRuntime.releaseTimerRecord"
           },
           {
@@ -8662,14 +8662,14 @@
         "hostConsumers": [
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3439,
-            "endLine": 3449,
+            "startLine": 3442,
+            "endLine": 3452,
             "owner": "ScriptRuntime.cancelGuestTimer"
           },
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3426,
-            "endLine": 3437,
+            "startLine": 3429,
+            "endLine": 3440,
             "owner": "ScriptRuntime.releaseTimerRecord"
           },
           {
@@ -8771,14 +8771,14 @@
         "hostConsumers": [
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3439,
-            "endLine": 3449,
+            "startLine": 3442,
+            "endLine": 3452,
             "owner": "ScriptRuntime.cancelGuestTimer"
           },
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3426,
-            "endLine": 3437,
+            "startLine": 3429,
+            "endLine": 3440,
             "owner": "ScriptRuntime.releaseTimerRecord"
           },
           {
@@ -8927,14 +8927,14 @@
         "hostConsumers": [
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3451,
-            "endLine": 3484,
+            "startLine": 3454,
+            "endLine": 3487,
             "owner": "ScriptRuntime.deliverGuestTimer"
           },
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3426,
-            "endLine": 3437,
+            "startLine": 3429,
+            "endLine": 3440,
             "owner": "ScriptRuntime.releaseTimerRecord"
           },
           {
@@ -9042,14 +9042,14 @@
         "hostConsumers": [
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3439,
-            "endLine": 3449,
+            "startLine": 3442,
+            "endLine": 3452,
             "owner": "ScriptRuntime.cancelGuestTimer"
           },
           {
             "path": "src/engine/js/runtime.ts",
-            "startLine": 3426,
-            "endLine": 3437,
+            "startLine": 3429,
+            "endLine": 3440,
             "owner": "ScriptRuntime.releaseTimerRecord"
           },
           {
@@ -9159,16 +9159,16 @@
       "source": {
         "path": "src/engine/js/runtime.ts",
         "startLine": 2466,
-        "endLine": 2570,
+        "endLine": 2573,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
         "startLine": 2466,
-        "endLine": 2570,
+        "endLine": 2573,
         "owner": "matchMedia callback body"
       },
-      "callbackBody": "(...args) => {\n      const query = ctx.getString(args[0]);\n      const mq = ctx.newObject();\n      let record: MediaQueryListRecord | null = null;\n      const ensureRecord = (target: QuickJSHandle) => {\n        if (!record) {\n          record = {\n            query,\n            lastMatches: this.engine.evaluateMediaQuery(query),\n            object: target.dup(),\n            listeners: [],\n            onchange: null,\n          };\n          this.mediaQueryLists.add(record);\n        }\n        return record;\n      };\n      const releaseRecordIfUnused = () => {\n        if (!record || record.listeners.length || record.onchange) return;\n        this.mediaQueryLists.delete(record);\n        record.object.dispose();\n        record = null;\n      };\n      const listenerOptions = (options: QuickJSHandle | undefined) => {\n        let capture = false, once = false;\n        if (options && ctx.typeof(options) === 'object') {\n          const captureHandle = ctx.getProp(options, 'capture');\n          const onceHandle = ctx.getProp(options, 'once');\n          capture = this.toBoolean(captureHandle);\n          once = this.toBoolean(onceHandle);\n          captureHandle.dispose(); onceHandle.dispose();\n        } else if (options && ctx.typeof(options) === 'boolean') {\n          capture = this.dumpBool(options);\n        }\n        return { capture, once };\n      };\n      const acceptsListener = (listener: QuickJSHandle | undefined) => {\n        if (!listener) return false;\n        const type = ctx.typeof(listener);\n        if (type === 'function') return true;\n        if (type !== 'object') return false;\n        const method = ctx.getProp(listener, 'handleEvent');\n        const valid = ctx.typeof(method) === 'function';\n        method.dispose();\n        return valid;\n      };\n      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {\n        if (!acceptsListener(listener)) return;\n        const { capture, once } = legacy ? { capture: false, once: false } : listenerOptions(options);\n        const active = ensureRecord(target);\n        if (active.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return;\n        active.listeners.push({ handle: listener!.dup(), capture, once });\n      };\n      const removeListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {\n        if (!listener || !record) return;\n        const capture = legacy ? false : listenerOptions(options).capture;\n        const index = record.listeners.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, listener));\n        if (index >= 0) record.listeners.splice(index, 1)[0].handle.dispose();\n        releaseRecordIfUnused();\n      };\n      ctx.defineProp(mq, 'matches', {\n        get: () => this.engine.evaluateMediaQuery(query) ? ctx.true : ctx.false,\n        set: undefined, enumerable: true, configurable: true,\n      });\n      ctx.defineProp(mq, 'media', {\n        get: () => ctx.newString(query),\n        set: undefined, enumerable: true, configurable: true,\n      });\n      ctx.defineProp(mq, 'onchange', {\n        get: () => record?.onchange?.dup() ?? ctx.null,\n        set: function(this: QuickJSHandle, handler) {\n          if (record?.onchange) {\n            record.onchange.dispose();\n            record.onchange = null;\n          }\n          if (handler && ctx.typeof(handler) === 'function') ensureRecord(this).onchange = handler.dup();\n          releaseRecordIfUnused();\n          return undefined;\n        }, enumerable: true, configurable: true,\n      });\n      const addEventListener = ctx.newFunction('addEventListener', function(this: QuickJSHandle, ...listenerArgs) {\n        if (ctx.getString(listenerArgs[0]) === 'change') addListener(this, listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      });\n      const removeEventListener = ctx.newFunction('removeEventListener', function(this: QuickJSHandle, ...listenerArgs) {\n        if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      });\n      const addLegacyListener = ctx.newFunction('addListener', function(this: QuickJSHandle, ...listenerArgs) {\n        addListener(this, listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      });\n      const removeLegacyListener = ctx.newFunction('removeListener', function(this: QuickJSHandle, ...listenerArgs) {\n        removeListener(listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      });\n      for (const [name, handle] of [\n        ['addEventListener', addEventListener], ['removeEventListener', removeEventListener],\n        ['addListener', addLegacyListener], ['removeListener', removeLegacyListener],\n      ] as const) {\n        ctx.setProp(mq, name, handle);\n        handle.dispose();\n      }\n      return mq;\n    }",
+      "callbackBody": "(...args) => {\n      const query = ctx.getString(args[0]);\n      const mq = ctx.newObject();\n      let record: MediaQueryListRecord | null = null;\n      // The record belongs to this matchMedia result. quickjs-emscripten\n      // newFunction callbacks receive argument handles only; host `this` is\n      // not the guest method receiver, so retain the closure-owned `mq`.\n      const ensureRecord = () => {\n        if (!record) {\n          record = {\n            query,\n            lastMatches: this.engine.evaluateMediaQuery(query),\n            object: mq.dup(),\n            listeners: [],\n            onchange: null,\n          };\n          this.mediaQueryLists.add(record);\n        }\n        return record;\n      };\n      const releaseRecordIfUnused = () => {\n        if (!record || record.listeners.length || record.onchange) return;\n        this.mediaQueryLists.delete(record);\n        record.object.dispose();\n        record = null;\n      };\n      const listenerOptions = (options: QuickJSHandle | undefined) => {\n        let capture = false, once = false;\n        if (options && ctx.typeof(options) === 'object') {\n          const captureHandle = ctx.getProp(options, 'capture');\n          const onceHandle = ctx.getProp(options, 'once');\n          capture = this.toBoolean(captureHandle);\n          once = this.toBoolean(onceHandle);\n          captureHandle.dispose(); onceHandle.dispose();\n        } else if (options && ctx.typeof(options) === 'boolean') {\n          capture = this.dumpBool(options);\n        }\n        return { capture, once };\n      };\n      const acceptsListener = (listener: QuickJSHandle | undefined) => {\n        if (!listener) return false;\n        const type = ctx.typeof(listener);\n        if (type === 'function') return true;\n        if (type !== 'object') return false;\n        const method = ctx.getProp(listener, 'handleEvent');\n        const valid = ctx.typeof(method) === 'function';\n        method.dispose();\n        return valid;\n      };\n      const addListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {\n        if (!acceptsListener(listener)) return;\n        const { capture, once } = legacy ? { capture: false, once: false } : listenerOptions(options);\n        const active = ensureRecord();\n        if (active.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return;\n        active.listeners.push({ handle: listener!.dup(), capture, once });\n      };\n      const removeListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {\n        if (!listener || !record) return;\n        const capture = legacy ? false : listenerOptions(options).capture;\n        const index = record.listeners.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, listener));\n        if (index >= 0) record.listeners.splice(index, 1)[0].handle.dispose();\n        releaseRecordIfUnused();\n      };\n      ctx.defineProp(mq, 'matches', {\n        get: () => this.engine.evaluateMediaQuery(query) ? ctx.true : ctx.false,\n        set: undefined, enumerable: true, configurable: true,\n      });\n      ctx.defineProp(mq, 'media', {\n        get: () => ctx.newString(query),\n        set: undefined, enumerable: true, configurable: true,\n      });\n      ctx.defineProp(mq, 'onchange', {\n        get: () => record?.onchange?.dup() ?? ctx.null,\n        set: (handler) => {\n          if (record?.onchange) {\n            record.onchange.dispose();\n            record.onchange = null;\n          }\n          if (handler && ctx.typeof(handler) === 'function') ensureRecord().onchange = handler.dup();\n          releaseRecordIfUnused();\n          return undefined;\n        }, enumerable: true, configurable: true,\n      });\n      const addEventListener = ctx.newFunction('addEventListener', (...listenerArgs) => {\n        if (ctx.getString(listenerArgs[0]) === 'change') addListener(listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      });\n      const removeEventListener = ctx.newFunction('removeEventListener', (...listenerArgs) => {\n        if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      });\n      const addLegacyListener = ctx.newFunction('addListener', (...listenerArgs) => {\n        addListener(listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      });\n      const removeLegacyListener = ctx.newFunction('removeListener', (...listenerArgs) => {\n        removeListener(listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      });\n      for (const [name, handle] of [\n        ['addEventListener', addEventListener], ['removeEventListener', removeEventListener],\n        ['addListener', addLegacyListener], ['removeListener', removeLegacyListener],\n      ] as const) {\n        ctx.setProp(mq, name, handle);\n        handle.dispose();\n      }\n      return mq;\n    }",
       "registration": {
         "mechanism": "setProp",
         "target": "global",
@@ -9214,24 +9214,24 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2546:installGlobals:46",
+      "id": "src/engine/js/runtime.ts:2549:installGlobals:46",
       "callbackName": "addEventListener",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2546,
-        "endLine": 2549,
+        "startLine": 2549,
+        "endLine": 2552,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2546,
-        "endLine": 2549,
+        "startLine": 2549,
+        "endLine": 2552,
         "owner": "addEventListener callback body"
       },
-      "callbackBody": "function(this: QuickJSHandle, ...listenerArgs) {\n        if (ctx.getString(listenerArgs[0]) === 'change') addListener(this, listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      }",
+      "callbackBody": "(...listenerArgs) => {\n        if (ctx.getString(listenerArgs[0]) === 'change') addListener(listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      }",
       "registration": {
         "mechanism": "setProp",
         "target": "global",
@@ -9256,24 +9256,24 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2550:installGlobals:47",
+      "id": "src/engine/js/runtime.ts:2553:installGlobals:47",
       "callbackName": "removeEventListener",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2550,
-        "endLine": 2553,
+        "startLine": 2553,
+        "endLine": 2556,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2550,
-        "endLine": 2553,
+        "startLine": 2553,
+        "endLine": 2556,
         "owner": "removeEventListener callback body"
       },
-      "callbackBody": "function(this: QuickJSHandle, ...listenerArgs) {\n        if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      }",
+      "callbackBody": "(...listenerArgs) => {\n        if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);\n        return ctx.undefined;\n      }",
       "registration": {
         "mechanism": "setProp",
         "target": "global",
@@ -9298,24 +9298,24 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2554:installGlobals:48",
+      "id": "src/engine/js/runtime.ts:2557:installGlobals:48",
       "callbackName": "addListener",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2554,
-        "endLine": 2557,
+        "startLine": 2557,
+        "endLine": 2560,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2554,
-        "endLine": 2557,
+        "startLine": 2557,
+        "endLine": 2560,
         "owner": "addListener callback body"
       },
-      "callbackBody": "function(this: QuickJSHandle, ...listenerArgs) {\n        addListener(this, listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      }",
+      "callbackBody": "(...listenerArgs) => {\n        addListener(listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      }",
       "registration": {
         "mechanism": "setProp",
         "target": "global",
@@ -9336,24 +9336,24 @@
       "hostCalls": []
     },
     {
-      "id": "src/engine/js/runtime.ts:2558:installGlobals:49",
+      "id": "src/engine/js/runtime.ts:2561:installGlobals:49",
       "callbackName": "removeListener",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2558,
-        "endLine": 2561,
+        "startLine": 2561,
+        "endLine": 2564,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2558,
-        "endLine": 2561,
+        "startLine": 2561,
+        "endLine": 2564,
         "owner": "removeListener callback body"
       },
-      "callbackBody": "function(this: QuickJSHandle, ...listenerArgs) {\n        removeListener(listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      }",
+      "callbackBody": "(...listenerArgs) => {\n        removeListener(listenerArgs[0], undefined, true);\n        return ctx.undefined;\n      }",
       "registration": {
         "mechanism": "setProp",
         "target": "global",
@@ -9374,21 +9374,21 @@
       "hostCalls": []
     },
     {
-      "id": "src/engine/js/runtime.ts:2614:installGlobals:50",
+      "id": "src/engine/js/runtime.ts:2617:installGlobals:50",
       "callbackName": "scrollTo",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2614,
-        "endLine": 2618,
+        "startLine": 2617,
+        "endLine": 2621,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2614,
-        "endLine": 2618,
+        "startLine": 2617,
+        "endLine": 2621,
         "owner": "scrollTo callback body"
       },
       "callbackBody": "(...args) => {\n      const request = rootScrollRequest(args, false);\n      this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });\n      return ctx.undefined;\n    }",
@@ -9396,7 +9396,7 @@
         "mechanism": "setPropD",
         "target": "global",
         "property": "scrollTo",
-        "sourceLine": 2614,
+        "sourceLine": 2617,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9416,21 +9416,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2622:installGlobals:51",
+      "id": "src/engine/js/runtime.ts:2625:installGlobals:51",
       "callbackName": "scrollBy",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2622,
-        "endLine": 2626,
+        "startLine": 2625,
+        "endLine": 2629,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2622,
-        "endLine": 2626,
+        "startLine": 2625,
+        "endLine": 2629,
         "owner": "scrollBy callback body"
       },
       "callbackBody": "(...args) => {\n      const request = rootScrollRequest(args, true);\n      this.engine.setRootScroll(request.left, request.top, { behavior: request.behavior });\n      return ctx.undefined;\n    }",
@@ -9438,7 +9438,7 @@
         "mechanism": "setPropD",
         "target": "global",
         "property": "scrollBy",
-        "sourceLine": 2622,
+        "sourceLine": 2625,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9458,21 +9458,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2632:installGlobals:52",
+      "id": "src/engine/js/runtime.ts:2635:installGlobals:52",
       "callbackName": "now",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2632,
-        "endLine": 2632,
+        "startLine": 2635,
+        "endLine": 2635,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2632,
-        "endLine": 2632,
+        "startLine": 2635,
+        "endLine": 2635,
         "owner": "now callback body"
       },
       "callbackBody": "() => ctx.newNumber(performance.now())",
@@ -9480,7 +9480,7 @@
         "mechanism": "setPropD",
         "target": "perf",
         "property": "now",
-        "sourceLine": 2632,
+        "sourceLine": 2635,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9500,21 +9500,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2647:installGlobals:53",
+      "id": "src/engine/js/runtime.ts:2650:installGlobals:53",
       "callbackName": "getItem",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2647,
-        "endLine": 2650,
+        "startLine": 2650,
+        "endLine": 2653,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2647,
-        "endLine": 2650,
+        "startLine": 2650,
+        "endLine": 2653,
         "owner": "getItem callback body"
       },
       "callbackBody": "(...args) => {\n        const value = area.getItem(ctx.getString(args[0]));\n        return value === null ? ctx.null : ctx.newString(value);\n      }",
@@ -9522,7 +9522,7 @@
         "mechanism": "setPropD",
         "target": "storage",
         "property": "getItem",
-        "sourceLine": 2647,
+        "sourceLine": 2650,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9544,21 +9544,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2651:installGlobals:54",
+      "id": "src/engine/js/runtime.ts:2654:installGlobals:54",
       "callbackName": "setItem",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2651,
-        "endLine": 2654,
+        "startLine": 2654,
+        "endLine": 2657,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2651,
-        "endLine": 2654,
+        "startLine": 2654,
+        "endLine": 2657,
         "owner": "setItem callback body"
       },
       "callbackBody": "(...args) => {\n        area.setItem(ctx.getString(args[0]), ctx.getString(args[1]));\n        return ctx.undefined;\n      }",
@@ -9566,7 +9566,7 @@
         "mechanism": "setPropD",
         "target": "storage",
         "property": "setItem",
-        "sourceLine": 2651,
+        "sourceLine": 2654,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9586,21 +9586,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2655:installGlobals:55",
+      "id": "src/engine/js/runtime.ts:2658:installGlobals:55",
       "callbackName": "removeItem",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2655,
-        "endLine": 2658,
+        "startLine": 2658,
+        "endLine": 2661,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2655,
-        "endLine": 2658,
+        "startLine": 2658,
+        "endLine": 2661,
         "owner": "removeItem callback body"
       },
       "callbackBody": "(...args) => {\n        area.removeItem(ctx.getString(args[0]));\n        return ctx.undefined;\n      }",
@@ -9608,7 +9608,7 @@
         "mechanism": "setPropD",
         "target": "storage",
         "property": "removeItem",
-        "sourceLine": 2655,
+        "sourceLine": 2658,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9628,21 +9628,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2659:installGlobals:56",
+      "id": "src/engine/js/runtime.ts:2662:installGlobals:56",
       "callbackName": "clear",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2659,
-        "endLine": 2662,
+        "startLine": 2662,
+        "endLine": 2665,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2659,
-        "endLine": 2662,
+        "startLine": 2662,
+        "endLine": 2665,
         "owner": "clear callback body"
       },
       "callbackBody": "() => {\n        area.clear();\n        return ctx.undefined;\n      }",
@@ -9650,7 +9650,7 @@
         "mechanism": "setPropD",
         "target": "storage",
         "property": "clear",
-        "sourceLine": 2659,
+        "sourceLine": 2662,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9666,21 +9666,21 @@
       "hostCalls": []
     },
     {
-      "id": "src/engine/js/runtime.ts:2663:installGlobals:57",
+      "id": "src/engine/js/runtime.ts:2666:installGlobals:57",
       "callbackName": "key",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2663,
-        "endLine": 2666,
+        "startLine": 2666,
+        "endLine": 2669,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2663,
-        "endLine": 2666,
+        "startLine": 2666,
+        "endLine": 2669,
         "owner": "key callback body"
       },
       "callbackBody": "(...args) => {\n        const value = area.key(ctx.getNumber(args[0]) >>> 0);\n        return value === null ? ctx.null : ctx.newString(value);\n      }",
@@ -9688,7 +9688,7 @@
         "mechanism": "setPropD",
         "target": "storage",
         "property": "key",
-        "sourceLine": 2663,
+        "sourceLine": 2666,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9710,21 +9710,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2766:installGlobals:58",
+      "id": "src/engine/js/runtime.ts:2769:installGlobals:58",
       "callbackName": "createEvent",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2766,
-        "endLine": 2773,
+        "startLine": 2769,
+        "endLine": 2776,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2766,
-        "endLine": 2773,
+        "startLine": 2769,
+        "endLine": 2776,
         "owner": "createEvent callback body"
       },
       "callbackBody": "(...args) => {\n        const kind = args[0] ? ctx.getString(args[0]) : 'Event';\n        if (!this.legacyEventFactory) return ctx.newObject();\n        const kindHandle = ctx.newString(kind);\n        const created = ctx.callFunction(this.legacyEventFactory, ctx.undefined, [kindHandle]);\n        kindHandle.dispose();\n        return ctx.unwrapResult(created);\n      }",
@@ -9732,7 +9732,7 @@
         "mechanism": "setPropD",
         "target": "documentWrapper",
         "property": "createEvent",
-        "sourceLine": 2775,
+        "sourceLine": 2778,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9761,21 +9761,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2783:installGlobals:59",
+      "id": "src/engine/js/runtime.ts:2786:installGlobals:59",
       "callbackName": "__hostFormDataEntries",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2783,
-        "endLine": 2804,
+        "startLine": 2786,
+        "endLine": 2807,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2783,
-        "endLine": 2804,
+        "startLine": 2786,
+        "endLine": 2807,
         "owner": "__hostFormDataEntries callback body"
       },
       "callbackBody": "(...args) => {\n        const form = this.nodeFromWrapper(args[0]);\n        const pairs: [string, string][] = [];\n        if (form) {\n          const controls = form.tagName === 'form'\n            ? form.querySelectorAll('input,select,textarea')\n            : [];\n          for (const c of controls) {\n            const name = c.getAttribute('name');\n            if (!name || c.disabled) continue;\n            const type = (c.getAttribute('type') ?? '').toLowerCase();\n            if (type === 'submit' || type === 'button' || type === 'reset' || type === 'image') continue;\n            if (type === 'checkbox' || type === 'radio') {\n              if (!c.checked) continue;\n              pairs.push([name, c.value || 'on']);\n              continue;\n            }\n            pairs.push([name, String(c.value ?? '')]);\n          }\n        }\n        return ctx.newString(JSON.stringify(pairs));\n      }",
@@ -9783,7 +9783,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "__hostFormDataEntries",
-        "sourceLine": 2805,
+        "sourceLine": 2808,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9806,21 +9806,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2806:installGlobals:60",
+      "id": "src/engine/js/runtime.ts:2809:installGlobals:60",
       "callbackName": "__auroraURLData",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2806,
-        "endLine": 2819,
+        "startLine": 2809,
+        "endLine": 2822,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2806,
-        "endLine": 2819,
+        "startLine": 2809,
+        "endLine": 2822,
         "owner": "__auroraURLData callback body"
       },
       "callbackBody": "(...args) => {\n        try {\n          const href = ctx.getString(args[0]);\n          const base = args[1] && ctx.typeof(args[1]) === 'string' ? ctx.getString(args[1]) : undefined;\n          const url = base ? new URL(href, base) : new URL(href);\n          return ctx.newString(JSON.stringify({\n            href: url.href, protocol: url.protocol, username: url.username, password: url.password,\n            host: url.host, hostname: url.hostname, port: url.port, pathname: url.pathname,\n            search: url.search, hash: url.hash, origin: url.origin,\n          }));\n        } catch (error: any) {\n          return ctx.newString(JSON.stringify({ error: error?.message || 'URL inválida' }));\n        }\n      }",
@@ -9828,7 +9828,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "__auroraURLData",
-        "sourceLine": 2820,
+        "sourceLine": 2823,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9853,21 +9853,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2989:installGlobals:61",
+      "id": "src/engine/js/runtime.ts:2992:installGlobals:61",
       "callbackName": "alert",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2989,
-        "endLine": 2992,
+        "startLine": 2992,
+        "endLine": 2995,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2989,
-        "endLine": 2992,
+        "startLine": 2992,
+        "endLine": 2995,
         "owner": "alert callback body"
       },
       "callbackBody": "(...args) => {\n      this.consoleSink('log', ['[alert] ' + (args[0] ? ctx.getString(args[0]) : '')]);\n      return ctx.undefined;\n    }",
@@ -9875,7 +9875,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "alert",
-        "sourceLine": 2989,
+        "sourceLine": 2992,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9896,21 +9896,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2993:installGlobals:62",
+      "id": "src/engine/js/runtime.ts:2996:installGlobals:62",
       "callbackName": "confirm",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2993,
-        "endLine": 2993,
+        "startLine": 2996,
+        "endLine": 2996,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2993,
-        "endLine": 2993,
+        "startLine": 2996,
+        "endLine": 2996,
         "owner": "confirm callback body"
       },
       "callbackBody": "() => ctx.newNumber(1)",
@@ -9918,7 +9918,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "confirm",
-        "sourceLine": 2993,
+        "sourceLine": 2996,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -9938,21 +9938,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:2994:installGlobals:63",
+      "id": "src/engine/js/runtime.ts:2997:installGlobals:63",
       "callbackName": "prompt",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2994,
-        "endLine": 2994,
+        "startLine": 2997,
+        "endLine": 2997,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2994,
-        "endLine": 2994,
+        "startLine": 2997,
+        "endLine": 2997,
         "owner": "prompt callback body"
       },
       "callbackBody": "() => ctx.null",
@@ -9960,44 +9960,6 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "prompt",
-        "sourceLine": 2994,
-        "ownerMethod": "installGlobals",
-        "conditions": []
-      },
-      "classification": "guest-visible-callback",
-      "consumerContract": {
-        "resolutionStatus": "unresolved",
-        "reason": "Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end."
-      },
-      "argumentConversions": [],
-      "returnConversions": [],
-      "throws": false,
-      "catches": false,
-      "hostCalls": []
-    },
-    {
-      "id": "src/engine/js/runtime.ts:2997:installGlobals:64",
-      "callbackName": "pushState",
-      "callbackNameLiteral": true,
-      "callbackFactoryParameter": null,
-      "ownerMethod": "installGlobals",
-      "source": {
-        "path": "src/engine/js/runtime.ts",
-        "startLine": 2997,
-        "endLine": 2997,
-        "owner": "installGlobals QuickJS callback registration"
-      },
-      "callbackRange": {
-        "path": "src/engine/js/runtime.ts",
-        "startLine": 2997,
-        "endLine": 2997,
-        "owner": "pushState callback body"
-      },
-      "callbackBody": "() => ctx.undefined",
-      "registration": {
-        "mechanism": "setPropD",
-        "target": "h",
-        "property": "pushState",
         "sourceLine": 2997,
         "ownerMethod": "installGlobals",
         "conditions": []
@@ -10014,84 +9976,8 @@
       "hostCalls": []
     },
     {
-      "id": "src/engine/js/runtime.ts:2998:installGlobals:65",
-      "callbackName": "replaceState",
-      "callbackNameLiteral": true,
-      "callbackFactoryParameter": null,
-      "ownerMethod": "installGlobals",
-      "source": {
-        "path": "src/engine/js/runtime.ts",
-        "startLine": 2998,
-        "endLine": 2998,
-        "owner": "installGlobals QuickJS callback registration"
-      },
-      "callbackRange": {
-        "path": "src/engine/js/runtime.ts",
-        "startLine": 2998,
-        "endLine": 2998,
-        "owner": "replaceState callback body"
-      },
-      "callbackBody": "() => ctx.undefined",
-      "registration": {
-        "mechanism": "setPropD",
-        "target": "h",
-        "property": "replaceState",
-        "sourceLine": 2998,
-        "ownerMethod": "installGlobals",
-        "conditions": []
-      },
-      "classification": "guest-visible-callback",
-      "consumerContract": {
-        "resolutionStatus": "unresolved",
-        "reason": "Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end."
-      },
-      "argumentConversions": [],
-      "returnConversions": [],
-      "throws": false,
-      "catches": false,
-      "hostCalls": []
-    },
-    {
-      "id": "src/engine/js/runtime.ts:2999:installGlobals:66",
-      "callbackName": "back",
-      "callbackNameLiteral": true,
-      "callbackFactoryParameter": null,
-      "ownerMethod": "installGlobals",
-      "source": {
-        "path": "src/engine/js/runtime.ts",
-        "startLine": 2999,
-        "endLine": 2999,
-        "owner": "installGlobals QuickJS callback registration"
-      },
-      "callbackRange": {
-        "path": "src/engine/js/runtime.ts",
-        "startLine": 2999,
-        "endLine": 2999,
-        "owner": "back callback body"
-      },
-      "callbackBody": "() => ctx.undefined",
-      "registration": {
-        "mechanism": "setPropD",
-        "target": "h",
-        "property": "back",
-        "sourceLine": 2999,
-        "ownerMethod": "installGlobals",
-        "conditions": []
-      },
-      "classification": "guest-visible-callback",
-      "consumerContract": {
-        "resolutionStatus": "unresolved",
-        "reason": "Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end."
-      },
-      "argumentConversions": [],
-      "returnConversions": [],
-      "throws": false,
-      "catches": false,
-      "hostCalls": []
-    },
-    {
-      "id": "src/engine/js/runtime.ts:3000:installGlobals:67",
-      "callbackName": "forward",
+      "id": "src/engine/js/runtime.ts:3000:installGlobals:64",
+      "callbackName": "pushState",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
@@ -10105,13 +9991,13 @@
         "path": "src/engine/js/runtime.ts",
         "startLine": 3000,
         "endLine": 3000,
-        "owner": "forward callback body"
+        "owner": "pushState callback body"
       },
       "callbackBody": "() => ctx.undefined",
       "registration": {
         "mechanism": "setPropD",
         "target": "h",
-        "property": "forward",
+        "property": "pushState",
         "sourceLine": 3000,
         "ownerMethod": "installGlobals",
         "conditions": []
@@ -10128,21 +10014,135 @@
       "hostCalls": []
     },
     {
-      "id": "src/engine/js/runtime.ts:3009:installGlobals:68",
+      "id": "src/engine/js/runtime.ts:3001:installGlobals:65",
+      "callbackName": "replaceState",
+      "callbackNameLiteral": true,
+      "callbackFactoryParameter": null,
+      "ownerMethod": "installGlobals",
+      "source": {
+        "path": "src/engine/js/runtime.ts",
+        "startLine": 3001,
+        "endLine": 3001,
+        "owner": "installGlobals QuickJS callback registration"
+      },
+      "callbackRange": {
+        "path": "src/engine/js/runtime.ts",
+        "startLine": 3001,
+        "endLine": 3001,
+        "owner": "replaceState callback body"
+      },
+      "callbackBody": "() => ctx.undefined",
+      "registration": {
+        "mechanism": "setPropD",
+        "target": "h",
+        "property": "replaceState",
+        "sourceLine": 3001,
+        "ownerMethod": "installGlobals",
+        "conditions": []
+      },
+      "classification": "guest-visible-callback",
+      "consumerContract": {
+        "resolutionStatus": "unresolved",
+        "reason": "Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end."
+      },
+      "argumentConversions": [],
+      "returnConversions": [],
+      "throws": false,
+      "catches": false,
+      "hostCalls": []
+    },
+    {
+      "id": "src/engine/js/runtime.ts:3002:installGlobals:66",
+      "callbackName": "back",
+      "callbackNameLiteral": true,
+      "callbackFactoryParameter": null,
+      "ownerMethod": "installGlobals",
+      "source": {
+        "path": "src/engine/js/runtime.ts",
+        "startLine": 3002,
+        "endLine": 3002,
+        "owner": "installGlobals QuickJS callback registration"
+      },
+      "callbackRange": {
+        "path": "src/engine/js/runtime.ts",
+        "startLine": 3002,
+        "endLine": 3002,
+        "owner": "back callback body"
+      },
+      "callbackBody": "() => ctx.undefined",
+      "registration": {
+        "mechanism": "setPropD",
+        "target": "h",
+        "property": "back",
+        "sourceLine": 3002,
+        "ownerMethod": "installGlobals",
+        "conditions": []
+      },
+      "classification": "guest-visible-callback",
+      "consumerContract": {
+        "resolutionStatus": "unresolved",
+        "reason": "Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end."
+      },
+      "argumentConversions": [],
+      "returnConversions": [],
+      "throws": false,
+      "catches": false,
+      "hostCalls": []
+    },
+    {
+      "id": "src/engine/js/runtime.ts:3003:installGlobals:67",
+      "callbackName": "forward",
+      "callbackNameLiteral": true,
+      "callbackFactoryParameter": null,
+      "ownerMethod": "installGlobals",
+      "source": {
+        "path": "src/engine/js/runtime.ts",
+        "startLine": 3003,
+        "endLine": 3003,
+        "owner": "installGlobals QuickJS callback registration"
+      },
+      "callbackRange": {
+        "path": "src/engine/js/runtime.ts",
+        "startLine": 3003,
+        "endLine": 3003,
+        "owner": "forward callback body"
+      },
+      "callbackBody": "() => ctx.undefined",
+      "registration": {
+        "mechanism": "setPropD",
+        "target": "h",
+        "property": "forward",
+        "sourceLine": 3003,
+        "ownerMethod": "installGlobals",
+        "conditions": []
+      },
+      "classification": "guest-visible-callback",
+      "consumerContract": {
+        "resolutionStatus": "unresolved",
+        "reason": "Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end."
+      },
+      "argumentConversions": [],
+      "returnConversions": [],
+      "throws": false,
+      "catches": false,
+      "hostCalls": []
+    },
+    {
+      "id": "src/engine/js/runtime.ts:3012:installGlobals:68",
       "callbackName": "__auroraFetchRaw",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3009,
-        "endLine": 3104,
+        "startLine": 3012,
+        "endLine": 3107,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3009,
-        "endLine": 3104,
+        "startLine": 3012,
+        "endLine": 3107,
         "owner": "__auroraFetchRaw callback body"
       },
       "callbackBody": "(urlHandle, initHandle) => {\n      const deferred = ctx.newPromise();\n      const ownerDocument = this.engine.document;\n      const ownerGeneration = this.engine.documentGeneration;\n      const rawUrl = ctx.getString(urlHandle);\n      let init: any = {};\n      try { init = JSON.parse(ctx.getString(initHandle)); } catch { /* init vacío */ }\n      let url = '';\n      try {\n        const rawBase = this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'\n          ? this.engine.currentUrl : window.location.href;\n        const base = /^[a-z][a-z\\d+.-]*:/i.test(rawBase)\n          ? rawBase : new URL(rawBase, window.location.origin + '/').href;\n        url = /^[a-z][a-z\\d+.-]*:/i.test(rawUrl) ? new URL(rawUrl).href : new URL(rawUrl, base).href;\n      } catch {\n        const error = ctx.newError('URL inválida en fetch(): ' + rawUrl);\n        deferred.reject(error); error.dispose();\n        deferred.settled.then(() => this.pumpJobs());\n        return deferred.handle;\n      }\n      if (!/^(https?:|data:)/i.test(url)) {\n        const error = ctx.newError('Esquema no permitido en fetch(): ' + url.split(':')[0]);\n        deferred.reject(error); error.dispose();\n        deferred.settled.then(() => this.pumpJobs());\n        return deferred.handle;\n      }\n      const controller = new AbortController();\n      const pending = { context: ctx, generation: ownerGeneration, deferred, cancelled: false };\n      this.fetchAbortControllers.set(controller, pending);\n      const requestInit: RequestInit = {\n        method: String(init.method || 'GET').toUpperCase(),\n        headers: Array.isArray(init.headers) ? init.headers : undefined,\n        body: init.body == null ? undefined : String(init.body),\n        mode: 'cors',\n        // El origen del canvas no es el origen de la página emulada; no filtrar\n        // las cookies de la aplicación dentro del documento ejecutado.\n        credentials: 'omit',\n        redirect: init.redirect === 'manual' ? 'manual' : 'follow',\n        cache: init.cache === 'no-store' ? 'no-store' : 'default',\n        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),\n      };\n      const fetchThroughHost = async () => {\n        const backend = this.engine.networkBackend;\n        if (backend && backend !== browserFetchNetworkBackend) {\n          const response = await backend.request({\n            url,\n            destination: 'fetch',\n            initiatorUrl: ownerDocument === this.engine.document ? this.engine.currentUrl : undefined,\n            method: requestInit.method,\n            headers: Object.fromEntries(Array.isArray(init.headers) ? init.headers : []),\n            body: requestInit.body == null ? null : String(requestInit.body),\n            mode: 'cors',\n            credentials: 'omit',\n            redirect: init.redirect === 'manual' ? 'manual' : 'follow',\n            cache: init.cache === 'no-store' ? 'no-store' : 'default',\n            signal: requestInit.signal,\n          });\n          const bytes = boundedNetworkResponseBytes(response.body);\n          return { bytes, meta: JSON.stringify({\n            status: response.status, statusText: response.statusText,\n            ok: response.status >= 200 && response.status < 300,\n            url: response.url || url, redirected: response.redirected,\n            type: response.type, headers: Object.entries(response.headers),\n          }) };\n        }\n        const response = await fetch(url, requestInit);\n        const bytes = await readBoundedBody(response);\n        return { bytes, meta: JSON.stringify({\n          status: response.status, statusText: response.statusText,\n          ok: response.ok, url: response.url || url, redirected: response.redirected,\n          type: response.type, headers: Array.from(response.headers.entries()),\n        }) };\n      };\n      fetchThroughHost().then(({ bytes, meta }) => {\n        if (pending.cancelled || this.disposed || this.ctx !== ctx || !ctx.alive || this.engine.documentGeneration !== pending.generation) return;\n        if (ownerDocument !== this.engine.document) throw new DOMException('Document navigated', 'AbortError');\n        const result = ctx.newObject();\n        this.setPropD(result, 'meta', ctx.newString(meta));\n        this.setPropD(result, 'bytes', ctx.newArrayBuffer(bytes.buffer));\n        deferred.resolve(result);\n        result.dispose();\n      }).catch((error: any) => {\n        if (pending.cancelled || this.disposed || this.ctx !== ctx || !ctx.alive || this.engine.documentGeneration !== pending.generation) return;\n        const handle = ctx.newError(error?.message || 'Error de red en fetch()');\n        this.setPropD(handle, 'name', ctx.newString(error?.name || 'Error'));\n        deferred.reject(handle); handle.dispose();\n      }).finally(() => {\n        if (this.fetchAbortControllers.get(controller) === pending) {\n          this.fetchAbortControllers.delete(controller);\n          try { if (pending.deferred.alive) pending.deferred.dispose(); }\n          catch (error) { this.reportCleanupFailure('settled Fetch deferred handle release', error); }\n        }\n        if (!pending.cancelled && !this.disposed && this.ctx === ctx && ctx.alive && this.engine.documentGeneration === pending.generation) this.pumpJobs();\n      });\n      return deferred.handle;\n    }",
@@ -10150,7 +10150,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "__auroraFetchRaw",
-        "sourceLine": 3009,
+        "sourceLine": 3012,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -10185,21 +10185,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3105:installGlobals:69",
+      "id": "src/engine/js/runtime.ts:3108:installGlobals:69",
       "callbackName": "__auroraDecodeBody",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3105,
-        "endLine": 3110,
+        "startLine": 3108,
+        "endLine": 3113,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3105,
-        "endLine": 3110,
+        "startLine": 3108,
+        "endLine": 3113,
         "owner": "__auroraDecodeBody callback body"
       },
       "callbackBody": "handle => {\n      const data = ctx.getArrayBuffer(handle);\n      // QuickJS's host string bridge must not receive a leading NUL. JSON\n      // quoting keeps arbitrary decoded text intact across that boundary.\n      try { return ctx.newString(JSON.stringify(new TextDecoder().decode(data.value))); } finally { data.dispose(); }\n    }",
@@ -10207,7 +10207,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "__auroraDecodeBody",
-        "sourceLine": 3105,
+        "sourceLine": 3108,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -10230,21 +10230,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3111:installGlobals:70",
+      "id": "src/engine/js/runtime.ts:3114:installGlobals:70",
       "callbackName": "__auroraEncodeBody",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3111,
-        "endLine": 3112,
+        "startLine": 3114,
+        "endLine": 3115,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3111,
-        "endLine": 3112,
+        "startLine": 3114,
+        "endLine": 3115,
         "owner": "__auroraEncodeBody callback body"
       },
       "callbackBody": "handle =>\n      ctx.newArrayBuffer(new TextEncoder().encode(ctx.getString(handle)).buffer)",
@@ -10252,7 +10252,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "__auroraEncodeBody",
-        "sourceLine": 3111,
+        "sourceLine": 3114,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -10274,21 +10274,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3366:installGlobals:71",
+      "id": "src/engine/js/runtime.ts:3369:installGlobals:71",
       "callbackName": "addEventListener",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3366,
-        "endLine": 3384,
+        "startLine": 3369,
+        "endLine": 3387,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3366,
-        "endLine": 3384,
+        "startLine": 3369,
+        "endLine": 3387,
         "owner": "addEventListener callback body"
       },
       "callbackBody": "(...args) => {\n        const type = ctx.getString(args[0]);\n        const fn = args[1];\n        if (fn && ctx.typeof(fn) === 'function') {\n          let list = this.windowListeners.get(type);\n          if (!list) { list = []; this.windowListeners.set(type, list); }\n          const opts = args[2];\n          let capture = false, once = false;\n          if (opts && ctx.typeof(opts) === 'object') {\n            const cap = ctx.getProp(opts, 'capture');\n            const onceH = ctx.getProp(opts, 'once');\n            capture = this.toBoolean(cap); once = this.toBoolean(onceH);\n            cap.dispose(); onceH.dispose();\n          } else if (opts && ctx.typeof(opts) === 'boolean') capture = this.dumpBool(opts);\n          if (list.some(entry => entry.capture === capture && this.sameListener(entry.handle, fn))) return ctx.undefined;\n          list.push({ handle: fn.dup(), capture, once });\n        }\n        return ctx.undefined;\n      }",
@@ -10296,7 +10296,7 @@
         "mechanism": "setPropD",
         "target": "global",
         "property": "addEventListener",
-        "sourceLine": 3366,
+        "sourceLine": 3369,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -10326,21 +10326,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3385:installGlobals:72",
+      "id": "src/engine/js/runtime.ts:3388:installGlobals:72",
       "callbackName": "removeEventListener",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3385,
-        "endLine": 3402,
+        "startLine": 3388,
+        "endLine": 3405,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3385,
-        "endLine": 3402,
+        "startLine": 3388,
+        "endLine": 3405,
         "owner": "removeEventListener callback body"
       },
       "callbackBody": "(...args) => {\n        const type = ctx.getString(args[0]);\n        const fn = args[1];\n        if (!fn || ctx.typeof(fn) !== 'function') return ctx.undefined;\n        const list = this.windowListeners.get(type);\n        if (list) {\n          const opts = args[2];\n          let capture = false;\n          if (opts && ctx.typeof(opts) === 'object') {\n            const cap = ctx.getProp(opts, 'capture');\n            capture = this.toBoolean(cap); cap.dispose();\n          } else if (opts && ctx.typeof(opts) === 'boolean') capture = this.dumpBool(opts);\n          const index = list.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, fn));\n          if (index >= 0) list.splice(index, 1)[0].handle.dispose();\n          if (list.length === 0) this.windowListeners.delete(type);\n        }\n        return ctx.undefined;\n      }",
@@ -10348,7 +10348,7 @@
         "mechanism": "setPropD",
         "target": "global",
         "property": "removeEventListener",
-        "sourceLine": 3385,
+        "sourceLine": 3388,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -10378,21 +10378,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3407:installGlobals:73",
+      "id": "src/engine/js/runtime.ts:3410:installGlobals:73",
       "callbackName": "dispatchEvent",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "installGlobals",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3407,
-        "endLine": 3422,
+        "startLine": 3410,
+        "endLine": 3425,
         "owner": "installGlobals QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3407,
-        "endLine": 3422,
+        "startLine": 3410,
+        "endLine": 3425,
         "owner": "dispatchEvent callback body"
       },
       "callbackBody": "(...args) => {\n        const wrapper = args[0];\n        if (!wrapper || ctx.typeof(wrapper) !== 'object') return ctx.false;\n        const typeHandle = ctx.getProp(wrapper, 'type');\n        const type = ctx.getString(typeHandle);\n        typeHandle.dispose();\n        ctx.setProp(wrapper, '__auroraDispatching', ctx.true);\n        const ev = this.jsEventToEngineEvent(wrapper, type);\n        const allowed = this.dispatchWindowEvent(ev);\n        ctx.setProp(wrapper, '__auroraDispatching', ctx.false);\n        ctx.setProp(wrapper, 'defaultPrevented', ev.defaultPrevented ? ctx.true : ctx.false);\n        this.setPropD(wrapper, 'target', ctx.global.dup());\n        ctx.setProp(wrapper, 'currentTarget', ctx.null);\n        this.setPropD(wrapper, 'eventPhase', ctx.newNumber(0));\n        return allowed ? ctx.true : ctx.false;\n      }",
@@ -10400,7 +10400,7 @@
         "mechanism": "setProp",
         "target": "global",
         "property": "dispatchEvent",
-        "sourceLine": 3407,
+        "sourceLine": 3410,
         "ownerMethod": "installGlobals",
         "conditions": []
       },
@@ -10432,21 +10432,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3533:fireMediaQueryChanges:74",
+      "id": "src/engine/js/runtime.ts:3536:fireMediaQueryChanges:74",
       "callbackName": "stopImmediatePropagation",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "fireMediaQueryChanges",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3533,
-        "endLine": 3536,
+        "startLine": 3536,
+        "endLine": 3539,
         "owner": "fireMediaQueryChanges QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3533,
-        "endLine": 3536,
+        "startLine": 3536,
+        "endLine": 3539,
         "owner": "stopImmediatePropagation callback body"
       },
       "callbackBody": "() => {\n        immediateStopped = true;\n        return ctx.undefined;\n      }",
@@ -10454,7 +10454,7 @@
         "mechanism": "setPropD",
         "target": "event",
         "property": "stopImmediatePropagation",
-        "sourceLine": 3537,
+        "sourceLine": 3540,
         "ownerMethod": "fireMediaQueryChanges",
         "conditions": []
       },
@@ -10470,21 +10470,21 @@
       "hostCalls": []
     },
     {
-      "id": "src/engine/js/runtime.ts:3846:wrapComputedStyle:75",
+      "id": "src/engine/js/runtime.ts:3849:wrapComputedStyle:75",
       "callbackName": "getPropertyValue",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "wrapComputedStyle",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3846,
-        "endLine": 3850,
+        "startLine": 3849,
+        "endLine": 3853,
         "owner": "wrapComputedStyle QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3846,
-        "endLine": 3850,
+        "startLine": 3849,
+        "endLine": 3853,
         "owner": "getPropertyValue callback body"
       },
       "callbackBody": "(...args) => {\n      this.engine.flushLayout?.();\n      const cs = el._computedStyle;\n      return ctx.newString(cs ? this.computedStyleValue(cs, ctx.getString(args[0]), el) : '');\n    }",
@@ -10492,7 +10492,7 @@
         "mechanism": "setPropD",
         "target": "obj",
         "property": "getPropertyValue",
-        "sourceLine": 3846,
+        "sourceLine": 3849,
         "ownerMethod": "wrapComputedStyle",
         "conditions": []
       },
@@ -10518,21 +10518,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3851:wrapComputedStyle:76",
+      "id": "src/engine/js/runtime.ts:3854:wrapComputedStyle:76",
       "callbackName": "getPropertyPriority",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "wrapComputedStyle",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3851,
-        "endLine": 3851,
+        "startLine": 3854,
+        "endLine": 3854,
         "owner": "wrapComputedStyle QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3851,
-        "endLine": 3851,
+        "startLine": 3854,
+        "endLine": 3854,
         "owner": "getPropertyPriority callback body"
       },
       "callbackBody": "() => ctx.newString('')",
@@ -10540,7 +10540,7 @@
         "mechanism": "setPropD",
         "target": "obj",
         "property": "getPropertyPriority",
-        "sourceLine": 3851,
+        "sourceLine": 3854,
         "ownerMethod": "wrapComputedStyle",
         "conditions": []
       },
@@ -10560,21 +10560,21 @@
       ]
     },
     {
-      "id": "src/engine/js/runtime.ts:3852:wrapComputedStyle:77",
+      "id": "src/engine/js/runtime.ts:3855:wrapComputedStyle:77",
       "callbackName": "item",
       "callbackNameLiteral": true,
       "callbackFactoryParameter": null,
       "ownerMethod": "wrapComputedStyle",
       "source": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3852,
-        "endLine": 3855,
+        "startLine": 3855,
+        "endLine": 3858,
         "owner": "wrapComputedStyle QuickJS callback registration"
       },
       "callbackRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3852,
-        "endLine": 3855,
+        "startLine": 3855,
+        "endLine": 3858,
         "owner": "item callback body"
       },
       "callbackBody": "(...args) => {\n      const i = args[0] && ctx.typeof(args[0]) === 'number' ? Math.trunc(ctx.getNumber(args[0])) : Number(ctx.getString(args[0]));\n      return i >= 0 && i < KEBAB_PROPS.length ? ctx.newString(KEBAB_PROPS[i]) : ctx.newString('');\n    }",
@@ -10582,7 +10582,7 @@
         "mechanism": "setPropD",
         "target": "obj",
         "property": "item",
-        "sourceLine": 3852,
+        "sourceLine": 3855,
         "ownerMethod": "wrapComputedStyle",
         "conditions": []
       },
@@ -10771,10 +10771,10 @@
       "source": "installGlobals embedded guest source",
       "sourceRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2679,
-        "endLine": 2759,
+        "startLine": 2682,
+        "endLine": 2762,
         "owner": "installGlobals embedded guest source",
-        "guestContentStartLine": 2679,
+        "guestContentStartLine": 2682,
         "mapping": "template-literal-physical-lines"
       },
       "parseDiagnostics": [],
@@ -11377,10 +11377,10 @@
       "source": "installGlobals embedded guest source",
       "sourceRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2762,
-        "endLine": 2762,
+        "startLine": 2765,
+        "endLine": 2765,
         "owner": "installGlobals embedded guest source",
-        "guestContentStartLine": 2762,
+        "guestContentStartLine": 2765,
         "mapping": "string-literal-owner-range"
       },
       "parseDiagnostics": [],
@@ -11395,10 +11395,10 @@
       "source": "installGlobals embedded guest source",
       "sourceRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 2763,
-        "endLine": 2763,
+        "startLine": 2766,
+        "endLine": 2766,
         "owner": "installGlobals embedded guest source",
-        "guestContentStartLine": 2763,
+        "guestContentStartLine": 2766,
         "mapping": "string-literal-owner-range"
       },
       "parseDiagnostics": [],
@@ -11413,10 +11413,10 @@
       "source": "installGlobals embedded guest source",
       "sourceRange": {
         "path": "src/engine/js/runtime.ts",
-        "startLine": 3113,
-        "endLine": 3363,
+        "startLine": 3116,
+        "endLine": 3366,
         "owner": "installGlobals embedded guest source",
-        "guestContentStartLine": 3113,
+        "guestContentStartLine": 3116,
         "mapping": "template-literal-physical-lines"
       },
       "parseDiagnostics": [],
@@ -18940,7 +18940,7 @@
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
         2466,
-        2570
+        2573
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -18949,7 +18949,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2526:installGlobals:defineProp:matches",
+      "sourceId": "src/engine/js/runtime.ts:2529:installGlobals:defineProp:matches",
       "owner": "installGlobals",
       "apiInterface": "MediaQueryList",
       "member": "matches",
@@ -18958,8 +18958,8 @@
       "ownerExpression": "mq",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2526,
-        2529
+        2529,
+        2532
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -18973,7 +18973,7 @@
       ]
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2530:installGlobals:defineProp:media",
+      "sourceId": "src/engine/js/runtime.ts:2533:installGlobals:defineProp:media",
       "owner": "installGlobals",
       "apiInterface": "MediaQueryList",
       "member": "media",
@@ -18982,8 +18982,8 @@
       "ownerExpression": "mq",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2530,
-        2533
+        2533,
+        2536
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -18997,7 +18997,7 @@
       ]
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2534:installGlobals:defineProp:onchange",
+      "sourceId": "src/engine/js/runtime.ts:2537:installGlobals:defineProp:onchange",
       "owner": "installGlobals",
       "apiInterface": "MediaQueryList",
       "member": "onchange",
@@ -19006,8 +19006,8 @@
       "ownerExpression": "mq",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2534,
-        2545
+        2537,
+        2548
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19021,7 +19021,7 @@
       ]
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2566:installGlobals:setProp:name",
+      "sourceId": "src/engine/js/runtime.ts:2569:installGlobals:setProp:name",
       "owner": "installGlobals",
       "apiInterface": "MediaQueryList",
       "member": "name",
@@ -19030,8 +19030,8 @@
       "ownerExpression": "mq",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2566,
-        2566
+        2569,
+        2569
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19045,7 +19045,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2614:installGlobals:setPropD:scrollTo",
+      "sourceId": "src/engine/js/runtime.ts:2617:installGlobals:setPropD:scrollTo",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "scrollTo",
@@ -19054,8 +19054,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2614,
-        2618
+        2617,
+        2621
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19064,7 +19064,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2620:installGlobals:setProp:scroll",
+      "sourceId": "src/engine/js/runtime.ts:2623:installGlobals:setProp:scroll",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "scroll",
@@ -19073,8 +19073,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2620,
-        2620
+        2623,
+        2623
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19083,7 +19083,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2622:installGlobals:setPropD:scrollBy",
+      "sourceId": "src/engine/js/runtime.ts:2625:installGlobals:setPropD:scrollBy",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "scrollBy",
@@ -19092,8 +19092,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2622,
-        2626
+        2625,
+        2629
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19102,7 +19102,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2632:installGlobals:setPropD:now",
+      "sourceId": "src/engine/js/runtime.ts:2635:installGlobals:setPropD:now",
       "owner": "installGlobals",
       "apiInterface": "Performance",
       "member": "now",
@@ -19111,8 +19111,8 @@
       "ownerExpression": "perf",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2632,
-        2632
+        2635,
+        2635
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19121,7 +19121,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2633:installGlobals:setProp:performance",
+      "sourceId": "src/engine/js/runtime.ts:2636:installGlobals:setProp:performance",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "performance",
@@ -19130,8 +19130,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2633,
-        2633
+        2636,
+        2636
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19140,7 +19140,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2647:installGlobals:setPropD:getItem",
+      "sourceId": "src/engine/js/runtime.ts:2650:installGlobals:setPropD:getItem",
       "owner": "installGlobals",
       "apiInterface": "Storage",
       "member": "getItem",
@@ -19149,8 +19149,8 @@
       "ownerExpression": "storage",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2647,
-        2650
+        2650,
+        2653
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19159,7 +19159,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2651:installGlobals:setPropD:setItem",
+      "sourceId": "src/engine/js/runtime.ts:2654:installGlobals:setPropD:setItem",
       "owner": "installGlobals",
       "apiInterface": "Storage",
       "member": "setItem",
@@ -19168,8 +19168,8 @@
       "ownerExpression": "storage",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2651,
-        2654
+        2654,
+        2657
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19178,7 +19178,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2655:installGlobals:setPropD:removeItem",
+      "sourceId": "src/engine/js/runtime.ts:2658:installGlobals:setPropD:removeItem",
       "owner": "installGlobals",
       "apiInterface": "Storage",
       "member": "removeItem",
@@ -19187,8 +19187,8 @@
       "ownerExpression": "storage",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2655,
-        2658
+        2658,
+        2661
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19197,7 +19197,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2659:installGlobals:setPropD:clear",
+      "sourceId": "src/engine/js/runtime.ts:2662:installGlobals:setPropD:clear",
       "owner": "installGlobals",
       "apiInterface": "Storage",
       "member": "clear",
@@ -19206,8 +19206,8 @@
       "ownerExpression": "storage",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2659,
-        2662
+        2662,
+        2665
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19216,7 +19216,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2663:installGlobals:setPropD:key",
+      "sourceId": "src/engine/js/runtime.ts:2666:installGlobals:setPropD:key",
       "owner": "installGlobals",
       "apiInterface": "Storage",
       "member": "key",
@@ -19225,8 +19225,8 @@
       "ownerExpression": "storage",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2663,
-        2666
+        2666,
+        2669
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19235,7 +19235,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2671:installGlobals:setProp:localStorage",
+      "sourceId": "src/engine/js/runtime.ts:2674:installGlobals:setProp:localStorage",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "localStorage",
@@ -19244,8 +19244,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2671,
-        2671
+        2674,
+        2674
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19254,7 +19254,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2672:installGlobals:setProp:sessionStorage",
+      "sourceId": "src/engine/js/runtime.ts:2675:installGlobals:setProp:sessionStorage",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "sessionStorage",
@@ -19263,8 +19263,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2672,
-        2672
+        2675,
+        2675
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19273,7 +19273,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2989:installGlobals:setProp:alert",
+      "sourceId": "src/engine/js/runtime.ts:2992:installGlobals:setProp:alert",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "alert",
@@ -19282,8 +19282,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2989,
-        2992
+        2992,
+        2995
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19292,7 +19292,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2993:installGlobals:setProp:confirm",
+      "sourceId": "src/engine/js/runtime.ts:2996:installGlobals:setProp:confirm",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "confirm",
@@ -19301,8 +19301,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        2993,
-        2993
+        2996,
+        2996
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19311,51 +19311,13 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2994:installGlobals:setProp:prompt",
+      "sourceId": "src/engine/js/runtime.ts:2997:installGlobals:setProp:prompt",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "prompt",
       "kind": "method",
       "mechanism": "setProp",
       "ownerExpression": "global",
-      "path": "src/engine/js/runtime.ts",
-      "sourceRange": [
-        2994,
-        2994
-      ],
-      "conditions": [],
-      "publicClassification": "public-member-candidate",
-      "dynamic": false,
-      "finiteNames": [],
-      "descriptorKeys": null
-    },
-    {
-      "sourceId": "src/engine/js/runtime.ts:2995:installGlobals:setProp:history",
-      "owner": "installGlobals",
-      "apiInterface": "GlobalThis",
-      "member": "history",
-      "kind": "method",
-      "mechanism": "setProp",
-      "ownerExpression": "global",
-      "path": "src/engine/js/runtime.ts",
-      "sourceRange": [
-        2995,
-        3002
-      ],
-      "conditions": [],
-      "publicClassification": "public-member-candidate",
-      "dynamic": false,
-      "finiteNames": [],
-      "descriptorKeys": null
-    },
-    {
-      "sourceId": "src/engine/js/runtime.ts:2997:installGlobals:setPropD:pushState",
-      "owner": "installGlobals",
-      "apiInterface": "History",
-      "member": "pushState",
-      "kind": "method",
-      "mechanism": "setPropD",
-      "ownerExpression": "h",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
         2997,
@@ -19368,17 +19330,17 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2998:installGlobals:setPropD:replaceState",
+      "sourceId": "src/engine/js/runtime.ts:2998:installGlobals:setProp:history",
       "owner": "installGlobals",
-      "apiInterface": "History",
-      "member": "replaceState",
+      "apiInterface": "GlobalThis",
+      "member": "history",
       "kind": "method",
-      "mechanism": "setPropD",
-      "ownerExpression": "h",
+      "mechanism": "setProp",
+      "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
         2998,
-        2998
+        3005
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19387,29 +19349,10 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:2999:installGlobals:setPropD:back",
+      "sourceId": "src/engine/js/runtime.ts:3000:installGlobals:setPropD:pushState",
       "owner": "installGlobals",
       "apiInterface": "History",
-      "member": "back",
-      "kind": "method",
-      "mechanism": "setPropD",
-      "ownerExpression": "h",
-      "path": "src/engine/js/runtime.ts",
-      "sourceRange": [
-        2999,
-        2999
-      ],
-      "conditions": [],
-      "publicClassification": "public-member-candidate",
-      "dynamic": false,
-      "finiteNames": [],
-      "descriptorKeys": null
-    },
-    {
-      "sourceId": "src/engine/js/runtime.ts:3000:installGlobals:setPropD:forward",
-      "owner": "installGlobals",
-      "apiInterface": "History",
-      "member": "forward",
+      "member": "pushState",
       "kind": "method",
       "mechanism": "setPropD",
       "ownerExpression": "h",
@@ -19425,7 +19368,64 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:3366:installGlobals:setPropD:addEventListener",
+      "sourceId": "src/engine/js/runtime.ts:3001:installGlobals:setPropD:replaceState",
+      "owner": "installGlobals",
+      "apiInterface": "History",
+      "member": "replaceState",
+      "kind": "method",
+      "mechanism": "setPropD",
+      "ownerExpression": "h",
+      "path": "src/engine/js/runtime.ts",
+      "sourceRange": [
+        3001,
+        3001
+      ],
+      "conditions": [],
+      "publicClassification": "public-member-candidate",
+      "dynamic": false,
+      "finiteNames": [],
+      "descriptorKeys": null
+    },
+    {
+      "sourceId": "src/engine/js/runtime.ts:3002:installGlobals:setPropD:back",
+      "owner": "installGlobals",
+      "apiInterface": "History",
+      "member": "back",
+      "kind": "method",
+      "mechanism": "setPropD",
+      "ownerExpression": "h",
+      "path": "src/engine/js/runtime.ts",
+      "sourceRange": [
+        3002,
+        3002
+      ],
+      "conditions": [],
+      "publicClassification": "public-member-candidate",
+      "dynamic": false,
+      "finiteNames": [],
+      "descriptorKeys": null
+    },
+    {
+      "sourceId": "src/engine/js/runtime.ts:3003:installGlobals:setPropD:forward",
+      "owner": "installGlobals",
+      "apiInterface": "History",
+      "member": "forward",
+      "kind": "method",
+      "mechanism": "setPropD",
+      "ownerExpression": "h",
+      "path": "src/engine/js/runtime.ts",
+      "sourceRange": [
+        3003,
+        3003
+      ],
+      "conditions": [],
+      "publicClassification": "public-member-candidate",
+      "dynamic": false,
+      "finiteNames": [],
+      "descriptorKeys": null
+    },
+    {
+      "sourceId": "src/engine/js/runtime.ts:3369:installGlobals:setPropD:addEventListener",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "addEventListener",
@@ -19434,8 +19434,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        3366,
-        3384
+        3369,
+        3387
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19444,7 +19444,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:3385:installGlobals:setPropD:removeEventListener",
+      "sourceId": "src/engine/js/runtime.ts:3388:installGlobals:setPropD:removeEventListener",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "removeEventListener",
@@ -19453,8 +19453,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        3385,
-        3402
+        3388,
+        3405
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19463,7 +19463,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:3407:installGlobals:setProp:dispatchEvent",
+      "sourceId": "src/engine/js/runtime.ts:3410:installGlobals:setProp:dispatchEvent",
       "owner": "installGlobals",
       "apiInterface": "GlobalThis",
       "member": "dispatchEvent",
@@ -19472,8 +19472,8 @@
       "ownerExpression": "global",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        3407,
-        3422
+        3410,
+        3425
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19482,7 +19482,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:3820:wrapComputedStyle:defineProp:length",
+      "sourceId": "src/engine/js/runtime.ts:3823:wrapComputedStyle:defineProp:length",
       "owner": "wrapComputedStyle",
       "apiInterface": "CSSStyleDeclaration",
       "member": "length",
@@ -19491,8 +19491,8 @@
       "ownerExpression": "obj",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        3820,
-        3823
+        3823,
+        3826
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19506,7 +19506,7 @@
       ]
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:3846:wrapComputedStyle:setPropD:getPropertyValue",
+      "sourceId": "src/engine/js/runtime.ts:3849:wrapComputedStyle:setPropD:getPropertyValue",
       "owner": "wrapComputedStyle",
       "apiInterface": "CSSStyleDeclaration",
       "member": "getPropertyValue",
@@ -19515,8 +19515,8 @@
       "ownerExpression": "obj",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        3846,
-        3850
+        3849,
+        3853
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19525,7 +19525,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:3851:wrapComputedStyle:setPropD:getPropertyPriority",
+      "sourceId": "src/engine/js/runtime.ts:3854:wrapComputedStyle:setPropD:getPropertyPriority",
       "owner": "wrapComputedStyle",
       "apiInterface": "CSSStyleDeclaration",
       "member": "getPropertyPriority",
@@ -19534,8 +19534,8 @@
       "ownerExpression": "obj",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        3851,
-        3851
+        3854,
+        3854
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19544,7 +19544,7 @@
       "descriptorKeys": null
     },
     {
-      "sourceId": "src/engine/js/runtime.ts:3852:wrapComputedStyle:setPropD:item",
+      "sourceId": "src/engine/js/runtime.ts:3855:wrapComputedStyle:setPropD:item",
       "owner": "wrapComputedStyle",
       "apiInterface": "CSSStyleDeclaration",
       "member": "item",
@@ -19553,8 +19553,8 @@
       "ownerExpression": "obj",
       "path": "src/engine/js/runtime.ts",
       "sourceRange": [
-        3852,
-        3855
+        3855,
+        3858
       ],
       "conditions": [],
       "publicClassification": "public-member-candidate",
@@ -19696,16 +19696,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             17,
             17
           ],
           "repositoryRange": [
-            2695,
-            2695
+            2698,
+            2698
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19726,16 +19726,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             18,
             18
           ],
           "repositoryRange": [
-            2696,
-            2696
+            2699,
+            2699
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19756,16 +19756,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             19,
             19
           ],
           "repositoryRange": [
-            2697,
-            2697
+            2700,
+            2700
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19786,16 +19786,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             20,
             24
           ],
           "repositoryRange": [
-            2698,
-            2702
+            2701,
+            2705
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19816,16 +19816,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             25,
             29
           ],
           "repositoryRange": [
-            2703,
-            2707
+            2706,
+            2710
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19846,16 +19846,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             4,
             4
           ],
           "repositoryRange": [
-            2682,
-            2682
+            2685,
+            2685
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19876,16 +19876,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             5,
             5
           ],
           "repositoryRange": [
-            2683,
-            2683
+            2686,
+            2686
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19906,16 +19906,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             6,
             6
           ],
           "repositoryRange": [
-            2684,
-            2684
+            2687,
+            2687
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19936,16 +19936,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             7,
             7
           ],
           "repositoryRange": [
-            2685,
-            2685
+            2688,
+            2688
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19966,16 +19966,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             8,
             8
           ],
           "repositoryRange": [
-            2686,
-            2686
+            2689,
+            2689
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -19996,16 +19996,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             9,
             9
           ],
           "repositoryRange": [
-            2687,
-            2687
+            2690,
+            2690
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20026,16 +20026,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             10,
             10
           ],
           "repositoryRange": [
-            2688,
-            2688
+            2691,
+            2691
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20056,16 +20056,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             11,
             11
           ],
           "repositoryRange": [
-            2689,
-            2689
+            2692,
+            2692
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20086,16 +20086,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             12,
             12
           ],
           "repositoryRange": [
-            2690,
-            2690
+            2693,
+            2693
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20116,16 +20116,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             13,
             13
           ],
           "repositoryRange": [
-            2691,
-            2691
+            2694,
+            2694
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20146,16 +20146,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             14,
             14
           ],
           "repositoryRange": [
-            2692,
-            2692
+            2695,
+            2695
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20176,16 +20176,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             15,
             15
           ],
           "repositoryRange": [
-            2693,
-            2693
+            2696,
+            2696
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20206,16 +20206,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             31,
             31
           ],
           "repositoryRange": [
-            2709,
-            2709
+            2712,
+            2712
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20236,16 +20236,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             31,
             31
           ],
           "repositoryRange": [
-            2709,
-            2709
+            2712,
+            2712
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20266,16 +20266,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             37,
             37
           ],
           "repositoryRange": [
-            2715,
-            2715
+            2718,
+            2718
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20296,16 +20296,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             40,
             40
           ],
           "repositoryRange": [
-            2718,
-            2718
+            2721,
+            2721
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20326,16 +20326,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             40,
             40
           ],
           "repositoryRange": [
-            2718,
-            2718
+            2721,
+            2721
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20356,16 +20356,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             40,
             40
           ],
           "repositoryRange": [
-            2718,
-            2718
+            2721,
+            2721
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20386,16 +20386,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             43,
             43
           ],
           "repositoryRange": [
-            2721,
-            2721
+            2724,
+            2724
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20416,16 +20416,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             43,
             43
           ],
           "repositoryRange": [
-            2721,
-            2721
+            2724,
+            2724
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20446,16 +20446,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             44,
             44
           ],
           "repositoryRange": [
-            2722,
-            2722
+            2725,
+            2725
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20476,16 +20476,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             44,
             44
           ],
           "repositoryRange": [
-            2722,
-            2722
+            2725,
+            2725
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20506,16 +20506,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             46,
             46
           ],
           "repositoryRange": [
-            2724,
-            2724
+            2727,
+            2727
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20536,16 +20536,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             46,
             46
           ],
           "repositoryRange": [
-            2724,
-            2724
+            2727,
+            2727
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20566,16 +20566,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             49,
             49
           ],
           "repositoryRange": [
-            2727,
-            2727
+            2730,
+            2730
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20596,16 +20596,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             49,
             49
           ],
           "repositoryRange": [
-            2727,
-            2727
+            2730,
+            2730
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20626,16 +20626,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             49,
             49
           ],
           "repositoryRange": [
-            2727,
-            2727
+            2730,
+            2730
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20656,16 +20656,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             49,
             49
           ],
           "repositoryRange": [
-            2727,
-            2727
+            2730,
+            2730
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20686,16 +20686,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             52,
             54
           ],
           "repositoryRange": [
-            2730,
-            2732
+            2733,
+            2735
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20716,16 +20716,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             51,
             51
           ],
           "repositoryRange": [
-            2729,
-            2729
+            2732,
+            2732
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20746,16 +20746,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             56,
             56
           ],
           "repositoryRange": [
-            2734,
-            2734
+            2737,
+            2737
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20776,16 +20776,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             56,
             56
           ],
           "repositoryRange": [
-            2734,
-            2734
+            2737,
+            2737
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20806,16 +20806,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             56,
             56
           ],
           "repositoryRange": [
-            2734,
-            2734
+            2737,
+            2737
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20836,16 +20836,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             57,
             57
           ],
           "repositoryRange": [
-            2735,
-            2735
+            2738,
+            2738
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20866,16 +20866,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             58,
             58
           ],
           "repositoryRange": [
-            2736,
-            2736
+            2739,
+            2739
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20896,16 +20896,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             62,
             62
           ],
           "repositoryRange": [
-            2740,
-            2740
+            2743,
+            2743
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20926,16 +20926,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             62,
             62
           ],
           "repositoryRange": [
-            2740,
-            2740
+            2743,
+            2743
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20956,16 +20956,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             13,
             13
           ],
           "repositoryRange": [
-            3125,
-            3125
+            3128,
+            3128
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -20986,16 +20986,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             14,
             14
           ],
           "repositoryRange": [
-            3126,
-            3126
+            3129,
+            3129
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21016,16 +21016,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             15,
             15
           ],
           "repositoryRange": [
-            3127,
-            3127
+            3130,
+            3130
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21046,16 +21046,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             16,
             16
           ],
           "repositoryRange": [
-            3128,
-            3128
+            3131,
+            3131
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21076,16 +21076,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             17,
             17
           ],
           "repositoryRange": [
-            3129,
-            3129
+            3132,
+            3132
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21106,16 +21106,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             18,
             18
           ],
           "repositoryRange": [
-            3130,
-            3130
+            3133,
+            3133
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21136,16 +21136,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             19,
             19
           ],
           "repositoryRange": [
-            3131,
-            3131
+            3134,
+            3134
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21166,16 +21166,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             20,
             20
           ],
           "repositoryRange": [
-            3132,
-            3132
+            3135,
+            3135
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21196,16 +21196,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             21,
             21
           ],
           "repositoryRange": [
-            3133,
-            3133
+            3136,
+            3136
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21226,16 +21226,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             22,
             22
           ],
           "repositoryRange": [
-            3134,
-            3134
+            3137,
+            3137
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21256,16 +21256,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             8,
             8
           ],
           "repositoryRange": [
-            3120,
-            3120
+            3123,
+            3123
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21286,16 +21286,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             39,
             39
           ],
           "repositoryRange": [
-            3151,
-            3151
+            3154,
+            3154
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21316,16 +21316,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             29,
             29
           ],
           "repositoryRange": [
-            3141,
-            3141
+            3144,
+            3144
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21346,16 +21346,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             30,
             30
           ],
           "repositoryRange": [
-            3142,
-            3142
+            3145,
+            3145
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21376,16 +21376,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             31,
             31
           ],
           "repositoryRange": [
-            3143,
-            3143
+            3146,
+            3146
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21406,16 +21406,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             32,
             32
           ],
           "repositoryRange": [
-            3144,
-            3144
+            3147,
+            3147
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21436,16 +21436,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             33,
             33
           ],
           "repositoryRange": [
-            3145,
-            3145
+            3148,
+            3148
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21466,16 +21466,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             34,
             34
           ],
           "repositoryRange": [
-            3146,
-            3146
+            3149,
+            3149
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21496,16 +21496,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             35,
             35
           ],
           "repositoryRange": [
-            3147,
-            3147
+            3150,
+            3150
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21526,16 +21526,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             36,
             36
           ],
           "repositoryRange": [
-            3148,
-            3148
+            3151,
+            3151
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21556,16 +21556,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             56,
             56
           ],
           "repositoryRange": [
-            3168,
-            3168
+            3171,
+            3171
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21586,16 +21586,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             57,
             57
           ],
           "repositoryRange": [
-            3169,
-            3169
+            3172,
+            3172
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21616,16 +21616,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             58,
             58
           ],
           "repositoryRange": [
-            3170,
-            3170
+            3173,
+            3173
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21646,16 +21646,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             59,
             59
           ],
           "repositoryRange": [
-            3171,
-            3171
+            3174,
+            3174
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21676,16 +21676,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             60,
             60
           ],
           "repositoryRange": [
-            3172,
-            3172
+            3175,
+            3175
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21706,16 +21706,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             61,
             61
           ],
           "repositoryRange": [
-            3173,
-            3173
+            3176,
+            3176
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21736,16 +21736,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             62,
             62
           ],
           "repositoryRange": [
-            3174,
-            3174
+            3177,
+            3177
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21766,16 +21766,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             44,
             44
           ],
           "repositoryRange": [
-            3156,
-            3156
+            3159,
+            3159
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21796,16 +21796,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             46,
             46
           ],
           "repositoryRange": [
-            3158,
-            3158
+            3161,
+            3161
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21826,16 +21826,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             47,
             47
           ],
           "repositoryRange": [
-            3159,
-            3159
+            3162,
+            3162
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21856,16 +21856,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             48,
             48
           ],
           "repositoryRange": [
-            3160,
-            3160
+            3163,
+            3163
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21886,16 +21886,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             49,
             49
           ],
           "repositoryRange": [
-            3161,
-            3161
+            3164,
+            3164
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21916,16 +21916,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             50,
             50
           ],
           "repositoryRange": [
-            3162,
-            3162
+            3165,
+            3165
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21946,16 +21946,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             51,
             51
           ],
           "repositoryRange": [
-            3163,
-            3163
+            3166,
+            3166
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -21976,16 +21976,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             52,
             52
           ],
           "repositoryRange": [
-            3164,
-            3164
+            3167,
+            3167
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22006,16 +22006,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             53,
             53
           ],
           "repositoryRange": [
-            3165,
-            3165
+            3168,
+            3168
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22036,16 +22036,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             54,
             54
           ],
           "repositoryRange": [
-            3166,
-            3166
+            3169,
+            3169
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22066,16 +22066,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             108,
             114
           ],
           "repositoryRange": [
-            3220,
-            3226
+            3223,
+            3229
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22096,16 +22096,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             115,
             119
           ],
           "repositoryRange": [
-            3227,
-            3231
+            3230,
+            3234
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22126,16 +22126,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             120,
             126
           ],
           "repositoryRange": [
-            3232,
-            3238
+            3235,
+            3241
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22156,16 +22156,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             127,
             130
           ],
           "repositoryRange": [
-            3239,
-            3242
+            3242,
+            3245
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22186,16 +22186,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             131,
             147
           ],
           "repositoryRange": [
-            3243,
-            3259
+            3246,
+            3262
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22216,16 +22216,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             148,
             153
           ],
           "repositoryRange": [
-            3260,
-            3265
+            3263,
+            3268
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22246,16 +22246,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             154,
             157
           ],
           "repositoryRange": [
-            3266,
-            3269
+            3269,
+            3272
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22276,16 +22276,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             158,
             161
           ],
           "repositoryRange": [
-            3270,
-            3273
+            3273,
+            3276
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22306,16 +22306,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             162,
             165
           ],
           "repositoryRange": [
-            3274,
-            3277
+            3277,
+            3280
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22336,16 +22336,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             166,
             225
           ],
           "repositoryRange": [
-            3278,
-            3337
+            3281,
+            3340
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22366,16 +22366,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             226,
             242
           ],
           "repositoryRange": [
-            3338,
-            3354
+            3341,
+            3357
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22396,16 +22396,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             79,
             79
           ],
           "repositoryRange": [
-            3191,
-            3191
+            3194,
+            3194
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22426,16 +22426,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             80,
             80
           ],
           "repositoryRange": [
-            3192,
-            3192
+            3195,
+            3195
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22456,16 +22456,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             81,
             81
           ],
           "repositoryRange": [
-            3193,
-            3193
+            3196,
+            3196
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22486,16 +22486,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             82,
             82
           ],
           "repositoryRange": [
-            3194,
-            3194
+            3197,
+            3197
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22516,16 +22516,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             83,
             83
           ],
           "repositoryRange": [
-            3195,
-            3195
+            3198,
+            3198
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22546,16 +22546,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             84,
             84
           ],
           "repositoryRange": [
-            3196,
-            3196
+            3199,
+            3199
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22576,16 +22576,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             85,
             85
           ],
           "repositoryRange": [
-            3197,
-            3197
+            3200,
+            3200
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22606,16 +22606,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             86,
             86
           ],
           "repositoryRange": [
-            3198,
-            3198
+            3201,
+            3201
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22636,16 +22636,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             87,
             87
           ],
           "repositoryRange": [
-            3199,
-            3199
+            3202,
+            3202
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22666,16 +22666,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             88,
             88
           ],
           "repositoryRange": [
-            3200,
-            3200
+            3203,
+            3203
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22696,16 +22696,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             89,
             89
           ],
           "repositoryRange": [
-            3201,
-            3201
+            3204,
+            3204
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22726,16 +22726,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             90,
             90
           ],
           "repositoryRange": [
-            3202,
-            3202
+            3205,
+            3205
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22756,16 +22756,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             91,
             91
           ],
           "repositoryRange": [
-            3203,
-            3203
+            3206,
+            3206
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22786,16 +22786,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             92,
             92
           ],
           "repositoryRange": [
-            3204,
-            3204
+            3207,
+            3207
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22816,16 +22816,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             93,
             93
           ],
           "repositoryRange": [
-            3205,
-            3205
+            3208,
+            3208
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22846,16 +22846,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             94,
             94
           ],
           "repositoryRange": [
-            3206,
-            3206
+            3209,
+            3209
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22876,16 +22876,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             95,
             95
           ],
           "repositoryRange": [
-            3207,
-            3207
+            3210,
+            3210
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22906,16 +22906,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             96,
             96
           ],
           "repositoryRange": [
-            3208,
-            3208
+            3211,
+            3211
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22936,16 +22936,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             97,
             97
           ],
           "repositoryRange": [
-            3209,
-            3209
+            3212,
+            3212
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22966,16 +22966,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             98,
             98
           ],
           "repositoryRange": [
-            3210,
-            3210
+            3213,
+            3213
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -22996,16 +22996,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             99,
             99
           ],
           "repositoryRange": [
-            3211,
-            3211
+            3214,
+            3214
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23026,16 +23026,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             100,
             100
           ],
           "repositoryRange": [
-            3212,
-            3212
+            3215,
+            3215
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23056,16 +23056,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             101,
             101
           ],
           "repositoryRange": [
-            3213,
-            3213
+            3216,
+            3216
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23086,16 +23086,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             102,
             102
           ],
           "repositoryRange": [
-            3214,
-            3214
+            3217,
+            3217
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23116,16 +23116,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             103,
             103
           ],
           "repositoryRange": [
-            3215,
-            3215
+            3218,
+            3218
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23146,16 +23146,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             104,
             104
           ],
           "repositoryRange": [
-            3216,
-            3216
+            3219,
+            3219
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23176,16 +23176,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             105,
             105
           ],
           "repositoryRange": [
-            3217,
-            3217
+            3220,
+            3220
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23206,16 +23206,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             106,
             106
           ],
           "repositoryRange": [
-            3218,
-            3218
+            3221,
+            3221
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23236,16 +23236,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             64,
             64
           ],
           "repositoryRange": [
-            3176,
-            3176
+            3179,
+            3179
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23266,16 +23266,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            3177,
-            3177
+            3180,
+            3180
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -23296,16 +23296,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             66,
             66
           ],
           "repositoryRange": [
-            3178,
-            3178
+            3181,
+            3181
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28214,16 +28214,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28238,16 +28238,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28262,16 +28262,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28286,16 +28286,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28310,16 +28310,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28334,16 +28334,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28358,16 +28358,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28382,16 +28382,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28406,16 +28406,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28430,16 +28430,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28454,16 +28454,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28478,16 +28478,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            2679,
-            2759
+            2682,
+            2762
           ],
           "guestRange": [
             65,
             65
           ],
           "repositoryRange": [
-            2743,
-            2743
+            2746,
+            2746
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28516,16 +28516,16 @@
           "path": "src/engine/js/runtime.ts",
           "owner": "installGlobals embedded guest source",
           "ownerRange": [
-            3113,
-            3363
+            3116,
+            3366
           ],
           "guestRange": [
             249,
             249
           ],
           "repositoryRange": [
-            3361,
-            3361
+            3364,
+            3364
           ],
           "mapping": "template-literal-physical-lines"
         },
@@ -28923,25 +28923,25 @@
     {
       "path": "src/engine/js/runtime.ts",
       "startLine": 2025,
-      "endLine": 3424,
+      "endLine": 3427,
       "owner": "ScriptRuntime.installGlobals"
     },
     {
       "path": "src/engine/js/runtime.ts",
-      "startLine": 3496,
-      "endLine": 3556,
+      "startLine": 3499,
+      "endLine": 3559,
       "owner": "ScriptRuntime.fireMediaQueryChanges"
     },
     {
       "path": "src/engine/js/runtime.ts",
-      "startLine": 3589,
-      "endLine": 3623,
+      "startLine": 3592,
+      "endLine": 3626,
       "owner": "ScriptRuntime.dispatchWindowEvent"
     },
     {
       "path": "src/engine/js/runtime.ts",
-      "startLine": 3816,
-      "endLine": 3857,
+      "startLine": 3819,
+      "endLine": 3860,
       "owner": "ScriptRuntime.wrapComputedStyle"
     }
   ],
@@ -28987,7 +28987,7 @@
     "webInstallGlobals": {
       "path": "src/engine/js/runtime.ts",
       "startLine": 2025,
-      "endLine": 3424,
+      "endLine": 3427,
       "owner": "ScriptRuntime.installGlobals"
     }
   },
@@ -29078,16 +29078,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  2679,
-                  2759
+                  2682,
+                  2762
                 ],
                 "guestRange": [
                   14,
                   14
                 ],
                 "repositoryRange": [
-                  2692,
-                  2692
+                  2695,
+                  2695
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29118,16 +29118,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  2679,
-                  2759
+                  2682,
+                  2762
                 ],
                 "guestRange": [
                   15,
                   15
                 ],
                 "repositoryRange": [
-                  2693,
-                  2693
+                  2696,
+                  2696
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29158,16 +29158,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   8,
                   8
                 ],
                 "repositoryRange": [
-                  3120,
-                  3120
+                  3123,
+                  3123
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29198,16 +29198,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   44,
                   44
                 ],
                 "repositoryRange": [
-                  3156,
-                  3156
+                  3159,
+                  3159
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29238,16 +29238,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   46,
                   46
                 ],
                 "repositoryRange": [
-                  3158,
-                  3158
+                  3161,
+                  3161
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29278,16 +29278,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   120,
                   126
                 ],
                 "repositoryRange": [
-                  3232,
-                  3238
+                  3235,
+                  3241
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29318,16 +29318,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   127,
                   130
                 ],
                 "repositoryRange": [
-                  3239,
-                  3242
+                  3242,
+                  3245
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29358,16 +29358,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   96,
                   96
                 ],
                 "repositoryRange": [
-                  3208,
-                  3208
+                  3211,
+                  3211
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29398,16 +29398,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   97,
                   97
                 ],
                 "repositoryRange": [
-                  3209,
-                  3209
+                  3212,
+                  3212
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29438,16 +29438,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   98,
                   98
                 ],
                 "repositoryRange": [
-                  3210,
-                  3210
+                  3213,
+                  3213
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29478,16 +29478,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   99,
                   99
                 ],
                 "repositoryRange": [
-                  3211,
-                  3211
+                  3214,
+                  3214
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29518,16 +29518,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   100,
                   100
                 ],
                 "repositoryRange": [
-                  3212,
-                  3212
+                  3215,
+                  3215
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29558,16 +29558,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   101,
                   101
                 ],
                 "repositoryRange": [
-                  3213,
-                  3213
+                  3216,
+                  3216
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29598,16 +29598,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   102,
                   102
                 ],
                 "repositoryRange": [
-                  3214,
-                  3214
+                  3217,
+                  3217
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29638,16 +29638,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   103,
                   103
                 ],
                 "repositoryRange": [
-                  3215,
-                  3215
+                  3218,
+                  3218
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29678,16 +29678,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   104,
                   104
                 ],
                 "repositoryRange": [
-                  3216,
-                  3216
+                  3219,
+                  3219
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29718,16 +29718,16 @@
                 "path": "src/engine/js/runtime.ts",
                 "owner": "installGlobals embedded guest source",
                 "ownerRange": [
-                  3113,
-                  3363
+                  3116,
+                  3366
                 ],
                 "guestRange": [
                   105,
                   105
                 ],
                 "repositoryRange": [
-                  3217,
-                  3217
+                  3220,
+                  3220
                 ],
                 "mapping": "template-literal-physical-lines"
               },
@@ -29954,7 +29954,7 @@
           "source": [
             {
               "path": "src/engine/js/runtime.ts",
-              "line": 2765,
+              "line": 2768,
               "symbol": "createEvent"
             }
           ]
@@ -33966,16 +33966,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -33990,16 +33990,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34014,16 +34014,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34038,16 +34038,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34062,16 +34062,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34086,16 +34086,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34110,16 +34110,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34134,16 +34134,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34158,16 +34158,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34182,16 +34182,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34206,16 +34206,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34230,16 +34230,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              2679,
-              2759
+              2682,
+              2762
             ],
             "guestRange": [
               65,
               65
             ],
             "repositoryRange": [
-              2743,
-              2743
+              2746,
+              2746
             ],
             "mapping": "template-literal-physical-lines"
           },
@@ -34268,16 +34268,16 @@
             "path": "src/engine/js/runtime.ts",
             "owner": "installGlobals embedded guest source",
             "ownerRange": [
-              3113,
-              3363
+              3116,
+              3366
             ],
             "guestRange": [
               249,
               249
             ],
             "repositoryRange": [
-              3361,
-              3361
+              3364,
+              3364
             ],
             "mapping": "template-literal-physical-lines"
           },
