@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 20,
-  "versionName": "0.1.20",
-  "sourceRevision": "bf9937f5e5885b30e29883f4d44da1558a327b81",
-  "size": 2513521,
-  "sha256": "eed8d44b1d44d06698b36d415aa28d50294ad21875d973d8cda7f766e6ec0b5c",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-20.tar.gz",
-  "notes": "Inspector DOM expandible con navegación y detalles de red. Selección de texto con teclado y ratón, activación de controles y etiquetas HTML. Mejoras compartidas de memoria CSS, consultas de medios y límites de Grid. Conserva Zen, bytecode local y ejecución remota desactivada."
+  "versionCode": 21,
+  "versionName": "0.1.21",
+  "sourceRevision": "930814f5449e07829f1fe8d3cd42133ed1dafdbd",
+  "size": 2518594,
+  "sha256": "9c4f0c5eca73e691e62a7650fe2568f29aaee60ba8df0e5955828c86d8780c75",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-21.tar.gz",
+  "notes": "Experimental JS/Lua en sitios HTTPS normales mediante opción explícita de sesión desactivada al inicio. APIs limitadas, identidad de documento y código verificados, revocación al desactivar. Conserva actualización y reversión."
 }
