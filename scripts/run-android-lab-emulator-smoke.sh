@@ -6,7 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
-  context-menu|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
+  devtools-chrome|context-menu|finish-choice|finish-choice-scroll|focused-search-live|focused-search|focused-search-baseline|magnifier-origin|magnifier-origin-baseline|svg-image|svg-image-baseline|navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs|hidden-input|hidden-input-baseline) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -45,6 +45,13 @@ cleanup() {
       target="${artifact_prefix}-${name}.png"
       [[ -s "$target" ]] && continue
       timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1 || rm -f "$target"
+    done
+  fi
+  if [[ "$suite" == devtools-chrome ]]; then
+    for name in chrome-docked-pick-active chrome-docked-js chrome-docked-lua chrome-floating-pick-active chrome-floating-js chrome-floating-lua; do
+      target="${artifact_prefix}-${name}.png"
+      [[ -s "$target" ]] && continue
+      if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then python3 scripts/verify-android-theme-png.py "$target" || rm -f "$target"; fi
     done
   fi
   if [[ "$suite" == context-menu ]]; then
@@ -162,7 +169,14 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == context-menu ]]; then
+if [[ "$suite" == devtools-chrome ]]; then
+  grep -Fq AURORA_NATIVE_DEVTOOLS_CHROME_OK "${artifact_prefix}-instrumentation.log"
+  for name in chrome-docked-pick-active chrome-docked-js chrome-docked-lua chrome-floating-pick-active chrome-floating-js chrome-floating-lua; do
+    target="${artifact_prefix}-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == context-menu ]]; then
   grep -Fq AURORA_NATIVE_CONTEXT_MENU_OK "${artifact_prefix}-instrumentation.log"
   for name in context-link context-selection context-password; do
     target="${artifact_prefix}-${name}.png"

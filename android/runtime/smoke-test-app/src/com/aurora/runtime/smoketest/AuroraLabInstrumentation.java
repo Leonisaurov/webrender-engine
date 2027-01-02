@@ -223,6 +223,97 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(owner!=null){Activity activity=owner;onMainBounded(activity::finish);}finish(code,result);}
     }
+    private void verifyChromeText(Activity owner,TextView text,String expected,int color,String phaseName){
+        final Rect bounds=new Rect();
+        waitForUi("Measured visible "+phaseName,()->text!=null&&text.isShown()&&text.getWidth()>0&&text.getHeight()>0&&text.getLayout()!=null&&expected.contentEquals(text.getLayout().getText())&&owner.getWindow().getDecorView().hasWindowFocus());
+        onMainBounded(()->{
+            require(expected.contentEquals(text.getText()),"Actual label "+phaseName);
+            require(text.getCurrentTextColor()==color,"Explicit palette "+phaseName);
+            android.text.Layout layout=text.getLayout();
+            require(layout.getLineCount()==1&&layout.getEllipsisCount(0)==0,"No wrapped or truncated label "+phaseName);
+            require(text.getPaint().measureText(expected)<=text.getWidth()-text.getCompoundPaddingLeft()-text.getCompoundPaddingRight()+1,"Text fits actual measured width "+phaseName);
+            setScreenBounds(text,bounds);require(!bounds.isEmpty(),"Actual visible bounds "+phaseName);
+        });
+        SystemClock.sleep(150);
+        android.graphics.Bitmap pixels=getUiAutomation().takeScreenshot();require(pixels!=null,"Native text screenshot "+phaseName);
+        int hits=0;
+        int expectedRgb=color&0xffffff;
+        for(int y=Math.max(0,bounds.top+2);y<Math.min(pixels.getHeight(),bounds.bottom-2);y++)
+            for(int x=Math.max(0,bounds.left+2);x<Math.min(pixels.getWidth(),bounds.right-2);x++){
+                int rgb=pixels.getPixel(x,y)&0xffffff;
+                if(Math.abs((rgb>>16)-(expectedRgb>>16))<=12&&Math.abs((rgb>>8&255)-(expectedRgb>>8&255))<=12&&Math.abs((rgb&255)-(expectedRgb&255))<=12)hits++;
+            }
+        require(hits>=8,"Actual visible label ink pixels "+phaseName+": "+hits);
+        phase("DEVTOOLS_CHROME_TEXT_OK "+phaseName+" bounds="+bounds+" inkPixels="+hits);
+    }
+    private void physicalConsoleLanguage(Activity owner,Spinner spinner,String label,int position){
+        tapView(spinner);
+        android.view.accessibility.AccessibilityNodeInfo row=awaitDialogNode(getUiAutomation(),label,true);
+        Rect b=new Rect();row.getBoundsInScreen(b);require(b.width()>0&&b.height()>0,"Actual console language option");
+        touchScreen(b.centerX(),b.centerY());row.recycle();
+        waitForUi("Language physically selected "+label,()->spinner.getSelectedItemPosition()==position&&spinner.getSelectedView() instanceof TextView&&label.contentEquals(((TextView)spinner.getSelectedView()).getText())&&owner.getWindow().getDecorView().hasWindowFocus());
+    }
+    private void verifyDevToolsChrome(Activity owner,String name)throws Exception{
+        View panel=waitDevTools(owner);
+        Button pick=view(owner,"Inspect element visually",Button.class);
+        verifyChromeText(owner,pick,"Elegir",0xffe4e4e7,name+"-picker-inactive");
+        tapView(pick);
+        waitForUi("Actual picker enabled",pick::isSelected);
+        verifyChromeText(owner,pick,"✓ Activo",0xff03110e,name+"-picker-active");
+        onMainBounded(()->require(android.os.Build.VERSION.SDK_INT<30||"Selector activado".contentEquals(pick.getStateDescription()),"Accessible active picker state"));
+        checkDarkAppearance(owner,panel,name+"-pick-active");
+        tapView(pick);waitForUi("Actual picker disabled",()->!pick.isSelected());
+        verifyChromeText(owner,pick,"Elegir",0xffe4e4e7,name+"-picker-disabled");
+        Button expand=view(owner,"Expand DevTools details",Button.class);
+        if(expand!=null&&expand.isShown())tapView(expand);
+        tapView(view(owner,"DevTools Console",Button.class));
+        Spinner spinner=view(owner,"Console language",Spinner.class);
+        waitForUi("Actual console spinner visible",()->spinner!=null&&spinner.isShown()&&spinner.getSelectedView() instanceof TextView);
+        physicalConsoleLanguage(owner,spinner,"JS",0);
+        verifyChromeText(owner,(TextView)spinner.getSelectedView(),"JS",0xffe4e4e7,name+"-js-selected");
+        checkDarkAppearance(owner,panel,name+"-js");
+        EditText command=view(owner,"Console command",EditText.class);
+        Button run=view(owner,"Execute console command",Button.class);
+        View entries=view(owner,"Console entries",View.class);
+        String js=name.contains("floating")?"83 + 1":"41 + 1";
+        String jsAnswer=name.contains("floating")?"84":"42";
+        onMainBounded(()->command.setText(js));tapView(run);
+        waitForUi("Actual JS execution",()->uiTextContains(entries,"JS ← "+jsAnswer));
+        physicalConsoleLanguage(owner,spinner,"Lua",1);
+        verifyChromeText(owner,(TextView)spinner.getSelectedView(),"Lua",0xffe4e4e7,name+"-lua-selected");
+        checkDarkAppearance(owner,panel,name+"-lua");
+        String lua=name.contains("floating")?"print(12*8+1)":"print(6*8+1)";
+        String luaAnswer=name.contains("floating")?"97":"49";
+        onMainBounded(()->command.setText(lua));tapView(run);
+        waitForUi("Actual Lua execution",()->uiTextContains(entries,luaAnswer));
+        phase("DEVTOOLS_CHROME_NATIVE_LANGUAGE_OK "+name);
+    }
+    private void runDevToolsChromeSuite(){
+        Bundle result=new Bundle();Activity main=null,lab=null;int code=Activity.RESULT_CANCELED;
+        try{
+            main=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            lab=openMenu(main,"Lua Playground",PACKAGE+".LabActivity");
+            final Activity owner=lab;
+            phase("DEVTOOLS_OS_NIGHT_MODE="+(lab.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK));
+            View nativeSurface=view(lab,"Aurora native renderer",View.class);
+            tapView(view(lab,"Expand preview",Button.class));
+            Spinner examples=view(lab,"Lua examples",Spinner.class);
+            choose(examples,"Grimorio de runas");waitForSurface(nativeSurface,"El grimorio est",25);
+            tapView(view(lab,"Open Aurora DevTools",Button.class));
+            verifyDevToolsChrome(lab,"chrome-docked");
+            tapView(view(lab,"Close Aurora DevTools",Button.class));
+            View panel=view(lab,"Aurora native DevTools",View.class);
+            waitForUi("Docked tools closed",()->!panel.isShown());
+            Button bubble=view(lab,"Floating Aurora DevTools",Button.class);
+            if(!bubble.isShown()){toggleBubbleMenu(lab,"Mostrar burbuja DevTools","BubbleChrome");waitForUi("Actual bubble shown",bubble::isShown);}
+            bubbleAction(lab,"Abrir DevTools","BubbleChrome");
+            View frame=viewport(owner);
+            waitForUi("Floating panel actual viewport",()->panel.isShown()&&panel.getParent()==frame);
+            verifyDevToolsChrome(lab,"chrome-floating");
+            result.putString("result","AURORA_NATIVE_DEVTOOLS_CHROME_OK");code=Activity.RESULT_OK;
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(lab!=null){Activity owner=lab;onMainBounded(owner::finish);}if(main!=null){Activity owner=main;onMainBounded(owner::finish);}finish(code,result);}
+    }
     private void runNavigationHintUiOnly(){
         Bundle result=new Bundle();Activity comparison=null;int code=Activity.RESULT_CANCELED;
         try{
@@ -262,6 +353,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
+        if("devtools-chrome".equals(suite)){runDevToolsChromeSuite();return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
