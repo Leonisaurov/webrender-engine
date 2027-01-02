@@ -261,6 +261,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("nested-scroll-culling".equals(suite)){runNestedScrollCullingSuite();return;}
         if("finish-choice".equals(suite)||"finish-choice-scroll".equals(suite)){runFinishChoiceSuite("finish-choice-scroll".equals(suite));return;}
         if("context-menu".equals(suite)){runContextMenuSuite();return;}
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
@@ -1515,6 +1516,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
                 }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
                 else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
+                else if("/nested-scroll-title".equals(path)){
+                    html="<!doctype html><style>html,body{margin:0;background:white;color:#222;font:16px sans-serif}h1{font-size:18px;margin:0;height:30px}.port{position:absolute;left:10px;top:35px;width:230px;height:240px;overflow:auto;border:3px solid #404040;background:white}.space{height:650px}.mark{width:30px;height:12px;background:#00aa99}.port h2{font-size:20px;line-height:24px;color:#b00000;margin:0}.tail{height:350px}</style><h1>Nested scroll fixture</h1><div class='port'><div class='space'></div><div class='mark'></div><section><h2>Nested original title</h2><p>Original sample text.</p></section><div class='tail'></div></div>";
+                }
                 else if("/finish-options".equals(path)||"/finish-options?scroll=1".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff;color:#172338}h1{font:16px sans-serif;height:28px;margin:0}.choices{display:grid;grid-template-columns:96px 96px;gap:8px}.choice{position:relative}.choice input{position:absolute;width:1px;height:1px;opacity:0}.choice label,.choice span{display:block;height:64px;background:#6f2a41}.choice:nth-child(2) span{background:#334b77}.choice input:checked+label,.choice input:checked+span{background:#1a995a}.choice img{display:block;width:36px;height:36px;margin-left:10px;padding-top:10px}.choice label,.choice span{color:white;font:12px sans-serif}</style></head><body><h1>Choose finishes</h1><form action='/finish-result'><div class='choices'><div class='choice'><input type='checkbox' id='warm' name='finish' value='warm'><label for='warm'><img src='/html/green.png' alt='Warm swatch'>Warm finish</label></div><label class='choice'><input type='checkbox' name='finish' value='cool'><span><img src='/html/green.png' alt='Cool swatch'>Cool finish</span></label></div><div style='height:"+("/finish-options?scroll=1".equals(path)?"560":"8")+"px'></div><button type='submit' "+("/finish-options?scroll=1".equals(path)?"":"style='position:absolute;left:0;top:110px;width:140px;height:38px;display:block;border:0;padding:0;background:#492e8f;color:white;font:16px sans-serif'")+">Save finishes</button></form></body></html>";
                 }else if("/finish-result?finish=warm&finish=cool".equals(path)){html="<!doctype html><h1>Both finishes saved</h1>";}
@@ -1657,6 +1661,62 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void expectFinishPixel(View surface,float x,float y,int expected,String label) {
         waitForUi(label,()->finishPixel(surface,x,y)==expected);
         phase("finish-pixel:"+label+":"+Integer.toHexString(finishPixel(surface,x,y)));
+    }
+    private int[] nestedScrollPixelState(Activity owner,View surface) {
+        android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Actual native nested screenshot");
+        int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+        float d=owner.getResources().getDisplayMetrics().density;
+        int count=0,marker=0,markerMin=10000,markerMax=-1;
+        for(int y=38;y<270;y++)for(int x=15;x<235;x++){
+            int sx=loc[0]+Math.round(x*d),sy=loc[1]+Math.round(y*d);
+            require(sx>=0&&sx<shot.getWidth()&&sy>=0&&sy<shot.getHeight(),"Nested viewport visible");
+            int rgb=shot.getPixel(sx,sy)&0xffffff,r=rgb>>16,g=rgb>>8&255,b=rgb&255;
+            if(r>100&&r>g+45&&r>b+45)count++;
+            if(rgb==0x00aa99){marker++;markerMin=Math.min(markerMin,y);markerMax=Math.max(markerMax,y);}
+        }
+        shot.recycle();return new int[]{count,marker,markerMin,markerMax};
+    }
+    private void nestedScrollGesture(Activity owner,View surface,int direction){
+        int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+        float d=owner.getResources().getDisplayMetrics().density;
+        float x=loc[0]+120*d,y0=loc[1]+190*d,y1=y0-direction*60*d;
+        dragScreen(x,y0,x,y1);
+        SystemClock.sleep(400);
+    }
+    private void runNestedScrollCullingSuite(){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser");
+            waitForSurface(surface,"Local HTML fixture",20);
+            navigateNative(owner,fixture.url("/nested-scroll-title"),"Nested scroll fixture");
+            require(fixture.count("/nested-scroll-title")==1,"Exact local fixture route");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            SystemClock.sleep(300);
+            require(surface.getWidth()/owner.getResources().getDisplayMetrics().density>=240&&surface.getHeight()/owner.getResources().getDisplayMetrics().density>=270,"Actual fixture clip fits surface");
+            int[] initial=nestedScrollPixelState(owner,surface);
+            require(initial[0]==0&&initial[1]==0,"Initially hidden title and marker");
+            boolean seen=false,exited=false;
+            for(int k=0;k<24;k++){
+                nestedScrollGesture(owner,surface,1);
+                int[] state=nestedScrollPixelState(owner,surface);
+                phase("NESTED_SCROLL_TITLE_STEP "+k+" "+java.util.Arrays.toString(state));
+                if(state[1]>100&&state[2]>=43&&state[3]<=234){
+                    require(state[0]>100,"Visible nested heading has actual red text pixels");
+                    require(surfaceText(surface).contains("Nested original title"),"Actual recorded heading commands");
+                    if(!seen)contextScreenshot("nested-scroll-title-visible");
+                    seen=true;
+                }
+                if(seen&&state[0]==0&&state[1]==0){
+                    exited=true;contextScreenshot("nested-scroll-title-clipped");break;
+                }
+            }
+            require(seen&&exited,"Physical nested scroll reveals and clips title again");
+            phase("AURORA_ANDROID_NATIVE_NESTED_SCROLL_CULLING_OK actual nested marker, text commands, pixels, clip");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("nested-scroll-culling-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity ending=owner;onMainBounded(ending::finish);}finish(resultCode,result);}
     }
     private void runFinishChoiceSuite(boolean scrollRequired) {
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
