@@ -24,7 +24,34 @@ jobs:
           assert set(j)=={'fast-native-release','build','deploy'}
           fast=j['fast-native-release'];build=j['build'];deploy=j['deploy']
           assert fast['permissions']=={'contents':'read','actions':'read'}
-          assert fast['outputs']['qualified']=='${{ steps.complete.outputs.qualified }}'
+          assert fast['outputs']['qualified']=='
+          assert build['needs']=='fast-native-release' and "needs.fast-native-release.outputs.qualified == 'true'" in build['if']
+          assert "refs/heads/preview/github-pages" in deploy['if']
+          assert deploy['needs']==['fast-native-release','build'] and "needs.build.result == 'success'" in deploy['if'] and "needs.build.result == 'skipped'" in deploy['if']
+          upload=next(s for s in fast['steps'] if s.get('uses','').startswith('actions/upload-pages-artifact'))
+          assert "steps.gate.outputs.qualified == 'true'" in upload['if'] and "refs/heads/preview/github-pages" in upload['if']
+          assert next(i for i,s in enumerate(fast['steps']) if s.get('id')=='complete')>next(i for i,s in enumerate(fast['steps']) if s is upload)
+          print('ADOPTION_WORKFLOW_WIRING_OK no fast upload before gate success; full fallback retained; deploy requires one success')
+          PY
+      - name: Verify fail-closed routing before any network or artifact action
+        run: |
+          python3 - <<'PY'
+          import importlib.util,unittest.mock as m,os
+          spec=importlib.util.spec_from_file_location('gate','qualification/release/qualify-linux-fastpath.py');g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g)
+          os.environ['GITHUB_REF_NAME']='preview/github-pages';os.environ['GITHUB_EVENT_NAME']='push'
+          os.environ['EXPECTED_PREVIOUS_REF']='1'*40
+          for mismatch in [True,False]:
+           def git(*a):
+            if a==('rev-parse','HEAD'):return '2'*40
+            if a==('rev-parse','HEAD^1'):return ('3' if mismatch else '1')*40
+            if a[0]=='diff':return 'M\tsrc/engine/engine.ts'
+            raise AssertionError(a)
+           with m.patch.object(g,'git',side_effect=git),m.patch.object(g,'api',side_effect=AssertionError('network should be unreachable')) as api:
+            try:g.main();raise AssertionError('ineligible proof admitted')
+            except RuntimeError as e:print('ROUTING_REFUSED',str(e))
+            assert api.call_count==0
+          PY
++'{{ steps.complete.outputs.qualified }}'
           assert build['needs']=='fast-native-release' and "needs.fast-native-release.outputs.qualified == 'true'" in build['if']
           assert deploy['needs']==['fast-native-release','build'] and "needs.build.result == 'success'" in deploy['if'] and "needs.build.result == 'skipped'" in deploy['if']
           upload=next(s for s in fast['steps'] if s.get('uses','').startswith('actions/upload-pages-artifact'))
