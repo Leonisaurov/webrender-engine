@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { InputController } from '../src/engine/events/input';
-const canvas={addEventListener(){},removeEventListener(){}} as unknown as HTMLCanvasElement;
+const canvas={style:{},addEventListener(){},removeEventListener(){}} as unknown as HTMLCanvasElement;
 const ordinary=new InputController(canvas,{});assert.equal(ordinary.nativeMouseSelection,false);ordinary.detach();
 import { controlWordRange, caretBoundaries } from '../src/engine/text/control-caret';
 const cases:[string,number,string][]=[
