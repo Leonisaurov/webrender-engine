@@ -82,9 +82,9 @@ now.engine.withRuleIndexPass(()=>{
 assert.equal(now.engine.ruleIndexPass,null);
 const rec=new CanvasRecorder(640,400);
 const render=new RenderEngine({canvas:rec.canvas,viewport:{width:640,height:400},dpr:1,pageScripting:{javascript:false,lua:false},scheduler:{now:()=>0,requestFrame:()=>0,cancelFrame:()=>{},setTimeout:()=>0,clearTimeout:()=>{},setInterval:()=>0,clearInterval:()=>{}}});
-const actual=tree();render.document=actual.doc;actual.doc._engine=render;const sheet=parseStylesheet('[data-kind="k0"]{color:red}'+authored,null);render.styleSheets.push(sheet);
+const actual=tree();render.document=actual.doc;actual.doc._engine=render;const sheet=parseStylesheet(authored+'[data-kind="k0"]{color:red}',null);render.styleSheets.push(sheet);
 render.computeAllStyles();render.invalidate('style');
 let callbacks=0;
-render.computeAllStyles((_v,n)=>{if(n===16){assert(render.replaceStyleSheetRules(sheet,'[data-kind="k0"]{color:blue}'+authored));actual.targets[21].setAttribute('data-kind','k0');callbacks++}});
+render.computeAllStyles((_v,n)=>{if(n===16){assert(render.replaceStyleSheetRules(sheet,authored+'[data-kind="k0"]{color:blue}'));actual.targets[21].setAttribute('data-kind','k0');callbacks++}});
 assert.equal(callbacks,1);assert.equal((actual.targets[21]._computedStyle as any).get('color'),'rgb(0, 0, 255)');
 console.log('GENERIC_DATA_ATTRIBUTE_PARITY',JSON.stringify({checks,originalBudget,mutationBudget,orderDuplicates:true,namespaceCaseEscapes:true,boundedFallback:true,liveAttributeMutation:true,reentrantCSSOM:true}));
