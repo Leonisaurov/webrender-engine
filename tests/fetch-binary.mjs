@@ -98,7 +98,7 @@ try {
       request.signal?.addEventListener('abort', () => { abortObserved++; }, { once: true });
       return new Promise((_resolve, reject) => { rejectLate = reject; });
     };
-    let disposal, controllersAfterDispose, pendingAfterDispose, replacementText;
+    let disposal, controllersAfterDispose, pendingAfterDispose, replacementText, repeatedDisposalStable;
     try {
       window.__pendingFetchStarted = 0;
       oldRuntime.evalScript("globalThis.__lateFetch=fetch('/controlled-pending-response').then(()=>globalThis.__lateResolved=true,()=>globalThis.__lateRejected=true)");
@@ -107,6 +107,7 @@ try {
         const poll = () => {
           if (window.__pendingFetchStarted === 1) { resolve(); return; }
           if (Date.now() >= deadline) { reject(new Error('controlled Fetch request never reached network backend')); return; }
+          oldRuntime.pumpJobs();
           setTimeout(poll, 10);
         };
         poll();
@@ -119,14 +120,16 @@ try {
       rejectLate?.(new DOMException('controlled late response', 'AbortError'));
       lateRejectIssued = typeof rejectLate === 'function';
       await new Promise(resolve => setTimeout(resolve, 0));
+      const firstDisposal = oldRuntime.qualificationDisposal;
       oldRuntime.dispose();
+      repeatedDisposalStable = oldRuntime.qualificationDisposal === firstDisposal;
     } finally {
       backend.request = originalRequest;
       delete window.__pendingFetchStarted;
     }
-    return { started, abortObserved, disposal, controllersAfterDispose, pendingAfterDispose, lateRejectIssued, replacementText };
+    return { started, abortObserved, disposal, controllersAfterDispose, pendingAfterDispose, lateRejectIssued, replacementText, repeatedDisposalStable };
   });
-  check('navigation aborts pending Fetch, releases its deferred handle, and safely ignores a late host rejection', replacement.started === 1 && replacement.abortObserved === 1 && replacement.disposal?.succeeded === true && replacement.disposal.contextAliveAfterDispose === false && replacement.disposal.runtimeAliveAfterDispose === false && replacement.disposal.pendingFetchRecordsBeforeDispose === 1 && replacement.disposal.pendingFetchDeferredHandlesReleased === 1 && replacement.disposal.ownerMapEntriesAfterExplicitRelease === 0 && replacement.controllersAfterDispose === 0 && replacement.pendingAfterDispose === 0 && replacement.lateRejectIssued && replacement.replacementText.includes('replacement document'), replacement);
+  check('navigation aborts pending Fetch, releases its deferred handle, and safely ignores a late host rejection', replacement.started === 1 && replacement.abortObserved === 1 && replacement.disposal?.succeeded === true && replacement.disposal.contextAliveAfterDispose === false && replacement.disposal.runtimeAliveAfterDispose === false && replacement.disposal.pendingFetchRecordsBeforeDispose === 1 && replacement.disposal.pendingFetchDeferredHandlesReleased === 1 && replacement.disposal.ownerMapEntriesAfterExplicitRelease === 0 && replacement.controllersAfterDispose === 0 && replacement.pendingAfterDispose === 0 && replacement.lateRejectIssued && replacement.repeatedDisposalStable && replacement.replacementText.includes('replacement document'), replacement);
   console.log(JSON.stringify(results, null, 2));
 } finally {
   await browser.close().catch(() => {});
