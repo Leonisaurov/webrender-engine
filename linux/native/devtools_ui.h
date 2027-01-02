@@ -40,8 +40,9 @@ static void devtools_edit(GtkButton*b,gpointer opaque){
     JsonNode*n=json_builder_get_root(j);JsonGenerator*g=json_generator_new();json_generator_set_root(g,n);char*payload=json_generator_to_data(g,NULL);enqueue(a,DEVTOOLS,payload,0,0,0,0);
     g_free(payload);g_object_unref(g);json_node_free(n);g_object_unref(j);
 }
+static gboolean dt_evidence_layout(gpointer opaque);
 static void dt_rule_apply(GtkButton*b,gpointer opaque){
-    App*a=opaque;GtkWidget*row=gtk_widget_get_parent(GTK_WIDGET(b));if(!devtools_opened(a)||!row)return;
+    App*a=opaque;GtkWidget*row=g_object_get_data(G_OBJECT(b),"editor");if(!row)row=gtk_widget_get_parent(GTK_WIDGET(b));if(!devtools_opened(a)||!row)return;
     GtkWidget*name_widget=g_object_get_data(G_OBJECT(row),"name"),*value_widget=g_object_get_data(G_OBJECT(row),"value"),*important_widget=g_object_get_data(G_OBJECT(row),"important");
     const char*name=gtk_editable_get_text(GTK_EDITABLE(name_widget)),*value=gtk_editable_get_text(GTK_EDITABLE(value_widget));
     if(strlen(name)>128||strlen(value)>2048)return;
@@ -61,24 +62,68 @@ static void dt_rule_apply(GtkButton*b,gpointer opaque){
 static void dt_rule_delete(GtkButton*b,gpointer opaque){
     GtkWidget*row=gtk_widget_get_parent(GTK_WIDGET(b));GtkWidget*value=g_object_get_data(G_OBJECT(row),"value");gtk_editable_set_text(GTK_EDITABLE(value),"");dt_rule_apply(b,opaque);
 }
+static void dt_rule_cancel(GtkButton*b,gpointer opaque){
+    App*a=opaque;GtkWidget*editor=g_object_get_data(G_OBJECT(b),"editor"),*stack=g_object_get_data(G_OBJECT(editor),"stack");
+    gtk_editable_set_text(GTK_EDITABLE(g_object_get_data(G_OBJECT(editor),"name")),g_object_get_data(G_OBJECT(editor),"originalName"));
+    gtk_editable_set_text(GTK_EDITABLE(g_object_get_data(G_OBJECT(editor),"value")),g_object_get_data(G_OBJECT(editor),"originalValue"));
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(g_object_get_data(G_OBJECT(editor),"important")),GPOINTER_TO_INT(g_object_get_data(G_OBJECT(editor),"originalImportant")));
+    gtk_stack_set_visible_child_name(GTK_STACK(stack),"display");g_object_set_data(G_OBJECT(a->devtools_panel),"active-rule-editor",NULL);if(a->evidence){g_print("DEVTOOLS_RULE_EDITOR_CANCEL\n");fflush(stdout);g_timeout_add(120,dt_evidence_layout,app_ref(a));}
+    GtkWidget*button=g_object_get_data(G_OBJECT(stack),"display-button");if(button)gtk_widget_grab_focus(button);
+}
+static void dt_rule_begin(GtkButton*b,gpointer opaque){
+    App*a=opaque;GtkWidget*editor=g_object_get_data(G_OBJECT(b),"editor"),*stack=g_object_get_data(G_OBJECT(editor),"stack");
+    GtkWidget*previous=g_object_get_data(G_OBJECT(a->devtools_panel),"active-rule-editor");
+    if(previous&&previous!=stack){GtkWidget*old=g_object_get_data(G_OBJECT(previous),"editor");if(old){gtk_editable_set_text(GTK_EDITABLE(g_object_get_data(G_OBJECT(old),"name")),g_object_get_data(G_OBJECT(old),"originalName"));gtk_editable_set_text(GTK_EDITABLE(g_object_get_data(G_OBJECT(old),"value")),g_object_get_data(G_OBJECT(old),"originalValue"));gtk_check_button_set_active(GTK_CHECK_BUTTON(g_object_get_data(G_OBJECT(old),"important")),GPOINTER_TO_INT(g_object_get_data(G_OBJECT(old),"originalImportant")));}gtk_stack_set_visible_child_name(GTK_STACK(previous),"display");}
+    g_object_set_data(G_OBJECT(a->devtools_panel),"active-rule-editor",stack);
+    gtk_stack_set_visible_child_name(GTK_STACK(stack),"edit");gtk_widget_grab_focus(g_object_get_data(G_OBJECT(editor),"value"));
+    if(a->evidence){g_print("DEVTOOLS_RULE_EDITOR_OPEN\n");fflush(stdout);g_timeout_add(120,dt_evidence_layout,app_ref(a));}
+}
+static void dt_rule_reveal(GtkWidget*stack,gboolean shown){
+    GtkWidget*actions=g_object_get_data(G_OBJECT(stack),"row-actions");if(actions)gtk_widget_set_opacity(actions,shown?1.0:0.0);
+}
+static void dt_rule_hover(GtkEventControllerMotion*c,double x,double y,gpointer opaque){
+    (void)c;(void)x;(void)y;GtkWidget*stack=opaque;dt_rule_reveal(stack,TRUE);App*a=g_object_get_data(G_OBJECT(stack),"owner");if(a&&a->evidence){g_print("DEVTOOLS_RULE_HOVER\n");fflush(stdout);}
+}
+static void dt_rule_leave(GtkEventControllerMotion*c,gpointer opaque){
+    (void)c;GtkWidget*stack=opaque;GtkEventControllerFocus*f=g_object_get_data(G_OBJECT(stack),"rule-focus");if(!gtk_event_controller_focus_contains_focus(f))dt_rule_reveal(stack,FALSE);
+}
+static void dt_rule_focus(GtkEventControllerFocus*c,gpointer opaque){(void)c;dt_rule_reveal(opaque,TRUE);}
+static void dt_rule_unfocus(GtkEventControllerFocus*c,gpointer opaque){(void)c;dt_rule_reveal(opaque,FALSE);}
+static GtkWidget*dt_rule_label(App*a,const char*name,const char*value,gboolean important,gboolean lower,gboolean disabled,int index){
+    GtkWidget*l=gtk_label_new(NULL);char*pn=g_markup_escape_text(name,-1),*pv=g_markup_escape_text(value,-1);
+    const char*prop=a->shell->effective_dark?"#c4b5fd":"#6045a3",*val=a->shell->effective_dark?"#fde68a":"#77570c";
+    char*markup=index<0?g_strdup("<span font_family='monospace'>+ Add declaration</span>"):g_strdup_printf("<span font_family='monospace'>%s<span foreground='%s'>%s:</span> <span foreground='%s'>%s%s;</span>%s%s</span>",lower||disabled?"<s>":"",prop,pn,val,pv,important?" !important":"",lower||disabled?"</s>":"",disabled?"  (disabled)":"");
+    gtk_label_set_markup(GTK_LABEL(l),markup);g_free(markup);g_free(pn);g_free(pv);gtk_label_set_xalign(GTK_LABEL(l),0);gtk_label_set_wrap(GTK_LABEL(l),TRUE);gtk_label_set_wrap_mode(GTK_LABEL(l),PANGO_WRAP_WORD_CHAR);return l;
+}
 static GtkWidget*dt_rule_row(App*a,GtkWidget*box,guint ruleId,int index,const char*name,const char*value,gboolean important,gboolean editable,gboolean lower,gboolean disabled,gboolean can_disable){
-    GtkWidget*row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
-    if(!editable){char*line=g_strdup_printf("%s: %s%s;%s",name,value,important?" !important":"",lower?"  [lower rank]":"");GtkWidget*l=gtk_label_new(line);g_free(line);gtk_label_set_wrap(GTK_LABEL(l),TRUE);gtk_label_set_xalign(GTK_LABEL(l),0);gtk_label_set_selectable(GTK_LABEL(l),TRUE);gtk_box_append(GTK_BOX(row),l);}
+    GtkWidget*stack=gtk_stack_new();gtk_stack_set_vhomogeneous(GTK_STACK(stack),FALSE);gtk_stack_set_hhomogeneous(GTK_STACK(stack),FALSE);GtkWidget*display=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
+    gtk_stack_add_named(GTK_STACK(stack),display,"display");gtk_widget_set_margin_start(stack,8);
+    GtkWidget*l=dt_rule_label(a,name,value,important,lower,disabled,index);
+    if(!editable){gtk_label_set_selectable(GTK_LABEL(l),TRUE);gtk_box_append(GTK_BOX(display),l);}
     else{
-      GtkWidget*n=gtk_entry_new(),*v=gtk_entry_new(),*imp=gtk_check_button_new_with_label("!"),*apply=gtk_button_new_from_icon_name("object-select-symbolic");
+      GtkWidget*editor=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);gtk_stack_add_named(GTK_STACK(stack),editor,"edit");
+      GtkWidget*n=gtk_entry_new(),*v=gtk_entry_new(),*imp=gtk_check_button_new_with_label("!"),*apply=gtk_button_new_from_icon_name("object-select-symbolic"),*cancel=gtk_button_new_from_icon_name("window-close-symbolic");
       gtk_editable_set_width_chars(GTK_EDITABLE(n),9);gtk_widget_set_hexpand(v,TRUE);gtk_editable_set_width_chars(GTK_EDITABLE(v),12);
       gtk_editable_set_text(GTK_EDITABLE(n),name);gtk_editable_set_text(GTK_EDITABLE(v),value);gtk_check_button_set_active(GTK_CHECK_BUTTON(imp),important);
       if(index<0){gtk_entry_set_placeholder_text(GTK_ENTRY(n),"Property");gtk_entry_set_placeholder_text(GTK_ENTRY(v),"Add value");}
-      gtk_widget_set_tooltip_text(apply,"Apply declaration");gtk_widget_set_tooltip_text(imp,"Important");gtk_box_append(GTK_BOX(row),n);gtk_box_append(GTK_BOX(row),gtk_label_new(":"));gtk_box_append(GTK_BOX(row),v);gtk_box_append(GTK_BOX(row),gtk_label_new(";"));gtk_box_append(GTK_BOX(row),imp);gtk_box_append(GTK_BOX(row),apply);
-      g_object_set_data(G_OBJECT(row),"apply",apply);g_object_set_data(G_OBJECT(row),"name",n);g_object_set_data(G_OBJECT(row),"value",v);g_object_set_data(G_OBJECT(row),"important",imp);g_object_set_data(G_OBJECT(row),"ruleId",GUINT_TO_POINTER(ruleId));g_object_set_data(G_OBJECT(row),"index",GINT_TO_POINTER(index));
-      g_object_set_data_full(G_OBJECT(row),"originalName",g_strdup(name),g_free);g_object_set_data_full(G_OBJECT(row),"originalValue",g_strdup(value),g_free);g_object_set_data(G_OBJECT(row),"originalImportant",GINT_TO_POINTER(important));
-      g_signal_connect(apply,"clicked",G_CALLBACK(dt_rule_apply),a);
-      if(disabled){g_object_set_data(G_OBJECT(apply),"operation",(gpointer)"restore");gtk_widget_set_tooltip_text(apply,"Re-enable declaration");gtk_widget_set_sensitive(n,FALSE);gtk_widget_set_sensitive(v,FALSE);gtk_widget_set_sensitive(imp,FALSE);}
-      else if(can_disable){GtkWidget*disable=gtk_button_new_from_icon_name("media-playback-pause-symbolic");gtk_widget_set_tooltip_text(disable,"Disable declaration (restore before editing rule)");g_object_set_data(G_OBJECT(disable),"operation",(gpointer)"disable");g_object_set_data(G_OBJECT(row),"disable",disable);gtk_box_append(GTK_BOX(row),disable);g_signal_connect(disable,"clicked",G_CALLBACK(dt_rule_apply),a);}
-      if(index>=0&&!disabled){GtkWidget*remove=gtk_button_new_from_icon_name("edit-delete-symbolic");gtk_widget_set_tooltip_text(remove,"Delete declaration");gtk_box_append(GTK_BOX(row),remove);g_signal_connect(remove,"clicked",G_CALLBACK(dt_rule_delete),a);}
-      if(lower)gtk_widget_set_tooltip_text(row,"Lower-ranked same-property declaration");
+      gtk_widget_set_tooltip_text(apply,"Save declaration");gtk_widget_set_tooltip_text(cancel,"Cancel editing");gtk_widget_set_tooltip_text(imp,"Important");
+      gtk_box_append(GTK_BOX(editor),n);gtk_box_append(GTK_BOX(editor),gtk_label_new(":"));gtk_box_append(GTK_BOX(editor),v);gtk_box_append(GTK_BOX(editor),gtk_label_new(";"));gtk_box_append(GTK_BOX(editor),imp);gtk_box_append(GTK_BOX(editor),apply);gtk_box_append(GTK_BOX(editor),cancel);
+      g_object_set_data(G_OBJECT(editor),"stack",stack);g_object_set_data(G_OBJECT(editor),"name",n);g_object_set_data(G_OBJECT(editor),"value",v);g_object_set_data(G_OBJECT(editor),"important",imp);g_object_set_data(G_OBJECT(editor),"ruleId",GUINT_TO_POINTER(ruleId));g_object_set_data(G_OBJECT(editor),"index",GINT_TO_POINTER(index));
+      g_object_set_data_full(G_OBJECT(editor),"originalName",g_strdup(name),g_free);g_object_set_data_full(G_OBJECT(editor),"originalValue",g_strdup(value),g_free);g_object_set_data(G_OBJECT(editor),"originalImportant",GINT_TO_POINTER(important));
+      g_object_set_data(G_OBJECT(apply),"editor",editor);g_object_set_data(G_OBJECT(cancel),"editor",editor);g_signal_connect(apply,"clicked",G_CALLBACK(dt_rule_apply),a);g_signal_connect(cancel,"clicked",G_CALLBACK(dt_rule_cancel),a);
+      GtkWidget*button=gtk_button_new();gtk_button_set_child(GTK_BUTTON(button),l);gtk_widget_add_css_class(button,"flat");gtk_widget_set_hexpand(button,TRUE);gtk_widget_set_halign(button,GTK_ALIGN_FILL);gtk_box_append(GTK_BOX(display),button);
+      g_object_set_data(G_OBJECT(button),"editor",editor);g_object_set_data(G_OBJECT(stack),"display-button",button);g_object_set_data(G_OBJECT(stack),"editor",editor);
+      if(disabled){g_object_set_data(G_OBJECT(button),"operation",(gpointer)"restore");gtk_widget_set_tooltip_text(button,"Re-enable declaration");g_signal_connect(button,"clicked",G_CALLBACK(dt_rule_apply),a);}
+      else{gtk_widget_set_tooltip_text(button,"Edit declaration");g_signal_connect(button,"clicked",G_CALLBACK(dt_rule_begin),a);}
+      GtkWidget*actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);gtk_box_append(GTK_BOX(display),actions);g_object_set_data(G_OBJECT(stack),"row-actions",actions);g_object_set_data(G_OBJECT(stack),"owner",a);
+      if(!disabled&&can_disable){GtkWidget*disable=gtk_button_new_from_icon_name("media-playback-pause-symbolic");gtk_widget_add_css_class(disable,"flat");gtk_widget_set_tooltip_text(disable,"Disable declaration");g_object_set_data(G_OBJECT(disable),"editor",editor);g_object_set_data(G_OBJECT(disable),"operation",(gpointer)"disable");g_object_set_data(G_OBJECT(stack),"disable",disable);gtk_box_append(GTK_BOX(actions),disable);g_signal_connect(disable,"clicked",G_CALLBACK(dt_rule_apply),a);}
+      if(index>=0&&!disabled){GtkWidget*remove=gtk_button_new_from_icon_name("edit-delete-symbolic");gtk_widget_add_css_class(remove,"flat");gtk_widget_set_tooltip_text(remove,"Delete declaration");g_object_set_data(G_OBJECT(remove),"editor",editor);gtk_box_append(GTK_BOX(actions),remove);g_signal_connect(remove,"clicked",G_CALLBACK(dt_rule_delete),a);}
+      gtk_widget_set_opacity(actions,0);GtkEventController*m=gtk_event_controller_motion_new();g_signal_connect(m,"enter",G_CALLBACK(dt_rule_hover),stack);g_signal_connect(m,"leave",G_CALLBACK(dt_rule_leave),stack);gtk_widget_add_controller(stack,m);
+      GtkEventController*f=gtk_event_controller_focus_new();g_object_set_data(G_OBJECT(stack),"rule-focus",f);g_signal_connect(f,"enter",G_CALLBACK(dt_rule_focus),stack);g_signal_connect(f,"leave",G_CALLBACK(dt_rule_unfocus),stack);gtk_widget_add_controller(stack,f);
+      g_object_set_data_full(G_OBJECT(stack),"originalName",g_strdup(name),g_free);g_object_set_data(G_OBJECT(stack),"ruleId",GUINT_TO_POINTER(ruleId));g_object_set_data(G_OBJECT(stack),"value",v);g_object_set_data(G_OBJECT(stack),"apply",disabled?button:apply);g_object_set_data(G_OBJECT(stack),"cancel",cancel);
+      if(lower)gtk_widget_set_tooltip_text(stack,"Lower-ranked same-property declaration");
     }
-    gtk_box_append(GTK_BOX(box),row);return row;
+    gtk_stack_set_visible_child_name(GTK_STACK(stack),"display");gtk_box_append(GTK_BOX(box),stack);return stack;
 }
 static void devtools_child(GtkButton*b,gpointer opaque){App*a=opaque;guint id=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(b),"node-id"));devtools_request(a,id,0,FALSE);}
 static void devtools_parent(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;if(a->devtools_parent)devtools_request(a,a->devtools_parent,0,FALSE);}
@@ -155,21 +200,22 @@ static gboolean dt_evidence_layout(gpointer opaque){
     App*a=opaque;if(!a->closing&&devtools_opened(a)&&a->evidence){
         const char*labels[]={"Elements","Styles","Console","Network","Performance"};
         for(int i=0;i<5;i++){GtkWidget*page=gtk_notebook_get_nth_page(GTK_NOTEBOOK(a->dt_book),i);dt_evidence_rect(a,labels[i],gtk_notebook_get_tab_label(GTK_NOTEBOOK(a->dt_book),page));}
-        dt_evidence_rect(a,"property",a->dt_property);dt_evidence_rect(a,"value",a->dt_value);dt_evidence_rect(a,"apply",a->dt_apply);dt_evidence_rect(a,"dock",a->dt_dock);dt_evidence_rect(a,"close",a->dt_close);
+        dt_evidence_rect(a,"inline-editor",g_object_get_data(G_OBJECT(a->devtools_panel),"inline-editor"));dt_evidence_rect(a,"property",a->dt_property);dt_evidence_rect(a,"value",a->dt_value);dt_evidence_rect(a,"apply",a->dt_apply);dt_evidence_rect(a,"dock",a->dt_dock);dt_evidence_rect(a,"close",a->dt_close);
         dt_evidence_rect(a,"styles-text",a->devtools_styles);dt_evidence_rect(a,"raw-switch",g_object_get_data(G_OBJECT(a->devtools_panel),"raw-switch"));dt_evidence_rect(a,"rules-switch",g_object_get_data(G_OBJECT(a->devtools_panel),"rules-switch"));dt_evidence_rect(a,"computed-text",g_object_get_data(G_OBJECT(a->devtools_panel),"computed"));dt_evidence_rect(a,"computed-switch",g_object_get_data(G_OBJECT(a->devtools_panel),"computed-switch"));dt_evidence_rect(a,"console-text",a->devtools_console);dt_evidence_rect(a,"network-text",a->dt_network);dt_evidence_rect(a,"performance-text",a->dt_performance);dt_evidence_rect(a,"network-text-switch",g_object_get_data(G_OBJECT(a->devtools_panel),"network-text-switch"));dt_evidence_rect(a,"performance-text-switch",g_object_get_data(G_OBJECT(a->devtools_panel),"performance-text-switch"));
         GtkWidget*row=gtk_widget_get_first_child(a->devtools_list);if(row)dt_evidence_rect(a,"first-node",row);
         GtkWidget*rules=g_object_get_data(G_OBJECT(a->devtools_panel),"rule-box");
         for(GtkWidget*r=rules?gtk_widget_get_first_child(rules):NULL;r;r=gtk_widget_get_next_sibling(r)){
             const char*name=g_object_get_data(G_OBJECT(r),"originalName");
             if(name&&g_str_equal(name,"background-color")&&GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(r),"ruleId"))){
-                dt_evidence_rect(a,"author-background-value",g_object_get_data(G_OBJECT(r),"value"));
-                dt_evidence_rect(a,"author-background-apply",g_object_get_data(G_OBJECT(r),"apply"));dt_evidence_rect(a,"author-background-disable",g_object_get_data(G_OBJECT(r),"disable"));
+                dt_evidence_rect(a,"author-background-display",g_object_get_data(G_OBJECT(r),"display-button"));dt_evidence_rect(a,"author-background-value",g_object_get_data(G_OBJECT(r),"value"));
+                dt_evidence_rect(a,"author-background-apply",g_object_get_data(G_OBJECT(r),"apply"));dt_evidence_rect(a,"author-background-cancel",g_object_get_data(G_OBJECT(r),"cancel"));dt_evidence_rect(a,"author-background-disable",g_object_get_data(G_OBJECT(r),"disable"));
             }
         }
         fflush(stdout);
     }app_unref(a);return G_SOURCE_REMOVE;
 }
 static void dt_layout_changed(GtkNotebook*n,GtkWidget*page,guint number,gpointer opaque){(void)n;(void)page;(void)number;App*a=opaque;if(a->evidence)g_timeout_add(120,dt_evidence_layout,app_ref(a));}
+static void dt_inline_toggled(GObject*o,GParamSpec*p,gpointer opaque){(void)o;(void)p;App*a=opaque;if(a->evidence)g_timeout_add(120,dt_evidence_layout,app_ref(a));}
 static void devtools_dock(GtkButton*b,gpointer opaque){
     App*a=opaque;GtkWidget*panel=a->devtools_panel;if(!panel)return;g_object_ref(panel);
     if(a->devtools_window){
@@ -205,8 +251,8 @@ static void devtools_open(App*a){
     a->dt_value=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(a->dt_value),"Value (empty removes)");gtk_editable_set_width_chars(GTK_EDITABLE(a->dt_value),15);gtk_widget_set_hexpand(a->dt_value,TRUE);
     a->dt_important=gtk_check_button_new_with_label("!");gtk_widget_set_tooltip_text(a->dt_important,"Important");
     a->dt_apply=gtk_button_new_with_label("Apply");g_signal_connect(a->dt_apply,"clicked",G_CALLBACK(devtools_edit),a);gtk_widget_set_sensitive(a->dt_apply,FALSE);
-    gtk_box_append(GTK_BOX(edit_row),a->dt_property);gtk_box_append(GTK_BOX(edit_row),a->dt_value);gtk_box_append(GTK_BOX(edit_row),a->dt_important);gtk_box_append(GTK_BOX(edit_row),a->dt_apply);gtk_box_append(GTK_BOX(style_page),edit_row);
-    a->dt_status=gtk_label_new("Inline CSS editor · supported declarations only");gtk_label_set_xalign(GTK_LABEL(a->dt_status),0);gtk_label_set_wrap(GTK_LABEL(a->dt_status),TRUE);gtk_box_append(GTK_BOX(style_page),a->dt_status);
+    gtk_box_append(GTK_BOX(edit_row),a->dt_property);gtk_box_append(GTK_BOX(edit_row),a->dt_value);gtk_box_append(GTK_BOX(edit_row),a->dt_important);gtk_box_append(GTK_BOX(edit_row),a->dt_apply);GtkWidget*inline_editor=gtk_expander_new("Quick inline edit");gtk_expander_set_child(GTK_EXPANDER(inline_editor),edit_row);gtk_box_append(GTK_BOX(style_page),inline_editor);g_object_set_data(G_OBJECT(box),"inline-editor",inline_editor);g_signal_connect(inline_editor,"notify::expanded",G_CALLBACK(dt_inline_toggled),a);
+    a->dt_status=gtk_label_new("Click a declaration to edit · supported CSS only");gtk_label_set_xalign(GTK_LABEL(a->dt_status),0);gtk_label_set_wrap(GTK_LABEL(a->dt_status),TRUE);gtk_box_append(GTK_BOX(style_page),a->dt_status);
     GtkWidget*style_book=gtk_notebook_new(),*computed=NULL;gtk_widget_set_vexpand(style_book,TRUE);
     GtkWidget*rule_scroll=gtk_scrolled_window_new(),*rule_box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(rule_scroll),rule_box);g_object_set_data(G_OBJECT(box),"rule-box",rule_box);
     GtkWidget*rules_switch=gtk_label_new("Rules");gtk_notebook_append_page(GTK_NOTEBOOK(style_book),rule_scroll,rules_switch);g_object_set_data(G_OBJECT(box),"rules-switch",rules_switch);
@@ -335,6 +381,7 @@ static void devtools_publish(App*a,Result*r){
     a->dt_rebuilding=FALSE;
     gtk_widget_set_sensitive(a->devtools_up,a->devtools_parent!=0);gtk_widget_set_sensitive(a->devtools_prev,a->devtools_offset>=64);gtk_widget_set_sensitive(a->devtools_next,a->devtools_offset+64<dt_uint(o,"total"));
     GtkWidget*rule_box=g_object_get_data(G_OBJECT(a->devtools_panel),"rule-box");
+    g_object_set_data(G_OBJECT(a->devtools_panel),"active-rule-editor",NULL);
     while((child=gtk_widget_get_first_child(rule_box)))gtk_box_remove(GTK_BOX(rule_box),child);
     JsonArray*rules=json_object_get_array_member(o,"rules");
     for(guint i=0;rules&&i<json_array_get_length(rules)&&i<64;i++){
