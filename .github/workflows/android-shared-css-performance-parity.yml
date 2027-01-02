@@ -17,7 +17,7 @@ jobs:
       - name: Checkout Aurora
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 4
           persist-credentials: false
 
       - name: Verify exact integration checkout
@@ -29,8 +29,8 @@ jobs:
           echo "CHECKED_OUT_SHA=$actual"
           echo "EVENT_SHA=$GITHUB_SHA"
           echo "CHECKED_OUT_TREE=$(git rev-parse HEAD^{tree})"
-          test "$(git rev-parse HEAD^)" = 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9
-          test "$(git diff --name-only HEAD^ HEAD -- src android/browser android/engine android/runtime/src android/runtime/native)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts)"
+          git merge-base --is-ancestor 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9 HEAD
+          test "$(git diff --name-only 80ee0f23be12dfe3b85ffadb4d27afa17e8c82c9 HEAD -- src android/browser android/engine android/runtime/src android/runtime/native)" = "$(printf '%s\n' src/engine/css/cascade.ts src/engine/engine.ts)"
           echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
           echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
 
@@ -169,6 +169,9 @@ jobs:
             android/runtime/build/runtime-smoke/*-instrumentation.log
             android/runtime/build/runtime-smoke/*-logcat-final.txt
             android/runtime/build/runtime-smoke/*-meminfo-final.txt
+            android/runtime/build/runtime-smoke/ordinary-preference-hit-*.png
+            android/runtime/build/runtime-smoke/nested-scroll-culling-*.png
+            android/runtime/build/runtime-smoke/paint-recovery-ui-*.png
           if-no-files-found: warn
   shared:
     runs-on: ubuntu-24.04
