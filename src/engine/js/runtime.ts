@@ -152,7 +152,6 @@ export class ScriptRuntime {
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
   private mediaQueryLists = new Set<MediaQueryListRecord>();
   private listenerHandles = new Map<number, { handle: QuickJSHandle; node: any; type: string; capture: boolean; wrapper: (ev: any) => void }>();
-  private listenerEquals: QuickJSHandle | null = null;
   private legacyEventFactory: QuickJSHandle | null = null;
   private mediaQueryEventFactory: QuickJSHandle | null = null;
   private mutationRecordFactory: QuickJSHandle | null = null;
@@ -433,8 +432,6 @@ export class ScriptRuntime {
       record.object.dispose();
     }
     this.mediaQueryLists.clear();
-    this.listenerEquals?.dispose();
-    this.listenerEquals = null;
     this.legacyEventFactory?.dispose();
     this.legacyEventFactory = null;
     this.mediaQueryEventFactory?.dispose();
@@ -766,13 +763,9 @@ export class ScriptRuntime {
   /** Compare guest callback identity with JavaScript === inside QuickJS. */
   private sameListener(a: QuickJSHandle, b: QuickJSHandle): boolean {
     const ctx = this.ctx;
-    if (!ctx || !this.listenerEquals) return false;
+    if (!ctx?.alive) return false;
     try {
-      const result = ctx.callFunction(this.listenerEquals, ctx.undefined, [a, b]);
-      const value = ctx.unwrapResult(result);
-      const same = ctx.typeof(value) === 'boolean' && this.dumpBool(value);
-      value.dispose();
-      return same;
+      return ctx.sameValue(a, b);
     } catch {
       return false;
     }
@@ -2033,7 +2026,6 @@ export class ScriptRuntime {
     const ctx = this.ctx!;
     const global = ctx.global;
     this.taskStartTime = performance.now();
-    this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
     installCanvasGlobals(ctx);
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
