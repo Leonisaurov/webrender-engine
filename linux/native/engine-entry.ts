@@ -118,12 +118,13 @@ const hostAction=(action:string,payload=''):string=>{
           const target=engine.focusedElement;
           const same=!!target&&hit?.element===target&&!target.disabled;
           const editable=same&&(target!.tagName==='textarea'||target!.tagName==='input'&&['text','search','url','tel','email','number','password'].includes(target!.type));
-          let selected=false;
+          let selected=false,selectedText="";
           if(editable&&target!.type!=='password'){
             const a=(target as any)._selectionStart,z=(target as any)._selectionEnd;
             selected=Number.isFinite(a)&&Number.isFinite(z)&&a!==z&&Math.abs(a-z)<=4096;
+            if(selected)selectedText=String(target!.value??"").slice(Math.min(a,z),Math.max(a,z));
           }
-          return JSON.stringify({context:true,href:href.length<=4096?href:'',base:pageIconBase??'',editable,selected});
+          return JSON.stringify({context:true,href:href.length<=4096?href:'',base:pageIconBase??'',editable,selected,selectedText});
         }
         if(q.op==='at')return JSON.stringify(inspector.at(q.x,q.y));
         if(q.op==='highlight')return JSON.stringify(inspector.highlight(q.generation,q.id));

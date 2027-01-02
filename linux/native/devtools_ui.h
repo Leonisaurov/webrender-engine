@@ -196,7 +196,8 @@ static void context_action(GtkButton*b,gpointer opaque){
     else if(g_str_equal(name,"forward")&&gtk_widget_get_sensitive(a->forward))enqueue(a,FORWARD,NULL,0,0,0,0);
     else if(g_str_equal(name,"reload")&&a->document_id)enqueue(a,RELOAD,NULL,0,0,0,0);
     else if(g_str_equal(name,"select"))enqueue(a,SELECT_ALL,NULL,0,0,0,0);
-    else if(g_str_equal(name,"copy"))enqueue(a,COPY_SELECTION,NULL,0,0,0,0);
+    else if(g_str_equal(name,"copy")&&link){gdk_clipboard_set_text(gtk_widget_get_clipboard(a->area),link);if(a->evidence)g_print("WEB_CONTEXT_COPY bytes=%zu\n",strlen(link));}
+    else if(g_str_equal(name,"search-selection")&&link)enqueue(a,NAV,link,0,0,0,0);
     else if(g_str_equal(name,"link-copy")&&link)gdk_clipboard_set_text(gtk_widget_get_clipboard(a->area),link);
     else if(g_str_equal(name,"link-open")&&link)enqueue(a,NAV,link,0,0,0,0);
     if(a->evidence){g_print("WEB_CONTEXT_ACTION %s\n",name);fflush(stdout);}g_free(link);
@@ -209,10 +210,10 @@ static GtkWidget*context_row(App*a,GtkWidget*box,const char*icon,const char*titl
     else g_signal_connect(b,"clicked",G_CALLBACK(context_inspect),a);
     gtk_box_append(GTK_BOX(box),b);return b;
 }
-static void context_build(App*a,gboolean editable,gboolean selected,const char*link){
+static void context_build(App*a,gboolean editable,const char*selection,const char*link){
     GtkWidget*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,2);gtk_widget_set_size_request(box,206,-1);
     if(link){context_row(a,box,"go-jump-symbolic","Open link","link-open",TRUE,link);context_row(a,box,"edit-copy-symbolic","Copy link","link-copy",TRUE,link);gtk_box_append(GTK_BOX(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));}
-    if(editable){if(selected)context_row(a,box,"edit-copy-symbolic","Copy","copy",TRUE,NULL);context_row(a,box,"edit-select-all-symbolic","Select all text","select",TRUE,NULL);gtk_box_append(GTK_BOX(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));}
+    if(editable){if(selection&&*selection){context_row(a,box,"edit-copy-symbolic","Copy","copy",TRUE,selection);char*encoded=g_uri_escape_string(selection,NULL,FALSE);char*search=g_strdup_printf("%s?q=%s",AURORA_HOME,encoded);context_row(a,box,"system-search-symbolic","Search selected text","search-selection",TRUE,search);g_free(encoded);g_free(search);}context_row(a,box,"edit-select-all-symbolic","Select all text","select",TRUE,NULL);gtk_box_append(GTK_BOX(box),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));}
     context_row(a,box,"go-previous-symbolic","Back","back",gtk_widget_get_sensitive(a->back),NULL);
     context_row(a,box,"go-next-symbolic","Forward","forward",gtk_widget_get_sensitive(a->forward),NULL);
     context_row(a,box,"view-refresh-symbolic","Reload","reload",a->document_id!=0,NULL);
@@ -220,8 +221,8 @@ static void context_build(App*a,gboolean editable,gboolean selected,const char*l
     a->context_inspect=context_row(a,box,"applications-development-symbolic","Inspect Element",NULL,a->document_id!=0,NULL);
     gtk_popover_set_child(GTK_POPOVER(a->context_menu),box);
 }
-static void context_show(App*a,gboolean editable,gboolean selected,const char*link){
-    context_build(a,editable,selected,link);
+static void context_show(App*a,gboolean editable,const char*selection,const char*link){
+    context_build(a,editable,selection,link);
     GdkRectangle rect={(int)a->context_x,(int)a->context_y,1,1};gtk_popover_set_pointing_to(GTK_POPOVER(a->context_menu),&rect);
     gtk_popover_popup(GTK_POPOVER(a->context_menu));gtk_widget_grab_focus(a->context_inspect);
 }
@@ -230,7 +231,7 @@ static void context_click(GtkGestureClick*g,int count,double x,double y,gpointer
     if(a->document_id){
         g_object_set_data(G_OBJECT(a->context_menu),"context-pending",GINT_TO_POINTER(1));
         char*query=g_strdup_printf("{\"op\":\"context\",\"x\":%.4f,\"y\":%.4f}",x,y);enqueue(a,DEVTOOLS,query,0,0,0,0);g_free(query);
-    }else context_show(a,FALSE,FALSE,NULL);
+    }else context_show(a,FALSE,NULL,NULL);
     if(a->evidence){g_print("WEB_CONTEXT_MENU tab=%u x=%.2f y=%.2f\n",a->tab_id,x,y);fflush(stdout);}
 }
 static void devtools_open_clicked(GtkButton*b,gpointer opaque){(void)b;Shell*s=opaque;if(s->active)devtools_open(s->active);}
@@ -263,7 +264,8 @@ static gboolean context_publish(App*a,Result*r){
         char*link=*href&&a->committed_url?g_uri_resolve_relative(resolved_base?resolved_base:a->committed_url,href,G_URI_FLAGS_ENCODED,NULL):NULL;
         GUri*u=link?g_uri_parse(link,G_URI_FLAGS_ENCODED,NULL):NULL;const char*scheme=u?g_uri_get_scheme(u):NULL;
         if(!scheme||(!g_str_equal(scheme,"http")&&!g_str_equal(scheme,"https"))||!g_uri_get_host(u)||g_uri_get_userinfo(u)||strlen(link)>4096)g_clear_pointer(&link,g_free);
-        context_show(a,boolean(o,"editable"),boolean(o,"selected"),link);
+        const char*selection=boolean(o,"selected")?dt_string(o,"selectedText"):NULL;
+        context_show(a,boolean(o,"editable"),selection&&strlen(selection)<=4096?selection:NULL,link);
         if(a->evidence){g_timeout_add(120,context_evidence,app_ref(a));g_print("WEB_CONTEXT_READY editable=%d selected=%d link=%d\n",boolean(o,"editable"),boolean(o,"selected"),link!=NULL);fflush(stdout);}
         if(u)g_uri_unref(u);g_free(link);g_free(resolved_base);
     }g_object_unref(p);return TRUE;

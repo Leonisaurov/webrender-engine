@@ -67,7 +67,7 @@ try:
     key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid)
     off=len(read());click(wid,80,215);key('ctrl+a');wait(r'^TAB_FRAME id=1 .*action=select-all',off)
     off=len(read());xd('mousemove','--window',wid,80,215,'click',3);wait(r'^WEB_CONTEXT_READY editable=1 selected=1 link=0$',off);shot('root','context-selected')
-    menu_click(wid,'copy',off);wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^CLIPBOARD action=copy accepted=1 ',off);assert clipboard()=='actual selection'
+    menu_click(wid,'copy',off);wait(r'^WEB_CONTEXT_ACTION copy$',off);wait(r'^WEB_CONTEXT_COPY bytes=16$',off);assert clipboard()=='actual selection'
     off=len(read());xd('mousemove','--window',wid,70,275,'click',3);wait(r'^WEB_CONTEXT_READY editable=0 selected=0 link=1$',off);shot('root','context-link')
     menu_click(wid,'link-copy',off);wait(r'^WEB_CONTEXT_ACTION link-copy$',off);assert clipboard()==origin+'/second'
     # Physical right click; the context action receives real native focus.
